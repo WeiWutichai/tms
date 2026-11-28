@@ -1,5 +1,6 @@
 import { createHash } from 'node:crypto';
-import { mkdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { createReadStream } from 'node:fs';
+import { copyFile, constants, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 
 export interface StoredFile {
@@ -21,6 +22,17 @@ export interface FileStore {
 /** key ของเนื้อไฟล์ (คำนวณก่อนเขียนได้ — ใช้ล็อก key ก่อน put: ST9-T14) */
 export function fileKeyFor(tenantId: string, data: Buffer, ext: string): string {
   return `${tenantId}/${createHash('sha256').update(data).digest('hex')}.${ext}`;
+}
+
+/** sha256 ของไฟล์บนดิสก์แบบ stream (P1-ST3-T07) */
+export function sha256OfFile(path: string): Promise<string> {
+  return new Promise((ok, fail) => {
+    const h = createHash('sha256');
+    createReadStream(path)
+      .on('error', fail)
+      .on('data', (c) => h.update(c))
+      .on('end', () => ok(h.digest('hex')));
+  });
 }
 
 export class LocalFileStore implements FileStore {
@@ -47,6 +59,27 @@ export class LocalFileStore implements FileStore {
   async get(key: string): Promise<Buffer> {
     if (key.includes('..')) throw new Error('invalid key');
     return readFile(join(this.root, key));
+  }
+
+  /**
+   * P1-ST3-T07 เขียนไฟล์ใหญ่จากไฟล์ชั่วคราวบนดิสก์ (ไม่โหลดทั้งไฟล์เข้าหน่วยความจำ — เช่น zip ส่งออกทั้งบริษัท)
+   * `sha256` คำนวณไว้แล้ว (`sha256OfFile`) · กติกาเดียวกับ `put`: key ผูกกับเนื้อไฟล์ ไม่เขียนทับ
+   */
+  async putPath(tenantId: string, src: string, sha256: string, ext: string): Promise<StoredFile> {
+    if (!/^[0-9a-f-]{36}$/.test(tenantId) || !/^[a-z0-9]{1,8}$/.test(ext))
+      throw new Error('invalid tenant or ext');
+    if (!/^[0-9a-f]{64}$/.test(sha256)) throw new Error('invalid sha256');
+    const key = `${tenantId}/${sha256}.${ext}`;
+    const path = join(this.root, key);
+    await mkdir(dirname(path), { recursive: true });
+    try {
+      await copyFile(src, path, constants.COPYFILE_EXCL);
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code !== 'EEXIST') throw e;
+      if ((await sha256OfFile(path)) !== sha256)
+        throw new Error(`immutable file corrupted: ${key}`);
+    }
+    return { key, sha256, size: (await stat(path)).size };
   }
 
   /**
@@ -90,4 +123,17 @@ export async function putFileLocked(
   const key = fileKeyFor(tenantId, data, ext);
   await tx.$queryRaw`SELECT pg_advisory_xact_lock(${FILE_KEY_LOCK_NS}::int, hashtext(${key}))::text`;
   return defaultFileStore().put(tenantId, data, ext);
+}
+
+/** `putFileLocked` สำหรับไฟล์บนดิสก์ (P1-ST3-T07 zip ส่งออกทั้งบริษัท) — ล็อก key เดียวกับ retention job ก่อนเขียน */
+export async function putPathLocked(
+  tx: { $queryRaw: (q: TemplateStringsArray, ...v: unknown[]) => PromiseLike<unknown> },
+  tenantId: string,
+  src: string,
+  ext: string,
+): Promise<StoredFile> {
+  const sha256 = await sha256OfFile(src);
+  const key = `${tenantId}/${sha256}.${ext}`;
+  await tx.$queryRaw`SELECT pg_advisory_xact_lock(${FILE_KEY_LOCK_NS}::int, hashtext(${key}))::text`;
+  return defaultFileStore().putPath(tenantId, src, sha256, ext);
 }

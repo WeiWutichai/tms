@@ -1615,6 +1615,8 @@ export const en: Partial<Record<MessageKey, string>> = {
   'trk.refs': 'Reference info',
   'trk.ref.po': 'Customer PO',
   'trk.pod.sig': 'Recipient signature',
+  'tex.col.status': 'Status',
+  'tex.st.expired': 'Expired',
   'sv.all': 'All',
   'sv.default': 'Default value',
   'cnx.none.n': 'Not connected',

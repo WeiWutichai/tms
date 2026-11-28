@@ -36,6 +36,8 @@ export const EXPORT_MIME = {
   csv: 'text/csv',
   xlsx: 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet',
   pdf: 'application/pdf',
+  /** P1-ST3-T07 ส่งออกข้อมูลทั้งบริษัท (zip ของ .xlsx ต่อตาราง + PDF เอกสาร) — ไม่รับใน `POST /exports` */
+  zip: 'application/zip',
 } as const;
 /** [DECISION ST9-T05] เพดานแถวของไฟล์ PDF (ตาราง A4 — รายงานสรุปเท่านั้น) · เกิน = `too_many_rows` ให้ใช้ Excel */
 export const EXPORT_PDF_MAX_ROWS = 2_000;
@@ -72,6 +74,8 @@ export interface FileJobAdapter {
     format: ExportFormat;
     filter: Record<string, string>;
     result: ExportResult | null;
+    /** P1-ST3-T07 ผู้สั่งเห็นสถานะ pending/running/failed ก่อนมีไฟล์ (ไม่ใช่ 404) */
+    visibleWhilePending?: boolean;
   } | null;
 }
 
@@ -512,6 +516,7 @@ export class ExportsService implements OnModuleInit {
     if (!job) throw new ProblemException('not_found');
     let payload: Pick<ExportPayload, 'resource' | 'format' | 'filter'>;
     let result: ExportResult | null;
+    let visibleWhilePending = false;
     if (job.type === EXPORT_JOB_TYPE) {
       const p = job.payload as unknown as ExportPayload | undefined;
       if (!p || p.actorId !== (ctx.actorId ?? null)) throw new ProblemException('not_found');
@@ -522,10 +527,11 @@ export class ExportsService implements OnModuleInit {
       if (!d || d.actorId !== (ctx.actorId ?? null)) throw new ProblemException('not_found');
       payload = d;
       result = d.result;
+      visibleWhilePending = d.visibleWhilePending === true;
     }
     const raw = result?.documentId ? tryDecodeId('document', result.documentId) : null;
     let doc = raw ? await this.db.tx.storedDocument.findUnique({ where: { id: raw } }) : null;
-    if (!result && job.type !== EXPORT_JOB_TYPE) {
+    if (!result && job.type !== EXPORT_JOB_TYPE && !visibleWhilePending) {
       // งานที่ผลิตไฟล์ยังไม่จบ: ไฟล์ (ถ้าเขียนแล้ว) = เอกสาร EXPORT ของงาน · ยังไม่มีไฟล์ = 404 (แจ้งเตือนส่งพร้อมไฟล์เท่านั้น)
       doc = await this.db.tx.storedDocument.findFirst({
         where: { kind: 'EXPORT', entityType: 'job', entityId: job.id },

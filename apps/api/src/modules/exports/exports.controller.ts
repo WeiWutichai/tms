@@ -1,4 +1,5 @@
 import { Body, Controller, Get, HttpCode, Param, Post, Req, Res } from '@nestjs/common';
+import type { Job, StoredDocument } from '@prisma/client';
 import {
   ApiAcceptedResponse,
   ApiBearerAuth,
@@ -20,7 +21,9 @@ import {
   EXPORT_RETENTION_DAYS,
   ExportsService,
   type ExportFormat,
+  type ExportResult,
 } from './exports.service';
+import { TENANT_EXPORT_RESOURCE, TenantExportService } from './tenant-export.service';
 
 /** resource ที่ส่งออกตามตัวกรองได้ (ST9-T10) — ตรงกับ `GET /v1/{resource}` ของรายการ (orders รวมหน้าใบค้าง: `held=true`) */
 export const EXPORT_RESOURCES = [
@@ -54,8 +57,12 @@ export const EXPORT_RESOURCES = [
 
 /** resource ของไฟล์ที่ระบบสร้างเองจากงานอื่น (ไม่รับใน `POST /exports`) — ST5-T12b ไฟล์สรุปรอบวางบิล */
 export const INVOICE_RUN_SUMMARY_RESOURCE = 'invoice-run-summary';
-/** ค่าที่ `GET /v1/exports/{id}` ตอบใน `resource` */
-export const EXPORT_FILE_RESOURCES = [...EXPORT_RESOURCES, INVOICE_RUN_SUMMARY_RESOURCE] as const;
+/** ค่าที่ `GET /v1/exports/{id}` ตอบใน `resource` (+ P1-ST3-T07 `tenant` = ส่งออกข้อมูลทั้งบริษัท) */
+export const EXPORT_FILE_RESOURCES = [
+  ...EXPORT_RESOURCES,
+  INVOICE_RUN_SUMMARY_RESOURCE,
+  TENANT_EXPORT_RESOURCE,
+] as const;
 
 export class CreateExportDto {
   @ApiProperty({ enum: EXPORT_RESOURCES, example: 'orders' })
@@ -105,10 +112,11 @@ export class ExportDto {
   @ApiProperty({
     enum: EXPORT_FILE_RESOURCES,
     description:
-      '`invoice-run-summary` = ไฟล์สรุปรอบวางบิล (สร้างเองเมื่อ `POST /v1/invoice-runs` จบ — `id` = jobId ของรอบ; สั่งผ่าน `POST /exports` ไม่ได้)',
+      '`invoice-run-summary` = ไฟล์สรุปรอบวางบิล (สร้างเองเมื่อ `POST /v1/invoice-runs` จบ — `id` = jobId ของรอบ; สั่งผ่าน `POST /exports` ไม่ได้) · ' +
+      '`tenant` = ส่งออกข้อมูลทั้งบริษัท (`POST /v1/exports/tenant` — ไฟล์ zip)',
   })
   resource!: string;
-  @ApiProperty({ enum: ['xlsx', 'csv', 'pdf'] }) format!: string;
+  @ApiProperty({ enum: ['xlsx', 'csv', 'pdf', 'zip'] }) format!: string;
   @ApiProperty({ type: 'object', additionalProperties: { type: 'string' } })
   filter!: Record<string, string>;
   @ApiProperty({
@@ -137,6 +145,63 @@ export class ExportDto {
   @ApiPropertyOptional({ format: 'date-time' }) urlExpiresAt?: string;
 }
 
+export class TenantExportListDto {
+  @ApiProperty({ type: [ExportDto] }) data!: ExportDto[];
+}
+
+/** สถานะ + ลิงก์ดาวน์โหลดของงานส่งออก 1 งาน (ใช้ร่วม `GET /exports/{id}` และรายการส่งออกทั้งบริษัท) */
+function toExportDto(
+  x: {
+    job: Job;
+    payload: { resource: string; format: string; filter?: Record<string, string> };
+    result: ExportResult | null;
+    doc: StoredDocument | null;
+  },
+  req: Request,
+): ExportDto {
+  const { job, payload, doc, result } = x;
+  const expiresAt = job.finishedAt
+    ? new Date(job.finishedAt.getTime() + EXPORT_RETENTION_DAYS * 86_400_000)
+    : null;
+  // งานที่ผลิตไฟล์เป็นผลพลอยได้ (สรุปรอบวางบิล) จบแบบ SUCCEEDED_WITH_ERRORS ได้ — ไฟล์ยังพร้อมดาวน์โหลด
+  const finished = job.status === 'SUCCEEDED' || job.status === 'SUCCEEDED_WITH_ERRORS';
+  const succeeded = finished && !!doc;
+  const expired =
+    succeeded &&
+    ((expiresAt !== null && expiresAt.getTime() <= Date.now()) || doc!.status !== 'READY');
+  const status = expired
+    ? 'expired'
+    : job.status === 'SKIPPED'
+      ? 'failed'
+      : finished
+        ? 'succeeded'
+        : job.status.toLowerCase();
+  const dto: ExportDto = {
+    id: encodeId('job', job.id),
+    resource: payload.resource,
+    format: payload.format,
+    filter: payload.filter ?? {},
+    status,
+    progress: job.progress,
+    rows: result?.rows ?? null,
+    fileName: result?.fileName ?? null,
+    bytes: result?.bytes ?? null,
+    error:
+      job.status === 'FAILED' || job.status === 'SKIPPED'
+        ? { code: errorCode((job.error as { message?: string } | null)?.message) ?? 'failed' }
+        : null,
+    createdAt: job.createdAt.toISOString(),
+    finishedAt: job.finishedAt?.toISOString() ?? null,
+    expiresAt: succeeded ? (expiresAt?.toISOString() ?? null) : null,
+  };
+  if (succeeded && !expired) {
+    const d = readyDocumentDto(doc!, apiOrigin(req));
+    dto.downloadUrl = d.downloadUrl!;
+    dto.urlExpiresAt = d.urlExpiresAt!;
+  }
+  return dto;
+}
+
 /**
  * ส่งออกตามตัวกรองของหน้ารายการ (ST9-T10; docs/04 I "export ตาม filter; งานใหญ่ background + แจ้งเมื่อเสร็จ")
  * ทุกขนาดวิ่งเป็น job (docs/01 §5.1 Bulk/async: 202 + statusUrl) — เสร็จแล้วแจ้งเตือนผู้สั่งพร้อมลิงก์ดาวน์โหลด
@@ -146,7 +211,50 @@ export class ExportDto {
 @ApiBearerAuth()
 @Controller('exports')
 export class ExportsController {
-  constructor(private readonly exports: ExportsService) {}
+  constructor(
+    private readonly exports: ExportsService,
+    private readonly tenantExports: TenantExportService,
+  ) {}
+
+  /**
+   * P1-ST3-T07 ส่งออกข้อมูลทั้งบริษัท (docs/02 §4 · docs/04 J · R-12) — ทุกสถานะ tenant รวม suspended/cancelled
+   * (cancelled ได้ถึง `dataPurgeAt` — spec/01 ตาราง 1.6) · เฉพาะผู้ใช้บทบาท owner + ยืนยัน 2FA
+   */
+  @Post('tenant')
+  @HttpCode(202)
+  @RateLimitClass('heavy')
+  @RequireScope('export:run')
+  @StepUpWhen('ทุกครั้ง (ข้อมูลทั้งบริษัท — D-67)')
+  @ApiAcceptedResponse({
+    type: ExportAcceptedDto,
+    description:
+      'รับงานแล้ว — เฉพาะผู้ใช้บทบาท owner (อื่น ๆ / API key = 403 `permission_denied`) · ไฟล์ zip: .xlsx ต่อตาราง ' +
+      '(ข้อมูลหลัก / งานขนส่ง / เอกสารการเงิน / ผู้ใช้) + PDF ของเอกสารที่ออกเลขแล้ว · มีงานที่ยังไม่จบอยู่ = คืนงานเดิม · ' +
+      `ดาวน์โหลดผ่าน \`GET /v1/exports/{id}\` (ไฟล์ใช้ได้ ${EXPORT_RETENTION_DAYS} วัน) · ` +
+      'tenant ยกเลิกแล้วและเลยวันครบระยะเก็บข้อมูล = 403 `tenant_cancelled`',
+  })
+  async createTenant(): Promise<ExportAcceptedDto> {
+    const job = await this.tenantExports.create();
+    const id = encodeId('job', job.id);
+    return { id, jobId: id, statusUrl: `/v1/exports/${id}`, status: 'pending' };
+  }
+
+  @Get('tenant')
+  @RequireScope('export:run')
+  @ApiOkResponse({
+    type: TenantExportListDto,
+    description: 'งานส่งออกข้อมูลทั้งบริษัทของผู้เรียก 10 งานล่าสุด (เฉพาะ owner)',
+  })
+  async listTenant(
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<TenantExportListDto> {
+    const jobs = await this.tenantExports.list();
+    res.setHeader('Cache-Control', 'private, no-store');
+    const data: ExportDto[] = [];
+    for (const j of jobs) data.push(toExportDto(await this.exports.get(j.id), req));
+    return { data };
+  }
 
   @Post()
   @HttpCode(202)
@@ -180,45 +288,8 @@ export class ExportsController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<ExportDto> {
-    const { job, payload, doc, result } = await this.exports.get(decodeIdOr404('job', id));
+    const x = await this.exports.get(decodeIdOr404('job', id));
     res.setHeader('Cache-Control', 'private, no-store');
-    const expiresAt = job.finishedAt
-      ? new Date(job.finishedAt.getTime() + EXPORT_RETENTION_DAYS * 86_400_000)
-      : null;
-    // งานที่ผลิตไฟล์เป็นผลพลอยได้ (สรุปรอบวางบิล) จบแบบ SUCCEEDED_WITH_ERRORS ได้ — ไฟล์ยังพร้อมดาวน์โหลด
-    const finished = job.status === 'SUCCEEDED' || job.status === 'SUCCEEDED_WITH_ERRORS';
-    const succeeded = finished && !!doc;
-    const expired = succeeded && expiresAt !== null && expiresAt.getTime() <= Date.now();
-    const status = expired
-      ? 'expired'
-      : job.status === 'SKIPPED'
-        ? 'failed'
-        : finished
-          ? 'succeeded'
-          : job.status.toLowerCase();
-    const dto: ExportDto = {
-      id: encodeId('job', job.id),
-      resource: payload.resource,
-      format: payload.format,
-      filter: payload.filter ?? {},
-      status,
-      progress: job.progress,
-      rows: result?.rows ?? null,
-      fileName: result?.fileName ?? null,
-      bytes: result?.bytes ?? null,
-      error:
-        job.status === 'FAILED' || job.status === 'SKIPPED'
-          ? { code: errorCode((job.error as { message?: string } | null)?.message) ?? 'failed' }
-          : null,
-      createdAt: job.createdAt.toISOString(),
-      finishedAt: job.finishedAt?.toISOString() ?? null,
-      expiresAt: succeeded ? (expiresAt?.toISOString() ?? null) : null,
-    };
-    if (succeeded && !expired) {
-      const d = readyDocumentDto(doc, apiOrigin(req));
-      dto.downloadUrl = d.downloadUrl!;
-      dto.urlExpiresAt = d.urlExpiresAt!;
-    }
-    return dto;
+    return toExportDto(x, req);
   }
 }

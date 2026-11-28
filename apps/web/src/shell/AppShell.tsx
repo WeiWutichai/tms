@@ -125,6 +125,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               tenantId={me.data.tenant.id}
               planName={me.data.plan.name}
               canManageBilling={me.data.account.canManageBilling}
+              canExportTenant={me.data.user?.roles.includes('owner') ?? false}
               yearStyle={(me.data.tenant.yearStyle as 'BE' | 'CE') ?? 'BE'}
             />
           )}

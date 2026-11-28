@@ -121,6 +121,20 @@ export class MeAccountDto {
   })
   readOnlyInDays!: number | null;
   @ApiProperty({ description: 'ขอยกเลิกเมื่อครบรอบแล้ว' }) cancelAtPeriodEnd!: boolean;
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    description:
+      'P1-ST3-T07 cancelled: วันครบระยะเก็บข้อมูล (`retention.operationalDays` หลังยกเลิก) — ขอส่งออกข้อมูลทั้งบริษัทได้ถึงวันนี้ · สถานะอื่น null',
+  })
+  dataPurgeAt!: string | null;
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description: 'cancelled: เหลือกี่วันถึงวันครบระยะเก็บข้อมูล (วันที่ไทย, ≥ 0) · สถานะอื่น null',
+  })
+  retentionDaysLeft!: number | null;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) currentPeriodEnd!:
     string | null;
   @ApiProperty({ type: () => MeVehicleQuotaDto }) vehicles!: MeVehicleQuotaDto;
@@ -490,6 +504,7 @@ export class MeController {
       pastDueSince: Date | null;
       dunningKind: string | null;
       vehicleQuota: number | null;
+      dataPurgeAt?: Date | null;
     },
     planVehicleLimit: number | null,
     scopes: readonly string[],
@@ -511,6 +526,8 @@ export class MeController {
         ? Math.max(0, daysBetween(today, bangkokToday(sub.trialEndsAt)))
         : null;
     // past_due ที่ไม่มีวัน 0 ของใบ (ทีมงานตั้งเอง) → null: UI ใช้หัวข้อแบบไม่มีจำนวนวัน
+    const purgeAt = t.dataPurgeAt ?? null;
+    const cancelled = t.status === 'CANCELLED' && !!purgeAt;
     const readOnlyInDays =
       dunning && since ? Math.max(0, dunning.pastDueDays + 1 - daysBetween(since, today)) : null;
     return {
@@ -519,6 +536,8 @@ export class MeController {
       pastDueSince: pastDue ? since : null,
       readOnlyInDays,
       cancelAtPeriodEnd: sub?.cancelAtPeriodEnd ?? false,
+      dataPurgeAt: cancelled ? purgeAt!.toISOString() : null,
+      retentionDaysLeft: cancelled ? Math.max(0, daysBetween(today, bangkokToday(purgeAt!))) : null,
       currentPeriodEnd: sub?.currentPeriodEnd?.toISOString() ?? null,
       vehicles: { active, limit: t.vehicleQuota ?? planVehicleLimit },
       accountingSoftware,

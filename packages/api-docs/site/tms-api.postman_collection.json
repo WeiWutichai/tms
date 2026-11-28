@@ -16913,6 +16913,64 @@
       "name": "ส่งออกไฟล์ (exports)",
       "item": [
         {
+          "name": "GET /v1/exports/tenant",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/exports/tenant",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "exports",
+                "tenant"
+              ]
+            },
+            "description": "scope: export:run"
+          }
+        },
+        {
+          "name": "POST /v1/exports/tenant",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "X-Step-Up",
+                "value": "",
+                "description": "stepUpToken จาก `POST /v1/auth/step-up` (ยืนยัน TOTP อายุ 5 นาที) — ผู้ใช้ต้องส่งเมื่อทุกครั้ง ไม่งั้น 403 `step_up_required` · API key / OAuth client ไม่ต้อง",
+                "disabled": true
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/exports/tenant",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "exports",
+                "tenant"
+              ]
+            },
+            "description": "scope: export:run"
+          }
+        },
+        {
           "name": "POST /v1/exports",
           "request": {
             "method": "POST",

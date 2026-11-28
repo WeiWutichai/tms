@@ -78,6 +78,23 @@ function dayMonthYear(iso: string, lang: Lang, time = false): string {
   }).format(new Date(iso));
 }
 
+/** วันที่ Bangkok (YYYY-MM-DD) ของเวลา ISO */
+const bkkYmd = (ms: number) => new Date(ms + 7 * 3600_000).toISOString().slice(0, 10);
+
+/** "28 ก.พ. 2570 (อีก 90 วัน · ยังไม่ลบข้อมูล)" — นับตามวันที่ไทย (P1-ST3-T07) */
+export function purgeText(
+  iso: string,
+  lang: Lang,
+  t: (k: MessageKey, v?: Record<string, string | number>) => string,
+  now = Date.now(),
+): string {
+  const days = Math.round(
+    (Date.parse(bkkYmd(Date.parse(iso))) - Date.parse(bkkYmd(now))) / 86_400_000,
+  );
+  const date = dayMonthYear(iso, lang);
+  return days > 0 ? t('con.kv.purgeV', { date, n: days }) : t('con.kv.purgeDue', { date });
+}
+
 /** ข้อความ error จาก problem+json (field error ที่รู้จัก → ข้อความของ field) */
 export function useProblemText() {
   const { t } = useI18n();
@@ -361,6 +378,15 @@ function TenantDrawer({
                           return d ? dayMonthYear(d, lang) : '—';
                         })(),
                       ],
+                      // P1-ST3-T07 ยกเลิกแล้ว: วันครบระยะเก็บข้อมูล (retention.operationalDays) + นับถอยหลัง · งานลบปิดอยู่ (R-12)
+                      ...(x.status === 'cancelled' && x.dataPurgeAt
+                        ? [
+                            ['con.kv.purge', purgeText(x.dataPurgeAt, lang, t)] as [
+                              MessageKey,
+                              string,
+                            ],
+                          ]
+                        : []),
                     ] as [MessageKey, string][]
                   ).map(([k, v]) => (
                     <div key={k} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>

@@ -51,6 +51,8 @@ import { ExportRegistry } from './modules/exports/export-spec';
 import { ExportsController } from './modules/exports/exports.controller';
 import { ExportsService } from './modules/exports/exports.service';
 import { ListExports } from './modules/exports/list-exports';
+import { TenantExportService } from './modules/exports/tenant-export.service';
+import { TenantPurgeService } from './modules/tenants/tenant-purge.service';
 import { SetupChecklistController } from './modules/setup/setup.controller';
 import { PlatformAuthController } from './platform/platform-auth.controller';
 import { PlatformConnectorsController } from './platform/platform-connectors.controller';
@@ -462,6 +464,8 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     ExportRegistry,
     ExportsService,
     ListExports,
+    TenantExportService,
+    TenantPurgeService,
     FileExportAdapterRegistry,
     AccountingExportService,
     EntitlementService,
