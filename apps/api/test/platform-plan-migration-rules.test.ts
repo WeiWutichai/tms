@@ -300,6 +300,73 @@ describe('ย้ายลูกค้าเดิม — กติกาหล�
     ).rejects.toThrow(/plan_migration_invalid/);
   });
 
+  it('review รอบ 2: tenant นับกลุ่มเดียว (อีเมลฉบับเดียว) · next เป็นแพ็กเกจเดียวกัน = ล้างเมื่อย้ายทันที · การย้ายไม่ทับการเปลี่ยนแพ็กเกจที่เกิดพร้อมกัน', async () => {
+    const pubs = await db.planVersion.findMany({
+      where: { planCode: TP, status: 'published' },
+      orderBy: { version: 'asc' },
+    });
+    const [, v2, v3] = pubs;
+    const d1 = await customer('ลูกค้ารอย้ายเวอร์ชันอื่น');
+    await db.subscription.update({
+      where: { tenantId: d1.id },
+      data: { planVersionId: v3!.id, nextPlanVersionId: v2!.id },
+    });
+    const d = await draft({ pricePerVehicleMonthly: '180.00' });
+    const pub = await as()
+      .post(`/v1/platform/plan-versions/${d.id}/publish`)
+      .send({ reason: 'ลดราคาอีกรอบให้ลูกค้าเดิม' })
+      .expect(200);
+    const r = await as()
+      .post(`/v1/platform/plan-versions/${pub.body.id}/migrations`)
+      .send({ fromVersionIds: [ver(v2!.id), ver(v3!.id)], reason: 'ย้ายลูกค้าไปราคาที่ลดลง' })
+      .expect(201);
+    expect(r.body.map((m: { fromVersion: number }) => m.fromVersion)).toEqual([3]);
+    expect(
+      await db.emailOutbox.count({
+        where: { tenantId: d1.id, template: 'plan_migration_scheduled' },
+      }),
+    ).toBe(1);
+    const v4 = (
+      await db.planVersion.findFirstOrThrow({ where: { planCode: TP, version: d.version } })
+    ).id;
+    expect(await subOf(d1.id)).toMatchObject({ planVersionId: v4, nextPlanVersionId: null });
+
+    // ชนพร้อมกัน: ระหว่างย้าย มีอีกธุรกรรมเปลี่ยนเวอร์ชันของ e1 (ถือ lock แถวอยู่) → การย้ายต้องไม่ทับ
+    const e1 = await customer('ลูกค้าเปลี่ยนแพ็กเกจพร้อมกัน');
+    const d5 = await draft({ pricePerVehicleMonthly: '170.00' });
+    const pub5 = await as()
+      .post(`/v1/platform/plan-versions/${d5.id}/publish`)
+      .send({ reason: 'ลดราคาอีกรอบให้ลูกค้าเดิม' })
+      .expect(200);
+    const sched = await as()
+      .post(`/v1/platform/plan-versions/${pub5.body.id}/migrations`)
+      .send({
+        fromVersionIds: [ver(v4)],
+        effectiveFrom: new Date(Date.now() + 2 * DAY).toISOString(),
+        reason: 'ย้ายลูกค้าไปราคาที่ลดลงล่วงหน้า',
+      })
+      .expect(201);
+    expect(sched.body[0]).toMatchObject({ status: 'scheduled' });
+    const other = await db.planVersion.findFirstOrThrow({
+      where: { planCode: 'std', status: 'published' },
+    });
+    let run: Promise<unknown> | undefined;
+    await owner.$transaction(
+      async (tx) => {
+        await tx.subscription.update({
+          where: { tenantId: e1.id },
+          data: { planVersionId: other.id },
+        });
+        run = svc().executeDue(new Date(Date.now() + 3 * DAY));
+        await new Promise((ok) => setTimeout(ok, 400));
+      },
+      { timeout: 10_000 },
+    );
+    expect(await run).toMatchObject({ executed: 1, moved: 3 });
+    expect((await subOf(e1.id)).planVersionId).toBe(other.id);
+    expect((await subOf(d1.id)).planVersionId).not.toBe(v4);
+  });
+
   it('ชื่อ/badge ของเวอร์ชันที่ตั้งวันมีผลอนาคตไม่รั่วไปหน้าราคา · หน้าราคาอ่าน planMeta ของเวอร์ชันที่มีผล · worker sync plan · token preview ไม่สะท้อนใน problem', async () => {
     resetPublicRateLimit();
     const d = await draft({ planMeta: { badge: 'อนาคต', nameTh: 'ชื่ออนาคต' } });

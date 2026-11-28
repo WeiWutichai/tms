@@ -229,7 +229,7 @@ export class PublishMigrationDto {
   @ApiPropertyOptional({
     format: 'date-time',
     description:
-      'วันมีผลของการย้าย (ไม่ส่ง = ทันที) — ขึ้นราคา/ลดสิทธิ์ต้อง ≥ ตอนนี้ + planMigration.noticeDays (422 plan_migration_notice_too_short)',
+      'วันมีผลของการย้าย (ไม่ส่ง = วันมีผลของเวอร์ชัน) — ขึ้นราคา/ลดสิทธิ์ต้อง ≥ ตอนนี้ + planMigration.noticeDays (422 plan_migration_notice_too_short)',
   })
   @IsOptional()
   @IsDateString()
@@ -685,9 +685,10 @@ export class PlatformPlansController {
         ? this.migrations.schedule(
             {
               toVersionId: cur.id,
+              // ไม่ส่ง = วันมีผลของเวอร์ชัน (review)
               effectiveFrom: body.migrateExisting.effectiveFrom
                 ? new Date(body.migrateExisting.effectiveFrom)
-                : undefined,
+                : effectiveFrom,
               message: body.migrateExisting.message,
               reason: body.reason,
             },

@@ -80531,7 +80531,7 @@
           "effectiveFrom": {
             "type": "string",
             "format": "date-time",
-            "description": "วันมีผลของการย้าย (ไม่ส่ง = ทันที) — ขึ้นราคา/ลดสิทธิ์ต้อง ≥ ตอนนี้ + planMigration.noticeDays (422 plan_migration_notice_too_short)"
+            "description": "วันมีผลของการย้าย (ไม่ส่ง = วันมีผลของเวอร์ชัน) — ขึ้นราคา/ลดสิทธิ์ต้อง ≥ ตอนนี้ + planMigration.noticeDays (422 plan_migration_notice_too_short)"
           },
           "message": {
             "type": "string",

@@ -178,8 +178,11 @@ export class PlanMigrationService {
     ]);
     const groups: SourceGroup[] = fromVersions
       .map((from) => {
-        const s = subs.filter(
-          (x) => x.planVersionId === from.id || x.nextPlanVersionId === from.id,
+        // tenant อยู่กลุ่มเดียว (review): อยู่บนเวอร์ชันต้นทาง → กลุ่มนั้น · ไม่งั้นตามเวอร์ชันที่รอย้ายมา → อีเมลฉบับเดียว
+        const s = subs.filter((x) =>
+          ids.includes(x.planVersionId)
+            ? x.planVersionId === from.id
+            : x.nextPlanVersionId === from.id,
         );
         const priceIncrease = s.length
           ? planPriceIncreases(pricingOf(from), target.pricing, [
@@ -447,63 +450,74 @@ export class PlanMigrationService {
     let deferred = 0;
     for (const m of due) {
       try {
-        const n = await db.$transaction(async (tx) => {
-          const lock = await tx.$queryRaw<{ id: string }[]>`
+        const n = await db.$transaction(
+          async (tx) => {
+            const lock = await tx.$queryRaw<{ id: string }[]>`
             SELECT id FROM plan_migration WHERE id = ${m.id}::uuid AND status = 'scheduled' FOR UPDATE`;
-          if (!lock.length) return null;
-          const subs = await tx.subscription.findMany({
-            where: {
-              tenantId: { in: m.tenantIds },
-              OR: [
-                { planVersionId: m.fromPlanVersionId },
-                { nextPlanVersionId: m.fromPlanVersionId },
-              ],
-            },
-          });
-          let mv = 0;
-          let df = 0;
-          for (const s of subs) {
-            const onFrom = s.planVersionId === m.fromPlanVersionId;
-            const annualOpen =
-              s.billingCycle === 'annual' && !!s.currentPeriodEnd && s.currentPeriodEnd > now;
-            let data: Prisma.SubscriptionUpdateInput;
-            if (onFrom && !annualOpen) {
-              data = {
-                planVersion: { connect: { id: m.toPlanVersionId } },
-                ...(s.nextPlanVersionId === m.fromPlanVersionId
-                  ? { nextPlanVersion: { disconnect: true } }
-                  : {}),
-              };
-              mv++;
-            } else if (
-              onFrom &&
-              (s.nextPlanVersionId === null || s.nextPlanVersionId === m.fromPlanVersionId)
-            ) {
-              data = { nextPlanVersion: { connect: { id: m.toPlanVersionId } } };
-              df++;
-            } else if (s.nextPlanVersionId === m.fromPlanVersionId) {
-              data = { nextPlanVersion: { connect: { id: m.toPlanVersionId } } };
-              df++;
-            } else continue;
-            await tx.subscription.update({
-              where: { id: s.id },
-              data: { ...data, version: { increment: 1 } },
+            if (!lock.length) return null;
+            // review: updateMany ต่อกรณีพร้อมเงื่อนไขครบ (statement เดียวต่อกรณี — แถวที่ถูกย้ายแพ็กเกจพร้อมกันไม่ตรงเงื่อนไขแล้ว = ไม่ทับ)
+            // nextPlanVersionId ที่เป็นเวอร์ชันของแพ็กเกจเดียวกัน = ถือเหมือนไม่มี (ย้ายทันที → ล้าง · รายปี → ชี้ปลายทาง)
+            const same = (
+              await tx.planVersion.findMany({
+                where: { planCode: m.planCode },
+                select: { id: true },
+              })
+            ).map((v) => v.id);
+            const base = { tenantId: { in: m.tenantIds }, status: { not: 'cancelled' } };
+            const open: Prisma.SubscriptionWhereInput = {
+              billingCycle: 'annual',
+              currentPeriodEnd: { gt: now },
+            };
+            const notOpen: Prisma.SubscriptionWhereInput = { NOT: open };
+            const nextFree: Prisma.SubscriptionWhereInput = {
+              OR: [{ nextPlanVersionId: null }, { nextPlanVersionId: { in: same } }],
+            };
+            const inc = { version: { increment: 1 } };
+            // ย้ายทันที: next เป็นแพ็กเกจเดียวกัน (หรือไม่มี) → ล้าง · next ข้ามแพ็กเกจ (รอบบิล) → คงไว้
+            const a1 = await tx.subscription.updateMany({
+              where: { ...base, planVersionId: m.fromPlanVersionId, AND: [notOpen, nextFree] },
+              data: { planVersionId: m.toPlanVersionId, nextPlanVersionId: null, ...inc },
             });
-          }
-          await tx.planMigration.update({
-            where: { id: m.id },
-            data: { status: 'executed', executedAt: now, movedCount: mv, deferredCount: df },
-          });
-          await platformAudit(tx, {
-            action: 'platform.plan_migration_executed',
-            entityType: 'plan_migration',
-            entityId: encodeId('planMigration', m.id),
-            platformUserId: null,
-            reason: `ย้ายลูกค้าตามการตั้งย้าย ${encodeId('planMigration', m.id)}`,
-            after: { actor: 'system', moved: mv, deferred: df, notified: m.tenantIds.length },
-          });
-          return { mv, df };
-        });
+            const a2 = await tx.subscription.updateMany({
+              where: {
+                ...base,
+                planVersionId: m.fromPlanVersionId,
+                AND: [notOpen, { NOT: nextFree }],
+              },
+              data: { planVersionId: m.toPlanVersionId, ...inc },
+            });
+            // รายปีที่ยังไม่สิ้นรอบ → ย้ายตอนสิ้นรอบ
+            const b = await tx.subscription.updateMany({
+              where: { ...base, planVersionId: m.fromPlanVersionId, AND: [open, nextFree] },
+              data: { nextPlanVersionId: m.toPlanVersionId, ...inc },
+            });
+            // รอย้ายมาเวอร์ชันต้นทาง (อยู่เวอร์ชันอื่น) → remap ไปปลายทาง
+            const c = await tx.subscription.updateMany({
+              where: {
+                ...base,
+                planVersionId: { not: m.fromPlanVersionId },
+                nextPlanVersionId: m.fromPlanVersionId,
+              },
+              data: { nextPlanVersionId: m.toPlanVersionId, ...inc },
+            });
+            const mv = a1.count + a2.count;
+            const df = b.count + c.count;
+            await tx.planMigration.update({
+              where: { id: m.id },
+              data: { status: 'executed', executedAt: now, movedCount: mv, deferredCount: df },
+            });
+            await platformAudit(tx, {
+              action: 'platform.plan_migration_executed',
+              entityType: 'plan_migration',
+              entityId: encodeId('planMigration', m.id),
+              platformUserId: null,
+              reason: `ย้ายลูกค้าตามการตั้งย้าย ${encodeId('planMigration', m.id)}`,
+              after: { actor: 'system', moved: mv, deferred: df, notified: m.tenantIds.length },
+            });
+            return { mv, df };
+          },
+          { timeout: 30_000, maxWait: 10_000 },
+        );
         if (n === null) continue;
         executed++;
         moved += n.mv;
@@ -571,8 +585,18 @@ export class PlanMigrationService {
         m.showOnWeb === p.showOnWeb
       )
         continue;
-      await db.plan.update({ where: { code: p.code }, data: m });
-      n++;
+      // เทียบค่าที่อ่านก่อนเขียน (คนอื่นเขียนก่อน = ข้ามรอบนี้)
+      const r = await db.plan.updateMany({
+        where: {
+          code: p.code,
+          nameTh: p.nameTh,
+          nameEn: p.nameEn,
+          badge: p.badge,
+          showOnWeb: p.showOnWeb,
+        },
+        data: m,
+      });
+      n += r.count;
     }
     return n;
   }
