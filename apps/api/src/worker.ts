@@ -150,12 +150,16 @@ async function main() {
       .catch((e) => log.error(e));
   void scheduleLifecycle();
   const lifecycleTimer = setInterval(scheduleLifecycle, 10 * 60 * 1000);
-  // P1-ST4-T03 ย้ายลูกค้าเดิมไปเวอร์ชันราคาใหม่เมื่อถึงวันมีผล — ตรวจทุก 10 นาที (รันซ้ำได้ ไม่ย้ายซ้ำ)
+  // P1-ST4-T03 ย้ายลูกค้าเดิมเมื่อถึงวันมีผล + ใช้ nextPlanVersionId ที่ถึงสิ้นรอบ + ชื่อ/badge ของเวอร์ชันที่เพิ่งมีผล — ทุก 10 นาที
   const planMigrations = ctx.get(PlanMigrationService);
   const runPlanMigrations = () =>
     planMigrations
-      .executeDue()
-      .then((r) => r.executed && log.info({ planMigrations: r }, 'plan migrations executed'))
+      .tick()
+      .then(
+        (r) =>
+          (r.executed || r.nextApplied || r.metaSynced) &&
+          log.info({ planMigrations: r }, 'plan migrations'),
+      )
       .catch((e) => log.error(e));
   void runPlanMigrations();
   const planMigrationTimer = setInterval(runPlanMigrations, 10 * 60 * 1000);

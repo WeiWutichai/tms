@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { planPriceIncreases, type PlanChargeInput } from './platform-plan';
+import { planEntitlementsReduced, planPriceIncreases, type PlanChargeInput } from './platform-plan';
 
 /** P1-ST4-T03 (PLT-109): ย้ายลูกค้าที่ทำให้ราคาเพิ่มต้องแจ้งล่วงหน้า — ตัวตัดสิน "ขึ้นราคา" */
 const growth: PlanChargeInput = {
@@ -64,5 +64,34 @@ describe('planPriceIncreases (P1-ST4-T03)', () => {
     expect(planPriceIncreases(growth, ent)).toBe(true);
     expect(planPriceIncreases(ent, growth)).toBe(true);
     expect(planPriceIncreases(ent, ent)).toBe(false);
+  });
+});
+
+describe('planEntitlementsReduced (P1-ST4-T03 review)', () => {
+  const c = (
+    featureKey: string,
+    mode: 'included' | 'addon' | 'not_available',
+    limit: number | null = null,
+  ) => ({
+    featureKey,
+    mode,
+    limit,
+  });
+  it('ลดโหมด / ลด limit / ไม่จำกัด → มีตัวเลข = ลดสิทธิ์ · เพิ่ม = ไม่ลด', () => {
+    expect(planEntitlementsReduced([c('a', 'included')], [c('a', 'addon')])).toEqual(['a']);
+    expect(planEntitlementsReduced([c('a', 'addon')], [c('a', 'not_available')])).toEqual(['a']);
+    expect(planEntitlementsReduced([c('a', 'included')], [])).toEqual(['a']);
+    expect(planEntitlementsReduced([c('w', 'included', 20)], [c('w', 'included', 10)])).toEqual([
+      'w',
+    ]);
+    expect(planEntitlementsReduced([c('w', 'included', null)], [c('w', 'included', 99)])).toEqual([
+      'w',
+    ]);
+    expect(planEntitlementsReduced([c('w', 'included', 20)], [c('w', 'included', 30)])).toEqual([]);
+    expect(planEntitlementsReduced([c('w', 'included', 20)], [c('w', 'included', null)])).toEqual(
+      [],
+    );
+    expect(planEntitlementsReduced([c('a', 'addon')], [c('a', 'included')])).toEqual([]);
+    expect(planEntitlementsReduced([c('a', 'not_available')], [])).toEqual([]);
   });
 });

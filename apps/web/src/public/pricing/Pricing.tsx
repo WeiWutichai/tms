@@ -73,15 +73,19 @@ export function PricingPage({
     <PublicShell
       page="pricing"
       config={config}
-      showPrice={!!data && data !== 'error'}
+      showPrice={!!data && data !== 'error' && data !== 'expired'}
       toast={toast}
       setToast={setToast}
     >
-      {data && data !== 'error' ? (
+      {data && data !== 'error' && data !== 'expired' ? (
         <PricingBody data={data} config={config} setToast={setToast} />
       ) : (
         <main className="prc">
-          {data === 'error' ? (
+          {data === 'expired' ? (
+            <div className="prc-state" role="alert" data-testid="prc-preview-expired">
+              <span>{t('land.price.previewExpired')}</span>
+            </div>
+          ) : data === 'error' ? (
             <div className="prc-state" role="alert">
               <span>{t('land.price.error')}</span>
               <button type="button" className="prc-cta prc-cta--sec" onClick={fetched.reload}>

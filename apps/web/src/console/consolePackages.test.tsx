@@ -91,20 +91,56 @@ const FEATURES = [
   sortOrder: i,
 }));
 let migrations: unknown[] = [];
+let blocked = false;
+let plansFail = false;
+const fail = () =>
+  Promise.resolve({
+    error: { code: 'internal_error', status: 500, title: '', type: '' },
+    response: new Response(null, { status: 500 }),
+  });
+/** pre-check (server ตัดสิน) — ราคาต่อรถสูงกว่า 280 หรือประเมินเวอร์ชันในฐาน = ต้องแจ้งล่วงหน้า */
+const check = (body: { pricePerVehicleMonthly?: string | null; versionId?: string }) => {
+  const notice = !!body.versionId || Number(body.pricePerVehicleMonthly ?? 0) > 280;
+  return ok({
+    noticeDays: 30,
+    earliestEffectiveFrom: '2026-12-28T00:00:00.000Z',
+    noticeRequired: notice,
+    blocked,
+    sources: [
+      {
+        versionId: 'plv_s2',
+        version: 2,
+        tenants: 4,
+        priceIncrease: notice,
+        entitlementsReduced: [],
+        noticeRequired: notice,
+        pendingMigrationId: blocked ? 'pmg_x' : null,
+      },
+    ],
+  });
+};
 
 vi.mock('./session', async (orig) => {
   const real = await orig<typeof import('./session')>();
   const handle = (method: string) => (path: string, opts?: Call['opts']) => {
     calls.push({ method, path, opts });
     if (path === '/v1/platform/tenants') return ok([]);
-    if (path === '/v1/platform/plans') return ok(PLANS);
+    if (path === '/v1/platform/plans') return plansFail ? fail() : ok(PLANS);
+    if (path === '/v1/platform/plans/{code}/migration-check')
+      return check((opts?.body ?? {}) as Parameters<typeof check>[0]);
     if (path === '/v1/platform/features') return ok(FEATURES);
     if (path === '/v1/platform/plan-migrations') return ok(migrations);
     if (path === '/v1/platform/settings')
       return ok([{ key: 'planMigration.noticeDays', value: 30 }]);
     if (path === '/v1/platform/plans/{code}/versions')
       return ok(ver('plv_new', 'std', 3, { status: 'draft', rowVersion: 1 }));
-    if (path === '/v1/platform/plan-versions/{id}/publish') return ok(ver('plv_new', 'std', 3));
+    if (path === '/v1/platform/plan-versions/{id}/publish')
+      return ok({
+        ...ver('plv_new', 'std', 3),
+        migrations: (opts?.body as { migrateExisting?: unknown })?.migrateExisting
+          ? [{ id: 'pmg_1' }]
+          : [],
+      });
     if (path === '/v1/platform/plan-versions/{id}/migrations') return ok([{ id: 'pmg_1' }]);
     if (path === '/v1/platform/pricing-preview')
       return ok({ token: 'tok', expiresIn: 1800, path: '/pricing?preview=tok' });
@@ -144,6 +180,8 @@ describe('Console: แพ็กเกจ — feature matrix (P1-ST4-T03)', () =>
     calls.length = 0;
     role = 'SUPER_ADMIN';
     migrations = [];
+    blocked = false;
+    plansFail = false;
   });
 
   it('หัวตาราง: ชื่อ เวอร์ชัน ราคา/รถ (ว่าง = ติดต่อฝ่ายขาย) แสดงบนหน้าราคา · เซลล์พื้นฐานล็อก · สลับ มี/ซื้อเพิ่ม/ไม่มี', async () => {
@@ -242,7 +280,7 @@ describe('Console: แพ็กเกจ — feature matrix (P1-ST4-T03)', () =>
     fireEvent.change(price, { target: { value: '300' } });
     fireEvent.click(screen.getByRole('button', { name: /บันทึกเป็นเวอร์ชันใหม่/ }));
     const dlg = await screen.findByRole('dialog', { name: 'บันทึกเป็นเวอร์ชันใหม่' });
-    expect(dlg.textContent).toContain('ขึ้นราคา: Growth');
+    expect(dlg.textContent).toContain('ขึ้นราคาหรือลดสิทธิ์: Growth');
     expect(within(dlg).getByTestId('pkg-diff').textContent).toContain('ราคา ฿280 → ฿300');
     fireEvent.change(within(dlg).getByLabelText('ลูกค้าเดิม'), { target: { value: 'move' } });
     const nd = within(dlg).getByLabelText('แจ้งล่วงหน้าก่อนย้าย (วัน)') as HTMLSelectElement;
@@ -256,17 +294,21 @@ describe('Console: แพ็กเกจ — feature matrix (P1-ST4-T03)', () =>
     });
     fireEvent.click(within(dlg).getByRole('button', { name: 'บันทึกเวอร์ชัน v3' }));
     await waitFor(() =>
-      expect(find('POST', '/v1/platform/plan-versions/{id}/migrations')).toHaveLength(1),
+      expect(find('POST', '/v1/platform/plan-versions/{id}/publish')).toHaveLength(1),
     );
-    const m = find('POST', '/v1/platform/plan-versions/{id}/migrations')[0]!.opts as {
+    // เผยแพร่ + ย้ายในคำขอเดียว (ธุรกรรมเดียวที่ server) — ไม่เรียก endpoint ตั้งย้ายแยก
+    expect(find('POST', '/v1/platform/plan-versions/{id}/migrations')).toHaveLength(0);
+    const m = find('POST', '/v1/platform/plan-versions/{id}/publish')[0]!.opts as {
       params: unknown;
-      body: { effectiveFrom: string; message: string; reason: string };
+      body: { migrateExisting: { effectiveFrom: string; message: string }; reason: string };
     };
-    expect(m.params).toEqual({ path: { id: 'plv_new' } });
-    expect(m.body.message).toBe('ปรับตามต้นทุน');
-    expect(new Date(m.body.effectiveFrom).getTime() - Date.now()).toBeGreaterThanOrEqual(
-      30 * 864e5,
-    );
+    expect(m.params).toMatchObject({ path: { id: 'plv_new' } });
+    expect(m.body.migrateExisting.message).toBe('ปรับตามต้นทุน');
+    expect(
+      new Date(m.body.migrateExisting.effectiveFrom).getTime() - Date.now(),
+    ).toBeGreaterThanOrEqual(30 * 864e5);
+    // pre-check ก่อนเปิด dialog + ตรวจซ้ำก่อนเผยแพร่
+    expect(find('POST', '/v1/platform/plans/{code}/migration-check').length).toBe(2);
     expect(await screen.findByText(/แจ้งลูกค้าเดิมล่วงหน้า 30 วัน/)).toBeTruthy();
   });
 
@@ -315,6 +357,50 @@ describe('Console: แพ็กเกจ — feature matrix (P1-ST4-T03)', () =>
         body: { fromVersionIds: ['plv_s1'], reason: 'ย้ายลูกค้า v1 มาราคาปัจจุบัน' },
       }),
     );
+  });
+
+  it('ลดราคา (server: ไม่ต้องแจ้ง) → มีตัวเลือก "ทันที" · มีการย้ายรออยู่ → ย้ายไม่ได้ (ไม่เผยแพร่)', async () => {
+    mount();
+    fireEvent.change(await screen.findByLabelText('Growth ราคา / รถ / เดือน (บาท)'), {
+      target: { value: '250' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /บันทึกเป็นเวอร์ชันใหม่/ }));
+    let dlg = await screen.findByRole('dialog', { name: 'บันทึกเป็นเวอร์ชันใหม่' });
+    fireEvent.change(within(dlg).getByLabelText('ลูกค้าเดิม'), { target: { value: 'move' } });
+    const nd = within(dlg).getByLabelText('แจ้งล่วงหน้าก่อนย้าย (วัน)') as HTMLSelectElement;
+    expect([...nd.options].map((o) => o.value)).toEqual(['0', '30', '60', '90']);
+    fireEvent.click(within(dlg).getByRole('button', { name: 'ยกเลิก' }));
+
+    cleanup();
+    blocked = true;
+    calls.length = 0;
+    mount();
+    fireEvent.change(await screen.findByLabelText('Growth ราคา / รถ / เดือน (บาท)'), {
+      target: { value: '250' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /บันทึกเป็นเวอร์ชันใหม่/ }));
+    dlg = await screen.findByRole('dialog', { name: 'บันทึกเป็นเวอร์ชันใหม่' });
+    fireEvent.change(within(dlg).getByLabelText('ลูกค้าเดิม'), { target: { value: 'move' } });
+    fireEvent.change(within(dlg).getByLabelText('เหตุผล'), {
+      target: { value: 'ลดราคา Growth ตามมติ PO' },
+    });
+    expect(within(dlg).getByText(/มีการย้ายลูกค้าของ Growth ที่รอมีผลอยู่/)).toBeTruthy();
+    expect(
+      (within(dlg).getByRole('button', { name: 'บันทึกเวอร์ชัน v3' }) as HTMLButtonElement)
+        .disabled,
+    ).toBe(true);
+    expect(find('POST', '/v1/platform/plan-versions/{id}/publish')).toHaveLength(0);
+  });
+
+  it('โหลดไม่สำเร็จ → ข้อความแทนตาราง ไม่มี skeleton ค้าง', async () => {
+    plansFail = true;
+    mount();
+    // retry 1 ครั้งของ queryClient (~1 วิ)
+    expect(
+      await screen.findByText('โหลดข้อมูลไม่สำเร็จ ลองใหม่อีกครั้ง', undefined, { timeout: 4000 }),
+    ).toBeTruthy();
+    expect(document.querySelector('.pkg-mx .con-skel')).toBeNull();
+    expect(screen.queryByTestId('pkg-row-so')).toBeNull();
   });
 
   it('แถวที่รอย้าย → ยกเลิกการย้ายพร้อมเหตุผล', async () => {

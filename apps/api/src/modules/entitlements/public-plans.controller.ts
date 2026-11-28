@@ -169,7 +169,8 @@ export class PublicPlansController {
     const [allPlans, current, drafts, features, retentionDays, subconWeight, trialDays] =
       await Promise.all([
         db.plan.findMany({
-          where: { status: 'active', ...(isPreview ? {} : { showOnWeb: true }) },
+          // showOnWeb อ่านจากเวอร์ชันที่มีผล/ร่าง (planMeta) — กรองหลังรวมค่า (review S1: ค่าของเวอร์ชันอนาคตไม่รั่ว)
+          where: { status: 'active' },
           orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }],
         }),
         currentPlanVersions(db),
@@ -183,16 +184,12 @@ export class PublicPlansController {
         readPlatformSetting<string>(db, 'usage.subconWeight'),
         readPlatformSetting<number>(db, 'trial.days'),
       ]);
-    // preview: ร่างของแพ็กเกจ (ถ้ามี) แทนเวอร์ชันที่มีผล + ค่าแพ็กเกจในร่าง (ชื่อ/badge/แสดงบนเว็บ)
+    // ชื่อ/badge/แสดงบนเว็บ = planMeta ของเวอร์ชันที่แสดง (เวอร์ชันที่มีผล · preview = ร่างถ้ามี) — ไม่มี = ค่าใน plan
     const draftOf = new Map(drafts.map((d: PlanVersion) => [d.planCode, d]));
     const shown = allPlans
       .map((p: Plan) => {
-        const draft = draftOf.get(p.code);
-        return {
-          plan: p,
-          meta: planMetaOf(p, draft),
-          version: draft ?? current.get(p.code),
-        };
+        const version = draftOf.get(p.code) ?? current.get(p.code);
+        return { plan: p, meta: planMetaOf(p, version), version };
       })
       .filter(
         (x): x is { plan: Plan; meta: ReturnType<typeof planMetaOf>; version: PlanVersion } =>

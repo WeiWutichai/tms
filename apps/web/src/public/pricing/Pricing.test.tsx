@@ -226,6 +226,25 @@ describe('หน้าราคา (P1-ST2-T02)', () => {
     expect(screen.queryByTestId('prc-preview')).toBeNull();
   });
 
+  it('P1-ST4-T03 token preview ผิด/หมดอายุ (401) → "ลิงก์ตัวอย่างหมดอายุ" ไม่ redirect', async () => {
+    const go = vi.spyOn(landingNav, 'go').mockImplementation(() => undefined);
+    vi.spyOn(globalThis, 'fetch').mockImplementation(() =>
+      Promise.resolve(new Response('{}', { status: 401 })),
+    );
+    expect(await plansApi.fetch('bad')).toBe('expired');
+    vi.spyOn(plansApi, 'fetch').mockResolvedValueOnce('expired');
+    window.history.pushState({}, '', '/pricing?preview=bad');
+    try {
+      render(<PricingRoot />);
+      expect(await screen.findByTestId('prc-preview-expired')).toHaveTextContent(
+        'ลิงก์ตัวอย่างหมดอายุหรือใช้ไม่ได้',
+      );
+      expect(go).not.toHaveBeenCalled();
+    } finally {
+      window.history.pushState({}, '', '/');
+    }
+  });
+
   it('plansApi.fetch(preview) ส่ง ?preview= ไป GET /v1/public/plans', async () => {
     const f = vi
       .spyOn(globalThis, 'fetch')

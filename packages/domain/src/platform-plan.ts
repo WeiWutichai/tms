@@ -301,3 +301,30 @@ export function planPriceIncreases(
     }
   return false;
 }
+
+const MODE_RANK: Record<EntitlementMode, number> = { included: 2, addon: 1, not_available: 0 };
+
+/**
+ * ฟีเจอร์ที่ "สิทธิ์ลดลง" เมื่อย้ายจากเวอร์ชัน `from` ไป `to` (P1-ST4-T03 review — PLT-060 ไม่มีเงื่อนไข, PLT-109 ยกเว้นเฉพาะลดราคา
+ * → ลดสิทธิ์ต้องแจ้งล่วงหน้าเหมือนขึ้นราคา): included → addon/not_available, addon → not_available, หรือ included ทั้งคู่แต่ limit ลด
+ * (null = ไม่จำกัด) · ไม่มีแถว = not_available · คืน featureKey เรียงตามตัวอักษร
+ */
+export function planEntitlementsReduced(
+  from: readonly { featureKey: string; mode: EntitlementMode; limit: number | null }[],
+  to: readonly { featureKey: string; mode: EntitlementMode; limit: number | null }[],
+): string[] {
+  const t = new Map(to.map((c) => [c.featureKey, c]));
+  const out: string[] = [];
+  for (const a of from) {
+    const b = t.get(a.featureKey) ?? { mode: 'not_available' as const, limit: null };
+    if (MODE_RANK[b.mode] < MODE_RANK[a.mode]) out.push(a.featureKey);
+    else if (
+      a.mode === 'included' &&
+      b.mode === 'included' &&
+      b.limit !== null &&
+      (a.limit === null || b.limit < a.limit)
+    )
+      out.push(a.featureKey);
+  }
+  return out.sort();
+}

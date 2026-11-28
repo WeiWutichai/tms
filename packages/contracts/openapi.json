@@ -4692,6 +4692,65 @@
         ]
       }
     },
+    "/v1/platform/plans/{code}/migration-check": {
+      "post": {
+        "operationId": "PlatformPlans_migrationCheck",
+        "parameters": [
+          {
+            "name": "code",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MigrationCheckInputDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MigrationCheckDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "platform-console"
+        ]
+      }
+    },
     "/v1/platform/features": {
       "get": {
         "operationId": "PlatformPlans_features",
@@ -4995,7 +5054,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PlanVersionDto"
+                  "$ref": "#/components/schemas/PublishPlanVersionResultDto"
                 }
               }
             },
@@ -79875,6 +79934,196 @@
           "reason"
         ]
       },
+      "VolumeTierDto": {
+        "type": "object",
+        "properties": {
+          "fromVehicle": {
+            "type": "number",
+            "example": 51,
+            "description": "คันที่เริ่มได้ส่วนลด (รวมคันนี้)"
+          },
+          "discountPct": {
+            "type": "string",
+            "example": "10.00",
+            "description": "ส่วนลด % (0–100 ทศนิยม ≤ 2)"
+          }
+        },
+        "required": [
+          "fromVehicle",
+          "discountPct"
+        ]
+      },
+      "PlanEntitlementInputDto": {
+        "type": "object",
+        "properties": {
+          "featureKey": {
+            "type": "string",
+            "example": "report"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "included",
+              "addon",
+              "not_available"
+            ]
+          },
+          "limit": {
+            "type": "number",
+            "nullable": true,
+            "description": "null/ไม่ส่ง = ไม่จำกัด"
+          }
+        },
+        "required": [
+          "featureKey",
+          "mode"
+        ]
+      },
+      "MigrationCheckInputDto": {
+        "type": "object",
+        "properties": {
+          "pricePerVehicleMonthly": {
+            "type": "string",
+            "example": "350.00",
+            "nullable": true,
+            "description": "บาท/รถ active/เดือน ก่อน VAT — null = ตกลงราคา"
+          },
+          "minimumMonthly": {
+            "type": "string",
+            "example": "2500.00",
+            "nullable": true
+          },
+          "annualDiscountPct": {
+            "type": "string",
+            "example": "15.00",
+            "description": "ส่วนลดรายปี %"
+          },
+          "volumeTiers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VolumeTierDto"
+            }
+          },
+          "vehicleMin": {
+            "type": "number",
+            "example": 1
+          },
+          "vehicleMax": {
+            "type": "number",
+            "example": 15,
+            "nullable": true,
+            "description": "null = ไม่มีเพดาน"
+          },
+          "trialDays": {
+            "type": "number",
+            "example": 30
+          },
+          "provisional": {
+            "type": "boolean",
+            "description": "ราคาตั้งต้น — ยังไม่ประกาศ (D-40)"
+          },
+          "entitlements": {
+            "description": "เซลล์ที่จะตั้ง (บางส่วนได้) — ฟีเจอร์พื้นฐานต้อง included (422 basic_feature_locked)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanEntitlementInputDto"
+            }
+          },
+          "versionId": {
+            "type": "string",
+            "example": "plv_…",
+            "description": "ประเมินเวอร์ชันนี้ (ไม่สนช่องอื่น)"
+          },
+          "fromVersionIds": {
+            "description": "เวอร์ชันต้นทาง — ไม่ส่ง = ทุกเวอร์ชันที่เผยแพร่แล้วที่มีลูกค้า",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "MigrationSourceDto": {
+        "type": "object",
+        "properties": {
+          "versionId": {
+            "type": "string",
+            "example": "plv_…"
+          },
+          "version": {
+            "type": "number",
+            "example": 1
+          },
+          "tenants": {
+            "type": "number",
+            "description": "บริษัทที่จะย้าย (อยู่บนเวอร์ชันนี้ หรือรอย้ายมาเวอร์ชันนี้ตอนสิ้นรอบ)"
+          },
+          "priceIncrease": {
+            "type": "boolean"
+          },
+          "entitlementsReduced": {
+            "description": "featureKey ที่สิทธิ์ลดลง",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "noticeRequired": {
+            "type": "boolean",
+            "description": "ต้องแจ้งล่วงหน้า ≥ noticeDays (ขึ้นราคาหรือลดสิทธิ์)"
+          },
+          "pendingMigrationId": {
+            "type": "string",
+            "nullable": true,
+            "description": "การย้ายที่รอมีผลอยู่แล้ว (ต้องยกเลิกก่อน)"
+          }
+        },
+        "required": [
+          "versionId",
+          "version",
+          "tenants",
+          "priceIncrease",
+          "entitlementsReduced",
+          "noticeRequired",
+          "pendingMigrationId"
+        ]
+      },
+      "MigrationCheckDto": {
+        "type": "object",
+        "properties": {
+          "noticeDays": {
+            "type": "number",
+            "example": 30
+          },
+          "earliestEffectiveFrom": {
+            "type": "string",
+            "format": "date-time",
+            "description": "วันมีผลเร็วสุดเมื่อต้องแจ้งล่วงหน้า"
+          },
+          "noticeRequired": {
+            "type": "boolean",
+            "description": "มีเวอร์ชันต้นทางใดต้องแจ้งล่วงหน้า"
+          },
+          "blocked": {
+            "type": "boolean",
+            "description": "มีการย้ายที่รอมีผลของต้นทางใดอยู่ (ตั้งใหม่ไม่ได้)"
+          },
+          "sources": {
+            "description": "เฉพาะเวอร์ชันต้นทางที่มีลูกค้า",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MigrationSourceDto"
+            }
+          }
+        },
+        "required": [
+          "noticeDays",
+          "earliestEffectiveFrom",
+          "noticeRequired",
+          "blocked",
+          "sources"
+        ]
+      },
       "PlatformFeatureDto": {
         "type": "object",
         "properties": {
@@ -79922,25 +80171,6 @@
           "unit",
           "isBasic",
           "sortOrder"
-        ]
-      },
-      "VolumeTierDto": {
-        "type": "object",
-        "properties": {
-          "fromVehicle": {
-            "type": "number",
-            "example": 51,
-            "description": "คันที่เริ่มได้ส่วนลด (รวมคันนี้)"
-          },
-          "discountPct": {
-            "type": "string",
-            "example": "10.00",
-            "description": "ส่วนลด % (0–100 ทศนิยม ≤ 2)"
-          }
-        },
-        "required": [
-          "fromVehicle",
-          "discountPct"
         ]
       },
       "PlanMetaDto": {
@@ -80200,32 +80430,6 @@
           "versions"
         ]
       },
-      "PlanEntitlementInputDto": {
-        "type": "object",
-        "properties": {
-          "featureKey": {
-            "type": "string",
-            "example": "report"
-          },
-          "mode": {
-            "type": "string",
-            "enum": [
-              "included",
-              "addon",
-              "not_available"
-            ]
-          },
-          "limit": {
-            "type": "number",
-            "nullable": true,
-            "description": "null/ไม่ส่ง = ไม่จำกัด"
-          }
-        },
-        "required": [
-          "featureKey",
-          "mode"
-        ]
-      },
       "PlanMetaInputDto": {
         "type": "object",
         "properties": {
@@ -80321,6 +80525,21 @@
           "reason"
         ]
       },
+      "PublishMigrationDto": {
+        "type": "object",
+        "properties": {
+          "effectiveFrom": {
+            "type": "string",
+            "format": "date-time",
+            "description": "วันมีผลของการย้าย (ไม่ส่ง = ทันที) — ขึ้นราคา/ลดสิทธิ์ต้อง ≥ ตอนนี้ + planMigration.noticeDays (422 plan_migration_notice_too_short)"
+          },
+          "message": {
+            "type": "string",
+            "description": "ข้อความแจ้งลูกค้า (ใส่ในอีเมล)",
+            "maxLength": 500
+          }
+        }
+      },
       "PublishPlanVersionDto": {
         "type": "object",
         "properties": {
@@ -80328,6 +80547,14 @@
             "type": "string",
             "format": "date-time",
             "description": "วันมีผล (ไม่ส่ง = ทันที) — ลูกค้าใหม่ใช้เวอร์ชันนี้ตั้งแต่วันนี้ ลูกค้าเดิมคงเวอร์ชันเดิม"
+          },
+          "migrateExisting": {
+            "description": "ย้ายลูกค้าเดิม (ทุกเวอร์ชันก่อนหน้าที่มีลูกค้า) มาเวอร์ชันนี้ในธุรกรรมเดียวกับการเผยแพร่ — ไม่ส่ง = คงราคาเดิม",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PublishMigrationDto"
+              }
+            ]
           },
           "reason": {
             "type": "string",
@@ -80337,29 +80564,6 @@
         },
         "required": [
           "reason"
-        ]
-      },
-      "PricingPreviewDto": {
-        "type": "object",
-        "properties": {
-          "token": {
-            "type": "string",
-            "description": "ส่งเป็น `?preview=` ของ GET /v1/public/plans (หน้า /pricing?preview=…)"
-          },
-          "expiresIn": {
-            "type": "number",
-            "example": 1800
-          },
-          "path": {
-            "type": "string",
-            "example": "/pricing?preview=…",
-            "description": "path หน้าราคาที่เปิดในแท็บใหม่"
-          }
-        },
-        "required": [
-          "token",
-          "expiresIn",
-          "path"
         ]
       },
       "PlanMigrationDto": {
@@ -80391,7 +80595,8 @@
           },
           "effectiveFrom": {
             "type": "string",
-            "format": "date-time"
+            "format": "date-time",
+            "description": "วันมีผล — ลูกค้ารายปีที่ยังไม่สิ้นรอบสัญญาย้ายตอนสิ้นรอบ (nextPlanVersionId)"
           },
           "notifiedAt": {
             "type": "string",
@@ -80400,7 +80605,11 @@
           },
           "priceIncrease": {
             "type": "boolean",
-            "description": "ราคาเพิ่มสำหรับลูกค้าอย่างน้อย 1 กรณี (ต้องแจ้งล่วงหน้า)"
+            "description": "ราคาเพิ่มสำหรับลูกค้าอย่างน้อย 1 กรณี"
+          },
+          "entitlementReduction": {
+            "type": "boolean",
+            "description": "สิทธิ์บางฟีเจอร์ลดลง (โหมด/limit)"
           },
           "noticeDays": {
             "type": "number",
@@ -80429,7 +80638,12 @@
           "movedCount": {
             "type": "number",
             "nullable": true,
-            "description": "ย้ายจริงกี่ราย (หลังมีผล)"
+            "description": "ย้ายทันทีกี่ราย (หลังมีผล)"
+          },
+          "deferredCount": {
+            "type": "number",
+            "nullable": true,
+            "description": "ลูกค้ารายปีที่ย้ายตอนสิ้นรอบสัญญา (หลังมีผล)"
           },
           "executedAt": {
             "type": "string",
@@ -80460,16 +80674,176 @@
           "effectiveFrom",
           "notifiedAt",
           "priceIncrease",
+          "entitlementReduction",
           "noticeDays",
           "message",
           "reason",
           "tenants",
           "status",
           "movedCount",
+          "deferredCount",
           "executedAt",
           "cancelledAt",
           "cancelReason",
           "createdAt"
+        ]
+      },
+      "PublishPlanVersionResultDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "plv_…"
+          },
+          "planCode": {
+            "type": "string",
+            "example": "std"
+          },
+          "version": {
+            "type": "number",
+            "example": 1,
+            "description": "เลขเวอร์ชันราคาของแพ็กเกจ (v1, v2, …)"
+          },
+          "rowVersion": {
+            "type": "number",
+            "example": 1,
+            "description": "เลขแก้ไขของแถว = ETag (ส่งกลับใน If-Match — docs/01 §5.1)"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "draft",
+              "published",
+              "retired"
+            ]
+          },
+          "pricePerVehicleMonthly": {
+            "type": "string",
+            "nullable": true,
+            "example": "280.00"
+          },
+          "minimumMonthly": {
+            "type": "string",
+            "nullable": true,
+            "example": "4500.00"
+          },
+          "annualDiscountPct": {
+            "type": "string",
+            "example": "15.00"
+          },
+          "volumeTiers": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VolumeTierDto"
+            }
+          },
+          "vehicleMin": {
+            "type": "number",
+            "example": 16
+          },
+          "vehicleMax": {
+            "type": "number",
+            "nullable": true,
+            "example": 60
+          },
+          "trialDays": {
+            "type": "number",
+            "example": 30
+          },
+          "currency": {
+            "type": "string",
+            "example": "THB"
+          },
+          "vatMode": {
+            "type": "string",
+            "example": "exclusive"
+          },
+          "provisional": {
+            "type": "boolean",
+            "description": "ราคาตั้งต้น — ยังไม่ประกาศ"
+          },
+          "effectiveFrom": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "publishedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "planMeta": {
+            "nullable": true,
+            "description": "ค่าแพ็กเกจที่ร่างนี้ตั้ง/ที่ใช้ตอนเผยแพร่ (P1-ST4-T03) — null = เวอร์ชันก่อนมีช่องนี้ (ใช้ค่าปัจจุบันของแพ็กเกจ)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PlanMetaDto"
+              }
+            ]
+          },
+          "subscribers": {
+            "type": "number",
+            "description": "จำนวน tenant ที่อยู่บนเวอร์ชันนี้"
+          },
+          "entitlements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanEntitlementDto"
+            }
+          },
+          "migrations": {
+            "description": "การย้ายลูกค้าเดิมที่ตั้งพร้อมการเผยแพร่",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanMigrationDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "planCode",
+          "version",
+          "rowVersion",
+          "status",
+          "pricePerVehicleMonthly",
+          "minimumMonthly",
+          "annualDiscountPct",
+          "volumeTiers",
+          "vehicleMin",
+          "vehicleMax",
+          "trialDays",
+          "currency",
+          "vatMode",
+          "provisional",
+          "effectiveFrom",
+          "publishedAt",
+          "planMeta",
+          "subscribers",
+          "entitlements",
+          "migrations"
+        ]
+      },
+      "PricingPreviewDto": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "ส่งเป็น `?preview=` ของ GET /v1/public/plans (หน้า /pricing?preview=…)"
+          },
+          "expiresIn": {
+            "type": "number",
+            "example": 1800
+          },
+          "path": {
+            "type": "string",
+            "example": "/pricing?preview=…",
+            "description": "path หน้าราคาที่เปิดในแท็บใหม่"
+          }
+        },
+        "required": [
+          "token",
+          "expiresIn",
+          "path"
         ]
       },
       "SchedulePlanMigrationDto": {
@@ -80488,7 +80862,7 @@
           "effectiveFrom": {
             "type": "string",
             "format": "date-time",
-            "description": "วันมีผล (ไม่ส่ง = ทันที) — ขึ้นราคาต้อง ≥ ตอนนี้ + `planMigration.noticeDays` วัน (PLT-109) ไม่งั้น 422 `plan_migration_notice_too_short`"
+            "description": "วันมีผล (ไม่ส่ง = ทันที) — ขึ้นราคาหรือลดสิทธิ์ต้อง ≥ ตอนนี้ + `planMigration.noticeDays` วัน (PLT-060/109) ไม่งั้น 422 `plan_migration_notice_too_short` · ลูกค้ารายปีที่ยังไม่สิ้นรอบสัญญาย้ายตอนสิ้นรอบ"
           },
           "message": {
             "type": "string",
@@ -122969,8 +123343,8 @@
     },
     "plan_migration_notice_too_short": {
       "status": 422,
-      "title": "เวอร์ชันใหม่ราคาสูงขึ้น ต้องแจ้งลูกค้าล่วงหน้าตามจำนวนวันที่กำหนดก่อนย้าย",
-      "titleEn": "This migration raises prices — the effective date must allow the required notice period"
+      "title": "เวอร์ชันใหม่ราคาสูงขึ้นหรือสิทธิ์ลดลง ต้องแจ้งลูกค้าล่วงหน้าตามจำนวนวันที่กำหนดก่อนย้าย",
+      "titleEn": "This migration raises prices or reduces entitlements — the effective date must allow the required notice period"
     },
     "plan_version_immutable": {
       "status": 409,

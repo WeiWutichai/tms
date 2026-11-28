@@ -49,15 +49,19 @@ export interface PublicPlans {
   features: PublicFeature[];
 }
 
-/** สถานะการโหลด: undefined = กำลังโหลด · null = ปิดหน้าราคา (404) · 'error' = โหลดไม่สำเร็จ */
-export type PlansState = PublicPlans | null | 'error' | undefined;
+/**
+ * สถานะการโหลด: undefined = กำลังโหลด · null = ปิดหน้าราคา (404) · 'error' = โหลดไม่สำเร็จ
+ * 'expired' = token preview ผิด/หมดอายุ (401 — P1-ST4-T03)
+ */
+export type PlansState = PublicPlans | null | 'error' | 'expired' | undefined;
 
 export const plansApi = {
   /** preview = token จาก "Preview หน้าราคา" ของ Console (P1-ST4-T03) — endpoint เดียวกันอ่านร่าง */
-  async fetch(preview?: string): Promise<PublicPlans | null> {
+  async fetch(preview?: string): Promise<PublicPlans | null | 'expired'> {
     const q = preview ? `?preview=${encodeURIComponent(preview)}` : '';
     const r = await fetch(`/v1/public/plans${q}`, { headers: { Accept: 'application/json' } });
     if (r.status === 404) return null;
+    if (preview && r.status === 401) return 'expired';
     if (!r.ok) throw new Error(`plans ${r.status}`);
     return (await r.json()) as PublicPlans;
   },

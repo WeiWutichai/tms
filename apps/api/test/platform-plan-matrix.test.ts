@@ -316,7 +316,11 @@ describe('Console แพ็กเกจ: feature matrix + preview + ย้าย
       where: { tenantId: t.id, template: 'plan_migration_scheduled' },
     });
     expect(mails).toHaveLength(1);
-    expect(mails[0]!.textBody).toContain('300.00');
+    // ยอดต่อเดือนก่อน VAT ที่ใช้ตัดสิน — ไม่มีรถ active/สัญญา → ขั้นต่ำของช่วงรถ (16 คัน: เดิมขั้นต่ำ 4,500 · ใหม่ 16 × 300)
+    expect(mails[0]!.textBody).toContain(
+      'ยอดค่าบริการต่อเดือนก่อน VAT ที่ 16 คัน: เดิม ฿4,500.00 · ใหม่ ฿4,800.00',
+    );
+    expect(mails[0]!.textBody).not.toContain('ไม่ต้องดำเนินการ');
     expect(mails[0]!.textBody).toContain('ปรับราคาตามต้นทุนน้ำมัน');
     // ตั้งซ้ำขณะรอมีผล → 409
     await as('SUPER_ADMIN')
@@ -326,9 +330,21 @@ describe('Console แพ็กเกจ: feature matrix + preview + ย้าย
 
     // ยังไม่ถึงวัน → ไม่ย้าย · ถึงวัน → ย้าย (worker) + ล้าง cache สิทธิ์
     const svc = app.get(PlanMigrationService);
-    expect(await svc.executeDue(new Date(now + 30 * DAY))).toEqual({ executed: 0, moved: 0 });
-    expect(await svc.executeDue(new Date(at.getTime() + 1000))).toEqual({ executed: 1, moved: 1 });
-    expect(await svc.executeDue(new Date(at.getTime() + 2000))).toEqual({ executed: 0, moved: 0 });
+    expect(await svc.executeDue(new Date(now + 30 * DAY))).toEqual({
+      executed: 0,
+      moved: 0,
+      deferred: 0,
+    });
+    expect(await svc.executeDue(new Date(at.getTime() + 1000))).toEqual({
+      executed: 1,
+      moved: 1,
+      deferred: 0,
+    });
+    expect(await svc.executeDue(new Date(at.getTime() + 2000))).toEqual({
+      executed: 0,
+      moved: 0,
+      deferred: 0,
+    });
     const sub = await db.subscription.findUniqueOrThrow({ where: { tenantId: t.id } });
     expect(sub.planVersionId).not.toBe(fromId);
     expect(encodeId('planVersion', sub.planVersionId)).toBe(up.id);
@@ -422,7 +438,14 @@ describe('Console แพ็กเกจ: feature matrix + preview + ย้าย
     expect(await app.get(PlanMigrationService).executeDue(new Date(now + 47 * DAY))).toEqual({
       executed: 0,
       moved: 0,
+      deferred: 0,
     });
+    // แจ้งยกเลิกถึงลูกค้าที่ได้รับอีเมลแจ้งย้าย
+    expect(
+      await db.emailOutbox.count({
+        where: { tenantId: yearly.id, template: 'plan_migration_cancelled' },
+      }),
+    ).toBe(1);
     expect(
       encodeId(
         'planVersion',

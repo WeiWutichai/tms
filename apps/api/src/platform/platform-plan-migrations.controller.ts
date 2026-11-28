@@ -21,10 +21,11 @@ import {
 } from 'class-validator';
 import { PRICING_PREVIEW_TTL_SECONDS, signPricingPreviewToken } from '../auth/tokens';
 import { PlatformAuth } from '../common/decorators';
-import { decodeIdOr404, encodeId } from '../common/ids';
+import { decodeIdOr404 } from '../common/ids';
 import { ProblemException } from '../common/problem';
 import { requestContext } from '../common/request-context';
 import { PrismaService } from '../db/prisma.service';
+import { PlanMigrationDto, toMigrationDtos } from './plan-migration.dto';
 import { PlanMigrationService } from './plan-migration.service';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
@@ -44,7 +45,7 @@ export class SchedulePlanMigrationDto {
   @ApiPropertyOptional({
     format: 'date-time',
     description:
-      'วันมีผล (ไม่ส่ง = ทันที) — ขึ้นราคาต้อง ≥ ตอนนี้ + `planMigration.noticeDays` วัน (PLT-109) ไม่งั้น 422 `plan_migration_notice_too_short`',
+      'วันมีผล (ไม่ส่ง = ทันที) — ขึ้นราคาหรือลดสิทธิ์ต้อง ≥ ตอนนี้ + `planMigration.noticeDays` วัน (PLT-060/109) ไม่งั้น 422 `plan_migration_notice_too_short` · ลูกค้ารายปีที่ยังไม่สิ้นรอบสัญญาย้ายตอนสิ้นรอบ',
   })
   @IsOptional()
   @IsDateString()
@@ -70,32 +71,6 @@ export class CancelPlanMigrationDto {
   @MinLength(10)
   @MaxLength(500)
   reason!: string;
-}
-
-export class PlanMigrationDto {
-  @ApiProperty({ example: 'pmg_…' }) id!: string;
-  @ApiProperty({ example: 'std' }) planCode!: string;
-  @ApiProperty({ example: 'plv_…' }) fromVersionId!: string;
-  @ApiProperty({ example: 1 }) fromVersion!: number;
-  @ApiProperty({ example: 'plv_…' }) toVersionId!: string;
-  @ApiProperty({ example: 2 }) toVersion!: number;
-  @ApiProperty({ format: 'date-time' }) effectiveFrom!: string;
-  @ApiProperty({ format: 'date-time', description: 'วันที่ส่งอีเมลแจ้งลูกค้า' })
-  notifiedAt!: string;
-  @ApiProperty({ description: 'ราคาเพิ่มสำหรับลูกค้าอย่างน้อย 1 กรณี (ต้องแจ้งล่วงหน้า)' })
-  priceIncrease!: boolean;
-  @ApiProperty({ example: 30, description: 'planMigration.noticeDays ณ ตอนตั้ง' })
-  noticeDays!: number;
-  @ApiProperty({ nullable: true, type: String }) message!: string | null;
-  @ApiProperty() reason!: string;
-  @ApiProperty({ description: 'จำนวนบริษัทที่ได้รับแจ้ง' }) tenants!: number;
-  @ApiProperty({ enum: ['scheduled', 'executed', 'cancelled'] }) status!: string;
-  @ApiProperty({ nullable: true, type: Number, description: 'ย้ายจริงกี่ราย (หลังมีผล)' })
-  movedCount!: number | null;
-  @ApiProperty({ format: 'date-time', nullable: true, type: String }) executedAt!: string | null;
-  @ApiProperty({ format: 'date-time', nullable: true, type: String }) cancelledAt!: string | null;
-  @ApiProperty({ nullable: true, type: String }) cancelReason!: string | null;
-  @ApiProperty({ format: 'date-time' }) createdAt!: string;
 }
 
 export class PricingPreviewDto {
@@ -187,6 +162,7 @@ export class PlatformPlanMigrationsController {
     return this.toDtos(rows);
   }
 
+  /** ยกเลิกได้ก่อนถึงวันมีผลเท่านั้น (ถึงวันแล้ว/ย้ายแล้ว → 409) · ส่งอีเมลแจ้งยกเลิกถึงลูกค้าที่ได้รับแจ้งย้าย */
   @Post('plan-migrations/:id/cancel')
   @HttpCode(200)
   @PlatformAuth('SUPER_ADMIN')
@@ -199,33 +175,7 @@ export class PlatformPlanMigrationsController {
     return (await this.toDtos([row]))[0]!;
   }
 
-  private async toDtos(rows: PlanMigration[]): Promise<PlanMigrationDto[]> {
-    const ids = [...new Set(rows.flatMap((r) => [r.fromPlanVersionId, r.toPlanVersionId]))];
-    const versions = await this.prisma.platform.planVersion.findMany({
-      where: { id: { in: ids } },
-      select: { id: true, version: true },
-    });
-    const ver = new Map(versions.map((v) => [v.id, v.version]));
-    return rows.map((r) => ({
-      id: encodeId('planMigration', r.id),
-      planCode: r.planCode,
-      fromVersionId: encodeId('planVersion', r.fromPlanVersionId),
-      fromVersion: ver.get(r.fromPlanVersionId) ?? 0,
-      toVersionId: encodeId('planVersion', r.toPlanVersionId),
-      toVersion: ver.get(r.toPlanVersionId) ?? 0,
-      effectiveFrom: r.effectiveFrom.toISOString(),
-      notifiedAt: r.notifiedAt.toISOString(),
-      priceIncrease: r.priceIncrease,
-      noticeDays: r.noticeDays,
-      message: r.message,
-      reason: r.reason,
-      tenants: r.tenantIds.length,
-      status: r.status,
-      movedCount: r.movedCount,
-      executedAt: r.executedAt?.toISOString() ?? null,
-      cancelledAt: r.cancelledAt?.toISOString() ?? null,
-      cancelReason: r.cancelReason,
-      createdAt: r.createdAt.toISOString(),
-    }));
+  private toDtos(rows: PlanMigration[]) {
+    return toMigrationDtos(this.prisma.platform, rows);
   }
 }

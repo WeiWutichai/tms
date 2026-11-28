@@ -1,11 +1,5 @@
 import type { components } from '@tms/contracts';
-import {
-  decimalFromSatang,
-  planPriceIncreases,
-  satangFromDecimal,
-  type EntitlementMode,
-  type PlanChargeInput,
-} from '@tms/domain';
+import { decimalFromSatang, satangFromDecimal, type EntitlementMode } from '@tms/domain';
 import { Icon } from '@tms/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useMemo, useState } from 'react';
@@ -14,7 +8,7 @@ import { useI18n, type Lang } from '../i18n';
 import type { MessageKey } from '../i18n/th';
 import { ROLE_LABEL } from './ConsoleShell';
 import { consoleApi, cunwrap, useStaff } from './session';
-import { ActionDialog, useProblemText, type Field } from './Tenants';
+import { ActionDialog, useProblemText, UserFacingError, type Field } from './Tenants';
 import './packages.css';
 
 type PlanDto = components['schemas']['PlatformPlanDto'];
@@ -22,6 +16,7 @@ type VersionDto = components['schemas']['PlanVersionDto'];
 type FeatureDto = components['schemas']['PlatformFeatureDto'];
 type MigrationDto = components['schemas']['PlanMigrationDto'];
 type VersionInput = components['schemas']['PlanVersionInputDto'];
+type CheckDto = components['schemas']['MigrationCheckDto'];
 
 interface Cell {
   mode: EntitlementMode;
@@ -168,15 +163,6 @@ const same = (a: PlanEdit, b: PlanEdit) => {
   if (badFields(a).length || badFields(b).length) return JSON.stringify(a) === JSON.stringify(b);
   return JSON.stringify(toInput(a)) === JSON.stringify(toInput(b));
 };
-const pricingOf = (e: PlanEdit): PlanChargeInput => {
-  const x = toInput(e);
-  return {
-    pricePerVehicleMonthly: x.pricePerVehicleMonthly ?? null,
-    minimumMonthly: x.minimumMonthly ?? null,
-    annualDiscountPct: x.annualDiscountPct ?? '0.00',
-    volumeTiers: x.volumeTiers ?? [],
-  };
-};
 
 /** เวอร์ชันล่าสุดที่เผยแพร่แล้ว (ฐานของร่างใหม่ — API คัดจากเวอร์ชันเลขสูงสุด) */
 const latest = (p: PlanDto) => p.versions.find((v) => v.status !== 'draft') ?? null;
@@ -222,7 +208,8 @@ export function PackagesPage() {
   const [edits, setEdits] = useState<Record<string, PlanEdit> | null>(null);
   const [toast, setToast] = useState('');
   const [busy, setBusy] = useState(false);
-  const [saveOpen, setSaveOpen] = useState(false);
+  /** pre-check การย้ายต่อแพ็กเกจที่เปลี่ยน (server ตัดสินขึ้นราคา/ลดสิทธิ์ — ฐานเดียวกับตอนย้ายจริง) */
+  const [saveOpen, setSaveOpen] = useState<Record<string, CheckDto> | null>(null);
   const [move, setMove] = useState<{ plan: PlanDto; v: VersionDto } | null>(null);
   const [cancelM, setCancelM] = useState<{ plan: PlanDto; m: MigrationDto } | null>(null);
   useEffect(() => {
@@ -246,7 +233,8 @@ export function PackagesPage() {
   const cur = (code: string) => edits?.[code] ?? saved[code]!;
   const changed = plans.filter((p) => base[p.code] && !same(cur(p.code), base[p.code]!));
   const dirty = changed.length > 0;
-  const ready = plansQ.isSuccess && featsQ.isSuccess;
+  const failed = plansQ.isError || featsQ.isError;
+  const ready = plansQ.isSuccess && featsQ.isSuccess && plansQ.data.length > 0;
 
   const edit = (code: string, fn: (e: PlanEdit) => PlanEdit) => {
     if (!owner) return setToast(t('con.pkg.ownerOnly'));
@@ -351,12 +339,34 @@ export function PackagesPage() {
     }
   }
 
-  const onSave = () => {
+  /** pre-check ทุกแพ็กเกจที่เปลี่ยน (ค่าบนจอ) — ใช้เลือกตัวเลือก "ทันที" และกันเผยแพร่ครึ่งทาง */
+  async function checks(): Promise<Record<string, CheckDto>> {
+    const out: Record<string, CheckDto> = {};
+    for (const p of changed) {
+      const { planMeta: _m, ...body } = toInput(cur(p.code));
+      out[p.code] = await cunwrap(
+        consoleApi.POST('/v1/platform/plans/{code}/migration-check', {
+          params: { path: { code: p.code } },
+          body,
+        }),
+      );
+    }
+    return out;
+  }
+
+  const onSave = async () => {
     if (!owner) return setToast(t('con.pkg.ownerOnly'));
     if (!dirty) return setToast(t('con.pkg.noChange'));
     const bad = invalid();
     if (bad) return setToast(bad);
-    setSaveOpen(true);
+    setBusy(true);
+    try {
+      setSaveOpen(await checks());
+    } catch (e) {
+      setToast(text(e));
+    } finally {
+      setBusy(false);
+    }
   };
 
   const vLabel = (p: PlanDto) => {
@@ -389,7 +399,7 @@ export function PackagesPage() {
           className="con-act con-act--pri"
           style={{ opacity: !owner || !dirty ? 0.5 : 1 }}
           disabled={busy}
-          onClick={onSave}
+          onClick={() => void onSave()}
         >
           <Icon n="save" s={16} strokeWidth={1.8} />
           {t('con.pkg.save')}
@@ -416,7 +426,7 @@ export function PackagesPage() {
             {t('con.pkg.ro', { role: t(ROLE_LABEL[staff.data.role]) })}
           </span>
         )}
-        {dirty && (
+        {dirty && owner && (
           <span className="pkg-flag" data-testid="pkg-dirty">
             <span className="pkg-flag__dot" />
             {t('con.pkg.dirty')}
@@ -471,7 +481,10 @@ export function PackagesPage() {
               );
             })}
           </div>
+          {failed && <div className="con-empty">{t('con.loadFailed')}</div>}
+          {ready && !plans.length && <div className="con-empty">{t('con.pkg.empty')}</div>}
           {!ready &&
+            !failed &&
             Array.from({ length: 6 }, (_, i) => (
               <div key={i} className="pkg-row" aria-hidden="true">
                 <div className="pkg-lbl">
@@ -484,7 +497,7 @@ export function PackagesPage() {
                 ))}
               </div>
             ))}
-          {cats.map((c) => (
+          {(ready ? cats : []).map((c) => (
             <div key={c}>
               <div className="pkg-cat">{c}</div>
               {features
@@ -594,10 +607,6 @@ export function PackagesPage() {
               </div>
             </div>
           )}
-          {(plansQ.isError || featsQ.isError) && (
-            <div className="con-empty">{t('con.loadFailed')}</div>
-          )}
-          {ready && !plans.length && <div className="con-empty">{t('con.pkg.empty')}</div>}
         </section>
       ) : (
         <VersionsTable
@@ -615,9 +624,27 @@ export function PackagesPage() {
           changed={changed}
           base={base}
           cur={cur}
+          checks={saveOpen}
           noticeDays={noticeDays}
-          onClose={() => setSaveOpen(false)}
+          onClose={() => setSaveOpen(null)}
           onOk={async (v, reason) => {
+            const move = v.mv === 'move';
+            const days = Number(v.nd);
+            // ตรวจซ้ำทุกแพ็กเกจก่อนเผยแพร่แพ็กเกจแรก (กันค้างครึ่งทาง): มีการย้ายรออยู่ / ต้องแจ้งล่วงหน้าแต่เลือก "ทันที"
+            if (move) {
+              const fresh = await checks();
+              const stop = changed.find((p) => fresh[p.code]!.blocked);
+              if (stop)
+                throw new UserFacingError(t('con.pkg.blocked', { plan: cur(stop.code).nameTh }));
+              const need = changed.find((p) => fresh[p.code]!.noticeRequired);
+              if (need && days < fresh[need.code]!.noticeDays)
+                throw new UserFacingError(
+                  t('con.pkg.needNotice', {
+                    plan: cur(need.code).nameTh,
+                    n: fresh[need.code]!.noticeDays,
+                  }),
+                );
+            }
             const drafts = await persist(
               reason,
               changed.map((p) => p.code),
@@ -625,37 +652,35 @@ export function PackagesPage() {
             let moved = false;
             for (const p of changed) {
               const d = drafts[p.code]!;
+              // เผยแพร่ + ย้ายลูกค้าเดิมในธุรกรรมเดียว (server ตรวจแจ้งล่วงหน้าอีกชั้น — ไม่ผ่าน = ไม่เผยแพร่)
               const pub = await cunwrap(
                 consoleApi.POST('/v1/platform/plan-versions/{id}/publish', {
                   params: {
                     path: { id: d.id },
                     header: { 'If-Match': `"${d.rowVersion}"` } as never,
                   },
-                  body: { reason },
+                  body: {
+                    reason,
+                    ...(move
+                      ? {
+                          migrateExisting: {
+                            ...(days > 0 ? { effectiveFrom: migrationDate(days) } : {}),
+                            ...(v.msg?.trim() ? { message: v.msg.trim() } : {}),
+                          },
+                        }
+                      : {}),
+                  },
                 }),
               );
-              if (v.mv === 'move') {
-                const days = Number(v.nd);
-                const r = await cunwrap(
-                  consoleApi.POST('/v1/platform/plan-versions/{id}/migrations', {
-                    params: { path: { id: pub.id } },
-                    body: {
-                      ...(days > 0 ? { effectiveFrom: migrationDate(days) } : {}),
-                      ...(v.msg?.trim() ? { message: v.msg.trim() } : {}),
-                      reason,
-                    },
-                  }),
-                );
-                moved ||= r.length > 0;
-              }
+              moved ||= pub.migrations.length > 0;
             }
             setEdits(null);
-            setSaveOpen(false);
+            setSaveOpen(null);
             await refresh();
             const s = t('con.pkg.toastSaved');
             setToast(
-              v.mv === 'move' && moved
-                ? Number(v.nd) > 0
+              move && moved
+                ? days > 0
                   ? t('con.pkg.toastMoved', { s, n: v.nd ?? '' })
                   : t('con.pkg.toastMovedNow', { s })
                 : s,
@@ -793,6 +818,7 @@ function SaveDialog({
   changed,
   base,
   cur,
+  checks,
   noticeDays,
   onClose,
   onOk,
@@ -800,15 +826,15 @@ function SaveDialog({
   changed: PlanDto[];
   base: Record<string, PlanEdit>;
   cur: (code: string) => PlanEdit;
+  checks: Record<string, CheckDto>;
   noticeDays: number;
   onClose: () => void;
   onOk: (v: Record<string, string>, reason: string) => Promise<void>;
 }) {
   const { t } = useI18n();
   const nextV = (p: PlanDto) => p.draft?.version ?? (p.versions[0]?.version ?? 0) + 1;
-  const up = changed.filter((p) =>
-    planPriceIncreases(pricingOf(base[p.code]!), pricingOf(cur(p.code))),
-  );
+  const up = changed.filter((p) => checks[p.code]?.noticeRequired);
+  const blocked = changed.filter((p) => checks[p.code]?.blocked);
   const opts = [...new Set([...NOTICE_OPTS.filter((d) => d >= noticeDays), noticeDays])].sort(
     (a, b) => a - b,
   );
@@ -886,6 +912,11 @@ function SaveDialog({
       }
       fields={fields}
       init={{ mv: 'keep', nd: ndInit, msg: '' }}
+      check={(v) =>
+        v.mv === 'move' && blocked.length
+          ? t('con.pkg.blocked', { plan: blocked.map((p) => cur(p.code).nameTh).join(', ') })
+          : ''
+      }
       okL={
         changed.length === 1
           ? t('con.pkg.okVer', { v: `v${nextV(changed[0]!)}` })
@@ -920,13 +951,18 @@ function MoveDialog({
   onDone: () => Promise<void>;
 }) {
   const { t } = useI18n();
-  const pr = (x: VersionDto): PlanChargeInput => ({
-    pricePerVehicleMonthly: x.pricePerVehicleMonthly,
-    minimumMonthly: x.minimumMonthly,
-    annualDiscountPct: x.annualDiscountPct,
-    volumeTiers: x.volumeTiers,
+  // ตัวตัดสินเดียวกับ server (ขึ้นราคา/ลดสิทธิ์ ตามรอบบิลของลูกค้าจริง) — ยังโหลดไม่เสร็จ = ถือว่าต้องแจ้งล่วงหน้า
+  const chk = useQuery({
+    queryKey: ['console', 'migration-check', to.id, v.id],
+    queryFn: () =>
+      cunwrap(
+        consoleApi.POST('/v1/platform/plans/{code}/migration-check', {
+          params: { path: { code: plan.code } },
+          body: { versionId: to.id, fromVersionIds: [v.id] },
+        }),
+      ),
   });
-  const up = planPriceIncreases(pr(v), pr(to));
+  const up = chk.data ? chk.data.noticeRequired : true;
   const opts = [...new Set([...NOTICE_OPTS.filter((d) => d >= noticeDays), noticeDays])].sort(
     (a, b) => a - b,
   );
@@ -951,6 +987,7 @@ function MoveDialog({
       ]}
       init={{ nd: ndOpts.some((o) => o.v === '60') ? '60' : ndOpts[0]!.v, msg: '' }}
       okL={t('con.pkg.moveOk')}
+      check={() => (chk.data?.blocked ? t('con.pkg.blocked', { plan: plan.nameTh }) : '')}
       onClose={onClose}
       onOk={async (x, reason) => {
         const days = Number(x.nd);

@@ -4,7 +4,9 @@
 -- 2) plan_migration: ย้ายลูกค้าเดิมจากเวอร์ชันหนึ่งไปอีกเวอร์ชัน ตั้งวันมีผล (ขึ้นราคา ≥ วันแจ้ง + planMigration.noticeDays — PLT-109)
 --    ตารางของแพลตฟอร์ม (ไม่มี tenant_id → ไม่ใช้ RLS; role แอปไม่มีสิทธิ์) · ไม่ลบ: ยกเลิก = status cancelled + เหตุผล
 --    ได้ทีละ 1 รายการที่รอมีผลต่อเวอร์ชันต้นทาง
--- ย้อนกลับ: DROP TABLE "plan_migration"; ALTER TABLE "plan_version" DROP COLUMN "plan_meta";
+-- 3) trigger: สร้างได้เฉพาะ scheduled + from/to เป็นเวอร์ชันของแพ็กเกจเดียวกับ plan_code · executed/cancelled = สถานะสุดท้าย
+--    แก้ได้เฉพาะช่องสถานะ (status, moved_count, deferred_count, executed_at, cancelled_at, cancel_reason) — tenant_ids/reason/วันมีผล ฯลฯ แก้ไม่ได้
+-- ย้อนกลับ: DROP TABLE "plan_migration"; DROP FUNCTION tms_plan_migration_guard(); ALTER TABLE "plan_version" DROP COLUMN "plan_meta";
 
 -- AlterTable
 ALTER TABLE "plan_version" ADD COLUMN     "plan_meta" JSONB;
@@ -20,12 +22,14 @@ CREATE TABLE "plan_migration" (
     "effective_from" TIMESTAMPTZ(6) NOT NULL,
     "notified_at" TIMESTAMPTZ(6) NOT NULL,
     "price_increase" BOOLEAN NOT NULL,
+    "entitlement_reduction" BOOLEAN NOT NULL DEFAULT false,
     "notice_days" INTEGER NOT NULL,
     "message" TEXT,
     "reason" TEXT NOT NULL,
     "tenant_ids" UUID[] NOT NULL DEFAULT '{}',
     "status" VARCHAR(10) NOT NULL DEFAULT 'scheduled',
     "moved_count" INTEGER,
+    "deferred_count" INTEGER,
     "executed_at" TIMESTAMPTZ(6),
     "cancelled_at" TIMESTAMPTZ(6),
     "cancel_reason" TEXT,
@@ -67,3 +71,33 @@ DO $$ BEGIN
     EXECUTE 'REVOKE DELETE, TRUNCATE ON plan_migration FROM tms_platform';
   END IF;
 END $$;
+
+CREATE OR REPLACE FUNCTION tms_plan_migration_guard() RETURNS trigger
+  LANGUAGE plpgsql SET search_path = public, pg_temp AS
+$$
+DECLARE
+  st constant text[] := ARRAY['status', 'moved_count', 'deferred_count', 'executed_at', 'cancelled_at', 'cancel_reason'];
+BEGIN
+  IF TG_OP = 'INSERT' THEN
+    IF NEW.status <> 'scheduled' THEN
+      RAISE EXCEPTION 'plan_migration_invalid: new migration must be scheduled' USING ERRCODE = 'P0001';
+    END IF;
+    IF (SELECT plan_code FROM plan_version WHERE id = NEW.from_plan_version_id) IS DISTINCT FROM NEW.plan_code
+       OR (SELECT plan_code FROM plan_version WHERE id = NEW.to_plan_version_id) IS DISTINCT FROM NEW.plan_code THEN
+      RAISE EXCEPTION 'plan_migration_invalid: versions must belong to plan %', NEW.plan_code USING ERRCODE = 'P0001';
+    END IF;
+    RETURN NEW;
+  END IF;
+  IF OLD.status <> 'scheduled' THEN
+    RAISE EXCEPTION 'plan_migration_final: migration is %', OLD.status USING ERRCODE = 'P0001';
+  END IF;
+  IF (to_jsonb(NEW) - st) IS DISTINCT FROM (to_jsonb(OLD) - st) THEN
+    RAISE EXCEPTION 'plan_migration_immutable: only status columns may change' USING ERRCODE = 'P0001';
+  END IF;
+  RETURN NEW;
+END
+$$;
+
+CREATE TRIGGER "plan_migration_guard"
+  BEFORE INSERT OR UPDATE ON "plan_migration"
+  FOR EACH ROW EXECUTE FUNCTION tms_plan_migration_guard();
