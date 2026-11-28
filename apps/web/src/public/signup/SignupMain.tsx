@@ -49,7 +49,10 @@ const secondsUntil = (iso: string | null | undefined) =>
 export function SignupMain({ onToast }: { onToast: (m: string) => void }) {
   const { t, lang } = useI18n();
   const [session, setSession] = useState<SignupSession | null>(null);
-  const [loading, setLoading] = useState(() => !!signupToken.get());
+  const [loading, setLoading] = useState(() => {
+    signupToken.absorbHash(); // P1-ST2-T07 มาจากเมนูบริษัท ("สร้างบริษัทใหม่")
+    return !!signupToken.get();
+  });
   const [editing, setEditing] = useState(false);
   const [f, setF] = useState({ name: '', email: '', phone: '', pw: '' });
   const [errs, setErrs] = useState<Errs>({});

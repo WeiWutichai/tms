@@ -149,6 +149,24 @@ describe('หน้าสมัคร /signup (P1-ST2-T03)', () => {
     );
     expect(fetchMock.mock.calls[0]![0]).toBe('/v1/public/signup/session');
   });
+
+  it('P1-ST2-T07 มาจากเมนูบริษัท (`#resume=<token>`) → เก็บ token, ลบออกจาก URL แล้วไปขั้น 2 (ข้ามขั้น 1)', async () => {
+    window.history.replaceState(null, '', '/signup#resume=tok_resume_0123456789abcdefghij');
+    fetchMock.mockReturnValueOnce(
+      json(200, { ...SESSION, status: 'account_verified', step: 2, otp: null }),
+    );
+    await act(async () => {
+      renderSignup();
+    });
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1, name: 'ข้อมูลบริษัท' })).toBeTruthy(),
+    );
+    expect(window.location.hash).toBe('');
+    expect(signupToken.get()).toBe('tok_resume_0123456789abcdefghij');
+    const headers = fetchMock.mock.calls[0]![1].headers as Headers;
+    expect(headers.get('X-Signup-Token')).toBe('tok_resume_0123456789abcdefghij');
+    window.history.replaceState(null, '', '/');
+  });
 });
 
 /** P1-ST2-T04 ขั้น 2 "ข้อมูลบริษัท" (fetch ปลอม) */

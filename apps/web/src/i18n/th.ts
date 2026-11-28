@@ -609,6 +609,13 @@ export const th = {
   'shell.toggle': 'ย่อ / ขยายเมนู',
   'shell.switchCompany': 'สลับบริษัท',
   'shell.hq': 'TMS · สำนักงานใหญ่',
+  // P1-ST2-T07 เมนูบริษัท (ต้นแบบ v4 vCo / COS)
+  'shell.coSub': 'TMS · {branch}',
+  'shell.coMember': 'บริษัทที่คุณเป็นสมาชิก',
+  'shell.coNew': 'สร้างบริษัทใหม่',
+  'shell.coSwitched': 'สลับไปใช้งาน {name}',
+  'shell.coSwitchFailed': 'สลับบริษัทไม่สำเร็จ ลองใหม่อีกครั้ง',
+  'shell.coNewFailed': 'เปิดหน้าสร้างบริษัทไม่สำเร็จ ลองใหม่อีกครั้ง',
   'shell.erpOff': 'ไม่ได้เชื่อมระบบบัญชี',
   'shell.erpSetup': 'ตั้งค่า',
   'shell.erpStatus': 'สถานะระบบบัญชี',
@@ -1469,6 +1476,7 @@ export const th = {
   'users.hist.r.locked': 'ใส่ผิดเกินกำหนด ถูกล็อกชั่วคราว',
   'users.hist.r.password_change_failed': 'เปลี่ยนรหัสผ่าน: รหัสเดิมไม่ถูกต้อง',
   'users.hist.r.tenant_selection_required': 'ผ่านรหัสผ่าน รอเลือกบริษัท',
+  'users.hist.r.tenant_switch': 'เข้าสู่ระบบ (สลับจากบริษัทอื่น)',
   'users.hist.more': 'โหลดเพิ่ม',
   'users.hist.empty': 'ยังไม่มีประวัติเข้าสู่ระบบ',
   // หน้าโปรไฟล์ผู้ใช้ (ST1-T09) — PO 24 พ.ย. 2569 ประกอบจากโครงสร้างต้นแบบ (การ์ด/ช่องของหน้าตั้งค่า)

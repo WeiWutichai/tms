@@ -3,10 +3,10 @@ import { Icon } from '@tms/ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { api, queryClient, unwrap } from '../api';
-import { dropAccessToken, endImpersonation, logout } from '../auth/session';
+import { dropAccessToken, endImpersonation, logout, onTenantChange } from '../auth/session';
 import { useI18n } from '../i18n';
 import type { MessageKey } from '../i18n/th';
-import { featureOf, isLocked, pageOf } from '../nav';
+import { featureOf, isLocked, pageOf, parentOf } from '../nav';
 import { clearStepUp, StepUpHost } from '../features/stepup/stepUp';
 import { CommandPalette } from './CommandPalette';
 import { Header } from './Header';
@@ -46,6 +46,17 @@ export function AppShell({ children }: { children: ReactNode }) {
     if (l !== lang) setLang(l);
   }, [me.data, me.isFetching, lang, setLang]);
   const navigate = useNavigate();
+  // P1-ST2-T07: token เปลี่ยนบริษัท (สลับจากเมนูบริษัท หรือแท็บอื่นสลับแล้ว refresh cookie เป็นของบริษัทใหม่) →
+  // ทิ้งข้อมูลบริษัทเดิมทั้งหมด (cache + step-up) และออกจากหน้ารายละเอียดของบริษัทเดิม (ต้นแบบ: panel: null) แล้วโหลดใหม่
+  useEffect(
+    () =>
+      onTenantChange(() => {
+        clearStepUp();
+        navigate(parentOf(window.location.pathname), { replace: true });
+        void queryClient.resetQueries();
+      }),
+    [navigate],
+  );
   const page = pageOf(loc.pathname);
   // หน้าโมดูลนอกแพ็กเกจ: หัวหน้าเป็น "แพ็กเกจ > ชื่อโมดูล" ตาม META locked ของต้นแบบ (ST1-T18)
   const feature = featureOf(loc.pathname);

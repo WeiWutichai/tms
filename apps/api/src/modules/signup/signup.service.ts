@@ -339,6 +339,55 @@ export class SignupService {
     return { token, session: viewOf(session, now) };
   }
 
+  /**
+   * P1-ST2-T07 ผู้ใช้เดิม (login อยู่) สร้างบริษัทที่สอง — ข้ามขั้น 1: บัญชี/อีเมลยืนยันแล้ว → session `account_verified` + token ทำต่อ
+   * ใช้หน้าสมัครขั้น 2–3 เดิม · ไม่เก็บ hash รหัสผ่านใน session (ขั้น 3 ใช้ hash ปัจจุบันของบัญชีต้นทาง)
+   * กดซ้ำ = เริ่มใหม่ (การสมัครที่ค้างของบัญชีนี้ถูกทิ้ง — token เดิมใช้ไม่ได้)
+   */
+  async startFromAccount(
+    userId: string,
+    tenantId: string,
+    meta: { ip?: string },
+  ): Promise<{ token: string; session: SignupSessionView }> {
+    const u = await this.db.appUser.findFirst({
+      where: { id: userId, tenantId, status: 'ACTIVE' },
+    });
+    if (!u || !u.passwordHash) throw new ProblemException('forbidden');
+    const email = u.email.trim().toLowerCase();
+    const now = Date.now();
+    const { token, hash } = newOpaqueToken();
+    const session = await this.db.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(31, hashtext(${email}))`;
+        await tx.signupSession.updateMany({
+          where: { existingUserId: u.id, status: { in: RESUMABLE } },
+          data: {
+            status: 'abandoned',
+            abandonedAt: new Date(now),
+            resumeTokenHash: null,
+            otpHash: null,
+          },
+        });
+        return tx.signupSession.create({
+          data: {
+            status: 'account_verified',
+            existingUserId: u.id,
+            fullName: u.name,
+            email,
+            mobile: u.phone ? thaiMobileE164(u.phone) : null,
+            resumeTokenHash: hash,
+            ip: meta.ip ?? null,
+            locale: u.locale === 'en' ? 'en' : 'th',
+            verifiedAt: new Date(now),
+            lastActivityAt: new Date(now),
+          },
+        });
+      },
+      { maxWait: 2_000, timeout: 10_000 },
+    );
+    return { token, session: viewOf(session, now) };
+  }
+
   async get(token: string | undefined): Promise<SignupSessionView> {
     const now = Date.now();
     const s = await sessionByToken(this.db, token, now);

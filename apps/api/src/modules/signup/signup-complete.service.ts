@@ -194,12 +194,24 @@ export class SignupCompleteService {
           const email = cur.email!;
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_EMAIL}::int, hashtext(${email}))`;
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_TAX}::int, hashtext(${cur.taxId!}))`;
-          // อีเมลถูกใช้ระหว่างทาง (ถูกเชิญเข้าบริษัทอื่น) → ไปเข้าสู่ระบบแทน
-          const existing = await tx.appUser.findFirst({
-            where: { email: iEquals(email), status: { in: ['ACTIVE', 'INVITED'] } },
-            select: { id: true },
-          });
-          if (existing) throw new ProblemException('account_exists');
+          // P1-ST2-T07 ผู้ใช้เดิมสร้างบริษัทที่สอง: บัญชีต้นทางต้องยังใช้งาน + อีเมลเดิม → owner ใหม่ใช้ hash รหัสผ่านปัจจุบันของบัญชีนั้น
+          let passwordHash = cur.passwordHash;
+          if (cur.existingUserId) {
+            const src = await tx.appUser.findFirst({
+              where: { id: cur.existingUserId, status: 'ACTIVE' },
+              select: { email: true, passwordHash: true },
+            });
+            if (!src?.passwordHash || src.email.trim().toLowerCase() !== email)
+              throw new ProblemException('signup_session_invalid');
+            passwordHash = src.passwordHash;
+          } else {
+            // อีเมลถูกใช้ระหว่างทาง (ถูกเชิญเข้าบริษัทอื่น) → ไปเข้าสู่ระบบแทน
+            const existing = await tx.appUser.findFirst({
+              where: { email: iEquals(email), status: { in: ['ACTIVE', 'INVITED'] } },
+              select: { id: true },
+            });
+            if (existing) throw new ProblemException('account_exists');
+          }
           // ตรวจเลขซ้ำอีกครั้งภายในธุรกรรม (T04 ตรวจตอนค้นหา/ส่งเท่านั้น)
           const dup = await this.lookups.duplicate(cur.taxId!, cur.branchCode!, tx);
           if (dup.duplicate) throw new ProblemException('company_exists');
@@ -247,7 +259,7 @@ export class SignupCompleteService {
               email,
               name: cur.fullName ?? email,
               phone: cur.mobile,
-              passwordHash: cur.passwordHash,
+              passwordHash,
               status: 'ACTIVE',
               locale: cur.locale === 'en' ? 'en' : 'th',
             },

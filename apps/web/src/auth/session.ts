@@ -21,8 +21,35 @@ export type SessionStatus = 'unknown' | 'in' | 'out';
 let status: SessionStatus = 'unknown';
 const listeners = new Set<() => void>();
 
+/**
+ * P1-ST2-T07 token ผูกบริษัทเดียว (claim `tid`) — refresh cookie ใช้ร่วมทุกแท็บ: สลับบริษัท (แท็บนี้หรือแท็บอื่น) แล้ว token ใหม่
+ * เป็นของบริษัทอื่น → แจ้งผู้ฟังให้ทิ้ง cache/หน้าของบริษัทเดิม (ข้อมูลบริษัทเดิมไม่ค้างบนจอ)
+ */
+let currentTid: string | null = null;
+const tenantListeners = new Set<() => void>();
+export function onTenantChange(fn: () => void): () => void {
+  tenantListeners.add(fn);
+  return () => tenantListeners.delete(fn);
+}
+function jwtClaim(token: string, key: string): unknown {
+  try {
+    const part = token.split('.')[1] ?? '';
+    return (
+      JSON.parse(atob(part.replace(/-/g, '+').replace(/_/g, '/'))) as Record<string, unknown>
+    )[key];
+  } catch {
+    return undefined;
+  }
+}
+
 function set(token: string | null, expiresIn = 0) {
   access = token ? { token, exp: Date.now() + expiresIn * 1000 } : null;
+  const tid = token ? jwtClaim(token, 'tid') : null;
+  if (typeof tid === 'string') {
+    const changed = currentTid !== null && currentTid !== tid;
+    currentTid = tid;
+    if (changed) tenantListeners.forEach((l) => l());
+  }
   const next: SessionStatus = token ? 'in' : 'out';
   if (next !== status) {
     status = next;
@@ -225,14 +252,8 @@ export async function logout(): Promise<void> {
 
 /** วันหมดอายุจาก claim `exp` ของ JWT (ใช้แค่ตั้งเวลาฝั่ง UI — server ตรวจเอง) */
 function jwtExp(token: string): number | null {
-  try {
-    const part = token.split('.')[1] ?? '';
-    const json = atob(part.replace(/-/g, '+').replace(/_/g, '/'));
-    const exp = (JSON.parse(json) as { exp?: unknown }).exp;
-    return typeof exp === 'number' ? exp * 1000 : null;
-  } catch {
-    return null;
-  }
+  const exp = jwtClaim(token, 'exp');
+  return typeof exp === 'number' ? exp * 1000 : null;
 }
 
 /** เริ่มเข้าใช้งานแทนด้วย token จากลิงก์ของ Console (#token=…) — false = token ใช้ไม่ได้/หมดอายุ */
@@ -261,4 +282,35 @@ export async function endImpersonation(): Promise<void> {
 /** กำลังเข้าใช้งานแทน (อ่านอย่างเดียว — ST1-T24) — UI เลี่ยงขั้นที่ทำไม่ได้ เช่น ยืนยัน 2FA ของลูกค้า */
 export function isImpersonating(): boolean {
   return impersonating;
+}
+
+export type SwitchTenantResult =
+  | { ok: true }
+  | { ok: false; code: string }
+  /** บริษัทปลายทางต้องผ่าน 2FA — ทำต่อที่หน้าเข้าสู่ระบบ (ขั้น 2FA เดิม) */
+  | { ok: false; code: 'mfa_required'; mfa: MfaStep; enroll: boolean };
+
+/**
+ * P1-ST2-T07 สลับบริษัท (spec/01 PLT-030: token ต่อ tenant) — ขอ code ของบริษัทปลายทาง → แลก token ใหม่
+ * (refresh cookie ใหม่ผูกบริษัทปลายทาง ทับ cookie เดิม — ไม่เพิกถอนก่อน: คำขออื่นที่กำลังต่ออายุจะไม่หลุดออกจากระบบกลางทาง;
+ * refresh token เดิมไม่มีใครถือแล้ว หมดตามเวลาไม่ใช้งาน) · ผู้ฟัง `onTenantChange` ทิ้ง cache ของบริษัทเดิม
+ */
+export async function switchTenant(tenantId: string): Promise<SwitchTenantResult> {
+  const token = await getAccessToken();
+  if (!token || impersonating) return { ok: false, code: 'forbidden' };
+  const { verifier, challenge } = await createPkce();
+  const r = await raw.POST('/v1/auth/switch-tenant', {
+    body: { tenantId, codeChallenge: challenge },
+    headers: { Authorization: `Bearer ${token}` },
+  });
+  if (!r.data) return { ok: false, code: problemCode(r.error) };
+  if (r.data.kind === 'mfa' && r.data.mfaToken)
+    return {
+      ok: false,
+      code: 'mfa_required',
+      mfa: { mfaToken: r.data.mfaToken, verifier },
+      enroll: r.data.purpose === 'enroll',
+    };
+  if (!r.data.code) return { ok: false, code: 'internal_error' };
+  return exchange(r.data.code, verifier);
 }

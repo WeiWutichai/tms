@@ -4,7 +4,7 @@ import { PrismaClient } from '@prisma/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { encodeId, tryDecodeId } from '../src/common/ids';
 import { store } from '../src/modules/documents/documents.controller';
-import { signStepUpToken } from '../src/auth/tokens';
+import { pkceChallenge, signStepUpToken } from '../src/auth/tokens';
 import {
   api,
   bootApp,
@@ -1382,6 +1382,45 @@ describe('tenant isolation harness', () => {
       if (hit) problems.push(`${url} → มี id ของ tenant A (${hit})`);
     }
     expect(problems).toEqual([]);
+  });
+
+  /**
+   * (4b) P1-ST2-T07 ผู้ใช้ 1 คน 2 บริษัท: สลับจาก A ไปบริษัทที่สอง (token ใหม่ผูกบริษัทนั้น) → request ถัดไปไม่เห็น id ใดของ A
+   * (หลัง (3) สร้างข้อมูลทุกชนิดใน A แล้ว) · ข้อมูล A ด้วย token ใหม่ = 404 · token เดิมยังผูก A
+   */
+  it('(4b) สลับบริษัทแล้ว request ถัดไปเห็นเฉพาะข้อมูลบริษัทใหม่', async () => {
+    const second = (await createTenant(plat, 'A-second')).id;
+    const u = await plat.appUser.create({
+      data: { tenantId: second, email: 'OWNER-A@iso.test', name: 'A', status: 'ACTIVE' },
+    });
+    const role = await plat.role.create({
+      data: { tenantId: second, code: 'viewer2', nameTh: 'ดู', permissions: ['companies:read'] },
+    });
+    await plat.userRole.create({ data: { tenantId: second, userId: u.id, roleId: role.id } });
+    const v = randomUUID() + randomUUID();
+    const sw = await api(app, tokenA)
+      .post('/v1/auth/switch-tenant')
+      .send({ tenantId: encodeId('tenant', second), codeChallenge: pkceChallenge(v) });
+    expect(sw.status, JSON.stringify(sw.body)).toBe(200);
+    const tk = await api(app)
+      .post('/v1/oauth/token')
+      .send({ grantType: 'authorization_code', code: sw.body.code, codeVerifier: v });
+    expect(tk.status, JSON.stringify(tk.body)).toBe(200);
+    const tokenSecond = tk.body.accessToken as string;
+    expect((await api(app, tokenSecond).get('/v1/me')).body.tenant.id).toBe(
+      encodeId('tenant', second),
+    );
+    const ownCompanies = await plat.company.findMany({ where: { tenantId: tenantA } });
+    expect(ownCompanies.length).toBeGreaterThan(0);
+    const list = await api(app, tokenSecond).get('/v1/companies');
+    expect(list.status).toBe(200);
+    for (const c of ownCompanies) {
+      expect(list.text).not.toContain(encodeId('company', c.id));
+      expect(
+        (await api(app, tokenSecond).get(`/v1/companies/${encodeId('company', c.id)}`)).status,
+      ).toBe(404);
+    }
+    expect((await api(app, tokenA).get('/v1/me')).body.tenant.id).toBe(encodeId('tenant', tenantA));
   });
 
   it('list ของ tenant B ไม่มีข้อมูลของ A', async () => {

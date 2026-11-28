@@ -1,0 +1,369 @@
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import { randomBytes } from 'node:crypto';
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { PERMISSIONS, TWO_FACTOR_SCOPES } from '@tms/domain';
+import { hashPassword } from '../src/auth/password';
+import { pkceChallenge } from '../src/auth/tokens';
+import { encodeId } from '../src/common/ids';
+import { bootApp, createTenant, platform, tokenFor, truncateAll, validTaxId } from './helpers';
+
+/**
+ * P1-ST2-T07 ผู้ใช้หลายบริษัท (docs/04 A2 · spec/01 §3 PLT-030/033/035) — เกณฑ์ตรวจรับ (plan/13):
+ * ผู้ใช้ 1 คน 2 บริษัท สลับแล้ว request ถัดไปเห็นเฉพาะข้อมูลบริษัทใหม่ · token เดิมใช้ข้ามบริษัทไม่ได้ (404)
+ * + ผู้ใช้เดิมสร้างบริษัทที่สองผ่านขั้น 2–3 ของหน้าสมัคร (ข้ามขั้น 1)
+ */
+const NO_2FA = PERMISSIONS.filter((p) => !(TWO_FACTOR_SCOPES as readonly string[]).includes(p));
+const PW = 'correct horse battery staple';
+const FOUND = '0105567153766'; // fixture RD mock: ผู้จด VAT "บริษัท ตัวอย่างขนส่ง จำกัด"
+const ADDRESS = {
+  houseNo: '99/1',
+  moo: '4',
+  soi: '',
+  street: 'พระราม 2',
+  subDistrict: 'แสมดำ',
+  district: 'บางขุนเทียน',
+  province: 'กรุงเทพมหานคร',
+  postalCode: '10150',
+};
+
+/** เลขนิติบุคคล checksum ถูก ที่ไม่อยู่ใน fixture RD (ไม่พบ → pending_verification) */
+function jur(seed: number): string {
+  const base = `01055${String(90_000_00 + seed).padStart(7, '0')}`;
+  let sum = 0;
+  for (let i = 0; i < 12; i++) sum += Number(base[i]) * (13 - i);
+  return base + String((11 - (sum % 11)) % 10);
+}
+
+describe('P1-ST2-T07 ผู้ใช้หลายบริษัท: สลับบริษัท + สร้างบริษัทที่สอง', () => {
+  let app: NestExpressApplication;
+  const db = platform();
+  const http = () => request(app.getHttpServer());
+  let ipSeq = 0;
+  const nextIp = () => `10.77.${Math.floor(++ipSeq / 250)}.${ipSeq % 250}`;
+  const verifier = () => randomBytes(32).toString('base64url');
+  let tenantA: string;
+  let tenantB: string;
+  let tenantC: string;
+  let companyA: string;
+  let companyB: string;
+  let pwHash: string;
+
+  async function makeUser(tenantId: string, email: string, permissions: string[] = NO_2FA) {
+    const user = await db.appUser.create({
+      data: { tenantId, email, name: 'สมศรี หลายบริษัท', status: 'ACTIVE', passwordHash: pwHash },
+    });
+    const role = await db.role.upsert({
+      where: { tenantId_code: { tenantId, code: 'tester' } },
+      create: { tenantId, code: 'tester', nameTh: 'ทดสอบ', permissions, isSystem: true },
+      update: {},
+    });
+    await db.userRole.create({ data: { tenantId, userId: user.id, roleId: role.id } });
+    return user;
+  }
+
+  /** แลก code → access token + refresh cookie (เหมือนเว็บ) */
+  async function exchange(code: string, v: string) {
+    const r = await http()
+      .post('/v1/oauth/token')
+      .send({ grantType: 'authorization_code', code, codeVerifier: v });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    return r.body.accessToken as string;
+  }
+
+  async function loginTo(email: string, tenantId: string) {
+    const v = verifier();
+    const r = await http()
+      .post('/v1/auth/login')
+      .set('X-Forwarded-For', nextIp())
+      .send({
+        email,
+        password: PW,
+        codeChallenge: pkceChallenge(v),
+        tenantId: encodeId('tenant', tenantId),
+      });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    return exchange(r.body.code, v);
+  }
+
+  const as = (token: string) => ({
+    get: (url: string) => http().get(url).set('Authorization', `Bearer ${token}`),
+    post: (url: string) => http().post(url).set('Authorization', `Bearer ${token}`),
+  });
+
+  function switchTo(token: string, tenantId: string, v = verifier()) {
+    return as(token)
+      .post('/v1/auth/switch-tenant')
+      .send({ tenantId, codeChallenge: pkceChallenge(v) });
+  }
+
+  beforeAll(async () => {
+    process.env.SIGNUP_COMPLETE_RATE_LIMIT_PER_IP_PER_HOUR = '1000';
+    await truncateAll();
+    pwHash = await hashPassword(PW);
+    tenantA = (await createTenant(db, 'บริษัท เอ ขนส่ง จำกัด')).id;
+    tenantB = (await createTenant(db, 'บริษัท บี โลจิสติกส์ จำกัด')).id;
+    tenantC = (await createTenant(db, 'บริษัท ซี คาร์โก้ จำกัด')).id;
+    companyA = (
+      await db.company.create({
+        data: { tenantId: tenantA, legalName: 'บริษัท เอ ขนส่ง จำกัด', taxId: validTaxId(101) },
+      })
+    ).id;
+    companyB = (
+      await db.company.create({
+        data: {
+          tenantId: tenantB,
+          legalName: 'บริษัท บี โลจิสติกส์ จำกัด',
+          taxId: validTaxId(202),
+        },
+      })
+    ).id;
+    await db.branch.create({
+      data: {
+        tenantId: tenantB,
+        companyId: companyB,
+        branchCode: '00001',
+        branchLabel: 'สาขาที่ 00001',
+        address: {},
+        isDefaultIssuer: true,
+      },
+    });
+    app = await bootApp();
+  });
+  afterAll(async () => {
+    delete process.env.SIGNUP_COMPLETE_RATE_LIMIT_PER_IP_PER_HOUR;
+    await app.close();
+    await db.$disconnect();
+  });
+
+  it('GET /v1/me/tenants: บริษัทที่อีเมลนี้เป็นสมาชิก (ACTIVE) + สาขา/สถานะ/แพ็กเกจ · ไม่รวมบริษัทที่ถูกปิดผู้ใช้', async () => {
+    await makeUser(tenantA, 'multi@example.co.th');
+    await makeUser(tenantB, 'Multi@Example.co.th'); // ตัวพิมพ์ต่าง = คนเดียวกัน
+    const off = await makeUser(tenantC, 'multi@example.co.th');
+    await db.appUser.update({ where: { id: off.id }, data: { status: 'DISABLED' } });
+    const tokenA = await loginTo('multi@example.co.th', tenantA);
+    const r = await as(tokenA).get('/v1/me/tenants');
+    expect(r.status).toBe(200);
+    const ids = r.body.data.map((x: { id: string }) => x.id);
+    expect(ids.sort()).toEqual([encodeId('tenant', tenantA), encodeId('tenant', tenantB)].sort());
+    const a = r.body.data.find((x: { id: string }) => x.id === encodeId('tenant', tenantA));
+    const b = r.body.data.find((x: { id: string }) => x.id === encodeId('tenant', tenantB));
+    expect(a).toMatchObject({ current: true, status: 'trialing', branchLabel: null });
+    expect(b).toMatchObject({
+      current: false,
+      name: 'บริษัท บี โลจิสติกส์ จำกัด',
+      branchLabel: 'สาขาที่ 00001',
+      planCode: 'std',
+    });
+    expect(typeof b.planName).toBe('string');
+    // ใช้ล่าสุดก่อน (PLT-033) — เพิ่ง login บริษัท A
+    expect(r.body.data[0].id).toBe(encodeId('tenant', tenantA));
+  });
+
+  it('สลับบริษัท A → B: request ถัดไปเห็นเฉพาะข้อมูล B · token เดิมของ A ยังผูก A และเรียกข้อมูล B ได้ 404 (harness)', async () => {
+    const tokenA = await loginTo('multi@example.co.th', tenantA);
+    // ก่อนสลับ: เห็นเฉพาะ A
+    const beforeList = await as(tokenA).get('/v1/companies');
+    expect(beforeList.body.data.map((c: { id: string }) => c.id)).toEqual([
+      encodeId('company', companyA),
+    ]);
+
+    const v = verifier();
+    const sw = await switchTo(tokenA, encodeId('tenant', tenantB), v);
+    expect(sw.status, JSON.stringify(sw.body)).toBe(200);
+    expect(sw.body).toMatchObject({ kind: 'code', expiresIn: 60 });
+    const tokenB = await exchange(sw.body.code, v);
+
+    // token ใหม่ผูก B
+    const me = await as(tokenB).get('/v1/me');
+    expect(me.body.tenant.id).toBe(encodeId('tenant', tenantB));
+    const list = await as(tokenB).get('/v1/companies');
+    expect(list.status).toBe(200);
+    expect(list.body.data.map((c: { id: string }) => c.id)).toEqual([
+      encodeId('company', companyB),
+    ]);
+    expect(list.text).not.toContain(encodeId('company', companyA));
+    // ข้อมูลบริษัทเดิมด้วย token ใหม่ → 404
+    const leakOld = await as(tokenB).get(`/v1/companies/${encodeId('company', companyA)}`);
+    expect(leakOld.status).toBe(404);
+    expect(leakOld.body.code).toBe('not_found');
+    // token เดิม (A) ไปยังข้อมูล B → 404 (spec/01 §3 ข้อ 9 — ห้ามใช้ token เดียวข้าม tenant)
+    const leakNew = await as(tokenA).get(`/v1/companies/${encodeId('company', companyB)}`);
+    expect(leakNew.status).toBe(404);
+    expect((await as(tokenA).get('/v1/me')).body.tenant.id).toBe(encodeId('tenant', tenantA));
+
+    // ประวัติเข้าระบบของ B: tenant_switch (ไม่บอกบริษัทต้นทาง)
+    const hist = await db.loginAttempt.findFirst({
+      where: { tenantId: tenantB, reason: 'tenant_switch' },
+    });
+    expect(hist?.success).toBe(true);
+    // code ใช้ซ้ำไม่ได้
+    const again = await http()
+      .post('/v1/oauth/token')
+      .send({ grantType: 'authorization_code', code: sw.body.code, codeVerifier: v });
+    expect(again.status).toBe(400);
+  });
+
+  it('สลับไปบริษัทที่ไม่ได้เป็นสมาชิก / ผู้ใช้ถูกปิด / id ผิด / sandbox → 404 · credential ที่ไม่ใช่ผู้ใช้ → 403', async () => {
+    const tokenA = await loginTo('multi@example.co.th', tenantA);
+    // C: ผู้ใช้ถูกปิด (DISABLED) — เหมือนไม่ได้เป็นสมาชิก
+    expect((await switchTo(tokenA, encodeId('tenant', tenantC))).status).toBe(404);
+    expect((await switchTo(tokenA, 'ten_nope')).status).toBe(404);
+    const other = (await createTenant(db, 'บริษัทอื่น')).id;
+    expect((await switchTo(tokenA, encodeId('tenant', other))).status).toBe(404);
+    // sandbox ของ B (ผู้ใช้ไม่มีแถวใน sandbox — สลับไม่ได้; ใช้โหมดทดสอบผ่าน header ของบริษัทจริง)
+    const sb = await db.tenant.create({
+      data: { name: 'B sandbox', mode: 'test', liveTenantId: tenantB },
+    });
+    expect((await switchTo(tokenA, encodeId('tenant', sb.id))).status).toBe(404);
+    // token dev ที่ไม่ใช่ผู้ใช้จริง (เหมือน API key) → 403
+    const dev = await tokenFor(tenantA, '*', 'apikey:x');
+    expect((await switchTo(dev, encodeId('tenant', tenantB))).status).toBe(403);
+    const list = await as(dev).get('/v1/me/tenants');
+    expect(list.body.data.map((x: { id: string }) => x.id)).toEqual([encodeId('tenant', tenantA)]);
+  });
+
+  it('บริษัทปลายทางบังคับ 2FA → ได้ mfaToken แทน code (ผ่าน 2FA ของบริษัทนั้นก่อน)', async () => {
+    const t2 = (await createTenant(db, 'บริษัท บังคับ 2FA')).id;
+    await makeUser(tenantA, 'secure@example.co.th');
+    await makeUser(t2, 'secure@example.co.th', PERMISSIONS as unknown as string[]);
+    const tokenA = await loginTo('secure@example.co.th', tenantA);
+    const sw = await switchTo(tokenA, encodeId('tenant', t2));
+    expect(sw.status).toBe(200);
+    expect(sw.body).toMatchObject({ kind: 'mfa', purpose: 'enroll' });
+    expect(sw.body.mfaToken).toBeTruthy();
+    expect(sw.body.code).toBeUndefined();
+  });
+
+  it('ผู้ใช้เดิมสร้างบริษัทที่สอง: ข้ามขั้น 1 → ขั้น 2–3 → บริษัทใหม่มี owner อีเมล/รหัสผ่านเดิม → อยู่ในเมนูบริษัท + เลือกได้ตอน login', async () => {
+    const src = await makeUser(tenantA, 'founder@example.co.th');
+    const tokenA = await loginTo('founder@example.co.th', tenantA);
+    const st = await as(tokenA).post('/v1/me/tenants/signup').set('X-Forwarded-For', '10.66.0.1');
+    expect(st.status, JSON.stringify(st.body)).toBe(201);
+    expect(st.headers['cache-control']).toBe('no-store');
+    expect(st.body.session).toMatchObject({
+      status: 'account_verified',
+      step: 2,
+      email: 'founder@example.co.th',
+      name: 'สมศรี หลายบริษัท',
+    });
+    const token = st.body.token as string;
+    const row = await db.signupSession.findFirstOrThrow({ where: { existingUserId: src.id } });
+    expect(row.passwordHash).toBeNull(); // ไม่เก็บ hash ซ้ำใน session
+    expect(row.verifiedAt).toBeTruthy();
+
+    // กดซ้ำ = เริ่มใหม่ (token เดิมใช้ไม่ได้)
+    const st2 = await as(tokenA).post('/v1/me/tenants/signup');
+    expect(st2.status).toBe(201);
+    expect(
+      (await http().get('/v1/public/signup/session').set('X-Signup-Token', token)).status,
+    ).toBe(401);
+    const tok = st2.body.token as string;
+
+    const look = await http()
+      .post('/v1/public/signup/session/company/lookup')
+      .set('X-Signup-Token', tok)
+      .send({ taxId: FOUND });
+    expect(look.status).toBe(200);
+    const sub = await http()
+      .post('/v1/public/signup/session/company')
+      .set('X-Signup-Token', tok)
+      .set('X-Forwarded-For', '10.66.0.2')
+      .send({
+        taxId: FOUND,
+        branchType: 'hq',
+        legalName: 'บริษัท ตัวอย่างขนส่ง จำกัด',
+        address: ADDRESS,
+        fleetSizeOwn: 12,
+        fleetSizeSubcon: 3,
+        accountingSoftware: 'none',
+        acceptTerms: true,
+        acceptPrivacy: true,
+      });
+    expect(sub.status, JSON.stringify(sub.body)).toBe(200);
+    const done = await http()
+      .post('/v1/public/signup/session/complete')
+      .set('X-Signup-Token', tok)
+      .set('X-Forwarded-For', '10.66.0.3')
+      .send({ planCode: 'std', codeChallenge: pkceChallenge(verifier()) });
+    expect(done.status, JSON.stringify(done.body)).toBe(200);
+    expect(done.body.completion).toMatchObject({ outcome: 'ready', tenantStatus: 'trialing' });
+    // owner ต้องตั้ง 2FA (D-78) — เหมือนการสมัครปกติ
+    expect(done.body.signIn).toMatchObject({ kind: 'mfa', purpose: 'enroll' });
+
+    const created = await db.signupSession.findUniqueOrThrow({ where: { id: row.id } });
+    expect(created.status).toBe('abandoned'); // แถวแรกถูกทิ้งตอนกดซ้ำ
+    const fin = await db.signupSession.findFirstOrThrow({
+      where: { existingUserId: src.id, status: 'completed' },
+    });
+    const owner = await db.appUser.findFirstOrThrow({
+      where: { tenantId: fin.createdTenantId!, email: 'founder@example.co.th' },
+    });
+    expect(owner.passwordHash).toBe(src.passwordHash);
+    expect(owner.status).toBe('ACTIVE');
+
+    // เมนูบริษัทของบัญชีเดิมเห็นบริษัทใหม่
+    const list = await as(tokenA).get('/v1/me/tenants');
+    expect(list.body.data.map((x: { id: string }) => x.id)).toContain(
+      encodeId('tenant', fin.createdTenantId!),
+    );
+    // login ด้วยรหัสผ่านเดิม → เลือกบริษัท (2 บริษัท)
+    const lg = await http()
+      .post('/v1/auth/login')
+      .set('X-Forwarded-For', nextIp())
+      .send({
+        email: 'founder@example.co.th',
+        password: PW,
+        codeChallenge: pkceChallenge(verifier()),
+      });
+    expect(lg.status).toBe(409);
+    expect(lg.body.code).toBe('tenant_selection_required');
+    expect(lg.body.tenants).toHaveLength(2);
+    // หน้าสมัครสาธารณะด้วยอีเมลนี้ยังตอบ account_exists
+    const pub = await http().post('/v1/public/signup').set('X-Forwarded-For', nextIp()).send({
+      name: 'x',
+      email: 'founder@example.co.th',
+      mobile: '0812345678',
+      password: 'another long passphrase 42',
+    });
+    expect(pub.body.code).toBe('account_exists');
+  });
+
+  it('บัญชีต้นทางถูกปิดระหว่างสมัคร → ขั้น 3 ไม่สร้างบริษัท (signup_session_invalid)', async () => {
+    const src = await makeUser(tenantA, 'gone@example.co.th');
+    const tokenA = await loginTo('gone@example.co.th', tenantA);
+    const st = await as(tokenA).post('/v1/me/tenants/signup');
+    const tok = st.body.token as string;
+    const taxId = jur(7);
+    await http()
+      .post('/v1/public/signup/session/company/lookup')
+      .set('X-Signup-Token', tok)
+      .send({ taxId });
+    const sub = await http()
+      .post('/v1/public/signup/session/company')
+      .set('X-Signup-Token', tok)
+      .set('X-Forwarded-For', '10.66.1.2')
+      .send({
+        taxId,
+        branchType: 'hq',
+        legalName: 'บริษัท ปิดบัญชี จำกัด',
+        address: ADDRESS,
+        fleetSizeOwn: 1,
+        fleetSizeSubcon: 0,
+        accountingSoftware: 'none',
+        acceptTerms: true,
+        acceptPrivacy: true,
+      });
+    expect(sub.status, JSON.stringify(sub.body)).toBe(200);
+    await db.appUser.update({ where: { id: src.id }, data: { status: 'DISABLED' } });
+    const before = await db.tenant.count();
+    const done = await http()
+      .post('/v1/public/signup/session/complete')
+      .set('X-Signup-Token', tok)
+      .set('X-Forwarded-For', '10.66.1.3')
+      .send({ planCode: 'std', codeChallenge: pkceChallenge(verifier()) });
+    expect(done.status).toBe(401);
+    expect(done.body.code).toBe('signup_session_invalid');
+    expect(await db.tenant.count()).toBe(before);
+  });
+});

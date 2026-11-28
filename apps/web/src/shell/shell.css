@@ -5,6 +5,10 @@
 .tms-sb-search:hover {
   border-color: #c9cdc3 !important;
 }
+/* P1-ST2-T07 เมนูบริษัท — ต้นแบบ style-hover="background:#F4F5F2" (ทับพื้นของบริษัทปัจจุบันด้วย) */
+.tms-co-item:hover:not(:disabled) {
+  background: #f4f5f2 !important;
+}
 .tms-sb-foot:hover,
 .tms-sb-plain:hover {
   background: #ebede8 !important;

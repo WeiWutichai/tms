@@ -7233,6 +7233,184 @@
         "description": "**หมายเหตุต่อเวอร์ชัน (X-Api-Version)**\n- 2026-11-27: สถานะบริษัท (`tenant.status`) มี 7 ค่า — ก่อนหน้านี้ 4 ค่า (trial / active / suspended / cancelled)"
       }
     },
+    "/v1/me/tenants": {
+      "get": {
+        "operationId": "MeTenants_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeMembershipListDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "บริษัทที่ผู้ใช้เป็นสมาชิก (เมนูสลับบริษัท)",
+        "tags": [
+          "platform"
+        ]
+      }
+    },
+    "/v1/me/tenants/signup": {
+      "post": {
+        "operationId": "MeTenants_startSignup",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeCompanySignupDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "forbidden — ไม่ใช่ session ของผู้ใช้ (API key / เข้าใช้งานแทน)"
+          },
+          "404": {
+            "description": "not_found — ปิดการสมัครอยู่ (`SIGNUP_ENABLED`)"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "เริ่มสร้างบริษัทใหม่ด้วยบัญชีเดิม (ข้ามขั้น 1 ของการสมัคร)",
+        "tags": [
+          "platform"
+        ]
+      }
+    },
+    "/v1/auth/switch-tenant": {
+      "post": {
+        "operationId": "TenantSwitch_switchTenant",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwitchTenantDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SwitchTenantResultDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "forbidden — ไม่ใช่ session ของผู้ใช้ (API key / เข้าใช้งานแทน)"
+          },
+          "404": {
+            "description": "not_found — ไม่ได้เป็นสมาชิกบริษัทนั้น"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "สลับบริษัท — ออก authorization code ของบริษัทปลายทาง (token ต่อ tenant)",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
     "/v1/me/badges": {
       "get": {
         "description": "นิยามตัวนับเดียวกับแท็บ/การ์ดของหน้านั้น (ดู `key`) · ไม่มีสิทธิ์อ่านของเมนูใด = ไม่มี key นั้น · ฟีเจอร์แพ็กเกจปิด = ไม่มี",
@@ -83899,6 +84077,142 @@
           "plan",
           "lockedIn",
           "locks"
+        ]
+      },
+      "MeMembershipDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "ten_…"
+          },
+          "name": {
+            "type": "string",
+            "example": "บริษัท ศรีไทยขนส่ง จำกัด"
+          },
+          "branchLabel": {
+            "type": "string",
+            "nullable": true,
+            "example": "สำนักงานใหญ่",
+            "description": "สาขาที่ออกเอกสารเป็นค่าเริ่มต้นของนิติบุคคลแรก (null = ยังไม่ตั้ง)"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending_verification",
+              "trialing",
+              "active",
+              "past_due",
+              "read_only",
+              "suspended",
+              "cancelled"
+            ],
+            "description": "สถานะบัญชีบริษัท 7 ค่า (P1-ST1-T03 · spec/01 PLT-010) — `X-Api-Version` ก่อน 2026-11-27 ได้ชุดเดิม 4 ค่า (trial / active / suspended / cancelled)"
+          },
+          "planCode": {
+            "type": "string",
+            "example": "std"
+          },
+          "planName": {
+            "type": "string",
+            "example": "Growth"
+          },
+          "current": {
+            "type": "boolean",
+            "description": "บริษัทของ token ที่เรียกอยู่"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "branchLabel",
+          "status",
+          "planCode",
+          "planName",
+          "current"
+        ]
+      },
+      "MeMembershipListDto": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "description": "เรียงตามใช้ล่าสุด (PLT-033) — บริษัทปัจจุบันอยู่ในรายการเสมอ",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MeMembershipDto"
+            }
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "MeCompanySignupDto": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "token ทำต่อของการสมัคร — ส่งใน header `X-Signup-Token` ของ `/v1/public/signup/session*` (ขั้น 2–3) · แสดงครั้งเดียว"
+          },
+          "session": {
+            "$ref": "#/components/schemas/SignupSessionDto"
+          }
+        },
+        "required": [
+          "token",
+          "session"
+        ]
+      },
+      "SwitchTenantDto": {
+        "type": "object",
+        "properties": {
+          "tenantId": {
+            "type": "string",
+            "example": "ten_…",
+            "description": "บริษัทปลายทาง (id จาก `GET /v1/me/tenants`)"
+          },
+          "codeChallenge": {
+            "type": "string",
+            "description": "PKCE S256: BASE64URL(SHA256(code_verifier)) — เหมือน login"
+          }
+        },
+        "required": [
+          "tenantId",
+          "codeChallenge"
+        ]
+      },
+      "SwitchTenantResultDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "code",
+              "mfa"
+            ],
+            "description": "code = authorization code ของบริษัทปลายทาง (แลกที่ `POST /v1/oauth/token` ด้วย code_verifier → token ใหม่ผูกบริษัทนั้น) · mfa = บริษัทปลายทางต้องผ่าน 2FA ก่อน (ใช้ `mfaToken` ต่อที่ `/v1/auth/2fa/verify` หรือ `/v1/auth/2fa/enroll` เหมือน login)"
+          },
+          "code": {
+            "type": "string"
+          },
+          "expiresIn": {
+            "type": "number",
+            "example": 60,
+            "description": "วินาที (อายุ code หรือ mfaToken)"
+          },
+          "mfaToken": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "verify",
+              "enroll"
+            ]
+          }
+        },
+        "required": [
+          "kind"
         ]
       },
       "NavBadgeDto": {
