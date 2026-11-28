@@ -123,11 +123,20 @@ export class PasswordPolicy {
   ) {
     // P1-ST2-T07 (review B1): อีเมลเดียว = ตัวตนเดียวข้ามบริษัท (เหมือนลืมรหัสผ่าน) → เปลี่ยนรหัสมีผลทุกบริษัทของอีเมลนี้
     // + bump tokenVersion/เพิกถอน refresh ทุกแถว — session ของบริษัทอื่นที่ใช้รหัสเดิมหลุดทันที (สลับบริษัทกลับเข้ามาไม่ได้)
-    const others = (
-      await this.prisma.platform.appUser.findMany({
-        where: { email: iEquals(user.email), status: 'ACTIVE', id: { not: user.id } },
-      })
-    ).filter((u) => sameIdentity(u.email, user.email));
+    // เฉพาะแถวที่รหัสเดียวกับแถวที่พิสูจน์แล้ว (เงื่อนไขเดียวกับสลับบริษัท) — แถวที่รหัสต่างกันไม่ถูกเขียนทับ (security re-review S1)
+    // รวมแถวที่ถูกปิด/บริษัทถูกระงับ (ไม่ใช่ DELETED) — รหัสเก่าไม่ค้างไว้รอเปิดคืน (S2)
+    const others = user.passwordHash
+      ? (
+          await this.prisma.platform.appUser.findMany({
+            where: {
+              email: iEquals(user.email),
+              status: { in: ['ACTIVE', 'DISABLED'] },
+              passwordHash: user.passwordHash,
+              id: { not: user.id },
+            },
+          })
+        ).filter((u) => sameIdentity(u.email, user.email))
+      : [];
     const users = [user, ...others];
     for (const u of users) await this.validate(password, u);
     const hash = await hashPassword(password);

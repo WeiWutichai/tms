@@ -4,9 +4,18 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { PERMISSIONS, TWO_FACTOR_SCOPES } from '@tms/domain';
 import { hashPassword } from '../src/auth/password';
-import { pkceChallenge } from '../src/auth/tokens';
+import { newOpaqueToken, pkceChallenge } from '../src/auth/tokens';
+import { FieldCipher } from '../src/common/crypto';
 import { encodeId } from '../src/common/ids';
-import { bootApp, createTenant, platform, tokenFor, truncateAll, validTaxId } from './helpers';
+import {
+  bootApp,
+  createTenant,
+  freshOtp,
+  platform,
+  tokenFor,
+  truncateAll,
+  validTaxId,
+} from './helpers';
 
 /**
  * P1-ST2-T07 ผู้ใช้หลายบริษัท (docs/04 A2 · spec/01 §3 PLT-030/033/035) — เกณฑ์ตรวจรับ (plan/13):
@@ -526,5 +535,125 @@ describe('P1-ST2-T07 ผู้ใช้หลายบริษัท: สลั
     await db.tenant.update({ where: { id: t2 }, data: { status: 'SUSPENDED' } });
     const st = await as(tok).post('/v1/me/tenants/signup');
     expect(st.status).toBe(403);
+  });
+
+  it('S1/S2 เปลี่ยนรหัสผ่าน: เขียนทับเฉพาะแถวที่รหัสเดียวกัน (รวมแถวที่ถูกปิด) · แถวที่รหัสต่างกันไม่ถูกแตะ', async () => {
+    const tSame = (await createTenant(db, 'บริษัท รหัสเดียวกัน')).id;
+    const tDiff = (await createTenant(db, 'บริษัท รหัสต่าง')).id;
+    const tOff = (await createTenant(db, 'บริษัท ปิดผู้ใช้')).id;
+    await makeUser(tenantA, 'scope@example.co.th');
+    const same = await makeUser(tSame, 'scope@example.co.th');
+    const otherHash = await hashPassword('a different long passphrase 99');
+    const diff = await makeUser(tDiff, 'scope@example.co.th', NO_2FA, otherHash);
+    const off = await makeUser(tOff, 'scope@example.co.th');
+    await db.appUser.update({ where: { id: off.id }, data: { status: 'DISABLED' } });
+    const tokenA = await loginTo('scope@example.co.th', tenantA);
+    const ch = await as(tokenA)
+      .post('/v1/me/password')
+      .set('X-Forwarded-For', nextIp())
+      .send({ currentPassword: PW, newPassword: 'scoped new passphrase for 2569' });
+    expect(ch.status, JSON.stringify(ch.body)).toBe(204);
+    const a = await db.appUser.findFirstOrThrow({
+      where: { tenantId: tenantA, email: 'scope@example.co.th' },
+    });
+    expect((await db.appUser.findUniqueOrThrow({ where: { id: same.id } })).passwordHash).toBe(
+      a.passwordHash,
+    );
+    expect((await db.appUser.findUniqueOrThrow({ where: { id: off.id } })).passwordHash).toBe(
+      a.passwordHash,
+    );
+    expect((await db.appUser.findUniqueOrThrow({ where: { id: diff.id } })).passwordHash).toBe(
+      otherHash,
+    );
+  });
+
+  it('S2 ลืมรหัสผ่าน: ตั้งรหัสใหม่ให้ทุกแถวของอีเมล (รวมแถวที่ถูกปิดและบริษัทถูกระงับ) ไม่รวมแถวที่ลบแล้ว', async () => {
+    const tSusp = (await createTenant(db, 'บริษัท ระงับ รีเซ็ต')).id;
+    const tOff = (await createTenant(db, 'บริษัท ปิด รีเซ็ต')).id;
+    const tDel = (await createTenant(db, 'บริษัท ลบ รีเซ็ต')).id;
+    const a = await makeUser(tenantA, 'reset@example.co.th');
+    const susp = await makeUser(tSusp, 'reset@example.co.th');
+    await db.tenant.update({ where: { id: tSusp }, data: { status: 'SUSPENDED' } });
+    const off = await makeUser(tOff, 'reset@example.co.th');
+    await db.appUser.update({ where: { id: off.id }, data: { status: 'DISABLED' } });
+    const del = await makeUser(tDel, 'reset@example.co.th');
+    await db.appUser.update({ where: { id: del.id }, data: { status: 'DELETED' } });
+    const { token, hash } = newOpaqueToken();
+    await db.passwordResetToken.create({
+      data: {
+        tokenHash: hash,
+        email: 'reset@example.co.th',
+        ip: '10.0.0.9',
+        expiresAt: new Date(Date.now() + 600_000),
+      },
+    });
+    const r = await http()
+      .post('/v1/auth/password/reset')
+      .send({ token, newPassword: 'reset everything passphrase 2569' });
+    expect(r.status, JSON.stringify(r.body)).toBe(204);
+    const h = (await db.appUser.findUniqueOrThrow({ where: { id: a.id } })).passwordHash;
+    expect(h).not.toBe(pwHash);
+    for (const id of [susp.id, off.id])
+      expect((await db.appUser.findUniqueOrThrow({ where: { id } })).passwordHash).toBe(h);
+    expect((await db.appUser.findUniqueOrThrow({ where: { id: del.id } })).passwordHash).toBe(
+      pwHash,
+    );
+  });
+
+  it('สมัครสาธารณะด้วยอีเมลที่มีแถวผู้ใช้ถูกปิด → account_exists (ไม่สร้างบัญชีซ้ำโดยไม่พิสูจน์อีเมล)', async () => {
+    const t2 = (await createTenant(db, 'บริษัท ปิด สมัคร')).id;
+    const u = await makeUser(t2, 'offsignup@example.co.th');
+    await db.appUser.update({ where: { id: u.id }, data: { status: 'DISABLED' } });
+    const pub = await http().post('/v1/public/signup').set('X-Forwarded-For', nextIp()).send({
+      name: 'x',
+      email: 'offsignup@example.co.th',
+      mobile: '0812345678',
+      password: 'another long passphrase 42',
+    });
+    expect(pub.body.code).toBe('account_exists');
+  });
+
+  it('M1 สลับผ่าน 2FA: code หลังผ่าน 2FA แลกแล้วเพิกถอน session เดิมของบริษัทต้นทาง', async () => {
+    const SECRET = 'JBSWY3DPEHPK3PXP';
+    const t2 = (await createTenant(db, 'บริษัท 2FA เพิกถอน')).id;
+    await makeUser(tenantA, 'mfarev@example.co.th');
+    const ub = await makeUser(t2, 'mfarev@example.co.th');
+    await db.appUser.update({
+      where: { id: ub.id },
+      data: { totpSecret: new FieldCipher().encrypt(SECRET), totpEnabledAt: new Date() },
+    });
+    const v = verifier();
+    const r1 = await http()
+      .post('/v1/auth/login')
+      .set('X-Forwarded-For', nextIp())
+      .send({
+        email: 'mfarev@example.co.th',
+        password: PW,
+        codeChallenge: pkceChallenge(v),
+        tenantId: encodeId('tenant', tenantA),
+      });
+    const r2 = await http()
+      .post('/v1/oauth/token')
+      .send({ grantType: 'authorization_code', code: r1.body.code, codeVerifier: v });
+    const oldCookie = (r2.headers['set-cookie'] as unknown as string[])
+      .find((c) => c.startsWith('tms_rt='))!
+      .split(';')[0]!;
+    const vs = verifier();
+    const sw = await switchTo(r2.body.accessToken as string, encodeId('tenant', t2), vs);
+    expect(sw.body).toMatchObject({ kind: 'mfa', purpose: 'verify' });
+    const ok2 = await http()
+      .post('/v1/auth/2fa/verify')
+      .send({ mfaToken: sw.body.mfaToken, otp: await freshOtp(SECRET) });
+    expect(ok2.status, JSON.stringify(ok2.body)).toBe(200);
+    const ex = await http()
+      .post('/v1/oauth/token')
+      .set('Cookie', oldCookie)
+      .send({ grantType: 'authorization_code', code: ok2.body.code, codeVerifier: vs });
+    expect(ex.status).toBe(200);
+    const again = await http()
+      .post('/v1/oauth/token')
+      .set('Cookie', oldCookie)
+      .send({ grantType: 'refresh_token' });
+    expect(again.status).toBe(400);
   });
 });

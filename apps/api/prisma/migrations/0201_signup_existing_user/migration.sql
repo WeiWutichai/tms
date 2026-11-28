@@ -6,3 +6,4 @@ CREATE INDEX "signup_session_existing_user_id_idx" ON "signup_session"("existing
 
 -- P1-ST2-T07 (review S2) code ที่ออกจากการสลับบริษัท — ตอนแลก token เพิกถอน refresh family ของ cookie เดิม (ของผู้ใช้ต้นทาง)
 ALTER TABLE "auth_code" ADD COLUMN "switched_from_user_id" UUID;
+ALTER TABLE "mfa_challenge" ADD COLUMN "switched_from_user_id" UUID;

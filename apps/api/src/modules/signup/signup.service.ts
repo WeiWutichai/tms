@@ -273,7 +273,7 @@ export class SignupService {
         // อีเมลเดียวกันพร้อมกัน → ทีละคำขอ (ตัวนับผิด/ล็อกไม่หลุด)
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(31, hashtext(${email}))`;
         const user = await tx.appUser.findFirst({
-          where: { email: iEquals(email), status: { in: ['ACTIVE', 'INVITED'] } },
+          where: { email: iEquals(email), status: { in: ['ACTIVE', 'INVITED', 'DISABLED'] } },
           select: { id: true },
         });
         if (user) throw new ProblemException('account_exists');

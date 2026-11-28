@@ -104,4 +104,7 @@ export const queryClient: QueryClient = new QueryClient({
 
 // P1-ST2-T07 (review B2/S1): token เปลี่ยนบริษัท (สลับในแท็บนี้ แท็บอื่น หรือผ่านหน้าเข้าสู่ระบบ/2FA) → ทิ้งข้อมูลบริษัทเดิมทั้งหมด
 // (reset = ลบข้อมูลทุก query + ดึงใหม่เฉพาะที่แสดงอยู่) — ผู้ฟังถาวร ทำงานแม้ไม่อยู่ในหน้าแอป
-onTenantChange(() => void queryClient.resetQueries());
+// ยกเลิกคำขอที่ค้างของบริษัทเดิมก่อน (ผลมาถึงทีหลังจะไม่ถูกเขียนกลับลง cache — review M4)
+onTenantChange(() => {
+  void queryClient.cancelQueries().then(() => queryClient.resetQueries());
+});

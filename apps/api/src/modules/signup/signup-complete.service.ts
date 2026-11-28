@@ -222,7 +222,7 @@ export class SignupCompleteService {
           } else {
             // อีเมลถูกใช้ระหว่างทาง (ถูกเชิญเข้าบริษัทอื่น) → ไปเข้าสู่ระบบแทน
             const existing = await tx.appUser.findFirst({
-              where: { email: iEquals(email), status: { in: ['ACTIVE', 'INVITED'] } },
+              where: { email: iEquals(email), status: { in: ['ACTIVE', 'INVITED', 'DISABLED'] } },
               select: { id: true },
             });
             if (existing) throw new ProblemException('account_exists');

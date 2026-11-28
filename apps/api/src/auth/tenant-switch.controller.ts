@@ -150,7 +150,9 @@ export class TenantSwitchController {
     if (need !== 'none' && !(need === 'verify' && (await this.mfa.isTrusted(trusted, user)))) {
       return {
         kind: 'mfa',
-        mfaToken: await this.mfa.createChallenge(user, need, body.codeChallenge),
+        mfaToken: await this.mfa.createChallenge(user, need, body.codeChallenge, {
+          switchedFromUserId: me.id,
+        }),
         purpose: need,
         expiresIn: MFA_CHALLENGE_TTL_MS / 1000,
       };

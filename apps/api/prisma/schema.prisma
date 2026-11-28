@@ -2596,6 +2596,8 @@ model MfaChallenge {
   expiresAt     DateTime  @map("expires_at") @db.Timestamptz(6)
   usedAt        DateTime? @map("used_at") @db.Timestamptz(6)
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// P1-ST2-T07 challenge จากการสลับบริษัท — code ที่ออกหลังผ่าน 2FA ส่งต่อไปเพิกถอน refresh family เดิม
+  switchedFromUserId String? @map("switched_from_user_id") @db.Uuid
 
   @@index([userId])
   @@map("mfa_challenge")
