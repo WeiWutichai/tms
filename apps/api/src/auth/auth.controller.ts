@@ -368,7 +368,12 @@ export class AuthController {
     assertCookieGrantSameSite(req); // review T-1 — ก่อนตรวจ code/cookie
     if (body.grantType === 'authorization_code') {
       if (!body.code || !body.codeVerifier) throw new ProblemException('invalid_grant');
-      pair = await this.auth.exchangeCode(body.code, body.codeVerifier, clientOf(req));
+      pair = await this.auth.exchangeCode(
+        body.code,
+        body.codeVerifier,
+        clientOf(req),
+        req.cookies?.[REFRESH_COOKIE] as string | undefined,
+      );
     } else {
       // refresh ของ UI อ่าน cookie เท่านั้น (form/ข้ามเว็บถูกกันที่ assertCookieGrantSameSite แล้ว)
       // (`refresh_token` ใน body ตาม RFC 6749 §6 มากับงาน Auth Code + PKCE/RS256 ของ UI ก่อนเปิด Open API — D68-42)

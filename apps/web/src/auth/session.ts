@@ -22,14 +22,34 @@ let status: SessionStatus = 'unknown';
 const listeners = new Set<() => void>();
 
 /**
- * P1-ST2-T07 token ผูกบริษัทเดียว (claim `tid`) — refresh cookie ใช้ร่วมทุกแท็บ: สลับบริษัท (แท็บนี้หรือแท็บอื่น) แล้ว token ใหม่
- * เป็นของบริษัทอื่น → แจ้งผู้ฟังให้ทิ้ง cache/หน้าของบริษัทเดิม (ข้อมูลบริษัทเดิมไม่ค้างบนจอ)
+ * P1-ST2-T07 token ผูกบริษัทเดียว (claim `tid`) — refresh cookie ใช้ร่วมทุกแท็บ: สลับบริษัท (แท็บนี้ แท็บอื่น หรือผ่านหน้าเข้าสู่ระบบ/2FA)
+ * แล้ว token ใหม่เป็นของบริษัทอื่น → แจ้งผู้ฟัง (AppShell) ให้ทิ้ง cache/หน้าของบริษัทเดิม
+ * - `uiTid` = บริษัทที่ข้อมูลบนจอ (cache) เป็นของ — เลื่อนตามเมื่อแจ้งผู้ฟังแล้วเท่านั้น
+ * - ไม่มีผู้ฟัง (อยู่หน้าเข้าสู่ระบบ) ตอน token เปลี่ยน → แจ้งทันทีที่ผู้ฟังสมัครใหม่ (AppShell mount — review B2)
  */
 let currentTid: string | null = null;
+let uiTid: string | null = null;
 const tenantListeners = new Set<() => void>();
+function notifyTenant() {
+  if (currentTid === null) return;
+  if (uiTid === null) {
+    uiTid = currentTid;
+    return;
+  }
+  if (uiTid === currentTid || tenantListeners.size === 0) return;
+  uiTid = currentTid;
+  tenantListeners.forEach((l) => l());
+}
 export function onTenantChange(fn: () => void): () => void {
   tenantListeners.add(fn);
+  notifyTenant();
   return () => tenantListeners.delete(fn);
+}
+/** คำขอที่เริ่มตอนจอเป็นของบริษัทหนึ่ง แต่ token ที่ได้ (ต่ออายุแล้ว) เป็นของอีกบริษัท — ไม่ส่งต่อ (review S1) */
+export class TenantChangedError extends Error {
+  constructor() {
+    super('tenant_changed');
+  }
 }
 function jwtClaim(token: string, key: string): unknown {
   try {
@@ -46,9 +66,8 @@ function set(token: string | null, expiresIn = 0) {
   access = token ? { token, exp: Date.now() + expiresIn * 1000 } : null;
   const tid = token ? jwtClaim(token, 'tid') : null;
   if (typeof tid === 'string') {
-    const changed = currentTid !== null && currentTid !== tid;
     currentTid = tid;
-    if (changed) tenantListeners.forEach((l) => l());
+    notifyTenant();
   }
   const next: SessionStatus = token ? 'in' : 'out';
   if (next !== status) {
@@ -96,6 +115,17 @@ export async function getAccessToken(): Promise<string | null> {
       inflight = null;
     });
   return inflight;
+}
+
+/**
+ * token สำหรับคำขอของแอป: ต่ออายุแล้วได้ token ของบริษัทอื่นจากที่จอแสดงอยู่ (อีกแท็บสลับบริษัท) → โยน TenantChangedError
+ * แทนการส่งคำขอนั้นด้วยบริษัทใหม่ (AppShell ล้าง cache แล้วโหลดใหม่ด้วยบริษัทใหม่เอง)
+ */
+export async function getRequestToken(): Promise<string | null> {
+  const before = uiTid;
+  const t = await getAccessToken();
+  if (t && before !== null && jwtClaim(t, 'tid') !== before) throw new TenantChangedError();
+  return t;
 }
 
 /** API ตอบ 401 (token ถูกเพิกถอน/tokenVersion เปลี่ยน) → ทิ้ง token แล้วให้ guard พาไปหน้า login */

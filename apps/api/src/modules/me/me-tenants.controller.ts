@@ -8,6 +8,7 @@ import {
   ApiOperation,
   ApiProperty,
   ApiTags,
+  ApiTooManyRequestsResponse,
 } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
 import { encodeId } from '../../common/ids';
@@ -15,6 +16,8 @@ import { iEquals } from '../../common/ilike';
 import { ProblemException } from '../../common/problem';
 import { requestContext } from '../../common/request-context';
 import { PrismaService } from '../../db/prisma.service';
+import { sameIdentity } from '../../auth/identity';
+import { ipKey, RateLimitService, slidingWindow } from '../../http/rate-limit/rate-limit.service';
 import { SignupSessionDto } from '../signup/signup.dto';
 import { SignupService, signupEnabled } from '../signup/signup.service';
 import {
@@ -72,6 +75,7 @@ export class MeTenantsController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly signup: SignupService,
+    private readonly limiter: RateLimitService,
   ) {}
 
   @Get()
@@ -79,25 +83,29 @@ export class MeTenantsController {
   @ApiOkResponse({ type: MeMembershipListDto })
   async list(): Promise<MeMembershipListDto> {
     const ctx = requestContext.require();
-    const current = ctx.sandbox?.liveTenantId ?? ctx.tenantId!;
+    // sandbox: ผู้ใช้อยู่ที่บริษัทจริง (live) แต่ "ปัจจุบัน" = sandbox → บริษัทจริงในรายการไม่ใช่ current (กดกลับได้)
+    const live = ctx.sandbox?.liveTenantId ?? ctx.tenantId!;
+    const current = ctx.tenantId!;
     const human = ['user', 'dev'].includes(ctx.principalType ?? '') && UUID.test(ctx.actorId ?? '');
     const me = human
       ? await this.prisma.platform.appUser.findFirst({
-          where: { id: ctx.actorId!, tenantId: current, status: 'ACTIVE' },
+          where: { id: ctx.actorId!, tenantId: live, status: 'ACTIVE' },
           select: { email: true },
         })
       : null;
     const users = me
-      ? await this.prisma.platform.appUser.findMany({
-          where: { email: iEquals(me.email), status: 'ACTIVE' },
-          select: { tenantId: true, lastLoginAt: true },
-        })
+      ? (
+          await this.prisma.platform.appUser.findMany({
+            where: { email: iEquals(me.email), status: 'ACTIVE' },
+            select: { tenantId: true, lastLoginAt: true, email: true },
+          })
+        ).filter((u) => sameIdentity(u.email, me.email))
       : [];
-    const ids = [...new Set([current, ...users.map((u) => u.tenantId)])];
+    const ids = [...new Set([live, ...users.map((u) => u.tenantId)])];
     const tenants = await this.prisma.platform.tenant.findMany({
       where: {
         id: { in: ids },
-        OR: [{ id: current }, { mode: 'live', status: { in: [...LOGIN_TENANT_STATUSES] } }],
+        OR: [{ id: live }, { mode: 'live', status: { in: [...LOGIN_TENANT_STATUSES] } }],
       },
       select: {
         id: true,
@@ -141,6 +149,7 @@ export class MeTenantsController {
     description: 'forbidden — ไม่ใช่ session ของผู้ใช้ (API key / เข้าใช้งานแทน)',
   })
   @ApiNotFoundResponse({ description: 'not_found — ปิดการสมัครอยู่ (`SIGNUP_ENABLED`)' })
+  @ApiTooManyRequestsResponse({ description: 'rate_limited — 5/ชม./ผู้ใช้, 20/ชม./IP' })
   async startSignup(
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
@@ -149,6 +158,14 @@ export class MeTenantsController {
     if (!signupEnabled()) throw new ProblemException('not_found');
     if (!['user', 'dev'].includes(ctx.principalType ?? '') || !UUID.test(ctx.actorId ?? ''))
       throw new ProblemException('forbidden');
+    // เพดาน 5/ชม./ผู้ใช้ + 20/ชม./IP (แต่ละครั้งสร้างแถว signup_session)
+    await this.limiter.assert(
+      [
+        slidingWindow(`mts:u:${ctx.actorId}`, 5, 3_600_000, 'user'),
+        slidingWindow(`mts:ip:${ipKey(req.ip)}`, 20, 3_600_000, 'ip'),
+      ],
+      res,
+    );
     res.setHeader('Cache-Control', 'no-store');
     return this.signup.startFromAccount(ctx.actorId!, ctx.sandbox?.liveTenantId ?? ctx.tenantId!, {
       ip: req.ip,

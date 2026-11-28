@@ -1,7 +1,12 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 
 const drop = vi.fn();
-vi.mock('./auth/session', () => ({ dropAccessToken: () => drop(), getAccessToken: () => 'tok' }));
+vi.mock('./auth/session', () => ({
+  dropAccessToken: () => drop(),
+  getAccessToken: () => 'tok',
+  getRequestToken: () => 'tok',
+  onTenantChange: () => () => undefined,
+}));
 const { ApiError, unwrap } = await import('./api');
 
 const res = (status: number, code: string) =>

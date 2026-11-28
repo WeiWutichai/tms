@@ -2556,6 +2556,8 @@ model AuthCode {
   expiresAt     DateTime  @map("expires_at") @db.Timestamptz(6)
   usedAt        DateTime? @map("used_at") @db.Timestamptz(6)
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// P1-ST2-T07 code จากการสลับบริษัท: ผู้ใช้ (แถว app_user ต้นทาง) — แลก token แล้วเพิกถอน refresh family ของ cookie เดิมที่เป็นของผู้ใช้นี้
+  switchedFromUserId String? @map("switched_from_user_id") @db.Uuid
 
   @@map("auth_code")
 }

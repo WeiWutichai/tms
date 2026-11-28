@@ -78,6 +78,9 @@ export function CompanyMenu({ tenantName }: { tenantName: string }) {
         });
         return nav('/login?from=switch');
       }
+      // รหัสผ่านของบริษัทปลายทางต่างกัน / ต้องตั้ง 2FA ก่อน → เข้าสู่ระบบด้วยรหัสผ่าน (เลือกบริษัทในหน้าเลือกบริษัท)
+      if (r.code === 'switch_password_required' || r.code === 'switch_login_required')
+        return nav(`/login?from=switch&reason=${r.code}`);
       setToast({ m: t('shell.coSwitchFailed'), err: true });
     } finally {
       setBusy(false);
@@ -90,6 +93,7 @@ export function CompanyMenu({ tenantName }: { tenantName: string }) {
     setBusy(true);
     // เปิดแท็บก่อน await (ตัวกัน popup ยอมเฉพาะในจังหวะคลิก)
     const w = window.open('', '_blank');
+    if (w) w.opener = null; // noopener — แท็บหน้าสมัครอ้างกลับมาที่แอปไม่ได้
     try {
       const r = await api.POST('/v1/me/tenants/signup');
       if (!r.data) throw new Error('signup');

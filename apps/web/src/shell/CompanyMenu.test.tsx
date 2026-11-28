@@ -1,6 +1,6 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n';
 import { CompanyMenu } from './CompanyMenu';
@@ -40,6 +40,11 @@ vi.mock('../auth/session', async (orig) => ({
   isImpersonating: () => false,
 }));
 
+function LoginProbe() {
+  const loc = useLocation();
+  return <div data-testid="login">หน้าเข้าสู่ระบบ{loc.search}</div>;
+}
+
 function show() {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   return render(
@@ -48,7 +53,7 @@ function show() {
         <MemoryRouter initialEntries={['/']}>
           <Routes>
             <Route path="/" element={<CompanyMenu tenantName="…" />} />
-            <Route path="/login" element={<div>หน้าเข้าสู่ระบบ</div>} />
+            <Route path="/login" element={<LoginProbe />} />
           </Routes>
         </MemoryRouter>
       </I18nProvider>
@@ -121,7 +126,7 @@ describe('เมนูบริษัท (P1-ST2-T07)', () => {
     });
     fireEvent.click(screen.getByTitle('สลับบริษัท'));
     fireEvent.click(screen.getAllByRole('menuitem')[1]!);
-    expect(await screen.findByText('หน้าเข้าสู่ระบบ')).toBeInTheDocument();
+    expect(await screen.findByTestId('login')).toHaveTextContent('?from=switch');
     const h = JSON.parse(sessionStorage.getItem('tms.signupSignIn')!);
     expect(h.signIn).toEqual({ kind: 'mfa', mfaToken: 'mfa_1', purpose: 'verify' });
   });
@@ -129,6 +134,7 @@ describe('เมนูบริษัท (P1-ST2-T07)', () => {
   it('"สร้างบริษัทใหม่" → เริ่มการสมัครด้วยบัญชีเดิม แล้วเปิดหน้าสมัคร (แท็บใหม่) พร้อม token ทำต่อใน fragment', async () => {
     const tab = { location: { href: '' }, close: vi.fn() };
     const open = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window);
+    (tab as { opener?: unknown }).opener = window;
     show();
     fireEvent.click(await screen.findByTitle('สลับบริษัท'));
     fireEvent.click(screen.getByText('สร้างบริษัทใหม่'));
@@ -137,6 +143,17 @@ describe('เมนูบริษัท (P1-ST2-T07)', () => {
       expect(tab.location.href).toBe('/signup#resume=tok_resume_0123456789abcdefghij'),
     );
     expect(POST).toHaveBeenCalledWith('/v1/me/tenants/signup');
+    expect((tab as { opener?: unknown }).opener).toBeNull(); // noopener
     open.mockRestore();
+  });
+
+  it('รหัสผ่านของบริษัทปลายทางต่างกัน / ต้องตั้ง 2FA → ไปหน้าเข้าสู่ระบบพร้อมเหตุผล', async () => {
+    switchTenant.mockResolvedValueOnce({ ok: false, code: 'switch_password_required' });
+    show();
+    fireEvent.click(await screen.findByTitle('สลับบริษัท'));
+    fireEvent.click((await screen.findAllByRole('menuitem'))[1]!);
+    expect(await screen.findByTestId('login')).toHaveTextContent(
+      '?from=switch&reason=switch_password_required',
+    );
   });
 });

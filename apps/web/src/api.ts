@@ -1,6 +1,11 @@
 import { createTmsClient, type Problem } from '@tms/contracts';
 import { MutationCache, QueryClient } from '@tanstack/react-query';
-import { dropAccessToken, getAccessToken, requireTwoFactorEnrolment } from './auth/session';
+import {
+  dropAccessToken,
+  getRequestToken,
+  onTenantChange,
+  requireTwoFactorEnrolment,
+} from './auth/session';
 import { getApiMode, isSandboxPath } from './features/api-keys/mode';
 
 /**
@@ -14,7 +19,7 @@ export const api = createTmsClient({
     typeof location !== 'undefined' &&
     (location.pathname.startsWith('/link/') || location.pathname.startsWith('/t/'))
       ? null
-      : getAccessToken(),
+      : getRequestToken(),
   locale: () => (document.documentElement.lang === 'en' ? 'en' : 'th'),
 });
 
@@ -96,3 +101,7 @@ export const queryClient: QueryClient = new QueryClient({
     onSuccess: () => void queryClient.invalidateQueries({ queryKey: ['nav-badges'] }),
   }),
 });
+
+// P1-ST2-T07 (review B2/S1): token เปลี่ยนบริษัท (สลับในแท็บนี้ แท็บอื่น หรือผ่านหน้าเข้าสู่ระบบ/2FA) → ทิ้งข้อมูลบริษัทเดิมทั้งหมด
+// (reset = ลบข้อมูลทุก query + ดึงใหม่เฉพาะที่แสดงอยู่) — ผู้ฟังถาวร ทำงานแม้ไม่อยู่ในหน้าแอป
+onTenantChange(() => void queryClient.resetQueries());

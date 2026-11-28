@@ -167,6 +167,26 @@ describe('หน้าสมัคร /signup (P1-ST2-T03)', () => {
     expect(headers.get('X-Signup-Token')).toBe('tok_resume_0123456789abcdefghij');
     window.history.replaceState(null, '', '/');
   });
+
+  it('P1-ST2-T07 (S6) การสมัครจากบัญชีเดิม: ขั้น 2 ไม่มีปุ่ม "ย้อนกลับ" ไปขั้น 1 (ไม่มีฟอร์มบัญชี)', async () => {
+    signupToken.set('resume');
+    fetchMock.mockReturnValueOnce(
+      json(200, {
+        ...SESSION,
+        status: 'account_verified',
+        step: 2,
+        otp: null,
+        existingAccount: true,
+      }),
+    );
+    await act(async () => {
+      renderSignup();
+    });
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1, name: 'ข้อมูลบริษัท' })).toBeTruthy(),
+    );
+    expect(screen.queryByRole('button', { name: 'ย้อนกลับ' })).toBeNull();
+  });
 });
 
 /** P1-ST2-T04 ขั้น 2 "ข้อมูลบริษัท" (fetch ปลอม) */

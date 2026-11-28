@@ -47,11 +47,20 @@ export function LoginPage() {
   const [email, setEmail] = useState('');
   const [pw, setPw] = useState('');
   // D-78: ถูกพาออกเพราะต้องตั้ง 2FA ก่อนใช้งาน → บอกเหตุในช่องข้อความเดิมของหน้า
-  const [err, setErr] = useState(() => (peekLoginNotice() ? t('login.enrolRequired') : ''));
+  const [err, setErr] = useState(() => {
+    if (peekLoginNotice()) return t('login.enrolRequired');
+    // P1-ST2-T07 สลับบริษัทที่ต้องเข้าสู่ระบบด้วยรหัสผ่าน (รหัสต่างกัน / ต้องตั้ง 2FA)
+    const reason = params.get('reason');
+    return params.get('from') === 'switch' &&
+      (reason === 'switch_password_required' || reason === 'switch_login_required')
+      ? t(`problem.${reason}`)
+      : '';
+  });
   const [busy, setBusy] = useState(false);
   const [tenants, setTenants] = useState<TenantChoice[] | null>(null);
   const [mfa, setMfa] = useState<{ step: MfaStep; enroll: boolean } | null>(null);
 
+  // P1-ST2-T07 (review B2): มาจากการสลับบริษัท → cache ของบริษัทเดิมถูกล้างโดยผู้ฟัง onTenantChange ใน api.ts ตอน token เปลี่ยน
   const next = () => nav(safeNextPath(params.get('next')), { replace: true });
 
   // P1-ST2-T05: ปุ่ม "เข้าใช้งาน TMS" หลังสมัครเสร็จ (`/login?from=signup`) — แลก code ทันที หรือทำ 2FA ต่อ (owner ต้องตั้ง 2FA)

@@ -20,6 +20,8 @@ import { bootstrapTenant } from '../tenants/bootstrap';
 import { TenantLifecycleService } from '../tenants/tenant-lifecycle.service';
 import { CompanyLookupService } from './company-lookup/company-lookup.service';
 import type { CompanyAddress } from './company-lookup/types';
+import { sameIdentity } from '../../auth/identity';
+import { ACCESS_TENANT_STATUSES } from '../tenants/tenant-status';
 import { SIGNUP_ABANDON_MS, viewOf, type SignupSessionView } from './signup.service';
 
 /**
@@ -196,14 +198,27 @@ export class SignupCompleteService {
           await tx.$executeRaw`SELECT pg_advisory_xact_lock(${LOCK_TAX}::int, hashtext(${cur.taxId!}))`;
           // P1-ST2-T07 ผู้ใช้เดิมสร้างบริษัทที่สอง: บัญชีต้นทางต้องยังใช้งาน + อีเมลเดิม → owner ใหม่ใช้ hash รหัสผ่านปัจจุบันของบัญชีนั้น
           let passwordHash = cur.passwordHash;
+          let source: { id: string; tenantId: string } | null = null;
           if (cur.existingUserId) {
             const src = await tx.appUser.findFirst({
               where: { id: cur.existingUserId, status: 'ACTIVE' },
-              select: { email: true, passwordHash: true },
+              select: { id: true, tenantId: true, email: true, passwordHash: true },
             });
-            if (!src?.passwordHash || src.email.trim().toLowerCase() !== email)
+            const srcTenant = src
+              ? await tx.tenant.findUnique({
+                  where: { id: src.tenantId },
+                  select: { status: true },
+                })
+              : null;
+            if (
+              !src?.passwordHash ||
+              !sameIdentity(src.email, email) ||
+              !srcTenant ||
+              !(ACCESS_TENANT_STATUSES as readonly string[]).includes(srcTenant.status)
+            )
               throw new ProblemException('signup_session_invalid');
             passwordHash = src.passwordHash;
+            source = { id: src.id, tenantId: src.tenantId };
           } else {
             // อีเมลถูกใช้ระหว่างทาง (ถูกเชิญเข้าบริษัทอื่น) → ไปเข้าสู่ระบบแทน
             const existing = await tx.appUser.findFirst({
@@ -349,6 +364,18 @@ export class SignupCompleteService {
               ip: meta.ip ?? null,
             },
           });
+          // P1-ST2-T07 (review S4): audit ของบริษัทต้นทาง — ผู้ใช้เปิดบริษัทใหม่ด้วยบัญชีนี้ (ไม่ใส่ชื่อบริษัทใหม่)
+          if (source)
+            await tx.auditLog.create({
+              data: {
+                tenantId: source.tenantId,
+                actorId: source.id,
+                action: 'user.company_created',
+                entityType: 'user',
+                entityId: source.id,
+                ip: meta.ip ?? null,
+              },
+            });
           // spec/01 §2 ข้อ 7 — event ภายใน (ยังไม่มี subscription ของ webhook ใน tenant ใหม่ — ไม่ส่งออก)
           await tx.domainEvent.create({
             data: {

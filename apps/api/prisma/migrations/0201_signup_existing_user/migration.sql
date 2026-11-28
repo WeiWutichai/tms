@@ -3,3 +3,6 @@
 -- ไม่ผูก FK: signup_session เป็นตาราง platform (ไม่มี tenant_id / RLS) และแถวผู้ใช้อยู่ใน tenant อื่น
 ALTER TABLE "signup_session" ADD COLUMN "existing_user_id" UUID;
 CREATE INDEX "signup_session_existing_user_id_idx" ON "signup_session"("existing_user_id");
+
+-- P1-ST2-T07 (review S2) code ที่ออกจากการสลับบริษัท — ตอนแลก token เพิกถอน refresh family ของ cookie เดิม (ของผู้ใช้ต้นทาง)
+ALTER TABLE "auth_code" ADD COLUMN "switched_from_user_id" UUID;

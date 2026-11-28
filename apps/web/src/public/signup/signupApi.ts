@@ -70,6 +70,8 @@ export interface SignupSession {
   planCode?: string | null;
   /** P1-ST2-T05 ขอนัด demo แล้ว */
   demoRequestedAt?: string | null;
+  /** P1-ST2-T07 เริ่มจากบัญชีเดิมในแอป (ข้ามขั้น 1) */
+  existingAccount?: boolean;
 }
 /** P1-ST2-T05 แพ็กเกจที่เลือกได้ในขั้น 3 (`GET …/session/plans`) — ราคา null = ยังไม่เปิดราคาสาธารณะ / ตกลงราคา */
 export interface SignupPlan {

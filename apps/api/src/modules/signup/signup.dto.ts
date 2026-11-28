@@ -159,6 +159,11 @@ export class SignupSessionDto {
     description: 'ขอนัด demo แล้ว (แพ็กเกจตกลงราคา — ไม่สร้างบริษัท)',
   })
   demoRequestedAt!: string | null;
+  @ApiProperty({
+    description:
+      'P1-ST2-T07 เริ่มจากบัญชีเดิมในแอป ("สร้างบริษัทใหม่" ในเมนูบริษัท) — ข้ามขั้น 1, owner ใหม่ใช้อีเมล/รหัสผ่านเดิม',
+  })
+  existingAccount!: boolean;
 }
 
 export class SignupStartResultDto {

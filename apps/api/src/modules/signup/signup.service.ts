@@ -18,6 +18,7 @@ import { otpRecipientBuckets, phoneE164 } from '../../http/public-entry/public-e
 import { RateLimitService } from '../../http/rate-limit/rate-limit.service';
 import type { CompanyAddress } from './company-lookup/types';
 import { OtpChannelService } from './otp-channel';
+import { ACCESS_TENANT_STATUSES } from '../tenants/tenant-status';
 
 /**
  * สมัครขั้น 1 "สร้างบัญชี" (P1-ST2-T03; spec/01 §2 ขั้น 1, ข้อ 6, 8; plan/13 P1-ST2-T03)
@@ -137,6 +138,8 @@ export interface SignupSessionView {
   planCode: string | null;
   /** P1-ST2-T05 ขอนัด demo แล้ว (แพ็กเกจตกลงราคา — ไม่สร้างบริษัท) */
   demoRequestedAt: string | null;
+  /** P1-ST2-T07 เริ่มจากบัญชีเดิมในแอป (ข้ามขั้น 1 — ไม่มีฟอร์มบัญชีให้ย้อนกลับไป) */
+  existingAccount: boolean;
 }
 
 function certificateOf(s: SignupSession): SignupCompanyState['certificate'] {
@@ -198,6 +201,7 @@ export function viewOf(s: SignupSession, now = Date.now()): SignupSessionView {
         : null,
     planCode: s.planCode,
     demoRequestedAt: s.demoRequestedAt?.toISOString() ?? null,
+    existingAccount: !!s.existingUserId,
   };
 }
 
@@ -353,6 +357,13 @@ export class SignupService {
       where: { id: userId, tenantId, status: 'ACTIVE' },
     });
     if (!u || !u.passwordHash) throw new ProblemException('forbidden');
+    // บริษัทต้นทางถูกระงับ/ยกเลิก → ไม่ให้เปิดบริษัทใหม่จากบัญชีนี้ (conservative — review MINOR)
+    const src = await this.db.tenant.findUnique({
+      where: { id: tenantId },
+      select: { status: true },
+    });
+    if (!src || !(ACCESS_TENANT_STATUSES as readonly string[]).includes(src.status))
+      throw new ProblemException('forbidden');
     const email = u.email.trim().toLowerCase();
     const now = Date.now();
     const { token, hash } = newOpaqueToken();

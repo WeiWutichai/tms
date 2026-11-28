@@ -1,6 +1,8 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { AppUser, Prisma } from '@prisma/client';
 import { createHash } from 'node:crypto';
+import { iEquals } from '../common/ilike';
+import { sameIdentity } from './identity';
 import { ProblemException } from '../common/problem';
 import { PrismaService } from '../db/prisma.service';
 import { hashPassword, verifyPassword } from './password';
@@ -119,11 +121,19 @@ export class PasswordPolicy {
     password: string,
     meta: { ip?: string; requestId?: string } = {},
   ) {
-    await this.validate(password, user);
+    // P1-ST2-T07 (review B1): อีเมลเดียว = ตัวตนเดียวข้ามบริษัท (เหมือนลืมรหัสผ่าน) → เปลี่ยนรหัสมีผลทุกบริษัทของอีเมลนี้
+    // + bump tokenVersion/เพิกถอน refresh ทุกแถว — session ของบริษัทอื่นที่ใช้รหัสเดิมหลุดทันที (สลับบริษัทกลับเข้ามาไม่ได้)
+    const others = (
+      await this.prisma.platform.appUser.findMany({
+        where: { email: iEquals(user.email), status: 'ACTIVE', id: { not: user.id } },
+      })
+    ).filter((u) => sameIdentity(u.email, user.email));
+    const users = [user, ...others];
+    for (const u of users) await this.validate(password, u);
     const hash = await hashPassword(password);
-    await this.prisma.platform.$transaction((tx) =>
-      this.apply(tx, user, hash, 'security.password_changed', meta),
-    );
+    await this.prisma.platform.$transaction(async (tx) => {
+      for (const u of users) await this.apply(tx, u, hash, 'security.password_changed', meta);
+    });
   }
 
   /**

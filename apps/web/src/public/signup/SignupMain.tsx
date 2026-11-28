@@ -567,7 +567,8 @@ export function SignupMain({ onToast }: { onToast: (m: string) => void }) {
                 {t('su.back')}
               </button>
             )}
-            {step === 2 && (
+            {/* P1-ST2-T07 (review S6): เริ่มจากบัญชีเดิมในแอป — ไม่มีฟอร์มบัญชีขั้น 1 ให้ย้อนไป → ซ่อน "ย้อนกลับ" */}
+            {step === 2 && !session?.existingAccount && (
               <button type="button" className="su-back" onClick={() => setViewAccount(true)}>
                 {t('su.back')}
               </button>

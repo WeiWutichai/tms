@@ -47,13 +47,13 @@ export function AppShell({ children }: { children: ReactNode }) {
   }, [me.data, me.isFetching, lang, setLang]);
   const navigate = useNavigate();
   // P1-ST2-T07: token เปลี่ยนบริษัท (สลับจากเมนูบริษัท หรือแท็บอื่นสลับแล้ว refresh cookie เป็นของบริษัทใหม่) →
-  // ทิ้งข้อมูลบริษัทเดิมทั้งหมด (cache + step-up) และออกจากหน้ารายละเอียดของบริษัทเดิม (ต้นแบบ: panel: null) แล้วโหลดใหม่
+  // ทิ้ง step-up และออกจากหน้ารายละเอียดของบริษัทเดิม (ต้นแบบ: panel: null)
   useEffect(
     () =>
       onTenantChange(() => {
         clearStepUp();
         navigate(parentOf(window.location.pathname), { replace: true });
-        void queryClient.resetQueries();
+        // cache ถูก reset โดยผู้ฟังใน api.ts แล้ว
       }),
     [navigate],
   );
