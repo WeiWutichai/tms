@@ -113,6 +113,8 @@ export const can = {
   settings: (r?: StaffRole) => r === 'SUPER_ADMIN',
   /** P1-ST1-T06 ปรับยอดรถ active หลังปิดยอด — การเงิน (BILLING) + owner (spec/01 PLT-074) */
   usage: (r?: StaffRole) => r === 'SUPER_ADMIN' || r === 'BILLING',
+  /** P1-ST3-T02 Console การเงิน: บันทึก/นำเข้า/ยกเลิกใบ/รับชำระ/แนบ PDF (spec/01 §10.6 finance + owner) */
+  finance: (r?: StaffRole) => r === 'SUPER_ADMIN' || r === 'BILLING',
 };
 
 export function useStaff() {

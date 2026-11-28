@@ -3865,6 +3865,481 @@
         ]
       }
     },
+    "/v1/platform/invoices": {
+      "get": {
+        "operationId": "PlatformInvoices_list",
+        "parameters": [
+          {
+            "name": "tenantId",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "ten_…",
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "open",
+                "partially_paid",
+                "paid",
+                "void"
+              ]
+            }
+          },
+          {
+            "name": "period",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "example": "2026-10",
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "ค้นเลขที่",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "maximum": 500,
+              "example": 100,
+              "type": "number"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformInvoiceListDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ใบแจ้งหนี้/ใบกำกับค่าบริการที่บันทึกไว้ (ใหม่ก่อน)",
+        "tags": [
+          "platform-console"
+        ]
+      },
+      "post": {
+        "operationId": "PlatformInvoices_record",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordPlatformInvoiceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformInvoiceDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "บันทึกใบแจ้งหนี้ที่ออกจากระบบบัญชีของ Innovera",
+        "tags": [
+          "platform-console"
+        ]
+      }
+    },
+    "/v1/platform/invoices/{id}": {
+      "get": {
+        "operationId": "PlatformInvoices_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformInvoiceDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "platform-console"
+        ]
+      }
+    },
+    "/v1/platform/invoices/import": {
+      "post": {
+        "operationId": "PlatformInvoices_import",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ImportPlatformInvoicesDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformInvoiceListDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "นำเข้าใบแจ้งหนี้จาก CSV ของระบบบัญชี (ทั้งไฟล์หรือไม่บันทึกเลย)",
+        "tags": [
+          "platform-console"
+        ]
+      }
+    },
+    "/v1/platform/invoices/{id}/void": {
+      "post": {
+        "operationId": "PlatformInvoices_void",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/VoidPlatformInvoiceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformInvoiceDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ยกเลิก (void) ใบที่ยังไม่มีรับชำระ + เหตุผล — ไม่มีเหตุผล = 422",
+        "tags": [
+          "platform-console"
+        ]
+      }
+    },
+    "/v1/platform/invoices/{id}/payments": {
+      "post": {
+        "operationId": "PlatformInvoices_pay",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RecordPlatformInvoicePaymentDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformInvoicePaymentResultDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "บันทึกรับชำระ (ยืนยันจากระบบบัญชี) — ชำระครบ + ไม่มีใบอื่นเลยกำหนด → tenant active",
+        "tags": [
+          "platform-console"
+        ]
+      }
+    },
+    "/v1/platform/invoices/{id}/pdf": {
+      "put": {
+        "operationId": "PlatformInvoices_attach",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "description": "ไฟล์ PDF จากระบบบัญชี (≤ 10 MB) — แนบได้ครั้งเดียว",
+          "content": {
+            "application/pdf": {
+              "schema": {
+                "type": "string",
+                "format": "binary"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformInvoiceDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "แนบ PDF ของใบ (body ดิบ application/pdf)",
+        "tags": [
+          "platform-console"
+        ]
+      },
+      "get": {
+        "operationId": "PlatformInvoices_download",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "application/pdf",
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "platform-console"
+        ]
+      }
+    },
     "/v1/platform/features": {
       "get": {
         "operationId": "PlatformPlans_features",
@@ -77917,6 +78392,301 @@
         },
         "required": [
           "reason"
+        ]
+      },
+      "PlatformInvoiceDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "pinv_…"
+          },
+          "tenantId": {
+            "type": "string",
+            "example": "ten_…"
+          },
+          "tenantName": {
+            "type": "string"
+          },
+          "number": {
+            "type": "string",
+            "example": "INV-2611-0012"
+          },
+          "period": {
+            "type": "string",
+            "example": "2026-10"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true
+          },
+          "issueDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "dueDate": {
+            "type": "string",
+            "format": "date"
+          },
+          "subtotal": {
+            "type": "string",
+            "example": "6720.00"
+          },
+          "vatAmount": {
+            "type": "string",
+            "example": "470.40"
+          },
+          "total": {
+            "type": "string",
+            "example": "7190.40"
+          },
+          "paidAmount": {
+            "type": "string",
+            "example": "0.00"
+          },
+          "outstanding": {
+            "type": "string",
+            "example": "7190.40"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "open",
+              "partially_paid",
+              "paid",
+              "void"
+            ]
+          },
+          "overdue": {
+            "type": "boolean",
+            "description": "ยังชำระไม่ครบและเลยวันครบกำหนด (เวลาไทย)"
+          },
+          "paidAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "voidReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "voidedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "voidedByName": {
+            "type": "string",
+            "nullable": true
+          },
+          "replacesInvoiceId": {
+            "type": "string",
+            "nullable": true,
+            "example": "pinv_…"
+          },
+          "replacedById": {
+            "type": "string",
+            "nullable": true,
+            "example": "pinv_…"
+          },
+          "hasPdf": {
+            "type": "boolean"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "console",
+              "csv"
+            ]
+          },
+          "createdByName": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "tenantId",
+          "tenantName",
+          "number",
+          "period",
+          "description",
+          "issueDate",
+          "dueDate",
+          "subtotal",
+          "vatAmount",
+          "total",
+          "paidAmount",
+          "outstanding",
+          "status",
+          "overdue",
+          "paidAt",
+          "voidReason",
+          "voidedAt",
+          "voidedByName",
+          "replacesInvoiceId",
+          "replacedById",
+          "hasPdf",
+          "source",
+          "createdByName",
+          "createdAt"
+        ]
+      },
+      "PlatformInvoiceListDto": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlatformInvoiceDto"
+            }
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "RecordPlatformInvoiceDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "บันทึกใบแจ้งหนี้ค่าบริการประจำเดือน ต.ค. 2569",
+            "minLength": 10
+          },
+          "tenantId": {
+            "type": "string",
+            "example": "ten_…",
+            "description": "ลูกค้า (tenant)"
+          },
+          "number": {
+            "type": "string",
+            "example": "INV-2611-0012",
+            "description": "เลขที่จากระบบบัญชีของ Innovera — TMS ไม่ออกเลขเอง (R-03)"
+          },
+          "period": {
+            "type": "string",
+            "example": "2026-10",
+            "description": "งวดค่าบริการ (YYYY-MM)"
+          },
+          "description": {
+            "type": "string",
+            "example": "ค่าบริการ TMS ต.ค. 2569 · 24 คัน",
+            "nullable": true
+          },
+          "issueDate": {
+            "type": "string",
+            "example": "2026-11-01",
+            "format": "date"
+          },
+          "dueDate": {
+            "type": "string",
+            "example": "2026-11-08",
+            "format": "date"
+          },
+          "subtotal": {
+            "type": "string",
+            "example": "6720.00",
+            "description": "ยอดก่อน VAT ตามเอกสาร"
+          },
+          "vatAmount": {
+            "type": "string",
+            "example": "470.40",
+            "description": "VAT ตามเอกสาร (TMS ไม่คำนวณ)"
+          },
+          "total": {
+            "type": "string",
+            "example": "7190.40",
+            "description": "ต้อง = subtotal + vatAmount"
+          },
+          "replacesInvoiceId": {
+            "type": "string",
+            "example": "pinv_…",
+            "description": "บันทึกแทนใบที่ void แล้ว (ลูกค้าเดียวกัน · แทนได้ครั้งเดียว)",
+            "nullable": true
+          }
+        },
+        "required": [
+          "reason",
+          "tenantId",
+          "number",
+          "period",
+          "issueDate",
+          "dueDate",
+          "subtotal",
+          "vatAmount",
+          "total"
+        ]
+      },
+      "ImportPlatformInvoicesDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "บันทึกใบแจ้งหนี้ค่าบริการประจำเดือน ต.ค. 2569",
+            "minLength": 10
+          },
+          "csv": {
+            "type": "string",
+            "description": "เนื้อไฟล์ CSV (UTF-8) จากระบบบัญชีของ Innovera — คอลัมน์ tenant (ten_…) หรือ tax_id, number, period, description, issue_date, due_date, subtotal, vat, total (ชื่อไทยได้: เลขที่, งวด, รายการ, วันที่ออก, วันครบกำหนด, ก่อน VAT, VAT, รวม) · มีแถวผิด = ไม่บันทึกเลย",
+            "example": "tenant,number,period,issue_date,due_date,subtotal,vat,total\nten_…,INV-2611-0012,2026-10,2026-11-01,2026-11-08,6720.00,470.40,7190.40"
+          }
+        },
+        "required": [
+          "reason",
+          "csv"
+        ]
+      },
+      "VoidPlatformInvoiceDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "บันทึกใบแจ้งหนี้ค่าบริการประจำเดือน ต.ค. 2569",
+            "minLength": 10
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "RecordPlatformInvoicePaymentDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "บันทึกใบแจ้งหนี้ค่าบริการประจำเดือน ต.ค. 2569",
+            "minLength": 10
+          },
+          "amount": {
+            "type": "string",
+            "example": "7190.40",
+            "description": "ยอดรับครั้งนี้ (≤ ยอดค้าง)"
+          }
+        },
+        "required": [
+          "reason",
+          "amount"
+        ]
+      },
+      "PlatformInvoicePaymentResultDto": {
+        "type": "object",
+        "properties": {
+          "invoice": {
+            "$ref": "#/components/schemas/PlatformInvoiceDto"
+          },
+          "tenantActivated": {
+            "type": "boolean",
+            "description": "tenant กลับเป็น active จากการชำระครั้งนี้ (PLT-013)"
+          }
+        },
+        "required": [
+          "invoice",
+          "tenantActivated"
         ]
       },
       "PlatformFeatureDto": {

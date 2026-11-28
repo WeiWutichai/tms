@@ -95,6 +95,8 @@ export const ID_PREFIX = {
   platformAudit: 'pau',
   /** P1-ST1-T06 ทะเบียนที่ถูกนับรถ active 1 แถว/เดือน (active_vehicle_usage — Platform Console ปรับหลังปิดยอด) */
   activeVehicleUsage: 'avu',
+  /** P1-ST3-T02 ใบแจ้งหนี้/ใบกำกับค่าบริการที่ออกจากระบบบัญชีของ Innovera (platform_invoice — Console การเงิน) */
+  platformInvoice: 'pinv',
 } as const;
 export type IdKind = keyof typeof ID_PREFIX;
 

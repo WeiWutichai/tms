@@ -309,6 +309,23 @@ export class TenantLifecycleService {
       select: { id: true, subscription: { select: { trialEndsAt: true } } },
       orderBy: { createdAt: 'asc' },
     });
+    // P1-ST3-T02: ใบแจ้งหนี้ค่าบริการ (platform_invoice) เลยวันครบกำหนดและยังชำระไม่ครบ → active → past_due
+    // วัน 0 = วันครบกำหนดของใบที่เก่าสุดที่ค้าง · tenant สถานะอื่นไม่เปลี่ยน (trial/read_only/… มีเส้นทางของตัวเอง)
+    const overdue = await this.overdueInvoices(day);
+    for (const o of overdue) {
+      try {
+        const n = await this.pastDueFromInvoice(o.tenantId, o.dueDate, day);
+        if (n) {
+          res.tenants += 1;
+          res.transitions += n;
+        }
+      } catch (e) {
+        res.failed += 1;
+        this.logger.warn(
+          `tenant ${o.tenantId} ${day}: invoice past_due failed — retry next run: ${String(e)}`,
+        );
+      }
+    }
     const dunning = await this.db.tenant.findMany({
       where: {
         status: { in: ['PAST_DUE', 'READ_ONLY', 'SUSPENDED'] },
@@ -322,7 +339,9 @@ export class TenantLifecycleService {
       ...trials.map((t) => ({ id: t.id, trialEnd: t.subscription!.trialEndsAt! })),
       ...dunning.map((t) => ({ id: t.id })),
     ];
+    const already = new Set(overdue.map((o) => o.tenantId));
     for (const w of work) {
+      if (already.has(w.id)) continue; // เดินถึงวันนี้แล้วใน pastDueFromInvoice
       try {
         const n = await this.advance(w.id, day, s, w.trialEnd);
         if (n) {
@@ -397,6 +416,39 @@ export class TenantLifecycleService {
       n += 1;
     }
     return n;
+  }
+
+  /**
+   * tenant (live, active) ที่มีใบแจ้งหนี้ค่าบริการค้าง (open / partially_paid) เลยวันครบกำหนดแล้ว ณ `day` (เวลาไทย)
+   * — ครบกำหนดวันนี้ยังไม่เลย (ชำระได้ถึงสิ้นวัน) · คืนวันครบกำหนดของใบที่เก่าสุด
+   */
+  async overdueInvoices(day: string): Promise<{ tenantId: string; dueDate: string }[]> {
+    const rows = await this.db.$queryRaw<{ tenant_id: string; due: string }[]>`
+      SELECT i.tenant_id::text AS tenant_id, to_char(min(i.due_date), 'YYYY-MM-DD') AS due
+        FROM platform_invoice i JOIN tenant t ON t.id = i.tenant_id
+       WHERE i.status IN ('open', 'partially_paid') AND i.due_date < ${day}::date
+         AND t.status = 'ACTIVE' AND t.mode = 'live'
+       GROUP BY i.tenant_id, t.created_at
+       ORDER BY t.created_at`;
+    return rows.map((r) => ({ tenantId: r.tenant_id, dueDate: r.due }));
+  }
+
+  /** active → past_due ด้วยใบที่เลยกำหนด (วัน 0 = `dueDate`) แล้วเดินต่อถึง `day` — คืนจำนวนขั้น */
+  private async pastDueFromInvoice(tenantId: string, dueDate: string, day: string) {
+    const s = await this.dunningSettings();
+    // บันทึกย้อนหลังจนเลยช่วง past_due แล้ว → อีเมลเฉพาะขั้นสุดท้าย (advance) — แบบเดียวกับ review N1
+    const target = dunningStage('invoice', daysBetween(dueDate, day), s);
+    const done = await this.transition({
+      notify: target === 'PAST_DUE',
+      tenantId,
+      to: 'PAST_DUE',
+      reason: SYSTEM_REASON.invoice_PAST_DUE!,
+      actor: { type: 'system' },
+      expectFrom: 'ACTIVE',
+      dunning: { kind: 'invoice', since: dueDate },
+    });
+    if (!done) return 0;
+    return 1 + (await this.advance(tenantId, day, s));
   }
 
   /**

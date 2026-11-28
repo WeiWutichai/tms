@@ -4433,3 +4433,45 @@ model TenantStatusHistory {
   @@index([tenantId, seq])
   @@map("tenant_status_history")
 }
+
+/// P1-ST3-T02 ใบแจ้งหนี้/ใบกำกับค่าบริการ TMS ที่ออกจาก**ระบบบัญชีของ Innovera** แล้วบันทึกใน Console (plan/13 R-03 · docs/02 §5 · spec/01 §10.6)
+/// - TMS ไม่ออกเลขเอกสารของแพลตฟอร์ม (ไม่มี sequence) — `number` มาจากระบบบัญชีภายนอกเสมอ · ไม่ซ้ำในใบที่ยังไม่ void
+/// - ยอด/ลูกค้า/เลขที่/งวด/วันที่ แก้ไม่ได้หลังบันทึก (trigger `platform_invoice_guard`) — ผิด = void + เหตุผล แล้วบันทึกใหม่ (`replacesInvoiceId`)
+/// - ไม่มี hard delete · role แอปอ่านอย่างเดียว (RLS — ลูกค้าเห็นใน "เอกสารจากผู้ให้บริการระบบ" P1-ST3-T03) · เขียนผ่าน role platform
+/// - เลยวันครบกำหนดและยังไม่ชำระครบ → cron สถานะ tenant (P1-ST1-T03) เปลี่ยน active → past_due
+/// - `subtotal` = ยอดก่อน VAT ตามเอกสาร (ใช้คิด MRR — P1-ST4-T01) · TMS ไม่คำนวณภาษีของใบ ตรวจแค่ subtotal + vat = total
+model PlatformInvoice {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId          String    @map("tenant_id") @db.Uuid
+  /// เลขที่จากระบบบัญชีของ Innovera
+  number            String    @db.VarChar(40)
+  /// งวดค่าบริการ YYYY-MM
+  period            String    @db.Char(7)
+  description       String?
+  issueDate         DateTime  @map("issue_date") @db.Date
+  dueDate           DateTime  @map("due_date") @db.Date
+  subtotal          Decimal   @db.Decimal(14, 2)
+  vatAmount         Decimal   @map("vat_amount") @db.Decimal(14, 2)
+  total             Decimal   @db.Decimal(14, 2)
+  paidAmount        Decimal   @default(0) @map("paid_amount") @db.Decimal(14, 2)
+  /// open | partially_paid | paid | void (CHECK)
+  status            String    @default("open") @db.VarChar(16)
+  paidAt            DateTime? @map("paid_at") @db.Timestamptz(6)
+  voidReason        String?   @map("void_reason")
+  voidedAt          DateTime? @map("voided_at") @db.Timestamptz(6)
+  voidedBy          String?   @map("voided_by") @db.Uuid
+  /// บันทึกใหม่แทนใบที่ void (ใบเดิมต้อง void แล้ว และเป็นลูกค้าเดียวกัน)
+  replacesInvoiceId String?   @map("replaces_invoice_id") @db.Uuid
+  /// PDF จากระบบบัญชี (stored_document kind PDF · entity platform_invoice — แก้/ลบไม่ได้หลังแนบ)
+  pdfDocumentId     String?   @map("pdf_document_id") @db.Uuid
+  /// console | csv
+  source            String    @default("console") @db.VarChar(8)
+  createdBy         String?   @map("created_by") @db.Uuid
+  version           Int       @default(1)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([tenantId, issueDate])
+  @@index([status, dueDate])
+  @@map("platform_invoice")
+}
