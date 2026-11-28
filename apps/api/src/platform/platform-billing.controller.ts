@@ -22,7 +22,12 @@ import { PlatformAuth, RateLimitClass } from '../common/decorators';
 import { encodeId } from '../common/ids';
 import { PrismaService } from '../db/prisma.service';
 import { csvCell } from '../modules/master/export';
-import { ACTIVE_VEHICLES_METRIC, bangkokPeriod } from '../modules/usage/active-vehicles';
+import type { Month } from '../modules/depreciation/depreciation-policy';
+import {
+  ACTIVE_VEHICLES_METRIC,
+  bangkokPeriod,
+  periodRange,
+} from '../modules/usage/active-vehicles';
 import { platformAudit } from './platform-audit';
 import { readPlatformSetting } from './platform-settings.service';
 
@@ -136,9 +141,9 @@ const sumMoney = (xs: (string | null)[]) =>
 
 /**
  * ประมาณการค่าบริการ + usage CSV ต่อเดือน (P1-ST3-T01; docs/02 §5 "export CSV ออกบิลมือ" · R-03)
- * - ทุก tenant live ที่ไม่ใช่ isInternal (sandbox ไม่อยู่ในไฟล์) · ราคาจากเวอร์ชันของ subscription · คำนวณด้วย @tms/domain
+ * - tenant live ที่ไม่ใช่ isInternal สถานะ active/past_due (+ cancelled ที่รอบจ่ายแล้วยังไม่จบ) · trial/sandbox ไม่อยู่ในไฟล์ · ราคาจากเวอร์ชันของ subscription · คำนวณด้วย @tms/domain
  * - รถ active นับจาก active_vehicle_usage (ไม่รวมแถวที่การเงินตัดออก) — ตรงกับยอดปิดของ usage_record
- * - add-on/ส่วนลด = 0 จนกว่าจะมีข้อมูล add-on/คูปองต่อ tenant (P1-ST4-T04) [DECISION — lead 2026-11-28, ย้อนได้]
+ * - add-on/ส่วนลด = 0 จนกว่าจะมีข้อมูล add-on/คูปองต่อ tenant (P1-ST4-T04) [DECISION — lead 2026-11-28, ย้อนได้ — spec/12 §3 แถว P1-ST3-T01 ข้อ 4]
  * - ดูได้เฉพาะ SUPER_ADMIN / BILLING (การเงิน — ต้นแบบ `can('fin')`) · ส่งออกลง platform_audit_log
  */
 @ApiTags('platform-console')
@@ -214,7 +219,18 @@ export class PlatformBillingController {
   async estimates(period: string): Promise<BillingEstimateRowDto[]> {
     const db = this.prisma.platform;
     const tenants = await db.tenant.findMany({
-      where: { mode: 'live', isInternal: false, subscription: { isNot: null } },
+      where: {
+        mode: 'live',
+        isInternal: false,
+        // docs/02 §2 + D-43: ทดลองใช้ไม่คิดเงิน · spec/01 §10.1 คิดเฉพาะ active/past_due ·
+        // cancelled นับเฉพาะเมื่อรอบที่จ่ายแล้วยังคร่อมเดือนนี้ (PLT-093 มีผลสิ้นรอบ)
+        subscription: {
+          OR: [
+            { status: { in: ['active', 'past_due'] } },
+            { status: 'cancelled', currentPeriodEnd: { gt: periodRange(period as Month).start } },
+          ],
+        },
+      },
       include: { subscription: { include: { planVersion: { include: { plan: true } } } } },
       orderBy: [{ name: 'asc' }, { id: 'asc' }],
     });

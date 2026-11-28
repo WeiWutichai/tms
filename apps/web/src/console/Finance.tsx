@@ -99,7 +99,7 @@ export function FinancePage() {
               </select>
             </label>
             {q.data && (
-              <span style={{ alignSelf: 'flex-end', paddingBottom: 8, color: '#3B424C' }}>
+              <span className="con-fin-total">
                 {t('con.fin.total', { n: rows.length, v: money(q.data.subtotal) })}
               </span>
             )}
@@ -171,7 +171,7 @@ export function FinancePage() {
               <div className="con-empty">{t('con.fin.empty')}</div>
             )}
           </section>
-          <p style={{ color: '#59606B', fontSize: 12.5, marginTop: 10 }}>{t('con.fin.note')}</p>
+          <p className="con-fin-note">{t('con.fin.note')}</p>
         </>
       )}
       {toast && (

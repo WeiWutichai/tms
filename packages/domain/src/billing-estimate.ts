@@ -8,11 +8,11 @@
  * - ยอดก่อน VAT · **ไม่ใช่การคำนวณภาษีของเอกสาร** (TMS ไม่ออกเอกสารภาษีค่าบริการของตัวเอง — R-03) —
  *   `vatEstimate` = 7% ของยอดก่อน VAT เพื่อแสดงเป็นประมาณการตามต้นแบบเท่านั้น
  *
- * [DECISION — lead 2026-11-28, ย้อนได้] ช่องว่างที่ docs/spec ไม่ระบุ:
- * 1. volume tier แบบขั้นบันได: คันที่ k ได้ส่วนลดของ tier สูงสุดที่ `fromVehicle ≤ k` (ตามคำอธิบายฟิลด์ "คันที่เริ่มได้ส่วนลด")
- * 2. ปัดเศษครั้งเดียวที่ยอดค่ารถ (half-up เป็นสตางค์) · ยอดหลังส่วนลดไม่ติดลบ (ส่วนลดเกิน = 0)
- * 3. รายปี: ไม่ใช้ขั้นต่ำ/เดือน และไม่ใช้ volume tier (PLT-091 ระบุแค่ราคา × ส่วนลดรายปี)
- * 4. ราคา null (ตกลงราคา/Enterprise) → ประมาณการไม่ได้ (`priced = false`)
+ * [DECISION — lead 2026-11-28, ย้อนได้] ช่องว่างที่ docs/spec ไม่ระบุ (เลขข้อตรงกับแถว P1-ST3-T01 ใน spec/12 §3):
+ * (2) volume tier แบบขั้นบันได: คันที่ k ได้ส่วนลดของ tier สูงสุดที่ `fromVehicle ≤ k` · ปัดเศษ half-up ครั้งเดียวที่ยอดค่ารถ ·
+ *     ส่วนลดเกินยอด = 0 · ราคา null (ตกลงราคา) → `priced = false`
+ * (3) รายปี: ไม่ใช้ขั้นต่ำ/เดือน และไม่ใช้ volume tier (PLT-091 ระบุแค่ราคา × ส่วนลดรายปี)
+ * [OPEN — PO] ขั้นต่ำ/เดือนของ tenant ที่เริ่ม/เลิกกลางเดือนคิดเต็มเดือน (ไม่แต่งกฎ pro-rate — spec/12 §3)
  */
 import { decimalFromSatang, mulRateHalfUp, satangFromDecimal, type Satang } from './money';
 import type { VolumeTier } from './platform-plan';
@@ -83,8 +83,11 @@ function tieredCharge(units: bigint, price: Satang, tiers: readonly VolumeTier[]
   const sorted = [...tiers].sort((a, b) => a.fromVehicle - b.fromVehicle);
   // ขอบเขต (หน่วย 1/100 คัน) ของแต่ละช่วง: [start, nextStart)
   const bands: { start: bigint; bp: bigint }[] = [{ start: 0n, bp: 0n }];
-  for (const t of sorted)
+  for (const t of sorted) {
+    if (!Number.isInteger(t.fromVehicle) || t.fromVehicle < 2)
+      throw new RangeError(`invalid volume tier fromVehicle: ${t.fromVehicle}`);
     bands.push({ start: BigInt(t.fromVehicle - 1) * 100n, bp: pctBp(t.discountPct) });
+  }
   let num = 0n;
   bands.forEach((b, i) => {
     const end = i + 1 < bands.length ? bands[i + 1]!.start : units;

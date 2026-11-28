@@ -191,5 +191,8 @@ describe('estimateMonthlyBill (P1-ST3-T01)', () => {
     expect(() => est({ ownVehicles: -1 })).toThrow(RangeError);
     expect(() => est({ ownVehicles: 1.5 })).toThrow(RangeError);
     expect(() => est({ addons: ['-1.00'] })).toThrow(RangeError);
+    expect(() =>
+      est({ ownVehicles: 3, volumeTiers: [{ fromVehicle: 1, discountPct: '10.00' }] }),
+    ).toThrow(RangeError);
   });
 });

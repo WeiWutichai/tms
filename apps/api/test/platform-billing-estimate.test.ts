@@ -23,12 +23,20 @@ describe('Console การเงิน: ประมาณการ + usage CSV
   const PERIOD = '2026-11';
   const ids: Record<string, string> = {};
 
-  async function tenant(name: string, planCode: string) {
-    return db.$transaction(async (tx) => {
+  async function tenant(
+    name: string,
+    planCode: string,
+    sub: { status?: string; currentPeriodStart?: Date; currentPeriodEnd?: Date } = {
+      status: 'active',
+    },
+  ) {
+    const t = await db.$transaction(async (tx) => {
       const t = await tx.tenant.create({ data: { name, planCode } });
       await ensureSubscription(tx, t.id);
       return t;
     });
+    await owner.subscription.update({ where: { tenantId: t.id }, data: sub });
+    return t;
   }
   async function vehicles(tenantId: string, own: number, sub: number, period = PERIOD) {
     const rows = [
@@ -108,6 +116,23 @@ describe('Console การเงิน: ประมาณการ + usage CSV
     const sb = await db.tenant.create({
       data: { name: 'sandbox ก', mode: 'test', liveTenantId: a.id, planCode: 'start' },
     });
+    // docs/02 §2 + D-43: ทดลองใช้ไม่คิดเงิน · cancelled นับเฉพาะเมื่อรอบที่จ่ายแล้วยังคร่อมเดือน
+    const trial = await tenant('ทดลอง ขนส่ง', 'start', { status: 'trialing' });
+    await vehicles(trial.id, 8, 0);
+    const cIn = await tenant('จ ขนส่ง', 'start', {
+      status: 'cancelled',
+      currentPeriodStart: new Date('2026-10-15T00:00:00+07:00'),
+      currentPeriodEnd: new Date('2026-11-15T00:00:00+07:00'),
+    });
+    await vehicles(cIn.id, 3, 0);
+    const cOut = await tenant('เลิกแล้ว ขนส่ง', 'start', {
+      status: 'cancelled',
+      currentPeriodStart: new Date('2026-10-01T00:00:00+07:00'),
+      currentPeriodEnd: new Date('2026-11-01T00:00:00+07:00'),
+    });
+    await vehicles(cOut.id, 3, 0);
+    const pd = await tenant('ฉ ขนส่ง', 'start', { status: 'past_due' });
+    await vehicles(pd.id, 10, 0);
     // เดือนอื่นไม่ปน
     await vehicles(a.id, 40, 0, '2026-10');
     Object.assign(ids, { a: a.id, b: b.id, c: c.id, d: d.id, internal: internal.id, sb: sb.id });
@@ -125,8 +150,12 @@ describe('Console การเงิน: ประมาณการ + usage CSV
       .expect(200);
     expect(r.body.period).toBe(PERIOD);
     const names = r.body.data.map((x: { tenantName: string }) => x.tenantName);
-    expect(names).toEqual(['ก ขนส่ง', 'ข ขนส่ง', 'ค ขนส่ง', 'ง ขนส่ง']);
-    const [a, b, c, d] = r.body.data;
+    // ไม่มี trial / cancelled ที่รอบจบก่อนเดือน / isInternal / sandbox
+    expect(names).toEqual(['ก ขนส่ง', 'ข ขนส่ง', 'ค ขนส่ง', 'ง ขนส่ง', 'จ ขนส่ง', 'ฉ ขนส่ง']);
+    const [a, b, c, d, e, f] = r.body.data;
+    // [OPEN — PO] เลิกกลางเดือน = ขั้นต่ำเต็มเดือน (ไม่ pro-rate)
+    expect(e).toMatchObject({ subscriptionStatus: 'cancelled', subtotal: '2500.00' });
+    expect(f).toMatchObject({ subscriptionStatus: 'past_due', subtotal: '3500.00' });
     expect(a).toMatchObject({
       tenantId: encodeId('tenant', ids.a!),
       planCode: 'start',
@@ -149,7 +178,7 @@ describe('Console การเงิน: ประมาณการ + usage CSV
       annualPrepaid: '57120.00',
     });
     expect(d).toMatchObject({ planCode: 'ent', ownVehicles: 250, subtotal: null });
-    expect(r.body.subtotal).toBe('7414.00');
+    expect(r.body.subtotal).toBe('13414.00');
   });
 
   it('ผลรวม CSV = ผลรวมประมาณการ · ไม่มี isInternal/sandbox · ลง platform audit', async () => {
@@ -171,7 +200,7 @@ describe('Console การเงิน: ประมาณการ + usage CSV
     const text = (r.body as string).replace(/^﻿/, '');
     const lines = text.trim().split('\r\n');
     expect(lines[0]).toBe(BILLING_USAGE_CSV_HEADER.join(','));
-    expect(lines).toHaveLength(5);
+    expect(lines).toHaveLength(7);
     const col = BILLING_USAGE_CSV_HEADER.indexOf('ยอดก่อน VAT');
     const sum = lines
       .slice(1)
@@ -181,12 +210,14 @@ describe('Console การเงิน: ประมาณการ + usage CSV
     expect(decimalFromSatang(sum)).toBe(est.body.subtotal);
     expect(text).not.toContain('demo ภายใน');
     expect(text).not.toContain('sandbox');
+    expect(text).not.toContain('ทดลอง ขนส่ง');
+    expect(text).not.toContain('เลิกแล้ว ขนส่ง');
     expect(text).not.toContain(encodeId('tenant', ids.internal!));
     const log = await db.platformAuditLog.findFirst({
       where: { action: 'platform.billing_usage_exported' },
       orderBy: { seq: 'desc' },
     });
-    expect(log?.after).toMatchObject({ period: PERIOD, rows: 4, subtotal: '7414.00' });
+    expect(log?.after).toMatchObject({ period: PERIOD, rows: 6, subtotal: '13414.00' });
   });
 
   it('สิทธิ์: SUPPORT → 403 · ไม่ login → 401 · period ผิดรูปแบบ → 422', async () => {

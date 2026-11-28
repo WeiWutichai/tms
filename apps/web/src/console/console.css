@@ -754,3 +754,15 @@
 .con-filters .con-rowbtn {
   height: 40px;
 }
+
+/* P1-ST3-T01 การเงิน — สีข้อความรองของต้นแบบ (con-me role #3B424C · หมายเหตุ #59606B) */
+.con-fin-total {
+  align-self: flex-end;
+  padding-bottom: 8px;
+  color: #3b424c;
+}
+.con-fin-note {
+  color: #59606b;
+  font-size: 12.5px;
+  margin-top: 10px;
+}
