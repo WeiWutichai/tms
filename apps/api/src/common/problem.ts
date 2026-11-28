@@ -194,6 +194,18 @@ export const PROBLEMS = {
     th: 'อีเมลนี้เป็นสมาชิกของบริษัทแล้ว',
     en: 'This email is already a member',
   },
+  /** P1-ST2-T07 สลับบริษัท: บริษัทปลายทางใช้รหัสผ่านต่างจากบริษัทปัจจุบัน → เข้าสู่ระบบด้วยรหัสผ่านของบริษัทนั้น */
+  switch_password_required: {
+    status: 403,
+    th: 'บริษัทนี้ใช้รหัสผ่านต่างจากบริษัทปัจจุบัน เข้าสู่ระบบด้วยรหัสผ่านของบริษัทนั้น',
+    en: 'This company uses a different password — sign in with its password',
+  },
+  /** P1-ST2-T07 สลับบริษัท: บริษัทปลายทางต้องตั้ง 2FA ก่อน → เข้าสู่ระบบด้วยรหัสผ่านแล้วตั้ง 2FA */
+  switch_login_required: {
+    status: 409,
+    th: 'บริษัทนี้ต้องตั้งการยืนยันตัวตน 2 ชั้นก่อน เข้าสู่ระบบด้วยรหัสผ่านเพื่อตั้งค่า',
+    en: 'This company requires two-factor setup — sign in with your password to set it up',
+  },
   /** P1-ST2-T03 สมัคร: อีเมลมีบัญชีแล้ว — ผู้ใช้เดิมเข้าสู่ระบบแล้วเพิ่มบริษัทใหม่ (spec/01 §2 ข้อ 8) */
   account_exists: {
     status: 409,

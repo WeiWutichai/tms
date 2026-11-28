@@ -13,22 +13,7 @@ import { useI18n } from '../i18n';
 import type { MessageKey } from '../i18n/th';
 import { PublicLayout } from './PublicLayout';
 import { signupHandoff, signupToken } from './signup/signupApi';
-
-/** ป้ายสถานะบริษัท — statuses + tone ของ design/prototype/plans.js (login ได้ทุกสถานะ — P1-ST1-T03) */
-const TENANT_BADGE: Record<string, { k: MessageKey; c: string; bg: string; i: string }> = {
-  pending_verification: {
-    k: 'tenantStatus.pending_verification',
-    c: '#59606B',
-    bg: '#EEF0EC',
-    i: 'hourglass',
-  },
-  trialing: { k: 'tenantStatus.trialing', c: '#2257C4', bg: '#E9F0FA', i: 'flask-conical' },
-  active: { k: 'tenantStatus.active', c: '#17733F', bg: '#E7F3EC', i: 'circle-check' },
-  past_due: { k: 'tenantStatus.past_due', c: '#8F5500', bg: '#FCF0DC', i: 'circle-alert' },
-  read_only: { k: 'tenantStatus.read_only', c: '#8F5500', bg: '#FCF0DC', i: 'eye' },
-  suspended: { k: 'tenantStatus.suspended', c: '#B3322A', bg: '#FBE9E7', i: 'ban' },
-  cancelled: { k: 'tenantStatus.cancelled', c: '#59606B', bg: '#EEF0EC', i: 'circle-x' },
-};
+import { TENANT_BADGE } from '../shell/tenantBadge';
 
 /** ตัวย่อ 2 ตัวจากชื่อบริษัท (ตัดคำนำหน้านิติบุคคล + "จำกัด" และสระ/วรรณยุกต์) — แทน c.ini ที่ต้นแบบใส่มือ */
 const PREFIX =
@@ -62,17 +47,27 @@ export function LoginPage() {
   const [email, setEmail] = useState('');
   const [pw, setPw] = useState('');
   // D-78: ถูกพาออกเพราะต้องตั้ง 2FA ก่อนใช้งาน → บอกเหตุในช่องข้อความเดิมของหน้า
-  const [err, setErr] = useState(() => (peekLoginNotice() ? t('login.enrolRequired') : ''));
+  const [err, setErr] = useState(() => {
+    if (peekLoginNotice()) return t('login.enrolRequired');
+    // P1-ST2-T07 สลับบริษัทที่ต้องเข้าสู่ระบบด้วยรหัสผ่าน (รหัสต่างกัน / ต้องตั้ง 2FA)
+    const reason = params.get('reason');
+    return params.get('from') === 'switch' &&
+      (reason === 'switch_password_required' || reason === 'switch_login_required')
+      ? t(`problem.${reason}`)
+      : '';
+  });
   const [busy, setBusy] = useState(false);
   const [tenants, setTenants] = useState<TenantChoice[] | null>(null);
   const [mfa, setMfa] = useState<{ step: MfaStep; enroll: boolean } | null>(null);
 
+  // P1-ST2-T07 (review B2): มาจากการสลับบริษัท → cache ของบริษัทเดิมถูกล้างโดยผู้ฟัง onTenantChange ใน api.ts ตอน token เปลี่ยน
   const next = () => nav(safeNextPath(params.get('next')), { replace: true });
 
   // P1-ST2-T05: ปุ่ม "เข้าใช้งาน TMS" หลังสมัครเสร็จ (`/login?from=signup`) — แลก code ทันที หรือทำ 2FA ต่อ (owner ต้องตั้ง 2FA)
+  // P1-ST2-T07: สลับบริษัทที่บังคับ 2FA (`/login?from=switch`) — ขั้น 2FA ของบริษัทปลายทาง
   // code อายุ 60 วิ — หมด/ไม่มี = เข้าสู่ระบบด้วยอีเมล/รหัสผ่านตามปกติ
   useEffect(() => {
-    if (params.get('from') !== 'signup') return;
+    if (params.get('from') !== 'signup' && params.get('from') !== 'switch') return;
     const h = signupHandoff.take();
     if (!h) return;
     if (h.signIn.kind === 'mfa') {
