@@ -4748,7 +4748,7 @@ model PlatformInvoice {
 }
 
 /// P1-ST3-T06 การเตือนค้างชำระค่าบริการ (dunning — spec/01 §9 `dunning.reminderDays`, §10.6 · D-45) — append-only
-/// auto = ขั้นตามตาราง (ครั้งเดียวต่อใบหลัก × วัน — unique บางส่วนใน migration 0205) · manual = ปุ่ม "ส่งเตือน" (เหตุผล + ผู้ส่ง)
+/// auto = ขั้นตามตาราง (ครั้งเดียวต่อช่วงค้างชำระ tenant × since × วัน — unique บางส่วนใน migration 0205) · manual = ปุ่ม "ส่งเตือน" (เหตุผล + ผู้ส่ง)
 /// เขียนผ่าน role platform เท่านั้น (แอปอ่านได้ของ tenant ตัวเอง — RLS)
 model DunningReminder {
   id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid

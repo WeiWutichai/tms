@@ -5870,6 +5870,15 @@
         "operationId": "PlatformDunning_remind",
         "parameters": [
           {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "กันกดส่งเตือนซ้ำ — key + body เดิมภายใน 24 ชม. = ผลเดิม (`Idempotent-Replayed: true`) ไม่ส่งซ้ำ",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "$ref": "#/components/parameters/ApiVersion"
           }
         ],

@@ -1639,6 +1639,8 @@ export const th = {
   'field.amount_mismatch': 'ยอดก่อน VAT + VAT ต้องเท่ากับรวม',
   'field.amount_positive': 'ยอดต้องมากกว่า 0',
   'field.amount_exceeds_outstanding': 'ยอดรับเกินยอดค้าง',
+  'field.no_overdue_invoice':
+    'ลูกค้ารายนี้ไม่มีใบแจ้งหนี้ค่าบริการที่เลยกำหนดแล้ว — ไม่ต้องส่งเตือน',
   'field.money_format': 'ยอดเงินไม่ถูกต้อง (ทศนิยมไม่เกิน 2 ตำแหน่ง)',
   'field.due_before_issue': 'วันครบกำหนดต้องไม่ก่อนวันที่ออก',
   'field.unknown_tenant': 'ไม่พบลูกค้า',
@@ -1798,6 +1800,7 @@ export const th = {
   'con.dun.col.sent': 'เตือนแล้ว',
   'con.dun.times': '{n} ครั้ง',
   'con.dun.remind': 'ส่งเตือน',
+  'con.dun.remindPay': 'ส่งเตือนชำระ',
   'con.dun.noPerm': 'เฉพาะ finance / owner',
   'con.dun.empty': 'ไม่มีลูกค้าค้างชำระเกินกำหนด',
   'con.dun.dlgT': 'ส่งเตือนชำระ · {co}',

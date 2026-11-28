@@ -138,6 +138,7 @@ describe('Console: การเงิน (P1-ST3-T01)', () => {
     expect(
       (screen.getByRole('button', { name: /ส่งออก usage CSV/ }) as HTMLButtonElement).disabled,
     ).toBe(true);
-    expect(calls).toHaveLength(0);
+    // ตัวเลขบนแท็บ "ค้างชำระ" โหลดทุกแท็บ (P1-ST3-T06) — ประมาณการไม่โหลด
+    expect(calls.filter((c) => c.path !== '/v1/platform/dunning/aging')).toHaveLength(0);
   });
 });

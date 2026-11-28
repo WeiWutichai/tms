@@ -32,6 +32,8 @@ export interface OverdueSet {
   anchorId: string;
   /** วัน 0 = max(วันครบกำหนด, วันที่บันทึกตามเวลาไทย) ของใบหลัก (lead 28 พ.ย. 2569 — T02 review B2) */
   since: string;
+  /** วันครบกำหนดที่เก่าสุดของใบค้าง — จำนวนวันที่แสดงในข้อความ (นับแบบเดียวกับ Console aging — QA minor 4) */
+  oldestDue: string;
   invoiceNos: string[];
   count: number;
   /** ยอดค้างรวม (สตางค์) */
@@ -169,16 +171,34 @@ export class DunningService {
         if (!(DUNNING_REMINDER_STAGES as readonly string[]).includes(stage)) return null;
         const ov = await this.overdue(tx, tenantId, day);
         if (!ov) return null;
-        const days = daysBetween(ov.since, day);
-        const step = dueReminderDay(sch, stage, days);
+        const step = dueReminderDay(sch, stage, daysBetween(ov.since, day));
         if (step === null) return null;
-        // ไม่ย้อนขั้น: ส่งขั้นที่ช้ากว่าแล้ว (เช่น ค่าตั้งเปลี่ยน) = ข้าม
+        // ช่วงค้างชำระเดียวกัน (tenant × วัน 0) ส่งขั้นนี้หรือขั้นที่ช้ากว่าแล้ว (เช่น ค่าตั้งเปลี่ยน) = ข้าม —
+        // ชำระใบหลักทีละใบแล้ววัน 0 ไม่เปลี่ยน = ไม่ส่งขั้นเดิมซ้ำ (QA 1)
         const later = await tx.dunningReminder.findFirst({
-          where: { invoiceId: ov.anchorId, kind: 'auto', dayOffset: { gte: step } },
+          where: {
+            tenantId,
+            since: new Date(`${ov.since}T00:00:00Z`),
+            kind: 'auto',
+            dayOffset: { gte: step },
+          },
           select: { id: true },
         });
         if (later) return null;
-        return this.send(tx, t.id, t.name, ov, stage, step, days, s, now, { kind: 'auto' });
+        return this.send(
+          tx,
+          t.id,
+          t.name,
+          ov,
+          stage,
+          step,
+          daysBetween(ov.oldestDue, day),
+          s,
+          now,
+          {
+            kind: 'auto',
+          },
+        );
       },
       { timeout: 30_000 },
     );
@@ -204,15 +224,14 @@ export class DunningService {
               message: 'tenant has no overdue platform invoice',
             },
           ]);
-        const days = daysBetween(ov.since, day);
         const row = await this.send(
           tx,
           t.id,
           t.name,
           ov,
           t.status.toLowerCase(),
-          days,
-          days,
+          daysBetween(ov.since, day),
+          daysBetween(ov.oldestDue, day),
           s,
           now,
           {
@@ -231,6 +250,8 @@ export class DunningService {
   /**
    * ใบแจ้งหนี้ค่าบริการที่ค้าง (open / partially_paid) และเลยวันครบกำหนดแล้ว ณ `day` (ครบกำหนดวันนี้ยังไม่เลย)
    * ใบหลัก = วัน 0 เก่าสุด (เท่ากันเรียงตามวันครบกำหนด → วันที่บันทึก → id) — ตรงกับ TenantLifecycleService.overdueSince
+   * `FOR SHARE` (review S1): รอการรับชำระ/ยกเลิกใบที่ถือ `FOR UPDATE` อยู่ commit ก่อน แล้วตรวจเงื่อนไขกับแถวล่าสุด
+   * → ใบที่เพิ่งชำระครบไม่ถูกนับ/ไม่ถูกเตือน (ลำดับ lock: tenant → platform_invoice · ฝั่งชำระ lock แค่ใบ = ไม่ deadlock)
    */
   async overdue(
     tx: Pick<Tx, '$queryRaw'>,
@@ -238,18 +259,20 @@ export class DunningService {
     day: string,
   ): Promise<OverdueSet | null> {
     const rows = await tx.$queryRaw<
-      { id: string; number: string; since: string; outstanding: Prisma.Decimal }[]
+      { id: string; number: string; since: string; due: string; outstanding: Prisma.Decimal }[]
     >`
-      SELECT id::text AS id, number,
+      SELECT id::text AS id, number, to_char(due_date, 'YYYY-MM-DD') AS due,
              to_char(greatest(due_date, (created_at AT TIME ZONE 'Asia/Bangkok')::date), 'YYYY-MM-DD') AS since,
              (total - paid_amount) AS outstanding
         FROM platform_invoice
        WHERE tenant_id = ${tenantId}::uuid AND status IN ('open', 'partially_paid') AND due_date < ${day}::date
-       ORDER BY greatest(due_date, (created_at AT TIME ZONE 'Asia/Bangkok')::date), due_date, created_at, id`;
+       ORDER BY greatest(due_date, (created_at AT TIME ZONE 'Asia/Bangkok')::date), due_date, created_at, id
+         FOR SHARE`;
     if (!rows.length) return null;
     return {
       anchorId: rows[0]!.id,
       since: rows[0]!.since,
+      oldestDue: rows.reduce((a, r) => (r.due < a ? r.due : a), rows[0]!.due),
       invoiceNos: rows.slice(0, MAX_INVOICE_NOS).map((r) => r.number),
       count: rows.length,
       outstanding: rows.reduce((a, r) => a + satangFromDecimal(r.outstanding.toFixed(2)), 0n),
@@ -279,7 +302,7 @@ export class DunningService {
       VALUES (${tenantId}::uuid, ${ov.anchorId}::uuid, ${ov.since}::date, ${by.kind}, ${stage}, ${step}::smallint,
               ${ov.count}::int, ${outstanding}::numeric, ${recipients.length}::int,
               ${manual ? by.reason : null}, ${manual ? by.staffId : null}::uuid, ${now})
-      ON CONFLICT (invoice_id, day_offset) WHERE kind = 'auto' DO NOTHING
+      ON CONFLICT (tenant_id, since, day_offset) WHERE kind = 'auto' DO NOTHING
       RETURNING id::text AS id`;
     if (!ins.length) return null;
     const next = nextDunningStage(stage, ov.since, s);

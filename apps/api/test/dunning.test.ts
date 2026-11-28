@@ -3,7 +3,8 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { signPlatformToken } from '../src/auth/tokens';
 import { Clock } from '../src/common/clock';
-import { encodeId } from '../src/common/ids';
+import { encodeId, tryDecodeId } from '../src/common/ids';
+import { agingBounds, agingBucket } from '../src/platform/platform-dunning.controller';
 import { DbService } from '../src/db/db.service';
 import {
   DunningService,
@@ -30,6 +31,13 @@ const SETTINGS = {
 };
 
 describe('ตาราง dunning (pure)', () => {
+  it('ช่วงอายุหนี้: ขอบ 7/8 · 21/22 · 60/61 ตามค่าตั้ง', () => {
+    const b = agingBounds(SETTINGS);
+    expect([1, 7, 8, 21, 22, 60, 61, 400].map((d) => agingBucket(b, d))).toEqual([
+      0, 0, 1, 1, 2, 2, 3, 3,
+    ]);
+    expect(agingBucket(agingBounds({ ...SETTINGS, pastDueDays: 5 }), 6)).toBe(1);
+  });
   it('ขั้นที่ถึงกำหนด = วันล่าสุดในตารางของสถานะนั้นที่ ≤ วันที่เลยกำหนด', () => {
     expect(dueReminderDay(SCHEDULE, 'past_due', 0)).toBeNull();
     expect(dueReminderDay(SCHEDULE, 'past_due', 1)).toBe(1);
@@ -197,12 +205,8 @@ describe('Dunning: เตือนค้างชำระตามตารา�
     expect(n).toHaveLength(2);
     expect(n[1]!.body).toContain('เลยกำหนดชำระ 3 วัน');
     expect(await emails(t.id)).toBe(2);
-    // เรียกพร้อมกัน (2 process) → ส่งเพิ่ม 0 (lock + unique)
-    const both = await Promise.all([
-      dunning.autoRemind(t.id, addDays(D0, 3)),
-      dunning.autoRemind(t.id, addDays(D0, 3)),
-    ]);
-    expect(both.filter(Boolean)).toHaveLength(0);
+    // ขั้นที่ส่งแล้ว เรียกซ้ำอีก = 0
+    expect(await dunning.autoRemind(t.id, addDays(D0, 3))).toBeNull();
     const rows = await db.dunningReminder.findMany({
       where: { tenantId: t.id },
       orderBy: { sentAt: 'asc' },
@@ -376,6 +380,125 @@ describe('Dunning: เตือนค้างชำระตามตารา�
       .post('/v1/platform/dunning/reminders')
       .send({ tenantId: `ten_${'0'.repeat(32)}`, reason })
       .expect(404);
+  });
+
+  it('review: 2 process เรียกขั้นที่ยังไม่ส่งพร้อมกัน → ส่งครั้งเดียว (row lock + unique)', async () => {
+    const t = await tenant();
+    await invoice(t.ref, D0);
+    await cronDay(addDays(D0, 1));
+    // วันที่ 3 ยังไม่ส่ง — 2 process พร้อมกัน (ไม่ผ่าน cron)
+    clock.set(bkk(addDays(D0, 3), '00:30'));
+    await lifecycle.sweep(bkk(addDays(D0, 3), '00:30'));
+    const both = await Promise.all([
+      dunning.autoRemind(t.id, addDays(D0, 3)),
+      dunning.autoRemind(t.id, addDays(D0, 3)),
+    ]);
+    expect(both.filter(Boolean)).toHaveLength(1);
+    expect(await inApp(t.id)).toHaveLength(2);
+  });
+
+  it('QA 1: ใบค้างหลายใบวัน 0 เดียวกัน ชำระใบหลักทีละใบ → ไม่ส่งขั้นเดิมซ้ำ · "เตือนแล้ว" นับตามช่วงค้างชำระเดียวกัน', async () => {
+    const t = await tenant();
+    const invs = [];
+    for (let i = 0; i < 4; i++) invs.push(await invoice(t.ref, D0, '1000.00'));
+    await cronDay(addDays(D0, 3));
+    expect(await inApp(t.id)).toHaveLength(1);
+    for (const inv of invs.slice(0, 3)) {
+      clock.set(bkk(addDays(D0, 3), '10:00'));
+      await fin()
+        .post(`/v1/platform/invoices/${inv.id}/payments`)
+        .send({ amount: '1000.00', reason: 'รับโอนครบตามรายการเดินบัญชี' })
+        .expect(200);
+      const r = await dunning.sweep(bkk(addDays(D0, 3), '11:00'));
+      expect(r.failed).toBe(0);
+      expect(await inApp(t.id)).toHaveLength(1);
+    }
+    clock.set(bkk(addDays(D0, 3), '12:00'));
+    const ag = await fin().get('/v1/platform/dunning/aging').expect(200);
+    const mine = ag.body.data.find((x: { tenantId: string }) => x.tenantId === t.ref);
+    expect(mine).toMatchObject({ invoiceCount: 1, outstanding: '1000.00', remindersSent: 1 });
+  });
+
+  it('review S1: รับชำระที่ถือ lock ใบอยู่ระหว่าง cron เตือน → cron รอแล้วไม่เตือนใบที่ชำระแล้ว', async () => {
+    const t = await tenant();
+    const inv = await invoice(t.ref, D0);
+    await cronDay(addDays(D0, 1));
+    clock.set(bkk(addDays(D0, 3), '00:30'));
+    await lifecycle.sweep(bkk(addDays(D0, 3), '00:30'));
+    const id = tryDecodeId('platformInvoice', inv.id)!;
+    let reminder: Promise<unknown> | null = null;
+    // ฝั่งชำระ (เหมือน PlatformInvoiceService.recordPayment): lock ใบ FOR UPDATE → cron เริ่มระหว่างนั้น → ชำระครบ → commit
+    await db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM platform_invoice WHERE id = ${id}::uuid FOR UPDATE`;
+      reminder = dunning.autoRemind(t.id, addDays(D0, 3));
+      await new Promise((r) => setTimeout(r, 400));
+      await tx.$executeRaw`UPDATE platform_invoice SET paid_amount = total, status = 'paid', paid_at = now(),
+                             version = version + 1 WHERE id = ${id}::uuid`;
+    });
+    expect(await reminder).toBeNull();
+    expect(await inApp(t.id)).toHaveLength(1);
+  });
+
+  it('QA minor 4: ใบบันทึกย้อนหลัง — ตารางนับจากวัน 0 (วันบันทึก) แต่ข้อความแสดงวันเลยกำหนดจริงเท่ากับ Console', async () => {
+    const t = await tenant();
+    await invoice(t.ref, addDays(D0, -60), '1000.00', D0);
+    await cronDay(addDays(D0, 1));
+    const n = await inApp(t.id);
+    expect(n).toHaveLength(1);
+    expect(n[0]!.body).toContain('เลยกำหนดชำระ 61 วัน');
+    const row = await db.dunningReminder.findFirstOrThrow({ where: { tenantId: t.id } });
+    expect(row.dayOffset).toBe(1);
+    clock.set(bkk(addDays(D0, 1), '12:00'));
+    const ag = await fin().get('/v1/platform/dunning/aging').expect(200);
+    expect(ag.body.data.find((x: { tenantId: string }) => x.tenantId === t.ref).daysOverdue).toBe(
+      61,
+    );
+  });
+
+  it('ส่งเตือนด้วยมือ + Idempotency-Key ซ้ำ → ผลเดิม ไม่ส่งซ้ำ', async () => {
+    const t = await tenant();
+    await invoice(t.ref, D0);
+    clock.set(bkk(addDays(D0, 2), '14:00'));
+    const body = { tenantId: t.ref, reason: 'ลูกค้าขอให้ส่งอีเมลเตือนอีกครั้ง' };
+    const a = await fin()
+      .post('/v1/platform/dunning/reminders')
+      .set('Idempotency-Key', 'remind-1')
+      .send(body)
+      .expect(200);
+    const b = await fin()
+      .post('/v1/platform/dunning/reminders')
+      .set('Idempotency-Key', 'remind-1')
+      .send(body)
+      .expect(200);
+    expect(b.headers['idempotent-replayed']).toBe('true');
+    expect(b.body).toEqual(a.body);
+    expect(await db.dunningReminder.count({ where: { tenantId: t.id, kind: 'manual' } })).toBe(1);
+  });
+
+  it('ระงับด้วยมือระหว่างค้างชำระ: ไม่เตือนขั้น past_due ต่อ · ขั้น suspended บอกวันยกเลิก = วันที่ cron ยกเลิกจริง', async () => {
+    const t = await tenant();
+    await invoice(t.ref, D0);
+    await cronDay(addDays(D0, 1));
+    clock.set(bkk(addDays(D0, 2), '10:00'));
+    const staffUser = await db.platformUser.findFirstOrThrow({ where: { role: 'SUPER_ADMIN' } });
+    await lifecycle.suspend(t.id, 'ระงับด้วยมือ — ตรวจพบการใช้งานผิดเงื่อนไข', {
+      type: 'platform_user',
+      id: staffUser.id,
+    });
+    const x = await db.tenant.findUniqueOrThrow({ where: { id: t.id } });
+    expect([x.status, x.dunningKind]).toEqual(['SUSPENDED', 'invoice']);
+    await cronDay(addDays(D0, 3));
+    expect(await inApp(t.id)).toHaveLength(1);
+    await cronDay(addDays(D0, 22));
+    const n = await inApp(t.id);
+    expect(n).toHaveLength(2);
+    // วัน 0 = D0 → ยกเลิกวันที่ 61
+    const cancelOn = addDays(D0, 61);
+    expect(n[1]!.payload).toMatchObject({ next: 'cancelled', nextDate: cancelOn });
+    await cronDay(addDays(D0, 60));
+    expect((await db.tenant.findUniqueOrThrow({ where: { id: t.id } })).status).toBe('SUSPENDED');
+    await cronDay(cancelOn);
+    expect((await db.tenant.findUniqueOrThrow({ where: { id: t.id } })).status).toBe('CANCELLED');
   });
 
   it('แยก tenant (RLS): role แอปเห็นเฉพาะแถวของตัวเองและเขียนไม่ได้ · append-only', async () => {

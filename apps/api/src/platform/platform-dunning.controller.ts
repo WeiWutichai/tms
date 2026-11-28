@@ -1,5 +1,12 @@
-import { Body, Controller, Get, HttpCode, Post } from '@nestjs/common';
-import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiProperty, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
+import {
+  ApiBearerAuth,
+  ApiHeader,
+  ApiOkResponse,
+  ApiOperation,
+  ApiProperty,
+  ApiTags,
+} from '@nestjs/swagger';
 import { Prisma } from '@prisma/client';
 import { Transform } from 'class-transformer';
 import { IsString, Length, Matches } from 'class-validator';
@@ -9,10 +16,26 @@ import { PlatformAuth } from '../common/decorators';
 import { encodeId, tryDecodeId } from '../common/ids';
 import { ProblemException } from '../common/problem';
 import { PrismaService } from '../db/prisma.service';
+import type { Request, Response } from 'express';
 import { DunningService } from '../modules/platform-invoices/dunning.service';
+import type { DunningSettings } from '../modules/tenants/tenant-status';
+import { platformIdempotent } from './platform-idempotency';
 import { TenantLifecycleService } from '../modules/tenants/tenant-lifecycle.service';
 import { TENANT_STATUS_ENUM_DOC, tenantStatusOut } from '../modules/tenants/tenant-status';
 import { bangkokToday, daysBetween } from '../modules/vehicle-documents/expiry';
+
+/** ขอบช่วงอายุหนี้ตามค่าตั้ง dunning (ค่าเริ่มต้น 0–7 / 8–21 / 22–60 / > 60 วัน) */
+export function agingBounds(s: DunningSettings): [string, number, number | null][] {
+  return [
+    ['d1', 0, s.pastDueDays],
+    ['d2', s.pastDueDays + 1, s.readOnlyUntilDay],
+    ['d3', s.readOnlyUntilDay + 1, s.suspendUntilDay],
+    ['d4', s.suspendUntilDay + 1, null],
+  ];
+}
+/** ช่วงของใบที่เลยกำหนด `days` วัน (index ใน agingBounds) */
+export const agingBucket = (bounds: [string, number, number | null][], days: number) =>
+  bounds.findIndex(([, lo, hi]) => days >= lo && (hi === null || days <= hi));
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
@@ -101,12 +124,7 @@ export class PlatformDunningController {
   async aging(): Promise<DunningAgingDto> {
     const day = bangkokToday(this.clock.now());
     const s = await this.lifecycle.dunningSettings();
-    const bounds: [string, number, number | null][] = [
-      ['d1', 0, s.pastDueDays],
-      ['d2', s.pastDueDays + 1, s.readOnlyUntilDay],
-      ['d3', s.readOnlyUntilDay + 1, s.suspendUntilDay],
-      ['d4', s.suspendUntilDay + 1, null],
-    ];
+    const bounds = agingBounds(s);
     const rows = await this.prisma.platform.$queryRaw<
       {
         tenant_id: string;
@@ -129,7 +147,7 @@ export class PlatformDunningController {
     for (const r of rows) {
       const days = daysBetween(r.due, day);
       const amt = satangFromDecimal(r.outstanding.toFixed(2));
-      const i = bounds.findIndex(([, lo, hi]) => days >= lo && (hi === null || days <= hi));
+      const i = agingBucket(bounds, days);
       sums[i]!.amount += amt;
       sums[i]!.count += 1;
       total += amt;
@@ -198,14 +216,36 @@ export class PlatformDunningController {
     summary: 'ส่งเตือนค้างชำระ (อีเมล + ในแอป) ถึงผู้มีสิทธิ์จัดการแพ็กเกจของลูกค้า + เหตุผล',
   })
   @ApiOkResponse({ type: DunningReminderResultDto })
-  async remind(@Body() body: SendDunningReminderDto): Promise<DunningReminderResultDto> {
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: false,
+    description:
+      'กันกดส่งเตือนซ้ำ — key + body เดิมภายใน 24 ชม. = ผลเดิม (`Idempotent-Replayed: true`) ไม่ส่งซ้ำ',
+  })
+  async remind(
+    @Body() body: SendDunningReminderDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<DunningReminderResultDto> {
     const id = tryDecodeId('tenant', body.tenantId);
     if (!id) throw new ProblemException('not_found');
-    const r = await this.dunning.manualRemind(id, body.reason);
-    return {
-      tenantId: encodeId('tenant', r.tenantId),
-      recipients: r.recipients,
-      sentAt: r.sentAt.toISOString(),
+    const run = async () => {
+      const r = await this.dunning.manualRemind(id, body.reason);
+      return {
+        tenantId: encodeId('tenant', r.tenantId),
+        recipients: r.recipients,
+        sentAt: r.sentAt.toISOString(),
+      };
     };
+    const key = req.header('idempotency-key');
+    if (!key) return run();
+    const t = await this.prisma.platform.tenant.findUnique({ where: { id }, select: { id: true } });
+    if (!t) throw new ProblemException('not_found');
+    return platformIdempotent(
+      this.prisma.platform,
+      { tenantId: t.id, key, path: req.baseUrl + req.path, body },
+      res,
+      run,
+    );
   }
 }

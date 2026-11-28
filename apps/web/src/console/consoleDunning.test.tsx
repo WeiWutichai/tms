@@ -9,6 +9,7 @@ import { I18nProvider } from '../i18n';
 type Call = { method: string; path: string; body?: unknown };
 const calls: Call[] = [];
 let role = 'BILLING';
+let failRemind = false;
 const ok = (data: unknown) =>
   Promise.resolve({ data, response: new Response(null, { status: 200 }) });
 
@@ -50,10 +51,31 @@ vi.mock('./session', async (orig) => {
   const GET = (path: string) => {
     calls.push({ method: 'GET', path });
     if (path === '/v1/platform/dunning/aging') return ok(AGING);
+    if (path === '/v1/platform/tenants/{id}')
+      return ok({
+        id: 'ten_b',
+        name: 'สยามโลจิสติกส์',
+        status: 'past_due',
+        planCode: 'std',
+        vehicleQuota: 10,
+        users: 1,
+        createdAt: '2026-01-01T00:00:00.000Z',
+        members: [],
+        statusHistory: [],
+      });
     return ok({ data: [] });
   };
   const POST = (path: string, opts?: { body?: unknown }) => {
     calls.push({ method: 'POST', path, body: opts?.body });
+    if (failRemind)
+      return Promise.resolve({
+        error: {
+          code: 'validation_failed',
+          status: 422,
+          errors: [{ field: 'tenantId', code: 'no_overdue_invoice', message: 'x' }],
+        },
+        response: new Response(null, { status: 422 }),
+      });
     return ok({ tenantId: 'ten_b', recipients: 2, sentAt: '2026-11-29T03:00:00.000Z' });
   };
   return {
@@ -82,6 +104,7 @@ describe('Console: ค้างชำระ (P1-ST3-T06)', () => {
   beforeEach(() => {
     calls.length = 0;
     role = 'BILLING';
+    failRemind = false;
   });
 
   it('การ์ดยอดตามช่วง 0–7 / 8–21 / 22–60 / > 60 วัน + ตารางคอลัมน์ตามต้นแบบ', async () => {
@@ -126,6 +149,44 @@ describe('Console: ค้างชำระ (P1-ST3-T06)', () => {
     );
     expect((await screen.findByRole('status')).textContent).toBe(
       'ส่งอีเมลและแจ้งเตือนในแอปเตือนชำระ สยามโลจิสติกส์ แล้ว',
+    );
+  });
+
+  it('ไม่มีใบเลยกำหนดแล้ว (422 no_overdue_invoice) → ข้อความเฉพาะ + โหลดรายการค้างชำระใหม่', async () => {
+    failRemind = true;
+    mount();
+    await screen.findByText('สยามโลจิสติกส์');
+    const row = screen.getByText('สยามโลจิสติกส์').closest('tr')!;
+    fireEvent.click(within(row).getByRole('button', { name: 'ส่งเตือน' }));
+    const dlg = await screen.findByRole('dialog');
+    fireEvent.change(within(dlg).getByRole('textbox'), {
+      target: { value: 'ลูกค้าขอให้ส่งอีเมลเตือนอีกครั้ง' },
+    });
+    const before = calls.filter((c) => c.path === '/v1/platform/dunning/aging').length;
+    fireEvent.click(within(dlg).getByRole('button', { name: 'ส่งเตือน' }));
+    expect(
+      await within(dlg).findByText(
+        'ลูกค้ารายนี้ไม่มีใบแจ้งหนี้ค่าบริการที่เลยกำหนดแล้ว — ไม่ต้องส่งเตือน',
+      ),
+    ).toBeTruthy();
+    await waitFor(() =>
+      expect(calls.filter((c) => c.path === '/v1/platform/dunning/aging').length).toBeGreaterThan(
+        before,
+      ),
+    );
+  });
+
+  it('คลิกแถว → drawer ลูกค้าแท็บใบแจ้งหนี้ซ้อนบนหน้าการเงิน · ปิดแล้วกลับแท็บค้างชำระ', async () => {
+    mount();
+    fireEvent.click(await screen.findByText('สยามโลจิสติกส์'));
+    const drawer = await screen.findByRole('dialog', { name: 'สยามโลจิสติกส์' });
+    expect(
+      within(drawer).getByRole('tab', { name: 'ใบแจ้งหนี้' }).getAttribute('aria-selected'),
+    ).toBe('true');
+    fireEvent.keyDown(window, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(screen.getByRole('tab', { name: /ค้างชำระ/ }).getAttribute('aria-selected')).toBe(
+      'true',
     );
   });
 

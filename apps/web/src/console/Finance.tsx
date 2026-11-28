@@ -2,8 +2,7 @@ import type { components } from '@tms/contracts';
 import { useQuery } from '@tanstack/react-query';
 import { Icon } from '@tms/ui';
 import { useEffect, useState } from 'react';
-import { useNavigate, useSearchParams } from 'react-router-dom';
-import { queryClient } from '../api';
+import { useSearchParams } from 'react-router-dom';
 import { formatMoney, formatMonth, useI18n } from '../i18n';
 import type { MessageKey } from '../i18n/th';
 import {
@@ -12,9 +11,10 @@ import {
   InvoiceDrawer,
   itemText,
   RecordInvoiceDialog,
+  RemindDialog,
 } from './PlatformInvoices';
 import { can, consoleApi, cunwrap, useStaff } from './session';
-import { ActionDialog, TENANT_STATUS } from './Tenants';
+import { TENANT_STATUS, TenantDrawer } from './Tenants';
 import { months } from './TenantUsage';
 
 /**
@@ -35,6 +35,7 @@ import { months } from './TenantUsage';
  * P1-ST3-T06 แท็บ "ค้างชำระ" (`?tab=aging`): ตารางตามต้นแบบ (ลูกค้า · ค้าง (วัน) · ยอดค้าง · สถานะ · เตือนแล้ว · ปุ่ม "ส่งเตือน")
  * + การ์ดยอดตามช่วง 0–7 / 8–21 / 22–60 / > 60 วัน (spec/01 §10.6 — ต้นแบบไม่มี: ประกอบจากการ์ด KPI ของต้นแบบ `K()` วางใต้แท็บ)
  * ปุ่มส่งเตือนต้องมีเหตุผล (dialog `ask` ของต้นแบบ) · ส่งอีเมล + ในแอป (ต้นแบบ "อีเมลและ LINE" — LINE ไม่อยู่ในขอบเขต)
+ * คลิกแถว → drawer ลูกค้าแท็บใบแจ้งหนี้ซ้อนบนหน้าการเงิน (`?tab=aging&ten=`) ปิดแล้วกลับแท็บค้างชำระ (ต้นแบบ `drawer: ten, dtab: inv`)
  * [DECISION — lead 29 พ.ย. 2569, ย้อนได้] spec/12 §3
  *
  * แท็บ การชำระ/ตรวจสลิปโอน ของต้นแบบ = P1-ST3-T04 (ยังไม่เปิด — แบบเมนู "ยังไม่เปิดใช้ในเฟสนี้")
@@ -57,9 +58,9 @@ const TABS: [FinTab, MessageKey][] = [
 function FinTabs({ tab }: { tab: FinTab }) {
   const { t } = useI18n();
   const [, setParams] = useSearchParams();
-  // นับเฉพาะเมื่อเปิดแท็บค้างชำระ (แท็บอื่นแสดงจาก cache ถ้าเคยโหลด) — ไม่ยิงคำขอเพิ่มทุกแท็บ
-  const aging = useAging(tab === 'aging');
-  const agingN = aging.data?.data.length ?? 0;
+  // ตัวเลขบนแท็บ "ค้างชำระ" ทุกแท็บของหน้าการเงิน (ต้นแบบ `tabs('fin', …)` — QA 7)
+  const aging = useAging();
+  const agingN = aging.data?.data?.length ?? 0;
   return (
     <div className="con-tabs" role="tablist">
       {TABS.map(([k, l]) => {
@@ -368,10 +369,9 @@ function EstimatesPanel() {
   );
 }
 
-const useAging = (enabled = true) =>
+const useAging = () =>
   useQuery({
     queryKey: ['console', 'dunning', 'aging'],
-    enabled,
     queryFn: () => cunwrap(consoleApi.GET('/v1/platform/dunning/aging')),
   });
 
@@ -381,7 +381,8 @@ const BUCKET_BAR = ['#8F5500', '#8F5500', '#B3322A', '#B3322A'];
 
 function AgingPanel() {
   const { t } = useI18n();
-  const nav = useNavigate();
+  const [params, setParams] = useSearchParams();
+  const open = params.get('ten');
   const role = useStaff().data?.role;
   const edit = can.finance(role);
   const q = useAging();
@@ -404,6 +405,22 @@ function AgingPanel() {
       </div>
       <FinTabs tab="aging" />
       <div className="con-kpis">
+        {/* โหลด/ผิดพลาด: คงพื้นที่การ์ด 4 ใบ (skeleton) ไม่ให้หน้ากระโดด */}
+        {!q.data &&
+          BUCKET_BAR.map((c, i) => (
+            <div key={i} className="con-kpi" aria-hidden="true">
+              <span className="con-kpi__bar" style={{ background: c }} />
+              <span className="con-kpi__l">
+                <span className="con-skel" style={{ width: 90 }} />
+              </span>
+              <span className="con-kpi__v">
+                <span className="con-skel" style={{ width: 140, height: 28 }} />
+              </span>
+              <span className="con-kpi__s">
+                <span className="con-skel" style={{ width: 40 }} />
+              </span>
+            </div>
+          ))}
         {(q.data?.buckets ?? []).map((b, i) => (
           <div key={b.key} className="con-kpi">
             <span className="con-kpi__bar" style={{ background: BUCKET_BAR[i] }} />
@@ -452,7 +469,8 @@ function AgingPanel() {
                   return (
                     <tr
                       key={r.tenantId}
-                      onClick={() => nav(`/console/tenants/${r.tenantId}?dtab=inv`)}
+                      aria-selected={r.tenantId === open}
+                      onClick={() => setParams({ tab: 'aging', ten: r.tenantId })}
                     >
                       <td style={{ fontWeight: 500 }}>{r.tenantName}</td>
                       <td style={num}>{r.daysOverdue}</td>
@@ -491,23 +509,20 @@ function AgingPanel() {
         )}
       </section>
       {ask && (
-        <ActionDialog
-          title={t('con.dun.dlgT', { co: ask.tenantName })}
-          desc={t('con.dun.dlgD', { n: formatMoney(ask.outstanding) })}
-          okL={t('con.dun.remind')}
+        <RemindDialog
+          tenantId={ask.tenantId}
+          tenantName={ask.tenantName}
+          outstanding={ask.outstanding}
           onClose={() => setAsk(null)}
-          onOk={async (_v, reason) => {
-            const r = await cunwrap(
-              consoleApi.POST('/v1/platform/dunning/reminders', {
-                body: { tenantId: ask.tenantId, reason },
-              }),
-            );
-            setAsk(null);
-            void queryClient.invalidateQueries({ queryKey: ['console', 'dunning', 'aging'] });
-            setToast(
-              t(r.recipients ? 'con.dun.toast' : 'con.dun.toastNone', { co: ask.tenantName }),
-            );
-          }}
+          onToast={setToast}
+        />
+      )}
+      {open && (
+        <TenantDrawer
+          id={open}
+          initialTab="inv"
+          onClose={() => setParams({ tab: 'aging' })}
+          onToast={setToast}
         />
       )}
       {toast && (
