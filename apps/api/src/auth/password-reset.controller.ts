@@ -20,6 +20,7 @@ import { hashPassword } from './password';
 import { PasswordPolicy } from './password-policy';
 import { isLockTimeout } from './auth-tx';
 import { isLocalEnv, newOpaqueToken, sha256 } from './tokens';
+import { sameIdentity } from './identity';
 import { iEquals } from '../common/ilike';
 import { LOGIN_TENANT_STATUSES } from '../modules/tenants/tenant-status';
 
@@ -76,15 +77,15 @@ export class PasswordResetService {
   }
   private readonly base: string;
 
-  /** ผู้ใช้ที่ตั้งรหัสใหม่ได้: ACTIVE ในบริษัทที่ยังใช้งานได้ (อีเมลเดียว = ตัวตนเดียวข้ามบริษัท — spec/01 §3) */
+  /** ผู้ใช้ที่ส่งลิงก์ให้ได้: ACTIVE ในบริษัทที่ login ได้ (อีเมลเดียว = ตัวตนเดียวข้ามบริษัท — spec/01 §3) */
   private async usersOf(
     email: string,
     db: Pick<Prisma.TransactionClient, 'appUser' | 'tenant'> = this.prisma.platform,
   ): Promise<AppUser[]> {
-    // ไม่สนตัวพิมพ์ — เหมือน login (อีเมลที่เก็บอาจมีตัวใหญ่)
-    const users = await db.appUser.findMany({
-      where: { email: iEquals(email), status: 'ACTIVE' },
-    });
+    // ค้นแบบไม่สนตัวพิมพ์ แล้วยืนยันตัวตนด้วย identityEmail (NFKC — review M3)
+    const users = (
+      await db.appUser.findMany({ where: { email: iEquals(email), status: 'ACTIVE' } })
+    ).filter((u) => sameIdentity(u.email, email));
     if (!users.length) return [];
     const ok = await db.tenant.findMany({
       where: {
@@ -94,6 +95,22 @@ export class PasswordResetService {
       select: { id: true },
     });
     return users.filter((u) => ok.some((t) => t.id === u.tenantId));
+  }
+
+  /**
+   * P1-ST2-T07 (security re-review S2): แถวที่ตั้งรหัสใหม่ — ทุกแถวของอีเมลนี้ที่มีรหัสผ่านและไม่ถูกลบ (ACTIVE/DISABLED, ทุกสถานะบริษัท)
+   * พิสูจน์ด้วยกล่องอีเมลแล้ว → รหัสเก่าไม่ค้างในแถวที่ถูกปิด/บริษัทถูกระงับ (เปิดคืนภายหลังแล้วใช้รหัสเก่าไม่ได้)
+   */
+  private async credentialRowsOf(email: string): Promise<AppUser[]> {
+    return (
+      await this.prisma.platform.appUser.findMany({
+        where: {
+          email: iEquals(email),
+          status: { in: ['ACTIVE', 'DISABLED'] },
+          passwordHash: { not: null },
+        },
+      })
+    ).filter((u) => sameIdentity(u.email, email));
   }
 
   /**
@@ -170,7 +187,9 @@ export class PasswordResetService {
     const invalid = () => new ProblemException('reset_link_invalid');
     const row = await db.passwordResetToken.findUnique({ where: { tokenHash: sha256(token) } });
     if (!row || row.usedAt || row.expiresAt.getTime() <= Date.now()) throw invalid();
-    const users = await this.usersOf(row.email);
+    // ต้องมีบัญชีที่ใช้งานได้อย่างน้อย 1 แถว (เหมือนเดิม) แต่ตั้งรหัสให้ทุกแถวที่มีรหัสของอีเมลนี้
+    if (!(await this.usersOf(row.email)).length) throw invalid();
+    const users = await this.credentialRowsOf(row.email);
     if (!users.length) throw invalid();
     // ตรวจนโยบายกับทุกบัญชีของอีเมลนี้ (ประวัติรหัสแยกต่อบริษัท) ก่อนใช้ token
     for (const u of users) await this.policy.validate(password, u);

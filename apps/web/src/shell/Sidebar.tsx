@@ -6,6 +6,7 @@ import { api, unwrap } from '../api';
 import { adapterName } from '../features/settings/ConnectorSettings';
 import { useI18n } from '../i18n';
 import { canAny, isLocked, navFor, NAV, parentOf, type NavGroup } from '../nav';
+import { CompanyMenu } from './CompanyMenu';
 
 /** Sidebar — markup/ค่าจาก <aside> ใน TMS v4 (กว้าง 272 / ย่อ 88, แผงลอยขาว radius 16) */
 export function Sidebar({
@@ -124,51 +125,7 @@ export function Sidebar({
           </button>
           {!mini && (
             <>
-              <div style={{ position: 'relative', minWidth: 0, flex: 1 }}>
-                <button
-                  type="button"
-                  title={t('shell.switchCompany')}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    gap: 4,
-                    width: '100%',
-                    border: 0,
-                    background: 'transparent',
-                    padding: 0,
-                    cursor: 'pointer',
-                    textAlign: 'left',
-                    minWidth: 0,
-                  }}
-                >
-                  <div
-                    style={{
-                      display: 'flex',
-                      flexDirection: 'column',
-                      lineHeight: 1.3,
-                      minWidth: 0,
-                      flex: 1,
-                    }}
-                  >
-                    <span
-                      style={{
-                        fontWeight: 600,
-                        color: '#13213F',
-                        fontSize: 15,
-                        whiteSpace: 'nowrap',
-                        overflow: 'hidden',
-                        textOverflow: 'ellipsis',
-                      }}
-                    >
-                      {tenantName}
-                    </span>
-                    <span style={{ fontSize: 12, color: '#3B424C', whiteSpace: 'nowrap' }}>
-                      {t('shell.hq')}
-                    </span>
-                  </div>
-                  <Icon n="chevrons-up-down" s={14} style={{ color: '#59606B', flexShrink: 0 }} />
-                </button>
-              </div>
+              <CompanyMenu tenantName={tenantName} />
               <button
                 type="button"
                 onClick={onToggle}

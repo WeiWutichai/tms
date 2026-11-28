@@ -254,6 +254,8 @@ export const zh: Partial<Record<MessageKey, string>> = {
   'cmdk.k.move': '↑ ↓ 移动',
   'cmdk.k.open': 'Enter 打开',
   'cmdk.k.close': 'Esc 关闭',
+  'shell.coMember': '你所属的公司',
+  'shell.coNew': '新建公司',
   'shell.erpOff': '未连接财务系统',
   'shell.erpSetup': '设置',
   'shell.logout': '退出登录',

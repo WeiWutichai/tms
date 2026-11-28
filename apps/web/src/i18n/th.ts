@@ -609,6 +609,13 @@ export const th = {
   'shell.toggle': 'ย่อ / ขยายเมนู',
   'shell.switchCompany': 'สลับบริษัท',
   'shell.hq': 'TMS · สำนักงานใหญ่',
+  // P1-ST2-T07 เมนูบริษัท (ต้นแบบ v4 vCo / COS)
+  'shell.coSub': 'TMS · {branch}',
+  'shell.coMember': 'บริษัทที่คุณเป็นสมาชิก',
+  'shell.coNew': 'สร้างบริษัทใหม่',
+  'shell.coSwitched': 'สลับไปใช้งาน {name}',
+  'shell.coSwitchFailed': 'สลับบริษัทไม่สำเร็จ ลองใหม่อีกครั้ง',
+  'shell.coNewFailed': 'เปิดหน้าสร้างบริษัทไม่สำเร็จ ลองใหม่อีกครั้ง',
   'shell.erpOff': 'ไม่ได้เชื่อมระบบบัญชี',
   'shell.erpSetup': 'ตั้งค่า',
   'shell.erpStatus': 'สถานะระบบบัญชี',
@@ -1237,6 +1244,10 @@ export const th = {
     'ลิงก์คำเชิญไม่ถูกต้อง หมดอายุ หรือใช้ไปแล้ว ขอให้ผู้ดูแลส่งคำเชิญใหม่',
   'problem.already_member': 'อีเมลนี้เป็นสมาชิกของบริษัทแล้ว',
   'problem.account_exists': 'อีเมลนี้มีบัญชีแล้ว เข้าสู่ระบบเพื่อเพิ่มบริษัทใหม่',
+  'problem.switch_password_required':
+    'บริษัทนี้ใช้รหัสผ่านต่างจากบริษัทปัจจุบัน เข้าสู่ระบบด้วยรหัสผ่านของบริษัทนั้น',
+  'problem.switch_login_required':
+    'บริษัทนี้ต้องตั้งการยืนยันตัวตน 2 ชั้นก่อน เข้าสู่ระบบด้วยรหัสผ่านเพื่อตั้งค่า',
   'problem.signup_in_progress': 'อีเมลนี้กำลังสมัครอยู่ เข้าสู่ระบบเพื่อทำต่อจากขั้นที่ค้างไว้',
   'problem.signup_incomplete': 'การสมัครยังไม่เสร็จ ทำต่อจากขั้นที่ค้างไว้',
   'problem.signup_session_invalid': 'ไม่พบการสมัครนี้หรือหมดอายุแล้ว เริ่มสมัครใหม่',
@@ -1495,6 +1506,7 @@ export const th = {
   'users.hist.r.locked': 'ใส่ผิดเกินกำหนด ถูกล็อกชั่วคราว',
   'users.hist.r.password_change_failed': 'เปลี่ยนรหัสผ่าน: รหัสเดิมไม่ถูกต้อง',
   'users.hist.r.tenant_selection_required': 'ผ่านรหัสผ่าน รอเลือกบริษัท',
+  'users.hist.r.tenant_switch': 'เข้าสู่ระบบ (สลับจากบริษัทอื่น)',
   'users.hist.more': 'โหลดเพิ่ม',
   'users.hist.empty': 'ยังไม่มีประวัติเข้าสู่ระบบ',
   // หน้าโปรไฟล์ผู้ใช้ (ST1-T09) — PO 24 พ.ย. 2569 ประกอบจากโครงสร้างต้นแบบ (การ์ด/ช่องของหน้าตั้งค่า)

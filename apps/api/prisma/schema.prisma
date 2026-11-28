@@ -2558,6 +2558,8 @@ model AuthCode {
   expiresAt     DateTime  @map("expires_at") @db.Timestamptz(6)
   usedAt        DateTime? @map("used_at") @db.Timestamptz(6)
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// P1-ST2-T07 code จากการสลับบริษัท: ผู้ใช้ (แถว app_user ต้นทาง) — แลก token แล้วเพิกถอน refresh family ของ cookie เดิมที่เป็นของผู้ใช้นี้
+  switchedFromUserId String? @map("switched_from_user_id") @db.Uuid
 
   @@map("auth_code")
 }
@@ -2596,6 +2598,8 @@ model MfaChallenge {
   expiresAt     DateTime  @map("expires_at") @db.Timestamptz(6)
   usedAt        DateTime? @map("used_at") @db.Timestamptz(6)
   createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// P1-ST2-T07 challenge จากการสลับบริษัท — code ที่ออกหลังผ่าน 2FA ส่งต่อไปเพิกถอน refresh family เดิม
+  switchedFromUserId String? @map("switched_from_user_id") @db.Uuid
 
   @@index([userId])
   @@map("mfa_challenge")
@@ -3144,7 +3148,12 @@ model SignupSession {
   createdTenantId      String?             @map("created_tenant_id") @db.Uuid
   completedAt          DateTime?           @map("completed_at") @db.Timestamptz(6)
 
+  // ── P1-ST2-T07 ผู้ใช้เดิมสร้างบริษัทที่สอง (ข้ามขั้น 1) ──
+  /// ผู้ใช้ (app_user ใน tenant เดิม) ที่เริ่มการสมัครนี้จากในแอป — null = สมัครใหม่จากหน้าสาธารณะ · ไม่ผูก FK (ตาราง platform)
+  existingUserId       String?             @map("existing_user_id") @db.Uuid
+
   @@index([email, status])
+  @@index([existingUserId])
   @@index([status, lastActivityAt])
   @@index([taxId, branchCode])
   @@map("signup_session")

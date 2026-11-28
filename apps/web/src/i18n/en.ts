@@ -254,6 +254,8 @@ export const en: Partial<Record<MessageKey, string>> = {
   'cmdk.k.move': '↑ ↓ Move',
   'cmdk.k.open': 'Enter Open',
   'cmdk.k.close': 'Esc Close',
+  'shell.coMember': 'Companies you belong to',
+  'shell.coNew': 'Create new company',
   'shell.erpOff': 'No accounting system linked',
   'shell.erpSetup': 'Settings',
   'shell.logout': 'Log out',
