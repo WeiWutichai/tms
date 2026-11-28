@@ -158,8 +158,7 @@ export class MeAccountDto {
   })
   accountingSoftware!: string | null;
   @ApiProperty({
-    description:
-      'ผู้ใช้นี้จัดการแพ็กเกจ/ชำระเงินได้ (`billing.manage` — ตอนนี้ใช้สิทธิ์ `settings:write` แทน)',
+    description: 'ผู้ใช้นี้จัดการแพ็กเกจ/ชำระเงินได้ (`billing.manage` = สิทธิ์ `billing:write`)',
   })
   canManageBilling!: boolean;
 }
@@ -244,8 +243,8 @@ export class FeatureRequestResultDto {
   alreadyRequested!: boolean;
 }
 
-/** ผู้ที่ได้รับแจ้งเมื่อผู้ใช้ขอโมดูลที่ไม่รวมในแพ็กเกจ — สิทธิ์จัดการแพ็กเกจ (`billing.manage` มากับ P1-ST3-T03) ระหว่างนี้ใช้ `settings:write` (owner/admin) */
-export const BILLING_MANAGE_STANDIN = 'settings:write';
+/** ผู้ที่ได้รับแจ้งเมื่อผู้ใช้ขอโมดูลที่ไม่รวมในแพ็กเกจ — สิทธิ์จัดการแพ็กเกจ `billing:write` (P1-ST3-T03 แทน `settings:write` ชั่วคราวเดิม) */
+export const BILLING_MANAGE_STANDIN = BILLING_MANAGE_SCOPE;
 const REQUEST_DEDUPE_MS = 24 * 3600e3;
 
 /** ข้อมูลของ credential ที่เรียกอยู่ (docs/01 §5.2 #15) — UI ใช้แสดง shell */

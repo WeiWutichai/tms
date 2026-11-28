@@ -309,6 +309,15 @@ export const NAV: NavGroup[] = [
         stage: 'ST7',
         feature: 'api',
       },
+      // P1-ST3-T03 ต้นแบบ vNav: kid('billing', 'แพ็กเกจและการเรียกเก็บเงิน') ท้ายกลุ่มตั้งค่า · billing.view (spec/01 §8)
+      {
+        key: 'billing',
+        perm: ['billing:read'],
+        page: 'billing',
+        label: 'nav.setg.billing',
+        path: '/billing',
+        stage: 'P1-ST3',
+      },
     ],
   },
   { key: 'ds', page: 'ds', label: 'nav.ds', icon: 'palette', path: '/design-system', stage: 'ST0' },
@@ -369,10 +378,12 @@ export function featureOf(path: string): string | undefined {
 }
 
 /**
- * สิทธิ์จัดการแพ็กเกจ (ปุ่ม "อัปเกรด/ซื้อ Add-on" ในหน้าโมดูลที่ล็อก — PLT-076) · `billing.manage` มากับ P1-ST3-T03
- * ระหว่างนี้ใช้ `settings:write` (owner/admin) เหมือน API (`BILLING_MANAGE_STANDIN` ใน me.controller) — spec/12 §3
+ * สิทธิ์จัดการแพ็กเกจ (ปุ่ม "อัปเกรด/ซื้อ Add-on" ในหน้าโมดูลที่ล็อก — PLT-076; ปุ่มในหน้าแพ็กเกจ) = `billing.manage`
+ * → scope `billing:write` (P1-ST3-T03 — แทน `settings:write` ชั่วคราวของ P1-ST1-T02/T05) ตัวเดียวกับ API (`BILLING_MANAGE_SCOPE`)
  */
-export const BILLING_MANAGE = 'settings:write';
+export const BILLING_MANAGE = 'billing:write';
+/** สิทธิ์ดูหน้าแพ็กเกจและการเรียกเก็บเงิน (`billing.view` — owner, admin, accounting) */
+export const BILLING_VIEW = 'billing:read';
 
 /**
  * ฟีเจอร์ที่ไม่รวมในแพ็กเกจ → แสดงเมนูพร้อมไอคอน 🔒 (ไม่ซ่อน — spec/01 PLT-076, ต้นแบบ lockOf)

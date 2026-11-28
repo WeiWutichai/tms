@@ -76,6 +76,8 @@ import { PlatformInvoiceService } from './modules/platform-invoices/platform-inv
 import { PlatformBillingController } from './platform/platform-billing.controller';
 import { PlatformApiUsageController } from './platform/platform-api-usage.controller';
 import { UsageController } from './modules/usage/usage.controller';
+import { BillingAccountController } from './modules/billing-account/billing-account.controller';
+import { BillingAccountService } from './modules/billing-account/billing-account.service';
 import { UsageFinalizeService } from './modules/usage/usage-finalize.service';
 import { QuotaAlertService } from './modules/usage/quota-alert.service';
 import { apiUsageMiddleware } from './modules/usage/api-usage-meter';
@@ -450,6 +452,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     CarriersController,
     VehiclesController,
     UsageController,
+    BillingAccountController,
     DriversController,
     VehicleDocumentsController,
     CarrierDocsController,
@@ -459,6 +462,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     AccountingExportController,
   ],
   providers: [
+    BillingAccountService,
     PrismaService,
     AuthService,
     MfaService,

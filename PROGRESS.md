@@ -529,6 +529,16 @@
 
 ## บันทึกรายวัน
 
+### 29 พ.ย. 2569 (เฟส 1 lane p1c9: P1-ST3-T03 หน้าแพ็กเกจและการเรียกเก็บเงิน ฝั่งลูกค้า · `p1/st3-t03-billing-page` (ซ้อนบน P1-ST3-T02) · migration **0204**)
+
+- **ทำอะไร:** หน้า `/billing` (และ `/settings/billing` ปลายทางปุ่มในหน้าโมดูลที่ล็อก) ตามต้นแบบ v4 `billing`: การ์ดแพ็กเกจ (ราคาตามเวอร์ชัน · ราคาเดิม · ทดลองใช้เหลือ X วัน · ประมาณการเดือนนี้) · การใช้งานเดือนนี้ (รถ active → drawer ทะเบียน, POD, connector, API calls) · ตารางโมดูล ✓/🔒/add-on/สิทธิ์พิเศษ · วิธีชำระตาม R-04 · เอกสารจากผู้ให้บริการระบบ (`platform_invoice` + PDF) · ข้อมูลผู้ซื้อบนเอกสาร + อีเมลรับเอกสาร (แก้ได้)
+- **สิทธิ์ใหม่:** `billing:read` (owner/admin/accounting) · `billing:write` (owner/admin — ห้ามให้ API key) · `BILLING_MANAGE_SCOPE` = `billing:write` (แทน `settings:write` ชั่วคราวของ P1-ST1-T02/T05) · เมนูใหม่ใต้ "ตั้งค่า" (ซ่อนเมื่อไม่มี `billing:read`)
+- **API:** `GET /v1/billing/summary` · `GET /v1/billing/invoices` · `GET /v1/billing/invoices/{id}/pdf` (`@TenantResource`, บริษัทอื่น 404) · `GET|PUT /v1/billing/contact` (ETag/If-Match, audit) · `/v1/usage/*` รับ `billing:read` เพิ่ม
+- **ไฟล์:** `apps/api/src/modules/billing-account/*` · migration `0204_billing_page` (`billing_contact` + RLS) · `packages/domain/src/permissions.ts` · `apps/web/src/features/billing-account/BillingAccountPage.tsx` · `nav.ts` / `App.tsx` / `Settings.tsx` · บทความ help `95-plans-billing.md` · test `apps/api/test/billing-account.test.ts`, `BillingAccountPage.test.tsx`, isolation fixture `platformInvoice`, e2e `plan-lock.spec.ts`
+- **[DECISION — lead 29 พ.ย. 2569, ย้อนได้]:** รายละเอียด 8 ข้อใน `spec/12` §3 แถว "หน้าแพ็กเกจและการเรียกเก็บเงิน ฝั่งลูกค้า" (ชื่อสิทธิ์, แถวการใช้งานที่ตัด, สีแถบตาม spec, ปุ่มของงานถัดไปแสดงแต่ปิด, หัวข้อเอกสาร, ส่วนข้อมูลผู้ซื้อประกอบเอง)
+- **ภาพเทียบ:** `.claude/lead-state/shots-p1c9/billing-{prototype,real,real-vehicles,real-contact}-1440.png`
+- **ค้าง:** ปุ่มเปลี่ยนแพ็กเกจ/ยกเลิก (P1-ST3-T05) · ชำระเงิน + แนบสลิป (P1-ST3-T04) · ซื้อ Add-on (P1-ST4-T04) · ไม่ได้รัน `ci:local` เต็ม (lead รันก่อน push — รันเฉพาะ test ที่เกี่ยวข้อง)
+
 ### 28 พ.ย. 2569 (เฟส 1 lane p1c8: P1-ST3-T07 ส่งออกข้อมูลทั้งบริษัท + ยกเลิก · `p1/st3-t07-tenant-export` · migration `0203`)
 - **ทำอะไร:** owner สั่งส่งออกข้อมูลทั้งบริษัทเป็นงานเบื้องหลังได้ทุกสถานะรวม cancelled (ถึง `dataPurgeAt` — spec/01 ตาราง 1.6) → zip: .xlsx ต่อตาราง (ข้อมูลหลัก / งานขนส่ง / เอกสารการเงิน / ผู้ใช้ — 45 ตาราง) + PDF ณ วันออกของใบแจ้งหนี้/ใบวางบิล/ใบสำคัญจ่ายรถร่วม + README · ไฟล์เก็บ 7 วัน (retention เดิมของ kind EXPORT) · แจ้งเตือน `export.ready` ลิงก์ `/exports/{id}` · cancelled: แถบสถานะใหม่ + นับถอยหลัง `retention.operationalDays` · Console แสดงวันครบระยะเก็บ · **job purge มีแต่ปิด** (R-12)
   - API: `POST /v1/exports/tenant` (202 · owner เท่านั้น — API key/role อื่น 403 · step-up 2FA · งานค้างของผู้สั่ง = คืนงานเดิม · cancelled เลย dataPurgeAt = 403 `tenant_cancelled`) · `GET /v1/exports/tenant` (งานของผู้สั่ง 10 ล่าสุด) · ดาวน์โหลด/สถานะผ่าน `GET /v1/exports/{id}` เดิม (`resource: tenant`, `format: zip` — เพิ่ม enum, ไม่ breaking; ผู้สั่งเห็น pending/running/failed ไม่ใช่ 404) · `GET /v1/me` `account.dataPurgeAt` + `retentionDaysLeft` · audit `tenant.data_export_requested` / `tenant.data_export_ready`

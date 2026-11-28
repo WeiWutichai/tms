@@ -28,6 +28,10 @@ test.describe('แพ็กเกจ Starter (demo-b)', () => {
     await expect(page.getByRole('button', { name: 'แจ้งผู้ดูแลระบบ' })).toHaveCount(0);
     await page.getByRole('button', { name: 'อัปเกรดเป็น Growth' }).click();
     await expect(page).toHaveURL(/\/settings\/billing\?plan=std$/);
-    await expect(page.getByText('หน้านี้จะเปิดใช้ใน P1-ST3 ตามแผนพัฒนาเฟส 1')).toBeVisible();
+    // P1-ST3-T03: ปลายทางคือหน้าแพ็กเกจและการเรียกเก็บเงินจริง (ต้นแบบ v4 `billing`)
+    await expect(page.getByText('แพ็กเกจปัจจุบัน')).toBeVisible();
+    await expect(page.getByText('Starter', { exact: true }).first()).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'เอกสารจากผู้ให้บริการระบบ' })).toBeVisible();
+    await expect(page.getByRole('button', { name: 'รถ active เดือนนี้' })).toBeVisible();
   });
 });

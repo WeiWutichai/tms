@@ -1,0 +1,363 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { I18nProvider } from '../../i18n';
+
+/**
+ * P1-ST3-T03 หน้า "แพ็กเกจและการเรียกเก็บเงิน" (ต้นแบบ TMS v4 `is.billing`)
+ * เกณฑ์ตรวจรับ: แพ็กเกจ 20 คัน ใช้ 12 → แถบ 12/20 + drawer 12 ทะเบียน · ไม่มี billing.view → ไม่เห็นเมนู (API 403 — billing-account.test.ts)
+ */
+const ok = (data: unknown, headers: Record<string, string> = {}) =>
+  Promise.resolve({ data, response: new Response(null, { status: 200, headers }) });
+
+const SUMMARY = {
+  status: 'trialing',
+  plan: {
+    code: 'start',
+    name: 'Starter',
+    version: 1,
+    effectiveFrom: '2026-10-01T00:00:00.000Z',
+    pricePerVehicleMonthly: '350.00',
+    minimumMonthly: '2500.00',
+    isContactSales: false,
+    keptPrice: false,
+    currentVersion: 1,
+    currentPricePerVehicleMonthly: '350.00',
+  },
+  billingCycle: 'monthly',
+  committedVehicles: null,
+  trialEndsAt: '2026-12-10T00:00:00.000Z',
+  trialDaysLeft: 12,
+  currentPeriodEnd: '2026-12-10T00:00:00.000Z',
+  cancelAtPeriodEnd: false,
+  usage: {
+    period: '2026-11',
+    activeVehicles: 12,
+    ownVehicles: 10,
+    subcontractVehicles: 2,
+    vehicleLimit: 20,
+    podStorageGb: 1.25,
+    connectors: 0,
+    connectorEnabled: false,
+    connectorLimit: 0,
+    apiCalls: 0,
+    apiEnabled: false,
+    apiRateLimit: null,
+  },
+  estimate: {
+    priced: true,
+    billableVehicles: '12.00',
+    vehicleCharge: '4200.00',
+    minimumMonthly: '2500.00',
+    minimumApplied: false,
+    annualPrepaid: null,
+    addons: '0.00',
+    discounts: '0.00',
+    subtotal: '4200.00',
+    vatEstimate: '294.00',
+    totalEstimate: '4494.00',
+  },
+  modules: [
+    {
+      key: 'so',
+      category: 'ปฏิบัติการ',
+      nameTh: 'ใบสั่งขนส่ง (SO) / ใบส่งของ (DO)',
+      nameEn: null,
+      type: 'boolean',
+      state: 'included',
+      limit: null,
+      planName: null,
+    },
+    {
+      key: 'report',
+      category: 'รายงานและลูกค้า',
+      nameTh: 'รายงาน',
+      nameEn: null,
+      type: 'boolean',
+      state: 'locked',
+      limit: null,
+      planName: 'Growth',
+    },
+    {
+      key: 'webhook',
+      category: 'เชื่อมต่อ',
+      nameTh: 'Webhook (endpoint)',
+      nameEn: null,
+      type: 'limit',
+      state: 'grant',
+      limit: 3,
+      planName: null,
+    },
+    {
+      key: 'conn',
+      category: 'บัญชี',
+      nameTh: 'เชื่อมโปรแกรมบัญชี (connector)',
+      nameEn: null,
+      type: 'limit',
+      state: 'addon_available',
+      limit: null,
+      planName: null,
+    },
+  ],
+  paymentMethods: ['transfer'],
+  canManage: true,
+};
+const DOCS = {
+  data: [
+    {
+      id: 'pinv_1',
+      number: 'INV-2611-0001',
+      period: '2026-10',
+      description: null,
+      issueDate: '2026-11-01',
+      dueDate: '2026-11-08',
+      subtotal: '4200.00',
+      vatAmount: '294.00',
+      total: '4494.00',
+      paidAmount: '0.00',
+      status: 'open',
+      overdue: true,
+      hasPdf: true,
+    },
+    {
+      id: 'pinv_2',
+      number: 'INV-2610-0001',
+      period: '2026-09',
+      description: 'Onboarding มีคนช่วย',
+      issueDate: '2026-10-01',
+      dueDate: '2026-10-08',
+      subtotal: '15000.00',
+      vatAmount: '1050.00',
+      total: '16050.00',
+      paidAmount: '16050.00',
+      status: 'paid',
+      overdue: false,
+      hasPdf: false,
+    },
+  ],
+};
+const CONTACT = {
+  name: 'บริษัท ศรีไทยขนส่ง จำกัด',
+  taxId: '0105561234567',
+  branchCode: '00000',
+  address: '99 ถ.สุขุมวิท',
+  emails: ['owner@example.co.th'],
+  isDefault: true,
+  updatedAt: null,
+};
+const ROWS = Array.from({ length: 12 }, (_, i) => ({
+  plate: `70-${1000 + i}`,
+  plateMissing: false,
+  subcontract: i >= 10,
+  vehicleType: 'หกล้อ',
+  carrierName: i >= 10 ? 'รถร่วม ก' : null,
+  trips: 3,
+  firstTripId: `trp_${i}`,
+  firstTripNo: `TRP-2611-${String(i + 1).padStart(4, '0')}`,
+  firstCountedAt: '2026-11-05T03:00:00.000Z',
+  adjusted: false,
+}));
+
+let summary: Record<string, unknown> = SUMMARY;
+const GET = vi.fn((p: string) => {
+  if (p === '/v1/billing/summary') return ok(summary);
+  if (p === '/v1/billing/invoices') return ok(DOCS);
+  if (p === '/v1/billing/contact') return ok(CONTACT, { etag: '"0"' });
+  if (p === '/v1/usage/active-vehicles')
+    return ok({
+      period: '2026-11',
+      status: 'open',
+      finalizedAt: null,
+      activeVehicles: 12,
+      own: 10,
+      subcontract: 2,
+      limit: 20,
+      data: ROWS,
+    });
+  return ok({ data: [] });
+});
+const PUT = vi.fn((_p: string, _o: unknown) =>
+  ok({ ...CONTACT, isDefault: false }, { etag: '"1"' }),
+);
+vi.mock('../../api', async (orig) => ({
+  ...(await orig<typeof import('../../api')>()),
+  api: { GET: (p: string) => GET(p), PUT: (p: string, o: unknown) => PUT(p, o) },
+}));
+
+const { BillingAccountPage, usageTone } = await import('./BillingAccountPage');
+const { Sidebar } = await import('../../shell/Sidebar');
+
+const mount = () =>
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <I18nProvider lang="th">
+        <MemoryRouter>
+          <BillingAccountPage />
+        </MemoryRouter>
+      </I18nProvider>
+    </QueryClientProvider>,
+  );
+
+describe('หน้าแพ็กเกจและการเรียกเก็บเงิน (P1-ST3-T03)', () => {
+  beforeEach(() => {
+    summary = SUMMARY;
+    GET.mockClear();
+    PUT.mockClear();
+  });
+
+  it('การ์ดแพ็กเกจ: ชื่อ ราคาตามเวอร์ชัน รอบบิล ทดลองใช้เหลือ X วัน ประมาณการ · ป้ายสถานะ', async () => {
+    mount();
+    expect(await screen.findByText('Starter')).toBeInTheDocument();
+    expect(screen.getByText('฿350 / รถ / เดือน')).toBeInTheDocument();
+    expect(screen.getByTestId('bla-status')).toHaveTextContent('ทดลองใช้');
+    expect(screen.getByTestId('bla-ver')).toHaveTextContent('เวอร์ชันราคา v1 · 1 ต.ค. 2569');
+    expect(screen.getByText('รายเดือน · ตัดรอบวันที่ 1')).toBeInTheDocument();
+    expect(screen.getByTestId('bla-renew')).toHaveTextContent(
+      'เริ่มคิดเงิน 10 ธ.ค. 2569 · ทดลองใช้เหลือ 12 วัน',
+    );
+    expect(screen.getByText('ประมาณการเดือนนี้ (12 คัน × ฿350 ก่อน VAT)')).toBeInTheDocument();
+    expect(screen.getByTestId('bla-est')).toHaveTextContent('฿4,200.00');
+    // ปุ่มของงานถัดไป (P1-ST3-T04/T05) ยังไม่เปิด — แสดงตามต้นแบบแต่กดไม่ได้
+    const acts = screen.getByTestId('bla-actions');
+    for (const b of within(acts).getAllByRole('button')) {
+      expect(b).toBeDisabled();
+      expect(b).toHaveAttribute('title', 'ยังไม่เปิดใช้ในเฟสนี้');
+    }
+    expect(within(acts).queryByText('ชำระเงิน')).toBeNull(); // trial ไม่มีปุ่มชำระเงิน
+  });
+
+  it('ราคาเดิม (grandfathered): บอกราคาใหม่สำหรับลูกค้าใหม่', async () => {
+    summary = {
+      ...SUMMARY,
+      status: 'active',
+      plan: {
+        ...SUMMARY.plan,
+        keptPrice: true,
+        currentVersion: 2,
+        currentPricePerVehicleMonthly: '390.00',
+      },
+    };
+    mount();
+    expect(await screen.findByTestId('bla-ver')).toHaveTextContent(
+      'คงราคาเดิม (ราคาใหม่สำหรับลูกค้าใหม่ ฿390 · v2)',
+    );
+    expect(screen.getByTestId('bla-renew')).toHaveTextContent('ต่ออายุ 10 ธ.ค. 2569');
+  });
+
+  it('แพ็กเกจ 20 คัน ใช้ 12 → แถบ 12/20 คัน (60%) · คลิก → drawer ทะเบียน 12 รายการ', async () => {
+    mount();
+    const row = await screen.findByTestId('bla-use-veh');
+    expect(row).toHaveTextContent('รถ active เดือนนี้12 / 20 คัน');
+    expect(screen.getByTestId('bla-use-veh-bar')).toHaveStyle({
+      width: '60%',
+      background: '#2257C4',
+    });
+    fireEvent.click(within(row).getByRole('button', { name: 'รถ active เดือนนี้' }));
+    const dlg = await screen.findByRole('dialog');
+    expect(dlg).toHaveTextContent('รถ active พ.ย. 2569');
+    await waitFor(() => expect(within(dlg).getByTestId('usage-list').children).toHaveLength(12));
+    expect(screen.getByTestId('bla-use-conn')).toHaveTextContent(
+      'แพ็กเกจนี้ส่งออกไฟล์ให้นักบัญชีได้',
+    );
+    expect(screen.getByTestId('bla-use-api')).toHaveTextContent('ไม่รวมในแพ็กเกจนี้');
+  });
+
+  it('สีแถบตาม spec/01 §8: < 80% สีหลัก · 80–99% รอ · ≥ 100% ผิดพลาด', () => {
+    expect(usageTone(79)).toBe('#2257C4');
+    expect(usageTone(80)).toBe('#8F5500');
+    expect(usageTone(99)).toBe('#8F5500');
+    expect(usageTone(100)).toBe('#B3322A');
+  });
+
+  it('ตารางโมดูล ✓ / 🔒 ในแพ็กเกจ X + ดูรายละเอียด / สิทธิ์พิเศษ / ซื้อเพิ่มได้', async () => {
+    mount();
+    expect(await screen.findByTestId('bla-mod-so')).toHaveTextContent('มี');
+    const rep = screen.getByTestId('bla-mod-report');
+    expect(rep).toHaveTextContent('ในแพ็กเกจ Growth');
+    expect(within(rep).getByRole('button', { name: 'ดูรายละเอียด' })).toBeEnabled();
+    expect(screen.getByTestId('bla-mod-webhook')).toHaveTextContent('สิทธิ์พิเศษ');
+    const conn = screen.getByTestId('bla-mod-conn');
+    expect(conn).toHaveTextContent('ซื้อเพิ่มได้');
+    expect(within(conn).getByRole('button', { name: 'ซื้อเพิ่ม' })).toBeDisabled();
+  });
+
+  it('วิธีชำระแสดงเฉพาะช่องทางที่เปิด (R-04: โอน + แนบสลิป)', async () => {
+    mount();
+    expect(await screen.findByTestId('bla-pm-transfer')).toHaveAttribute('aria-checked', 'true');
+    expect(screen.queryByTestId('bla-pm-card')).toBeNull();
+    expect(screen.queryByTestId('bla-pm-promptpay')).toBeNull();
+  });
+
+  it('เอกสารจากผู้ให้บริการระบบ: เลขที่ รายการ ยอด สถานะ PDF (ไม่มีไฟล์ = ปุ่มปิด)', async () => {
+    mount();
+    expect(await screen.findByText('เอกสารจากผู้ให้บริการระบบ')).toBeInTheDocument();
+    const rows = await screen.findAllByTestId('bla-doc');
+    expect(rows[0]).toHaveTextContent(
+      'INV-2611-0001ค่าบริการ TMS ต.ค. 25691 พ.ย. 25694,494.00เกินกำหนดชำระ',
+    );
+    expect(rows[1]).toHaveTextContent('Onboarding มีคนช่วย');
+    expect(rows[1]).toHaveTextContent('ชำระแล้ว');
+    expect(within(rows[0]!).getByRole('button', { name: 'ดาวน์โหลด PDF' })).toBeEnabled();
+    expect(within(rows[1]!).getByRole('button', { name: 'ดาวน์โหลด PDF' })).toBeDisabled();
+  });
+
+  it('ข้อมูลผู้ซื้อ: ค่าเริ่ม · แก้ไข (billing.manage) → PUT พร้อม If-Match', async () => {
+    mount();
+    const ct = await screen.findByTestId('bla-ct');
+    expect(ct).toHaveTextContent('สำนักงานใหญ่');
+    expect(ct).toHaveTextContent('ค่าเริ่มจากข้อมูลบริษัท');
+    fireEvent.click(screen.getByTestId('bla-ct-edit'));
+    const dlg = await screen.findByRole('dialog');
+    fireEvent.change(within(dlg).getByLabelText(/^อีเมลรับเอกสาร/), {
+      target: { value: 'a@x.co, b@x.co' },
+    });
+    fireEvent.click(within(dlg).getByRole('button', { name: 'บันทึก' }));
+    await waitFor(() => expect(PUT).toHaveBeenCalled());
+    const [path, opts] = PUT.mock.calls[0]!;
+    expect(path).toBe('/v1/billing/contact');
+    expect(opts).toMatchObject({
+      body: { emails: ['a@x.co', 'b@x.co'], branchCode: '00000' },
+      headers: { 'If-Match': '"0"' },
+    });
+    expect(await screen.findByRole('status')).toHaveTextContent('บันทึกข้อมูลผู้ซื้อแล้ว');
+  });
+
+  it('ผู้ใช้ billing.view อย่างเดียว: ไม่มีปุ่มจัดการและไม่มีปุ่มแก้ข้อมูลผู้ซื้อ', async () => {
+    summary = { ...SUMMARY, canManage: false };
+    mount();
+    await screen.findByTestId('bla-ct');
+    expect(screen.queryByTestId('bla-actions')).toBeNull();
+    expect(screen.queryByTestId('bla-ct-edit')).toBeNull();
+  });
+});
+
+describe('เมนู "แพ็กเกจและการเรียกเก็บเงิน" ตามสิทธิ์ billing.view', () => {
+  const side = (scopes: string[]) =>
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <I18nProvider lang="th">
+          <MemoryRouter initialEntries={['/billing']}>
+            <Sidebar
+              mini={false}
+              onToggle={() => {}}
+              tenantName="ศรีไทยขนส่ง"
+              actor="ทดสอบ"
+              scopes={scopes}
+              features={[]}
+              onLogout={() => {}}
+            />
+          </MemoryRouter>
+        </I18nProvider>
+      </QueryClientProvider>,
+    );
+  it('มี billing:read → เห็นเมนู · ไม่มี → ซ่อน', () => {
+    const a = side(['billing:read']);
+    expect(screen.getByTitle('แพ็กเกจและการเรียกเก็บเงิน')).toBeInTheDocument();
+    a.unmount();
+    side(['orders:read', 'settings:write']);
+    expect(screen.queryByTitle('แพ็กเกจและการเรียกเก็บเงิน')).toBeNull();
+  });
+});
