@@ -5141,6 +5141,103 @@
         ]
       }
     },
+    "/v1/platform/billing/estimates": {
+      "get": {
+        "operationId": "PlatformBilling_list",
+        "parameters": [
+          {
+            "name": "period",
+            "required": false,
+            "in": "query",
+            "description": "เดือนปฏิทินเวลาไทย YYYY-MM (ไม่ส่ง = เดือนนี้)",
+            "schema": {
+              "example": "2026-11",
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingEstimateListDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ประมาณการค่าบริการของเดือน ทุกลูกค้า (ยอดก่อน VAT)",
+        "tags": [
+          "platform-console"
+        ]
+      }
+    },
+    "/v1/platform/billing/usage-export": {
+      "get": {
+        "operationId": "PlatformBilling_export",
+        "parameters": [
+          {
+            "name": "period",
+            "required": false,
+            "in": "query",
+            "description": "เดือนปฏิทินเวลาไทย YYYY-MM (ไม่ส่ง = เดือนนี้)",
+            "schema": {
+              "example": "2026-11",
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ไฟล์ .csv UTF-8 + BOM หนึ่งแถวต่อลูกค้า",
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ส่งออก usage CSV ของเดือน (ออกบิลมือ) — คอลัมน์เดียวกับประมาณการ",
+        "tags": [
+          "platform-console"
+        ]
+      }
+    },
     "/v1/platform/api-usage": {
       "get": {
         "operationId": "PlatformApiUsage_list",
@@ -81531,6 +81628,174 @@
         },
         "required": [
           "reason"
+        ]
+      },
+      "BillingEstimateRowDto": {
+        "type": "object",
+        "properties": {
+          "tenantId": {
+            "type": "string",
+            "example": "ten_…"
+          },
+          "tenantName": {
+            "type": "string",
+            "example": "บจก. ขนส่งตัวอย่าง"
+          },
+          "subscriptionStatus": {
+            "type": "string",
+            "enum": [
+              "trialing",
+              "active",
+              "past_due",
+              "cancelled"
+            ]
+          },
+          "planCode": {
+            "type": "string",
+            "example": "std"
+          },
+          "planName": {
+            "type": "string",
+            "example": "Growth"
+          },
+          "planVersion": {
+            "type": "number",
+            "example": 1,
+            "description": "เลขเวอร์ชันราคาที่ subscription อยู่ (ณ ตอนส่งออก)"
+          },
+          "billingCycle": {
+            "type": "string",
+            "enum": [
+              "monthly",
+              "annual"
+            ]
+          },
+          "committedVehicles": {
+            "type": "number",
+            "nullable": true
+          },
+          "usageStatus": {
+            "type": "string",
+            "enum": [
+              "open",
+              "finalized",
+              "invoiced"
+            ],
+            "description": "สถานะยอดรถ active ของเดือน"
+          },
+          "ownVehicles": {
+            "type": "number",
+            "example": 12
+          },
+          "subcontractVehicles": {
+            "type": "number",
+            "example": 3
+          },
+          "subconWeight": {
+            "type": "string",
+            "example": "1.00",
+            "description": "`usage.subconWeight` ที่ใช้ (ปิดยอดแล้ว = ค่า ณ ตอนปิดยอด)"
+          },
+          "billableVehicles": {
+            "type": "string",
+            "example": "15.00",
+            "description": "รถ active ที่คิดเงิน = รถบริษัท + รถร่วม × weight"
+          },
+          "pricePerVehicleMonthly": {
+            "type": "string",
+            "nullable": true,
+            "example": "350.00"
+          },
+          "minimumMonthly": {
+            "type": "string",
+            "nullable": true,
+            "example": "2500.00"
+          },
+          "minimumApplied": {
+            "type": "boolean"
+          },
+          "vehicleCharge": {
+            "type": "string",
+            "nullable": true,
+            "description": "ค่ารถก่อนเทียบขั้นต่ำ (รายปี = ส่วนเกิน committed)"
+          },
+          "annualPrepaid": {
+            "type": "string",
+            "nullable": true,
+            "description": "รายปี: ค่ารายปีจ่ายล่วงหน้า (ไม่รวมในยอดของเดือน)"
+          },
+          "addons": {
+            "type": "string",
+            "example": "0.00"
+          },
+          "discounts": {
+            "type": "string",
+            "example": "0.00"
+          },
+          "subtotal": {
+            "type": "string",
+            "nullable": true,
+            "description": "ยอดก่อน VAT · null = ตกลงราคา (ประมาณการไม่ได้)"
+          },
+          "vatEstimate": {
+            "type": "string",
+            "nullable": true,
+            "description": "ประมาณการ VAT 7% — ไม่ใช่เอกสารภาษี (R-03)"
+          },
+          "totalEstimate": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "tenantId",
+          "tenantName",
+          "subscriptionStatus",
+          "planCode",
+          "planName",
+          "planVersion",
+          "billingCycle",
+          "committedVehicles",
+          "usageStatus",
+          "ownVehicles",
+          "subcontractVehicles",
+          "subconWeight",
+          "billableVehicles",
+          "pricePerVehicleMonthly",
+          "minimumMonthly",
+          "minimumApplied",
+          "vehicleCharge",
+          "annualPrepaid",
+          "addons",
+          "discounts",
+          "subtotal",
+          "vatEstimate",
+          "totalEstimate"
+        ]
+      },
+      "BillingEstimateListDto": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "string",
+            "example": "2026-11"
+          },
+          "subtotal": {
+            "type": "string",
+            "example": "42500.00",
+            "description": "ผลรวมยอดก่อน VAT ของทุกแถวที่ประมาณการได้"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BillingEstimateRowDto"
+            }
+          }
+        },
+        "required": [
+          "period",
+          "subtotal",
+          "data"
         ]
       },
       "ApiUsageRateLimitDto": {
