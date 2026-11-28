@@ -70,6 +70,8 @@ export interface SignupSession {
   planCode?: string | null;
   /** P1-ST2-T05 ขอนัด demo แล้ว */
   demoRequestedAt?: string | null;
+  /** P1-ST2-T07 เริ่มจากบัญชีเดิมในแอป (ข้ามขั้น 1) */
+  existingAccount?: boolean;
 }
 /** P1-ST2-T05 แพ็กเกจที่เลือกได้ในขั้น 3 (`GET …/session/plans`) — ราคา null = ยังไม่เปิดราคาสาธารณะ / ตกลงราคา */
 export interface SignupPlan {
@@ -191,6 +193,20 @@ export async function signupPkce(): Promise<{ verifier: string; challenge: strin
   return { verifier, challenge: b64url(new Uint8Array(digest)) };
 }
 export const signupToken = {
+  /**
+   * P1-ST2-T07 "สร้างบริษัทใหม่" จากเมนูบริษัทในแอป เปิดแท็บใหม่ที่ `/signup#resume=<token>` (sessionStorage ไม่ตามข้ามแท็บ)
+   * → เก็บ token แล้วลบออกจาก URL ทันที (ไม่ค้างในประวัติ/ไม่ส่งไป server — fragment)
+   */
+  absorbHash() {
+    try {
+      const m = /^#resume=([A-Za-z0-9_-]{20,200})$/.exec(window.location.hash);
+      if (!m) return;
+      sessionStorage.setItem(KEY, m[1]!);
+      history.replaceState(null, '', window.location.pathname + window.location.search);
+    } catch {
+      /* ไม่มี storage — กรอกขั้น 1 ใหม่ไม่ได้ (บัญชีมีแล้ว) → เปิดจากเมนูบริษัทอีกครั้ง */
+    }
+  },
   get(): string | null {
     try {
       return sessionStorage.getItem(KEY);

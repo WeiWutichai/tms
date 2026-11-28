@@ -108,6 +108,10 @@ const SELF_AUTHORIZED: [RegExp, string][] = [
   [/^(GET|POST|PATCH|DELETE) \/v1\/me(\/|$)/, 'ข้อมูลของผู้ใช้ที่ login เอง (sub ของ token)'],
   [/^POST \/v1\/auth\/step-up$/, 'ยืนยัน 2FA ของผู้ใช้เอง'],
   [
+    /^POST \/v1\/auth\/switch-tenant$/,
+    'สลับบริษัทของผู้ใช้เอง — ตรวจใน handler ว่าผู้ใช้มีบัญชี ACTIVE ใน tenant ปลายทาง (multi-company.test.ts)',
+  ],
+  [
     /^(GET|POST|PATCH|DELETE) \/v1\/saved-views(\/|$)/,
     'มุมมองส่วนตัว ผูกกับผู้ใช้ (saved-views.test.ts)',
   ],

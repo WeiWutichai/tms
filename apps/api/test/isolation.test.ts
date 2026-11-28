@@ -4,7 +4,7 @@ import { PrismaClient } from '@prisma/client';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { encodeId, tryDecodeId } from '../src/common/ids';
 import { store } from '../src/modules/documents/documents.controller';
-import { signStepUpToken } from '../src/auth/tokens';
+import { pkceChallenge, signStepUpToken } from '../src/auth/tokens';
 import {
   api,
   bootApp,
@@ -16,6 +16,11 @@ import {
   validTaxId,
 } from './helpers';
 import { collectRoutes } from './route-inventory';
+import { PERMISSIONS, TWO_FACTOR_SCOPES } from '@tms/domain';
+
+const NO_2FA_SCOPES = PERMISSIONS.filter(
+  (p) => !(TWO_FACTOR_SCOPES as readonly string[]).includes(p),
+);
 
 /**
  * Harness แยก tenant (ST0-T05) — CI แดงเมื่อ:
@@ -1237,6 +1242,8 @@ describe('tenant isolation harness', () => {
   let tokenB: string;
   let stepUpB: string;
   let tokenA: string;
+  /** GET :id ของทุก resource ที่ (3) สร้างใน A */
+  const createdInA: string[] = [];
 
   beforeAll(async () => {
     await truncateAll();
@@ -1338,6 +1345,7 @@ describe('tenant isolation harness', () => {
     for (const r of routes) {
       const id = await FIXTURES[r.resource!]!(plat, tenantA, n++);
       const url = r.path.replace(':id', id);
+      if (r.method === 'GET') createdInA.push(url); // (4b) ใช้ซ้ำ
       const suffix = r.path.split('/').pop()!;
       // route ที่ต้อง step-up: ส่ง step-up ที่ถูกต้องของ tenant B ไปด้วย ให้ไปถึงการหา resource จริง
       const call = api(app, tokenB)
@@ -1399,6 +1407,89 @@ describe('tenant isolation harness', () => {
       if (hit) problems.push(`${url} → มี id ของ tenant A (${hit})`);
     }
     expect(problems).toEqual([]);
+  });
+
+  /**
+   * (4b) P1-ST2-T07 ผู้ใช้ 1 คน 2 บริษัท: สลับจาก A ไปบริษัทที่สอง (token ใหม่ผูกบริษัทนั้น) → request ถัดไปไม่เห็นข้อมูลของ A
+   * (หลัง (3) สร้างข้อมูลทุกชนิดใน A แล้ว): ทุก GET ที่ไม่มี path param ไม่มี id ใดของ A · ทุก GET `:id` ของ resource ใน A = 404
+   * · token เดิมยังผูก A
+   */
+  it('(4b) สลับบริษัทแล้ว request ถัดไปเห็นเฉพาะข้อมูลบริษัทใหม่ (ทุก resource)', async () => {
+    const second = (await createTenant(plat, 'A-second')).id;
+    // สลับโดยไม่ถามรหัสได้เฉพาะเมื่อ hash รหัสผ่านเท่ากัน (review B1)
+    await plat.appUser.update({ where: { id: OWNER_A }, data: { passwordHash: 'iso-same-hash' } });
+    const u = await plat.appUser.create({
+      data: {
+        tenantId: second,
+        email: 'OWNER-A@iso.test',
+        name: 'A',
+        status: 'ACTIVE',
+        passwordHash: 'iso-same-hash',
+      },
+    });
+    const role = await plat.role.create({
+      data: { tenantId: second, code: 'reader2', nameTh: 'อ่าน', permissions: [...NO_2FA_SCOPES] },
+    });
+    await plat.userRole.create({ data: { tenantId: second, userId: u.id, roleId: role.id } });
+    const v = randomUUID() + randomUUID();
+    const sw = await api(app, tokenA)
+      .post('/v1/auth/switch-tenant')
+      .send({ tenantId: encodeId('tenant', second), codeChallenge: pkceChallenge(v) });
+    expect(sw.status, JSON.stringify(sw.body)).toBe(200);
+    const tk = await api(app)
+      .post('/v1/oauth/token')
+      .send({ grantType: 'authorization_code', code: sw.body.code, codeVerifier: v });
+    expect(tk.status, JSON.stringify(tk.body)).toBe(200);
+    const tokenSecond = tk.body.accessToken as string;
+    expect((await api(app, tokenSecond).get('/v1/me')).body.tenant.id).toBe(
+      encodeId('tenant', second),
+    );
+
+    // id ทุกแถวของ A (ทุกตารางที่มี tenant_id) — แบบเดียวกับ (4)
+    const tables = await plat.$queryRaw<{ table: string }[]>`
+      SELECT t.table_name AS table FROM information_schema.columns t
+        JOIN information_schema.columns i
+          ON i.table_schema = t.table_schema AND i.table_name = t.table_name
+         AND i.column_name = 'id' AND i.data_type = 'uuid'
+       WHERE t.table_schema = 'public' AND t.column_name = 'tenant_id'`;
+    const ids = new Set<string>();
+    for (const { table } of tables) {
+      const rows = await plat.$queryRawUnsafe<{ id: string }[]>(
+        `SELECT id::text AS id FROM "${table}" WHERE tenant_id = $1::uuid`,
+        tenantA,
+      );
+      for (const r of rows) ids.add(r.id.replace(/-/g, ''));
+    }
+    expect(ids.size).toBeGreaterThan(200);
+    const hex = [...ids];
+    const leakIn = (text: string) => {
+      const flat = text.toLowerCase().replace(/-/g, '');
+      return hex.find((h) => flat.includes(h));
+    };
+    const problems: string[] = [];
+    let ok = 0;
+    for (const r of collectRoutes(app).filter(
+      (x) => x.method === 'GET' && x.params.length === 0 && !x.isPublic && !x.linkAction,
+    )) {
+      const url = r.path.replace(/\\:/g, ':');
+      if (url === '/v1/me/tenants') continue; // รายการบริษัทของผู้ใช้เอง — มี id ของ A โดยตั้งใจ
+      const res = await api(app, tokenSecond).get(url);
+      if (res.status >= 500) problems.push(`${url} → ${res.status}`);
+      if (res.status === 200) ok++;
+      const hit = leakIn(res.text ?? '');
+      if (hit) problems.push(`${url} → มี id ของ A (${hit})`);
+    }
+    expect(ok).toBeGreaterThan(50); // ไม่ใช่ทุก route ตอบ 403 (สิทธิ์อ่านครบ)
+    // GET :id ทุก resource ที่ (3) สร้างใน A → token ของบริษัทที่สอง = 404
+    expect(createdInA.length).toBeGreaterThan(20);
+    for (const url of createdInA) {
+      const res = await api(app, tokenSecond).get(url);
+      // 403 permission_denied = route ที่ต้องสิทธิ์บังคับ 2FA (เช่น export) — ไม่ถึงข้อมูล ไม่ใช่การรั่ว
+      const denied = res.status === 403 && res.body.code === 'permission_denied';
+      if (res.status !== 404 && !denied) problems.push(`GET ${url} → ${res.status}`);
+    }
+    expect(problems).toEqual([]);
+    expect((await api(app, tokenA).get('/v1/me')).body.tenant.id).toBe(encodeId('tenant', tenantA));
   });
 
   it('list ของ tenant B ไม่มีข้อมูลของ A', async () => {

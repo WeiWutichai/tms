@@ -16,7 +16,7 @@ import {
 import './console.css';
 
 /**
- * เมนูตามต้นแบบ (NAV ใน TMS Platform Console) — เฟสนี้ใช้ได้ "ลูกค้า" (ST1-T24), "การใช้งาน API" (P1-ST4-T05), "Connector ระบบบัญชี" (ST7-T20), "ทีมงาน" + "Audit log" (P1-ST4-T06)
+ * เมนูตามต้นแบบ (NAV ใน TMS Platform Console) — เฟสนี้ใช้ได้ "ลูกค้า" (ST1-T24), "การใช้งาน API" (P1-ST4-T05), "Connector ระบบบัญชี" (ST7-T20), "ทีมงาน" + "Audit log" (P1-ST4-T06), "การเงิน" (P1-ST3-T01)
  * ต้นแบบไม่มีเมนู Connectors (docs/02 §5 มี) [DECISION spec/12 §3]: วางต่อจาก "การใช้งาน API และ AI" ไอคอน plug
  */
 const NAV: ({ k: string; i: string; path?: string } | 'sep')[] = [
@@ -27,7 +27,7 @@ const NAV: ({ k: string; i: string; path?: string } | 'sep')[] = [
   'sep',
   { k: 'pkg', i: 'package' },
   { k: 'add', i: 'ticket-percent' },
-  { k: 'fin', i: 'wallet' },
+  { k: 'fin', i: 'wallet', path: '/console/finance' },
   // P1-ST4-T05 ต้นแบบ "การใช้งาน API และ AI" — ส่วน AI/MCP ไม่ทำ (D-48) จึงตัด "และ AI" ออกจากชื่อ [DECISION spec/12 §3]
   { k: 'use', i: 'activity', path: '/console/api-usage' },
   { k: 'conn', i: 'plug', path: '/console/connectors' },
@@ -102,6 +102,7 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
   const onTeam = loc.pathname.startsWith('/console/team');
   const onAud = loc.pathname.startsWith('/console/audit');
   const onSet = loc.pathname.startsWith('/console/settings');
+  const onFin = loc.pathname.startsWith('/console/finance');
   const onUse = loc.pathname.startsWith('/console/api-usage');
   const onQueue = loc.pathname.startsWith('/console/queue');
 
@@ -128,7 +129,9 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
                       ? t('con.nav.aud')
                       : onSet
                         ? t('con.nav.set')
-                        : ''}
+                        : onFin
+                          ? t('con.nav.fin')
+                          : ''}
         </span>
         <div style={{ flex: 1 }} />
         <label className="con-hd__search">

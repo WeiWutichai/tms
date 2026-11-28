@@ -71,6 +71,7 @@ import {
   PlatformTeamController,
 } from './platform/platform-team.controller';
 import { PlatformUsageController } from './platform/platform-usage.controller';
+import { PlatformBillingController } from './platform/platform-billing.controller';
 import { PlatformApiUsageController } from './platform/platform-api-usage.controller';
 import { UsageController } from './modules/usage/usage.controller';
 import { UsageFinalizeService } from './modules/usage/usage-finalize.service';
@@ -311,6 +312,8 @@ import { MonitorScheduler } from './modules/monitoring/monitor-scheduler';
 import { httpMetricsMiddleware } from './modules/monitoring/http-metrics';
 import { JobsController } from './modules/jobs/jobs.controller';
 import { MeController } from './modules/me/me.controller';
+import { MeTenantsController } from './modules/me/me-tenants.controller';
+import { TenantSwitchController } from './auth/tenant-switch.controller';
 import { NavBadgesController, NavBadgesService } from './modules/me/nav-badges.controller';
 import { ProfileController } from './modules/me/profile.controller';
 import { SavedViewsController } from './modules/saved-views/saved-views.controller';
@@ -349,6 +352,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     PlatformAuthController,
     PlatformTenantsController,
     PlatformUsageController,
+    PlatformBillingController,
     PlatformApiUsageController,
     PlatformPlansController,
     PublicPlansController,
@@ -363,6 +367,8 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     MonitoringController,
     PlatformMonitoringController,
     MeController,
+    MeTenantsController,
+    TenantSwitchController,
     NavBadgesController,
     ProfileController,
     SavedViewsController,
