@@ -5826,6 +5826,97 @@
         ]
       }
     },
+    "/v1/platform/dunning/aging": {
+      "get": {
+        "operationId": "PlatformDunning_aging",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DunningAgingDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ค้างชำระ (aging) ค่าบริการ — ยอดตามช่วงวัน + รายลูกค้า",
+        "tags": [
+          "platform-console"
+        ]
+      }
+    },
+    "/v1/platform/dunning/reminders": {
+      "post": {
+        "operationId": "PlatformDunning_remind",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendDunningReminderDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DunningReminderResultDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ส่งเตือนค้างชำระ (อีเมล + ในแอป) ถึงผู้มีสิทธิ์จัดการแพ็กเกจของลูกค้า + เหตุผล",
+        "tags": [
+          "platform-console"
+        ]
+      }
+    },
     "/v1/platform/billing/estimates": {
       "get": {
         "operationId": "PlatformBilling_list",
@@ -82625,6 +82716,176 @@
         "required": [
           "invoice",
           "tenantActivated"
+        ]
+      },
+      "DunningAgingBucketDto": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "d1",
+              "d2",
+              "d3",
+              "d4"
+            ]
+          },
+          "fromDay": {
+            "type": "number",
+            "example": 0,
+            "description": "วันที่เลยกำหนด ตั้งแต่ (รวม)"
+          },
+          "toDay": {
+            "type": "number",
+            "nullable": true,
+            "example": 7,
+            "description": "ถึง (รวม) · null = เกินกว่านั้น"
+          },
+          "amount": {
+            "type": "string",
+            "example": "7190.40"
+          },
+          "count": {
+            "type": "number",
+            "description": "จำนวนใบ"
+          }
+        },
+        "required": [
+          "key",
+          "fromDay",
+          "toDay",
+          "amount",
+          "count"
+        ]
+      },
+      "DunningAgingTenantDto": {
+        "type": "object",
+        "properties": {
+          "tenantId": {
+            "type": "string",
+            "example": "ten_…"
+          },
+          "tenantName": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending_verification",
+              "trialing",
+              "active",
+              "past_due",
+              "read_only",
+              "suspended",
+              "cancelled"
+            ]
+          },
+          "daysOverdue": {
+            "type": "number",
+            "description": "วันที่เลยกำหนดของใบที่ค้างนานสุด (นับจากวันครบกำหนด)"
+          },
+          "outstanding": {
+            "type": "string",
+            "example": "7190.40",
+            "description": "ยอดค้างรวมของใบที่เลยกำหนด"
+          },
+          "invoiceCount": {
+            "type": "number"
+          },
+          "remindersSent": {
+            "type": "number",
+            "description": "จำนวนครั้งที่เตือนแล้วในช่วงค้างชำระนี้ (ตามตาราง + ส่งเอง)"
+          },
+          "lastReminderAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "tenantId",
+          "tenantName",
+          "status",
+          "daysOverdue",
+          "outstanding",
+          "invoiceCount",
+          "remindersSent",
+          "lastReminderAt"
+        ]
+      },
+      "DunningAgingDto": {
+        "type": "object",
+        "properties": {
+          "asOf": {
+            "type": "string",
+            "format": "date",
+            "description": "ณ วันที่ (เวลาไทย)"
+          },
+          "buckets": {
+            "description": "ช่วงอายุหนี้ตามค่าตั้ง dunning (ค่าเริ่มต้น 0–7 / 8–21 / 22–60 / > 60 วัน)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DunningAgingBucketDto"
+            }
+          },
+          "total": {
+            "type": "string",
+            "example": "7190.40",
+            "description": "ยอดรวมทุกช่วง = ยอดค้างที่เลยกำหนดทั้งหมด"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DunningAgingTenantDto"
+            }
+          }
+        },
+        "required": [
+          "asOf",
+          "buckets",
+          "total",
+          "data"
+        ]
+      },
+      "SendDunningReminderDto": {
+        "type": "object",
+        "properties": {
+          "tenantId": {
+            "type": "string",
+            "example": "ten_…",
+            "description": "ลูกค้า (tenant) ที่มีใบแจ้งหนี้ค่าบริการเลยกำหนด"
+          },
+          "reason": {
+            "type": "string",
+            "example": "โทรแล้วลูกค้าขอให้ส่งอีเมลเตือนอีกครั้ง",
+            "minLength": 10
+          }
+        },
+        "required": [
+          "tenantId",
+          "reason"
+        ]
+      },
+      "DunningReminderResultDto": {
+        "type": "object",
+        "properties": {
+          "tenantId": {
+            "type": "string",
+            "example": "ten_…"
+          },
+          "recipients": {
+            "type": "number",
+            "description": "จำนวนผู้รับ (ผู้มีสิทธิ์จัดการแพ็กเกจ)"
+          },
+          "sentAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "tenantId",
+          "recipients",
+          "sentAt"
         ]
       },
       "BillingEstimateRowDto": {

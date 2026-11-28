@@ -39,6 +39,7 @@ import { InvoiceStatusService } from './modules/invoices/invoice-status.service'
 import { DailyDigestService } from './modules/notifications/daily-digest.service';
 import { DepreciationService } from './modules/depreciation/depreciation.service';
 import { TenantLifecycleService } from './modules/tenants/tenant-lifecycle.service';
+import { DunningService } from './modules/platform-invoices/dunning.service';
 import {
   USAGE_FINALIZE_EVERY_MS,
   UsageFinalizeService,
@@ -157,6 +158,15 @@ async function main() {
       .catch((e) => log.error(e));
   void scheduleLifecycle();
   const lifecycleTimer = setInterval(scheduleLifecycle, 10 * 60 * 1000);
+  // P1-ST3-T06 เตือนค้างชำระค่าบริการตาราง `dunning.reminderDays`: ตรวจทุก 10 นาที — ตั้งแต่ 08:00 เวลาไทยวันละครั้ง (ครั้งเดียวต่อขั้น — unique)
+  const dunning = ctx.get(DunningService);
+  const scheduleDunning = () =>
+    dunning
+      .scheduleDue()
+      .then((r) => r && (r.sent || r.failed) && log.info({ dunning: r }, 'dunning reminders'))
+      .catch((e) => log.error(e));
+  void scheduleDunning();
+  const dunningTimer = setInterval(scheduleDunning, 10 * 60 * 1000);
   // ST2-T18 เตือนต่ออายุ: ตรวจทุก 10 นาที — ตั้งแต่ 08:00 เวลาไทย (docs/04 I) สร้าง job ของวันนี้ให้ tenant ที่ยังไม่มี (ซ้ำได้ ไม่เตือนซ้ำ)
   const reminders = ctx.get(ExpiryReminderService);
   const schedule = () =>
@@ -309,6 +319,7 @@ async function main() {
   clearInterval(timer);
   clearInterval(reminderTimer);
   clearInterval(lifecycleTimer);
+  clearInterval(dunningTimer);
   clearInterval(digestTimer);
   clearInterval(overdueTimer);
   clearInterval(paymentDueTimer);

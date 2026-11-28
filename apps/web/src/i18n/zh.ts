@@ -632,6 +632,7 @@ export const zh: Partial<Record<MessageKey, string>> = {
   'con.finv.act.pay': '登记收款',
   'con.finv.f.tenant': '客户',
   'con.finv.f.total': '合计',
+  'con.dun.col.amount': '未付',
   'con.use.t': '本月用量',
   'con.use.veh': '活跃车辆',
   'con.use.users': '用户',

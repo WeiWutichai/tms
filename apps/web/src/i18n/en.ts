@@ -641,6 +641,7 @@ export const en: Partial<Record<MessageKey, string>> = {
   'con.finv.act.pay': 'Record payment',
   'con.finv.f.tenant': 'Customers',
   'con.finv.f.total': 'Total',
+  'con.dun.col.amount': 'Outstanding',
   'con.use.t': 'Usage this month',
   'con.use.veh': 'active vehicles',
   'con.use.users': 'Users',

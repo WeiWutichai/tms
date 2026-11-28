@@ -268,7 +268,11 @@ function TenantDrawer({
 }) {
   const { t, lang } = useI18n();
   const role = useStaff().data?.role;
-  const [tab, setTab] = useState<'ov' | 'use' | 'usr' | 'inv'>('ov');
+  // P1-ST3-T06: แท็บค้างชำระเปิด drawer ที่แท็บใบแจ้งหนี้ (ต้นแบบ `dtab: 'inv'`) — `?dtab=inv`
+  const [params] = useSearchParams();
+  const [tab, setTab] = useState<'ov' | 'use' | 'usr' | 'inv'>(() =>
+    params.get('dtab') === 'inv' ? 'inv' : 'ov',
+  );
   const [dlg, setDlg] = useState<Dlg>(null);
   const d = useQuery({
     queryKey: ['console', 'tenant', id],

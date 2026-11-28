@@ -4747,6 +4747,33 @@ model PlatformInvoice {
   @@map("platform_invoice")
 }
 
+/// P1-ST3-T06 การเตือนค้างชำระค่าบริการ (dunning — spec/01 §9 `dunning.reminderDays`, §10.6 · D-45) — append-only
+/// auto = ขั้นตามตาราง (ครั้งเดียวต่อใบหลัก × วัน — unique บางส่วนใน migration 0205) · manual = ปุ่ม "ส่งเตือน" (เหตุผล + ผู้ส่ง)
+/// เขียนผ่าน role platform เท่านั้น (แอปอ่านได้ของ tenant ตัวเอง — RLS)
+model DunningReminder {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  /// ใบค้างที่เก่าสุด (กำหนดวัน 0 ของช่วงค้างชำระนี้)
+  invoiceId    String   @map("invoice_id") @db.Uuid
+  /// วัน 0 ของ dunning = max(วันครบกำหนด, วันที่บันทึก) ของใบหลัก
+  since        DateTime @db.Date
+  /// auto | manual (CHECK)
+  kind         String   @db.VarChar(8)
+  /// สถานะ tenant ตอนส่ง (past_due / read_only / suspended …)
+  stage        String   @db.VarChar(24)
+  /// วันที่เลยกำหนด (นับจาก since) — auto = วันในตาราง
+  dayOffset    Int      @map("day_offset") @db.SmallInt
+  invoiceCount Int      @map("invoice_count")
+  outstanding  Decimal  @db.Decimal(14, 2)
+  recipients   Int
+  reason       String?
+  sentBy       String?  @map("sent_by") @db.Uuid
+  sentAt       DateTime @default(now()) @map("sent_at") @db.Timestamptz(6)
+
+  @@index([tenantId, since])
+  @@map("dunning_reminder")
+}
+
 /// P1-ST2-T05 การสมัครใช้งานเองของ tenant (spec/01 §2 PLT-022/025) — 1 แถวต่อ tenant ที่มาจากหน้าสมัคร
 /// คัดลอกจาก signup_session ก่อนข้อมูล session ถูกลบวันที่ 30: ผลตรวจบริษัท, การยอมรับข้อกำหนด (เวอร์ชัน/เวลา/IP),
 /// ไฟล์หนังสือรับรอง (stored_document), ข้อมูล lead · ใช้ในคิวอนุมัติ (P1-ST2-T06), banner R-02 (P1-ST1-T05)
