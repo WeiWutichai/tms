@@ -13,6 +13,7 @@ import { PublicLayout } from '../public/PublicLayout';
 import { ConsoleShell } from './ConsoleShell';
 import { consoleLogin, consoleMfa, consoleSession } from './session';
 import { ConnectorsPage } from './Connectors';
+import { PackagesPage } from './Packages';
 import { SettingsPage } from './Settings';
 import { TenantsPage } from './Tenants';
 import { TeamPage } from './Team';
@@ -34,6 +35,7 @@ export function ConsoleApp() {
                 <Route index element={<Navigate to="tenants" replace />} />
                 <Route path="tenants" element={<TenantsPage />} />
                 <Route path="tenants/:id" element={<TenantsPage />} />
+                <Route path="packages" element={<PackagesPage />} />
                 <Route path="connectors" element={<ConnectorsPage />} />
                 <Route path="connectors/:id" element={<ConnectorsPage />} />
                 <Route path="team" element={<TeamPage />} />

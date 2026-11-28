@@ -98,6 +98,21 @@ export interface TemplateVars {
     minutes: number;
     at: string;
   };
+  /**
+   * P1-ST4-T03 (PLT-060/109) แจ้ง owner ว่าจะย้ายไปราคาเวอร์ชันใหม่ — ราคาก่อน VAT จัดรูปแบบแล้ว (null = ตกลงราคา)
+   * message = ข้อความจากทีม Innovera (ผ่าน safeName แล้ว)
+   */
+  plan_migration_scheduled: {
+    tenantName: string;
+    planName: string;
+    fromVersion: number;
+    toVersion: number;
+    effectiveDate: string;
+    priceBefore: string | null;
+    priceAfter: string | null;
+    priceIncrease: boolean;
+    message?: string;
+  };
   /** ST1-T23 ช่องอีเมลของแจ้งเตือน — title/body render ตามภาษาผู้รับแล้ว; link = URL เต็มของเว็บ */
   notification: { title: string; body: string; link?: string };
   /** ST9-T19 alert ถึงทีม Innovera (เปิด/ปิด) — ค่าเป็นตัวเลข/รหัส sink/connector เท่านั้น ไม่มีข้อมูลลูกค้า */
@@ -244,6 +259,44 @@ const TEMPLATES: { [K in TemplateName]: Record<EmailLocale, Renderer<K>> } = {
       ];
       return {
         subject: `${title} — ${v.issuerName}`,
+        text: `${title}\n\n${paras.join('\n\n')}\n`,
+        html: layout('en', title, paras),
+      };
+    },
+  },
+  plan_migration_scheduled: {
+    th: (v) => {
+      const title = `แจ้งเปลี่ยนราคาแพ็กเกจ ${v.planName}`;
+      const price = (p: string | null) =>
+        p === null ? 'ตามที่ตกลงกับฝ่ายขาย' : `฿${p} / รถ active / เดือน`;
+      const paras = [
+        `บัญชี ${v.tenantName} จะย้ายจากแพ็กเกจ ${v.planName} เวอร์ชัน ${v.fromVersion} ไปเวอร์ชัน ${v.toVersion} ตั้งแต่ ${v.effectiveDate}`,
+        `ราคาเดิม: ${price(v.priceBefore)} · ราคาใหม่: ${price(v.priceAfter)} (ยังไม่รวม VAT)`,
+        v.priceIncrease
+          ? 'ราคาก่อนวันดังกล่าวยังเป็นราคาเดิม ดูรายละเอียดแพ็กเกจได้ที่หน้าแพ็กเกจในแอป'
+          : 'ราคาใหม่ไม่สูงกว่าเดิม ไม่ต้องดำเนินการใด ๆ',
+        ...(v.message ? [`ข้อความจากทีมงาน TMS: ${v.message}`] : []),
+      ];
+      return {
+        subject: `${title} — TMS`,
+        text: `${title}\n\n${paras.join('\n\n')}\n`,
+        html: layout('th', title, paras),
+      };
+    },
+    en: (v) => {
+      const title = `${v.planName} plan price update`;
+      const price = (p: string | null) =>
+        p === null ? 'as agreed with sales' : `THB ${p} / active vehicle / month`;
+      const paras = [
+        `${v.tenantName} will move from ${v.planName} version ${v.fromVersion} to version ${v.toVersion} on ${v.effectiveDate}.`,
+        `Current price: ${price(v.priceBefore)} · New price: ${price(v.priceAfter)} (excluding VAT).`,
+        v.priceIncrease
+          ? 'Your current price applies until that date. See the plan page in the app for details.'
+          : 'The new price is not higher than your current price — no action is needed.',
+        ...(v.message ? [`Message from the TMS team: ${v.message}`] : []),
+      ];
+      return {
+        subject: `${title} — TMS`,
         text: `${title}\n\n${paras.join('\n\n')}\n`,
         html: layout('en', title, paras),
       };

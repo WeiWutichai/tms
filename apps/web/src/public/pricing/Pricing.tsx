@@ -40,6 +40,7 @@ import './pricing.css';
  * - แถบ "Add-on" ราคาซื้อเพิ่ม ไม่แสดง (ยังไม่มีข้อมูลราคา add-on ใน PlanVersion — ห้ามพิมพ์ตัวเลข PLT-002)
  * - การ์ด: รายการจุดเด่นสร้างจาก matrix (ไม่มี AI credit / พื้นที่ POD — นอกแคตตาล็อก) · ป้าย "ราคาตั้งต้น — ยังไม่ประกาศ" เมื่อ provisional
  * - FAQ: ข้อความภาษี/แอปคนขับ/Open API ตาม R-02, R-11 (เหมือน landing) · ช่องทางติดต่อจาก config · วันเก็บข้อมูล/น้ำหนักรถร่วมจากค่าตั้ง
+ * - P1-ST4-T03: `?preview=` (ปุ่ม "Preview หน้าราคา" ของ Console) อ่านร่าง + ป้าย "ตัวอย่างจากร่าง — ยังไม่เผยแพร่" [DECISION — lead 28 พ.ย. 2569]
  * - มือถือ (< 760 px): การ์ด/ตัวคำนวณ/FAQ คอลัมน์เดียว ตารางเลื่อนแนวนอน (ต้นแบบไม่มี layout มือถือของหน้านี้)
  */
 export function PricingPage({
@@ -52,7 +53,14 @@ export function PricingPage({
 }) {
   const { t } = useI18n();
   const [toast, setToast] = useState('');
-  const fetched = usePublicPlans(plans === undefined);
+  // P1-ST4-T03 (PLT-108): /pricing?preview=<token> จาก Console → endpoint เดียวกันอ่านร่าง
+  const [preview] = useState(
+    () =>
+      new URLSearchParams(typeof window === 'undefined' ? '' : window.location.search).get(
+        'preview',
+      ) ?? undefined,
+  );
+  const fetched = usePublicPlans(plans === undefined, preview);
   const data = plans !== undefined ? plans : fetched.state;
   useLandingMeta(t('land.price.metaTitle'), t('land.price.lead'), '/pricing');
 
@@ -292,6 +300,11 @@ function PricingBody({
             <BadgeCheck size={14} strokeWidth={2} aria-hidden="true" />
             {t('land.price.trial', { days: data.trialDays })}
           </span>
+          {data.preview && (
+            <span className="prc-badge prc-badge--warn" data-testid="prc-preview">
+              {t('land.price.previewBadge')}
+            </span>
+          )}
           {data.provisional && (
             <span className="prc-badge prc-badge--warn">{t('land.price.provisional')}</span>
           )}

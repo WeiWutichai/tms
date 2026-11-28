@@ -140,6 +140,7 @@
 | [`idempotency_mismatch`](#idempotency_mismatch) | 422 | Idempotency-Key นี้เคยใช้กับข้อมูลอื่น |
 | [`otp_expired`](#otp_expired) | 422 | รหัสหมดอายุแล้ว กดขอรหัสใหม่ |
 | [`otp_invalid`](#otp_invalid) | 422 | รหัสไม่ถูกต้อง |
+| [`plan_migration_notice_too_short`](#plan_migration_notice_too_short) | 422 | เวอร์ชันใหม่ราคาสูงขึ้น ต้องแจ้งลูกค้าล่วงหน้าตามจำนวนวันที่กำหนดก่อนย้าย |
 | [`pod_incomplete`](#pod_incomplete) | 422 | หลักฐานการส่ง (POD) ยังไม่ครบตามที่ลูกค้ากำหนด |
 | [`routing_not_configured`](#routing_not_configured) | 422 | บริษัทมีหลายนิติบุคคลแต่ยังไม่ได้กำหนดนิติบุคคลออกบิล — ส่ง billingCompanyId (จาก GET /v1/companies) หรือตั้ง "ออกบิลในนาม" ที่ลูกค้า/ค่าตั้งต้นของบริษัท |
 | [`sor_fixed`](#sor_fixed) | 422 | ระบบบัญชีนี้เป็นผู้ออกเอกสารภาษีเสมอ เปลี่ยนไม่ได้ |
@@ -972,6 +973,12 @@ HTTP `422` · รหัสหมดอายุแล้ว กดขอรห�
 ## otp_invalid {#otp_invalid}
 
 HTTP `422` · รหัสไม่ถูกต้อง
+
+อาจตอบได้จากหลาย endpoint
+
+## plan_migration_notice_too_short {#plan_migration_notice_too_short}
+
+HTTP `422` · เวอร์ชันใหม่ราคาสูงขึ้น ต้องแจ้งลูกค้าล่วงหน้าตามจำนวนวันที่กำหนดก่อนย้าย
 
 อาจตอบได้จากหลาย endpoint
 

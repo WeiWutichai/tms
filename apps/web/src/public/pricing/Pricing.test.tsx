@@ -206,6 +206,38 @@ describe('หน้าราคา (P1-ST2-T02)', () => {
     );
   });
 
+  it('P1-ST4-T03 Preview จาก Console: /pricing?preview=<token> → endpoint เดียวกันอ่านร่าง + ป้าย "ตัวอย่างจากร่าง"', async () => {
+    window.history.pushState({}, '', '/pricing?preview=tok%2B1');
+    try {
+      const fetchSpy = vi
+        .spyOn(plansApi, 'fetch')
+        .mockResolvedValueOnce({ ...data, preview: true });
+      const view = render(<PricingRoot />);
+      expect(await screen.findByTestId('prc-preview')).toHaveTextContent(
+        'ตัวอย่างจากร่าง — ยังไม่เผยแพร่',
+      );
+      expect(fetchSpy).toHaveBeenCalledWith('tok+1');
+      view.unmount();
+    } finally {
+      window.history.pushState({}, '', '/');
+    }
+    // หน้าจริงไม่มีป้าย
+    renderPricing();
+    expect(screen.queryByTestId('prc-preview')).toBeNull();
+  });
+
+  it('plansApi.fetch(preview) ส่ง ?preview= ไป GET /v1/public/plans', async () => {
+    const f = vi
+      .spyOn(globalThis, 'fetch')
+      .mockImplementation(() =>
+        Promise.resolve(new Response(JSON.stringify(data), { status: 200 })),
+      );
+    await plansApi.fetch('a b');
+    expect(f.mock.calls[0]![0]).toBe('/v1/public/plans?preview=a%20b');
+    await plansApi.fetch();
+    expect(f.mock.calls[1]![0]).toBe('/v1/public/plans');
+  });
+
   it('สมัครยังไม่เปิด: ปุ่มทดลองใช้แสดงช่องทางติดต่อ · เปิดแล้ว → /signup?plan=… · ติดต่อฝ่ายขาย → ช่องทางติดต่อ', () => {
     const go = vi.spyOn(landingNav, 'go').mockImplementation(() => undefined);
     const { unmount } = renderPricing(

@@ -9,7 +9,7 @@ import { consoleApi, consoleLogout, cunwrap, useStaff, type StaffRole } from './
 import './console.css';
 
 /**
- * เมนูตามต้นแบบ (NAV ใน TMS Platform Console) — เฟสนี้ใช้ได้ "ลูกค้า" (ST1-T24), "Connector ระบบบัญชี" (ST7-T20), "ทีมงาน" + "Audit log" (P1-ST4-T06)
+ * เมนูตามต้นแบบ (NAV ใน TMS Platform Console) — เฟสนี้ใช้ได้ "ลูกค้า" (ST1-T24), "แพ็กเกจ" (P1-ST4-T03), "Connector ระบบบัญชี" (ST7-T20), "ทีมงาน" + "Audit log" (P1-ST4-T06)
  * ต้นแบบไม่มีเมนู Connectors (docs/02 §5 มี) [DECISION spec/12 §3]: วางต่อจาก "การใช้งาน API และ AI" ไอคอน plug
  */
 const NAV: ({ k: string; i: string; path?: string } | 'sep')[] = [
@@ -17,7 +17,8 @@ const NAV: ({ k: string; i: string; path?: string } | 'sep')[] = [
   { k: 'ten', i: 'building-2', path: '/console/tenants' },
   { k: 'q', i: 'user-check' },
   'sep',
-  { k: 'pkg', i: 'package' },
+  // P1-ST4-T03 แพ็กเกจ (feature matrix + เวอร์ชันราคา)
+  { k: 'pkg', i: 'package', path: '/console/packages' },
   { k: 'add', i: 'ticket-percent' },
   { k: 'fin', i: 'wallet' },
   { k: 'use', i: 'activity' },
@@ -92,6 +93,7 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
   const onTeam = loc.pathname.startsWith('/console/team');
   const onAud = loc.pathname.startsWith('/console/audit');
   const onSet = loc.pathname.startsWith('/console/settings');
+  const onPkg = loc.pathname.startsWith('/console/packages');
 
   return (
     <div className="con">
@@ -112,7 +114,9 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
                   ? t('con.nav.aud')
                   : onSet
                     ? t('con.nav.set')
-                    : ''}
+                    : onPkg
+                      ? t('con.nav.pkg')
+                      : ''}
         </span>
         <div style={{ flex: 1 }} />
         <label className="con-hd__search">

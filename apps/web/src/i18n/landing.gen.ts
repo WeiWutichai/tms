@@ -219,6 +219,7 @@ export const LANDING_CATALOGS: Catalogs = {
     'land.price.metaTitle': 'ราคา TMS — จ่ายตามจำนวนรถที่วิ่งจริงในเดือน',
     'land.price.trial': 'ทดลอง {days} วัน ไม่ต้องใช้บัตร',
     'land.price.provisional': 'ราคาตั้งต้น — ยังไม่ประกาศ',
+    'land.price.previewBadge': 'ตัวอย่างจากร่าง — ยังไม่เผยแพร่',
     'land.price.h1': 'จ่ายตามจำนวนรถที่วิ่งจริงในเดือน',
     'land.price.lead':
       'นับรถบริษัทและรถร่วมที่มีงานในเดือนนั้น ผู้ใช้ไม่จำกัดทุกแพ็กเกจ ไม่ผูกสัญญา ไม่มีค่าปรับ',

@@ -49,3 +49,35 @@ export async function ensurePlanCatalog(db: Db): Promise<void> {
       `แคตตาล็อกแพ็กเกจไม่ครบ (ไม่มีเวอร์ชันที่มีผล: ${missing.join(', ')}) — รัน pnpm --filter @tms/api db:migrate`,
     );
 }
+
+/**
+ * P1-ST4-T03 ค่าของแพ็กเกจที่หน้าราคา/Console แสดง (ชื่อ, badge, แสดงบนเว็บ) — ร่าง (`plan_version.plan_meta`) ทับค่าใน `plan`
+ * publish ร่างแล้วค่านี้ถูกเขียนลง `plan` (หน้าราคาจริงอ่าน `plan` · preview อ่านร่าง — PLT-108)
+ */
+export interface PlanMeta {
+  nameTh: string;
+  nameEn: string | null;
+  badge: string | null;
+  showOnWeb: boolean;
+}
+
+export function planMetaOf(
+  plan: { nameTh: string; nameEn: string | null; badge: string | null; showOnWeb: boolean },
+  draft?: { planMeta: Prisma.JsonValue | null } | null,
+): PlanMeta {
+  const base: PlanMeta = {
+    nameTh: plan.nameTh,
+    nameEn: plan.nameEn,
+    badge: plan.badge,
+    showOnWeb: plan.showOnWeb,
+  };
+  const m = draft?.planMeta;
+  if (!m || typeof m !== 'object' || Array.isArray(m)) return base;
+  const o = m as Record<string, unknown>;
+  return {
+    nameTh: typeof o.nameTh === 'string' && o.nameTh ? o.nameTh : base.nameTh,
+    nameEn: 'nameEn' in o ? ((o.nameEn as string | null) ?? null) : base.nameEn,
+    badge: 'badge' in o ? ((o.badge as string | null) ?? null) : base.badge,
+    showOnWeb: typeof o.showOnWeb === 'boolean' ? o.showOnWeb : base.showOnWeb,
+  };
+}
