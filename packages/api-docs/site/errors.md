@@ -38,6 +38,7 @@
 | [`settlement_self_approval`](#settlement_self_approval) | 403 | ผู้เตรียมใบสำคัญจ่าย (สร้างใบ เพิ่มหรือนำรายการออก) อนุมัติใบนั้นไม่ได้ ต้องให้ผู้อนุมัติคนอื่น |
 | [`settlement_self_payment`](#settlement_self_payment) | 403 | ผู้อนุมัติใบสำคัญจ่าย บันทึกจ่ายใบนั้นเองไม่ได้ ต้องให้ผู้อื่นบันทึกจ่าย |
 | [`step_up_required`](#step_up_required) | 403 | ยืนยันตัวตน 2 ชั้นอีกครั้งก่อนทำรายการนี้ |
+| [`switch_password_required`](#switch_password_required) | 403 | บริษัทนี้ใช้รหัสผ่านต่างจากบริษัทปัจจุบัน เข้าสู่ระบบด้วยรหัสผ่านของบริษัทนั้น |
 | [`tenant_cancelled`](#tenant_cancelled) | 403 | บัญชีบริษัทถูกยกเลิก ขอส่งออกข้อมูลได้จนถึงวันครบระยะเก็บข้อมูล |
 | [`tenant_read_only`](#tenant_read_only) | 403 | บัญชีเป็นอ่านอย่างเดียว สร้างงานใหม่ไม่ได้ ดูและ export ได้ |
 | [`tenant_suspended`](#tenant_suspended) | 403 | บัญชีบริษัทถูกระงับ ใช้ได้เฉพาะการชำระเงินและขอส่งออกข้อมูล |
@@ -97,6 +98,8 @@
 | [`pod_exists`](#pod_exists) | 409 | ส่ง POD ของใบส่งของนี้แล้ว |
 | [`pod_not_allowed`](#pod_not_allowed) | 409 | บันทึกหลักฐานส่งของใบส่งของนี้ไม่ได้ในสถานะปัจจุบัน |
 | [`queue_action_not_allowed`](#queue_action_not_allowed) | 409 | ทำรายการนี้กับคำสั่งนี้ไม่ได้ (จัดการไปแล้ว หรือไม่ใช่รายการที่ล้มเหลว หรือต้องทำในระบบบัญชีเอง) |
+| [`sample_data_loaded`](#sample_data_loaded) | 409 | มีข้อมูลตัวอย่างอยู่แล้ว — ล้างข้อมูลตัวอย่างก่อนจึงใส่ใหม่ได้ |
+| [`sample_data_not_allowed`](#sample_data_not_allowed) | 409 | ใส่ข้อมูลตัวอย่างได้เฉพาะช่วงทดลองใช้หรือใน sandbox |
 | [`sandbox_finalize_disabled`](#sandbox_finalize_disabled) | 409 | โหมดทดสอบ (sandbox) ยังออกเลขใบแจ้งหนี้ไม่ได้ |
 | [`saved_view_limit`](#saved_view_limit) | 409 | บันทึกได้สูงสุด 50 มุมมองต่อหน้า |
 | [`seat_limit_reached`](#seat_limit_reached) | 409 | จำนวนผู้ใช้ครบตามแพ็กเกจแล้ว |
@@ -119,7 +122,9 @@
 | [`stop_not_arrived`](#stop_not_arrived) | 409 | ยังไม่ได้บันทึกถึงจุดนี้ |
 | [`stop_not_ready`](#stop_not_ready) | 409 | ปิดงานจุดก่อนหน้าก่อน |
 | [`stop_skipped`](#stop_skipped) | 409 | จุดนี้ไม่มีใบส่งของแล้ว (นัดส่งใหม่ไปเที่ยวอื่น) — ไม่ต้องบันทึกที่จุดนี้ |
+| [`switch_login_required`](#switch_login_required) | 409 | บริษัทนี้ต้องตั้งการยืนยันตัวตน 2 ชั้นก่อน เข้าสู่ระบบด้วยรหัสผ่านเพื่อตั้งค่า |
 | [`tax_document_owned_by_erp`](#tax_document_owned_by_erp) | 409 | นิติบุคคลนี้ให้ระบบบัญชีเป็นผู้ออกใบกำกับภาษี — TMS ออกได้เฉพาะใบแจ้งหนี้/ใบวางบิล |
+| [`tenant_export_in_progress`](#tenant_export_in_progress) | 409 | มีการส่งออกข้อมูลทั้งบริษัทที่กำลังทำอยู่ รอให้เสร็จก่อนแล้วสั่งใหม่ |
 | [`tenant_selection_required`](#tenant_selection_required) | 409 | อีเมลนี้เป็นสมาชิกหลายบริษัท เลือกบริษัทที่ต้องการเข้า |
 | [`trip_cost_already_settled`](#trip_cost_already_settled) | 409 | บรรทัดต้นทุนนี้อยู่ในใบสำคัญจ่ายอื่นแล้ว — จ่ายซ้ำไม่ได้ |
 | [`trip_cost_not_payable`](#trip_cost_not_payable) | 409 | เที่ยวหรือบรรทัดต้นทุนนี้ยังไม่อยู่ในคิวจ่ายของรถร่วมรายนี้ (ต้องปิดต้นทุนแล้ว หลักฐานส่งครบตามเงื่อนไข และเป็นของรถร่วมรายนี้) |
@@ -154,6 +159,7 @@
 | [`otp_locked`](#otp_locked) | 429 | ใส่รหัสผิดครบ 5 ครั้ง ลองใหม่ภายหลัง |
 | [`otp_resend_too_soon`](#otp_resend_too_soon) | 429 | ขอรหัสใหม่ได้หลังครบ 60 วินาที |
 | [`rate_limited`](#rate_limited) | 429 | เรียกถี่เกินไป |
+| [`signup_join_limit`](#signup_join_limit) | 429 | ส่งคำขอเข้าร่วมบริษัทครบจำนวนแล้ว ติดต่อเราหากต้องการความช่วยเหลือ |
 | [`signup_lookup_limit`](#signup_lookup_limit) | 429 | ค้นหาเลขผู้เสียภาษีครบจำนวนครั้งแล้ว กรอกข้อมูลบริษัทเองได้ |
 | [`internal_error`](#internal_error) | 500 | ระบบขัดข้อง |
 | [`trip_cost_allocation_failed`](#trip_cost_allocation_failed) | 500 | ปันต้นทุนเที่ยวลงใบส่งของไม่ลงตัว — ยังไม่ปิดต้นทุน กรุณาแจ้งผู้ดูแลระบบ |
@@ -254,7 +260,7 @@ HTTP `401` · ไม่พบการสมัครนี้หรือหม
 
 HTTP `401` · ต้องเข้าสู่ระบบ
 
-พบใน: [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences`](ref-document-sequences.md#get-document-sequences), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs), [`POST /v1/documents`](ref-documents.md#post-documents), [`GET /v1/documents/{id}`](ref-documents.md#get-documents-id) และอีก 409 endpoint
+พบใน: [`GET /v1/exports/tenant`](ref-exports.md#get-exports-tenant), [`POST /v1/exports/tenant`](ref-exports.md#post-exports-tenant), [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences`](ref-document-sequences.md#get-document-sequences), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs) และอีก 411 endpoint
 
 ## api_disabled_by_platform {#api_disabled_by_platform}
 
@@ -326,7 +332,7 @@ HTTP `403` · ส่วนต่างเกินวงเงินที่ต
 
 HTTP `403` · ไม่มีสิทธิ์ทำรายการนี้
 
-พบใน: [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences`](ref-document-sequences.md#get-document-sequences), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs), [`POST /v1/documents`](ref-documents.md#post-documents), [`GET /v1/documents/{id}`](ref-documents.md#get-documents-id) และอีก 409 endpoint
+พบใน: [`GET /v1/exports/tenant`](ref-exports.md#get-exports-tenant), [`POST /v1/exports/tenant`](ref-exports.md#post-exports-tenant), [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences`](ref-document-sequences.md#get-document-sequences), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs) และอีก 411 endpoint
 
 ## sandbox_only {#sandbox_only}
 
@@ -362,7 +368,13 @@ HTTP `403` · ผู้อนุมัติใบสำคัญจ่าย �
 
 HTTP `403` · ยืนยันตัวตน 2 ชั้นอีกครั้งก่อนทำรายการนี้
 
-พบใน: [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/customers/export`](ref-customers.md#get-customers-export), [`GET /v1/customer-sites/export`](ref-customer-sites.md#get-customer-sites-export), [`GET /v1/routes/export`](ref-routes.md#get-routes-export), [`GET /v1/products/export`](ref-products.md#get-products-export), [`GET /v1/vehicle-types/export`](ref-vehicle-types.md#get-vehicle-types-export), [`GET /v1/service-items/export`](ref-service-items.md#get-service-items-export), [`GET /v1/reason-codes/export`](ref-reason-codes.md#get-reason-codes-export), [`POST /v1/webhooks`](ref-webhooks.md#post-webhooks), [`PATCH /v1/webhooks/{id}`](ref-webhooks.md#patch-webhooks-id), [`POST /v1/webhooks/{id}/rotate-secret`](ref-webhooks.md#post-webhooks-id-rotate-secret), [`GET /v1/rate-cards/export`](ref-rate-cards.md#get-rate-cards-export) และอีก 11 endpoint
+พบใน: [`POST /v1/exports/tenant`](ref-exports.md#post-exports-tenant), [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/customers/export`](ref-customers.md#get-customers-export), [`GET /v1/customer-sites/export`](ref-customer-sites.md#get-customer-sites-export), [`GET /v1/routes/export`](ref-routes.md#get-routes-export), [`GET /v1/products/export`](ref-products.md#get-products-export), [`GET /v1/vehicle-types/export`](ref-vehicle-types.md#get-vehicle-types-export), [`GET /v1/service-items/export`](ref-service-items.md#get-service-items-export), [`GET /v1/reason-codes/export`](ref-reason-codes.md#get-reason-codes-export), [`POST /v1/webhooks`](ref-webhooks.md#post-webhooks), [`PATCH /v1/webhooks/{id}`](ref-webhooks.md#patch-webhooks-id), [`POST /v1/webhooks/{id}/rotate-secret`](ref-webhooks.md#post-webhooks-id-rotate-secret) และอีก 12 endpoint
+
+## switch_password_required {#switch_password_required}
+
+HTTP `403` · บริษัทนี้ใช้รหัสผ่านต่างจากบริษัทปัจจุบัน เข้าสู่ระบบด้วยรหัสผ่านของบริษัทนั้น
+
+อาจตอบได้จากหลาย endpoint
 
 ## tenant_cancelled {#tenant_cancelled}
 
@@ -718,6 +730,18 @@ HTTP `409` · ทำรายการนี้กับคำสั่งนี
 
 อาจตอบได้จากหลาย endpoint
 
+## sample_data_loaded {#sample_data_loaded}
+
+HTTP `409` · มีข้อมูลตัวอย่างอยู่แล้ว — ล้างข้อมูลตัวอย่างก่อนจึงใส่ใหม่ได้
+
+อาจตอบได้จากหลาย endpoint
+
+## sample_data_not_allowed {#sample_data_not_allowed}
+
+HTTP `409` · ใส่ข้อมูลตัวอย่างได้เฉพาะช่วงทดลองใช้หรือใน sandbox
+
+อาจตอบได้จากหลาย endpoint
+
 ## sandbox_finalize_disabled {#sandbox_finalize_disabled}
 
 HTTP `409` · โหมดทดสอบ (sandbox) ยังออกเลขใบแจ้งหนี้ไม่ได้
@@ -850,9 +874,21 @@ HTTP `409` · จุดนี้ไม่มีใบส่งของแล้
 
 อาจตอบได้จากหลาย endpoint
 
+## switch_login_required {#switch_login_required}
+
+HTTP `409` · บริษัทนี้ต้องตั้งการยืนยันตัวตน 2 ชั้นก่อน เข้าสู่ระบบด้วยรหัสผ่านเพื่อตั้งค่า
+
+อาจตอบได้จากหลาย endpoint
+
 ## tax_document_owned_by_erp {#tax_document_owned_by_erp}
 
 HTTP `409` · นิติบุคคลนี้ให้ระบบบัญชีเป็นผู้ออกใบกำกับภาษี — TMS ออกได้เฉพาะใบแจ้งหนี้/ใบวางบิล
+
+อาจตอบได้จากหลาย endpoint
+
+## tenant_export_in_progress {#tenant_export_in_progress}
+
+HTTP `409` · มีการส่งออกข้อมูลทั้งบริษัทที่กำลังทำอยู่ รอให้เสร็จก่อนแล้วสั่งใหม่
 
 อาจตอบได้จากหลาย endpoint
 
@@ -1059,6 +1095,12 @@ HTTP `429` · ขอรหัสใหม่ได้หลังครบ 60 �
 HTTP `429` · เรียกถี่เกินไป
 
 พบใน: [`POST /v1/invoices/{id}/send`](ref-invoices.md#post-invoices-id-send), [`POST /v1/billing-notes/{id}/send`](ref-billing-notes.md#post-billing-notes-id-send)
+
+## signup_join_limit {#signup_join_limit}
+
+HTTP `429` · ส่งคำขอเข้าร่วมบริษัทครบจำนวนแล้ว ติดต่อเราหากต้องการความช่วยเหลือ
+
+อาจตอบได้จากหลาย endpoint
 
 ## signup_lookup_limit {#signup_lookup_limit}
 

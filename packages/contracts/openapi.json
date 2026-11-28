@@ -1353,7 +1353,7 @@
     },
     "/v1/public/signup/session/company/join-request": {
       "post": {
-        "description": "บันทึกคำขอใน session (ไม่สร้างบริษัท) · การส่งถึงผู้ดูแลระบบของบริษัทเดิม/คิวอนุมัติ = P1-ST2-T06 · เลขไม่ซ้ำ = 422",
+        "description": "บันทึกคำขอ (ไม่สร้างบริษัท) · join → อีเมลถึงผู้ดูแลระบบ (owner) ของบริษัทเดิม ตัดสินใน 3 วันทำการ ไม่ตอบ = เข้าคิวอนุมัติของทีมงาน · contact → เข้าคิวอนุมัติทันที (P1-ST2-T06, PLT-107) · ส่งซ้ำ = ใช้คำขอเดิม · เลขไม่ซ้ำ = 422",
         "operationId": "Signup_joinRequest",
         "parameters": [
           {
@@ -1415,6 +1415,155 @@
           }
         },
         "summary": "ขั้น 2 เลขซ้ำ → \"ส่งคำขอเข้าร่วมบริษัท\" / \"ติดต่อเรา\"",
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/v1/public/signup/session/plans": {
+      "get": {
+        "description": "แพ็กเกจ active + แสดงบนเว็บ ที่มีเวอร์ชันที่มีผล · ราคา (ก่อน VAT) แสดงเมื่อเปิดราคาสาธารณะ (`pricing.publicVisible`) เท่านั้น — ปิดอยู่ = ราคาเป็น null",
+        "operationId": "Signup_plans",
+        "parameters": [
+          {
+            "name": "X-Signup-Token",
+            "in": "header",
+            "description": "token ทำต่อที่ได้จาก `POST /v1/public/signup` หรือจาก login (`signup_incomplete`)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignupPlansDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "description": "signup_session_invalid"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "summary": "ขั้น 3 แพ็กเกจที่เลือกได้ (ทดลองใช้ / นัด demo)",
+        "tags": [
+          "public"
+        ]
+      }
+    },
+    "/v1/public/signup/session/complete": {
+      "post": {
+        "description": "สร้าง Tenant + ค่าเริ่มต้นไทย + Subscription (ทดลองใช้ `trial.days` วัน) + นิติบุคคล/สาขาจากขั้น 2 + ผู้ใช้ owner + checklist ตั้งค่า + sandbox ในธุรกรรมเดียว (ล้มกลางทาง = ไม่มีอะไรถูกสร้าง) · ตรวจเลขซ้ำอีกครั้งในธุรกรรม (409 `company_exists`) · สถานะ: `signup.approvalPolicy` = auto_when_verified และผลตรวจ auto_vat → `trialing` (`signIn` = code/2FA เพื่อเข้าแอปทันที) · อื่น ๆ → `pending_verification` (ทีมงานตรวจภายใน 1 วันทำการ) · แพ็กเกจตกลงราคา → บันทึกคำขอนัด demo ไม่สร้างบริษัท · เรียกซ้ำหลังสร้างแล้ว = ผลเดิม (`signIn` = null)",
+        "operationId": "Signup_complete",
+        "parameters": [
+          {
+            "name": "X-Signup-Token",
+            "in": "header",
+            "description": "token ทำต่อที่ได้จาก `POST /v1/public/signup` หรือจาก login (`signup_incomplete`)",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CompleteSignupDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignupCompleteResultDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "description": "signup_session_invalid"
+          },
+          "409": {
+            "description": "company_exists / account_exists / invalid_state_transition (ยังไม่ส่งขั้น 2)"
+          },
+          "422": {
+            "description": "validation_failed — `planCode` (unknown_plan)"
+          },
+          "429": {
+            "description": "rate_limited (`scope: ip`) — เรียกเกินเพดานต่อ IP (ค่าเริ่ม 10 ครั้ง/ชม.) มี header Retry-After",
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                }
+              }
+            }
+          }
+        },
+        "summary": "ขั้น 3 \"เริ่มใช้งาน\" — สร้างบริษัทในธุรกรรมเดียว (หรือขอนัด demo)",
         "tags": [
           "public"
         ]
@@ -1795,6 +1944,135 @@
             "application/json": {
               "schema": {
                 "$ref": "#/components/schemas/ReasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "",
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_users.write"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "users"
+        ],
+        "x-required-scopes": [
+          "users:write"
+        ]
+      }
+    },
+    "/v1/users/join-requests": {
+      "get": {
+        "operationId": "JoinRequests_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JoinRequestListDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_users.read"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "users"
+        ],
+        "x-required-scopes": [
+          "users:read"
+        ]
+      }
+    },
+    "/v1/users/join-requests/{id}/decline": {
+      "post": {
+        "operationId": "JoinRequests_decline",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DeclineJoinRequestDto"
               }
             }
           }
@@ -2811,6 +3089,163 @@
         ]
       }
     },
+    "/v1/exports/tenant": {
+      "post": {
+        "operationId": "Exports_createTenant",
+        "parameters": [
+          {
+            "name": "X-Step-Up",
+            "in": "header",
+            "required": false,
+            "description": "stepUpToken จาก `POST /v1/auth/step-up` (ยืนยัน TOTP อายุ 5 นาที) — ผู้ใช้ต้องส่งเมื่อทุกครั้ง (ข้อมูลทั้งบริษัท — D-67) ไม่งั้น 403 `step_up_required` · API key / OAuth client ไม่ต้อง (คุมด้วย scope — D-67)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "รับงานแล้ว — เฉพาะผู้ใช้บทบาท owner (อื่น ๆ / API key = 403 `permission_denied`) · ไฟล์ zip: .xlsx ต่อตาราง (ข้อมูลหลัก / งานขนส่ง / เอกสารการเงิน / ผู้ใช้) + PDF ของเอกสารที่ออกเลขแล้ว · มีงานที่ยังไม่จบอยู่ = คืนงานเดิม · ดาวน์โหลดผ่าน `GET /v1/exports/{id}` (ไฟล์ใช้ได้ 7 วัน) · tenant ยกเลิกแล้วและเลยวันครบระยะเก็บข้อมูล = 403 `tenant_cancelled` · งานค้างของ owner คนอื่น = 409 `tenant_export_in_progress` (1 งานต่อบริษัท)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportAcceptedDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "ไม่มีสิทธิ์ (`export:run`) · ต้องยืนยัน 2FA ซ้ำ (`step_up_required`) เมื่อทุกครั้ง (ข้อมูลทั้งบริษัท — D-67)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "permission_denied": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/permission_denied",
+                      "title": "ไม่มีสิทธิ์ทำรายการนี้",
+                      "status": 403,
+                      "code": "permission_denied",
+                      "instance": "/v1/exports/tenant",
+                      "requestId": "b6a1c2d3-…",
+                      "module": "export",
+                      "action": "run",
+                      "required": [
+                        "export:run"
+                      ]
+                    }
+                  },
+                  "step_up_required": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/step_up_required",
+                      "title": "ยืนยันตัวตน 2 ชั้นอีกครั้งก่อนทำรายการนี้",
+                      "status": 403,
+                      "code": "step_up_required",
+                      "instance": "/v1/exports/tenant",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "exports"
+        ],
+        "x-required-scopes": [
+          "export:run"
+        ],
+        "x-step-up": {
+          "mode": "human",
+          "when": "ทุกครั้ง (ข้อมูลทั้งบริษัท — D-67)"
+        }
+      },
+      "get": {
+        "operationId": "Exports_listTenant",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "งานส่งออกข้อมูลทั้งบริษัทของผู้เรียก 10 งานล่าสุด (เฉพาะ owner) — ไม่มีลิงก์ดาวน์โหลด (ขอที่ `GET /v1/exports/{id}`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantExportListDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_export.run"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "exports"
+        ],
+        "x-required-scopes": [
+          "export:run"
+        ]
+      }
+    },
     "/v1/exports": {
       "post": {
         "operationId": "Exports_create",
@@ -2888,7 +3323,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -3300,6 +3735,177 @@
             "bearer": []
           }
         ],
+        "tags": [
+          "platform"
+        ],
+        "x-required-scopes": [
+          "settings:write"
+        ]
+      }
+    },
+    "/v1/sample-data": {
+      "get": {
+        "operationId": "SampleData_status",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SampleDataStatusDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_settings.write"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "สถานะข้อมูลตัวอย่าง",
+        "tags": [
+          "platform"
+        ],
+        "x-required-scopes": [
+          "settings:write"
+        ]
+      },
+      "post": {
+        "description": "ใส่บริษัทขนส่งสมมติ: ลูกค้า 3 · สถานที่ 7 · รถร่วม 2 · รถ 5 · คนขับ 2 · rate card (ขาย/ซื้อ อนุมัติแล้ว) · ใบสั่งขนส่ง 4 — ทุกแถวติดธงตัวอย่าง · ไม่ส่ง webhook · ช่วงทดลองใช้ไม่นับรถ active / usage · ออกใบแจ้งหนี้ให้ลูกค้าตัวอย่างไม่ได้ · เฉพาะช่วงทดลองใช้หรือ sandbox (409 `sample_data_not_allowed`) · มีอยู่แล้ว → 409 `sample_data_loaded`",
+        "operationId": "SampleData_load",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SampleDataStatusDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_settings.write"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ใส่ข้อมูลตัวอย่าง",
+        "tags": [
+          "platform"
+        ],
+        "x-required-scopes": [
+          "settings:write"
+        ]
+      }
+    },
+    "/v1/sample-data/clear": {
+      "post": {
+        "description": "ลบเฉพาะแถวที่ติดธงตัวอย่าง — แถวที่ถูกใช้ต่อแล้ว (เช่น SO ที่สร้าง DO / ออกเอกสารแล้ว, ลูกค้าที่ใบสั่งจริงอ้างถึง) ไม่ลบและคืนใน `kept` · ไม่มีข้อมูลตัวอย่าง = ไม่ทำอะไร",
+        "operationId": "SampleData_clear",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SampleDataClearDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_settings.write"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ล้างข้อมูลตัวอย่าง",
         "tags": [
           "platform"
         ],
@@ -4692,59 +5298,18 @@
         ]
       }
     },
-    "/v1/platform/invoices": {
+    "/v1/platform/billing/estimates": {
       "get": {
-        "operationId": "PlatformInvoices_list",
+        "operationId": "PlatformBilling_list",
         "parameters": [
-          {
-            "name": "tenantId",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "example": "ten_…",
-              "type": "string"
-            }
-          },
-          {
-            "name": "status",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "type": "string",
-              "enum": [
-                "open",
-                "partially_paid",
-                "paid",
-                "void"
-              ]
-            }
-          },
           {
             "name": "period",
             "required": false,
             "in": "query",
+            "description": "เดือนปฏิทินเวลาไทย YYYY-MM (ไม่ส่ง = เดือนนี้)",
             "schema": {
-              "example": "2026-10",
+              "example": "2026-11",
               "type": "string"
-            }
-          },
-          {
-            "name": "q",
-            "required": false,
-            "in": "query",
-            "description": "ค้นเลขที่",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "limit",
-            "required": false,
-            "in": "query",
-            "schema": {
-              "maximum": 500,
-              "example": 100,
-              "type": "number"
             }
           },
           {
@@ -4757,7 +5322,7 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PlatformInvoiceListDto"
+                  "$ref": "#/components/schemas/BillingEstimateListDto"
                 }
               }
             },
@@ -4779,351 +5344,23 @@
             "bearer": []
           }
         ],
-        "summary": "ใบแจ้งหนี้/ใบกำกับค่าบริการที่บันทึกไว้ (ใหม่ก่อน)",
-        "tags": [
-          "platform-console"
-        ]
-      },
-      "post": {
-        "operationId": "PlatformInvoices_record",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/ApiVersion"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RecordPlatformInvoiceDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "201": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PlatformInvoiceDto"
-                }
-              }
-            },
-            "headers": {
-              "X-Api-Version": {
-                "$ref": "#/components/headers/X-Api-Version"
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "422": {
-            "$ref": "#/components/responses/ValidationFailed"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "บันทึกใบแจ้งหนี้ที่ออกจากระบบบัญชีของ Innovera",
+        "summary": "ประมาณการค่าบริการของเดือน ทุกลูกค้า (ยอดก่อน VAT)",
         "tags": [
           "platform-console"
         ]
       }
     },
-    "/v1/platform/invoices/{id}": {
+    "/v1/platform/billing/usage-export": {
       "get": {
-        "operationId": "PlatformInvoices_get",
+        "operationId": "PlatformBilling_export",
         "parameters": [
           {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "$ref": "#/components/parameters/ApiVersion"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PlatformInvoiceDto"
-                }
-              }
-            },
-            "headers": {
-              "X-Api-Version": {
-                "$ref": "#/components/headers/X-Api-Version"
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "tags": [
-          "platform-console"
-        ]
-      }
-    },
-    "/v1/platform/invoices/import": {
-      "post": {
-        "operationId": "PlatformInvoices_import",
-        "parameters": [
-          {
-            "$ref": "#/components/parameters/ApiVersion"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/ImportPlatformInvoicesDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PlatformInvoiceListDto"
-                }
-              }
-            },
-            "headers": {
-              "X-Api-Version": {
-                "$ref": "#/components/headers/X-Api-Version"
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "422": {
-            "$ref": "#/components/responses/ValidationFailed"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "นำเข้าใบแจ้งหนี้จาก CSV ของระบบบัญชี (ทั้งไฟล์หรือไม่บันทึกเลย)",
-        "tags": [
-          "platform-console"
-        ]
-      }
-    },
-    "/v1/platform/invoices/{id}/void": {
-      "post": {
-        "operationId": "PlatformInvoices_void",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "X-Step-Up",
-            "in": "header",
+            "name": "period",
             "required": false,
-            "description": "stepUpToken จาก `POST /v1/platform/auth/step-up` (ทีม Innovera ยืนยัน TOTP ซ้ำ อายุ 5 นาที — D-77) — ผู้ใช้ต้องส่งทุกครั้ง ไม่งั้น 403 `step_up_required`",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "$ref": "#/components/parameters/ApiVersion"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/VoidPlatformInvoiceDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PlatformInvoiceDto"
-                }
-              }
-            },
-            "headers": {
-              "X-Api-Version": {
-                "$ref": "#/components/headers/X-Api-Version"
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "403": {
-            "description": "ต้องยืนยัน 2FA ซ้ำ (`step_up_required`)",
-            "content": {
-              "application/problem+json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ProblemDto"
-                },
-                "examples": {
-                  "step_up_required": {
-                    "value": {
-                      "type": "https://docs.tms.example/problems/step_up_required",
-                      "title": "ยืนยันตัวตน 2 ชั้นอีกครั้งก่อนทำรายการนี้",
-                      "status": 403,
-                      "code": "step_up_required",
-                      "instance": "/v1/platform/invoices/3f2a…/void",
-                      "requestId": "b6a1c2d3-…"
-                    }
-                  }
-                }
-              }
-            }
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "422": {
-            "$ref": "#/components/responses/ValidationFailed"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "ยกเลิก (void) ใบที่ยังไม่มีรับชำระ + เหตุผล — ไม่มีเหตุผล = 422",
-        "tags": [
-          "platform-console"
-        ],
-        "x-step-up": {
-          "mode": "platform"
-        }
-      }
-    },
-    "/v1/platform/invoices/{id}/payments": {
-      "post": {
-        "operationId": "PlatformInvoices_pay",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "Idempotency-Key",
-            "in": "header",
-            "description": "กันบันทึกรับชำระซ้ำ — key + body เดิมภายใน 24 ชม. = ผลเดิม (`Idempotent-Replayed: true`)",
-            "required": false,
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "$ref": "#/components/parameters/ApiVersion"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/RecordPlatformInvoicePaymentDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PlatformInvoicePaymentResultDto"
-                }
-              }
-            },
-            "headers": {
-              "X-Api-Version": {
-                "$ref": "#/components/headers/X-Api-Version"
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "422": {
-            "$ref": "#/components/responses/ValidationFailed"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "บันทึกรับชำระ (ยืนยันจากระบบบัญชี) — ชำระครบ + ไม่มีใบอื่นเลยกำหนด → tenant active",
-        "tags": [
-          "platform-console"
-        ]
-      }
-    },
-    "/v1/platform/invoices/{id}/pdf": {
-      "put": {
-        "operationId": "PlatformInvoices_attach",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "name": "reason",
-            "required": true,
             "in": "query",
+            "description": "เดือนปฏิทินเวลาไทย YYYY-MM (ไม่ส่ง = เดือนนี้)",
             "schema": {
-              "minLength": 10,
-              "example": "บันทึกใบแจ้งหนี้ค่าบริการประจำเดือน ต.ค. 2569",
+              "example": "2026-11",
               "type": "string"
             }
           },
@@ -5131,28 +5368,9 @@
             "$ref": "#/components/parameters/ApiVersion"
           }
         ],
-        "requestBody": {
-          "required": true,
-          "description": "ไฟล์ PDF จากระบบบัญชี (≤ 10 MB) — แนบได้ครั้งเดียว",
-          "content": {
-            "application/pdf": {
-              "schema": {
-                "type": "string",
-                "format": "binary"
-              }
-            }
-          }
-        },
         "responses": {
           "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PlatformInvoiceDto"
-                }
-              }
-            },
+            "description": "ไฟล์ .csv UTF-8 + BOM หนึ่งแถวต่อลูกค้า",
             "headers": {
               "X-Api-Version": {
                 "$ref": "#/components/headers/X-Api-Version"
@@ -5161,9 +5379,6 @@
           },
           "401": {
             "$ref": "#/components/responses/Unauthorized"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -5174,47 +5389,7 @@
             "bearer": []
           }
         ],
-        "summary": "แนบ PDF ของใบ (body ดิบ application/pdf) + เหตุผลใน query `reason` (≥ 10 ตัว — PLT-101)",
-        "tags": [
-          "platform-console"
-        ]
-      },
-      "get": {
-        "operationId": "PlatformInvoices_download",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
-            "schema": {
-              "type": "string"
-            }
-          },
-          {
-            "$ref": "#/components/parameters/ApiVersion"
-          }
-        ],
-        "responses": {
-          "200": {
-            "description": "application/pdf",
-            "headers": {
-              "X-Api-Version": {
-                "$ref": "#/components/headers/X-Api-Version"
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
+        "summary": "ส่งออก usage CSV ของเดือน (ออกบิลมือ) — คอลัมน์เดียวกับประมาณการ",
         "tags": [
           "platform-console"
         ]
@@ -7126,6 +7301,465 @@
         ]
       }
     },
+    "/v1/platform/signup-queue": {
+      "get": {
+        "operationId": "PlatformSignupQueue_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignupQueueListDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "platform"
+        ]
+      }
+    },
+    "/v1/platform/signup-queue/{id}": {
+      "get": {
+        "operationId": "PlatformSignupQueue_detail",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignupQueueDetailDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "platform"
+        ]
+      }
+    },
+    "/v1/platform/signup-queue/{id}/certificate": {
+      "get": {
+        "operationId": "PlatformSignupQueue_certificate",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ไฟล์หนังสือรับรองบริษัทที่ผู้สมัครแนบ (attachment, no-store)",
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "platform"
+        ]
+      }
+    },
+    "/v1/platform/signup-queue/{id}/approve": {
+      "post": {
+        "operationId": "PlatformSignupQueue_approve",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignupQueueApproveDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "",
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "platform"
+        ]
+      }
+    },
+    "/v1/platform/signup-queue/{id}/reject": {
+      "post": {
+        "operationId": "PlatformSignupQueue_reject",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignupQueueDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "",
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "platform"
+        ]
+      }
+    },
+    "/v1/platform/signup-queue/{id}/resume": {
+      "post": {
+        "operationId": "PlatformSignupQueue_resume",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignupQueueDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "",
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "platform"
+        ]
+      }
+    },
+    "/v1/platform/signup-queue/{id}/close": {
+      "post": {
+        "operationId": "PlatformSignupQueue_close",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignupQueueCloseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "",
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "platform"
+        ]
+      }
+    },
+    "/v1/platform/signup-queue/{id}/forward-owner": {
+      "post": {
+        "operationId": "PlatformSignupQueue_forwardOwner",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignupQueueDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "",
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "platform"
+        ]
+      }
+    },
+    "/v1/platform/signup-queue/{id}/request-info": {
+      "post": {
+        "operationId": "PlatformSignupQueue_requestInfo",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignupQueueDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "",
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "platform"
+        ]
+      }
+    },
     "/v1/me/impersonation/end": {
       "post": {
         "operationId": "Impersonation_end",
@@ -7610,6 +8244,329 @@
           "tenant.status_lifecycle"
         ],
         "description": "**หมายเหตุต่อเวอร์ชัน (X-Api-Version)**\n- 2026-11-27: สถานะบริษัท (`tenant.status`) มี 7 ค่า — ก่อนหน้านี้ 4 ค่า (trial / active / suspended / cancelled)"
+      }
+    },
+    "/v1/me/billing-admins": {
+      "get": {
+        "operationId": "Me_billingAdmins",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeBillingAdminListDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "platform"
+        ]
+      }
+    },
+    "/v1/me/billing-admins/notify": {
+      "post": {
+        "operationId": "Me_notifyBillingAdmins",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingNotifyResultDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "platform"
+        ]
+      }
+    },
+    "/v1/me/tenants": {
+      "get": {
+        "operationId": "MeTenants_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeMembershipListDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "บริษัทที่ผู้ใช้เป็นสมาชิก (เมนูสลับบริษัท)",
+        "tags": [
+          "platform"
+        ]
+      }
+    },
+    "/v1/me/tenants/signup": {
+      "post": {
+        "operationId": "MeTenants_startSignup",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeCompanySignupDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "forbidden — ไม่ใช่ session ของผู้ใช้ (API key / เข้าใช้งานแทน)"
+          },
+          "404": {
+            "description": "not_found — ปิดการสมัครอยู่ (`SIGNUP_ENABLED`)"
+          },
+          "429": {
+            "description": "rate_limited — 5/ชม./ผู้ใช้, 20/ชม./IP",
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "เริ่มสร้างบริษัทใหม่ด้วยบัญชีเดิม (ข้ามขั้น 1 ของการสมัคร)",
+        "tags": [
+          "platform"
+        ]
+      }
+    },
+    "/v1/auth/switch-tenant": {
+      "post": {
+        "operationId": "TenantSwitch_switchTenant",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwitchTenantDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SwitchTenantResultDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "forbidden — ไม่ใช่ session ของผู้ใช้ (API key / เข้าใช้งานแทน) · switch_password_required — รหัสผ่านของบริษัทปลายทางต่างจากบริษัทปัจจุบัน (เข้าสู่ระบบด้วยรหัสนั้น)"
+          },
+          "404": {
+            "description": "not_found — ไม่ได้เป็นสมาชิกบริษัทนั้น"
+          },
+          "409": {
+            "description": "switch_login_required — บริษัทปลายทางต้องตั้ง 2FA ก่อน (เข้าสู่ระบบด้วยรหัสผ่าน)"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "description": "rate_limited / account_locked — มี Retry-After",
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "สลับบริษัท — ออก authorization code ของบริษัทปลายทาง (token ต่อ tenant)",
+        "tags": [
+          "auth"
+        ]
       }
     },
     "/v1/me/badges": {
@@ -11661,7 +12618,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -18685,7 +19642,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -20557,7 +21514,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -22177,7 +23134,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -24482,7 +25439,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -26030,7 +26987,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -27473,7 +28430,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -29638,7 +30595,7 @@
         },
         "responses": {
           "201": {
-            "description": "`secret` แสดงครั้งเดียว · ส่ง `webhook.verification` (challenge) หลังบันทึก 1 ครั้ง — ผลไม่บล็อก · ไม่รับ Idempotency-Key · เกิน limit ของแพ็กเกจ → 409 `webhook_limit_reached`",
+            "description": "`secret` แสดงครั้งเดียว · ส่ง `webhook.verification` (challenge) หลังบันทึก 1 ครั้ง — ผลไม่บล็อก · ไม่รับ Idempotency-Key · เกิน limit ของแพ็กเกจ → 409 `webhook_limit_reached` (มี `featureKey` `limit` `used` `upgradePlan`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -37002,7 +37959,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -41560,7 +42517,7 @@
     },
     "/v1/trips/{id}/assign": {
       "post": {
-        "description": "PLANNING → ASSIGNED (รถบริษัท) · ASSIGNED → ASSIGNED (เปลี่ยนรถ/คนขับก่อนปล่อยรถ — docs/01 §4.2) · OFFERED → ASSIGNED (รถร่วมรับงาน) · `dispatch: true` → ปล่อยรถต่อทันที (atomic; ต้องมี `trips:dispatch`; คำเตือนที่ยังไม่ยืนยัน → 409 `assignment_warnings`)",
+        "description": "PLANNING → ASSIGNED (รถบริษัท) · ASSIGNED → ASSIGNED (เปลี่ยนรถ/คนขับก่อนปล่อยรถ — docs/01 §4.2) · OFFERED → ASSIGNED (รถร่วมรับงาน) · `dispatch: true` → ปล่อยรถต่อทันที (atomic; ต้องมี `trips:dispatch`; คำเตือนที่ยังไม่ยืนยัน → 409 `assignment_warnings`) · รถที่ยังไม่ถูกนับเดือนนี้และจะทำให้รถ active เกินโควตา → คำเตือน `vehicle_quota_exceeded` (soft limit — ยืนยันแล้วปล่อยรถต่อได้; P1-ST1-T08)",
         "operationId": "Trips_assign",
         "parameters": [
           {
@@ -70263,7 +71220,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -72155,7 +73112,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -74076,7 +75033,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -75439,7 +76396,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -77280,7 +78237,7 @@
     "description": "Open API ชุดเดียวกับที่ UI ใช้ (docs/01 §5) — error เป็น application/problem+json",
     "version": "v1",
     "contact": {},
-    "x-api-version-latest": "2026-11-27",
+    "x-api-version-latest": "2026-11-28",
     "x-api-versions": [
       {
         "version": "2026-11-01",
@@ -77306,6 +78263,11 @@
             "description": "สถานะบริษัท (`tenant.status`) มี 7 ค่า — ก่อนหน้านี้ 4 ค่า (trial / active / suspended / cancelled)"
           }
         ]
+      },
+      {
+        "version": "2026-11-28",
+        "summary": "โควตา (P1-ST1-T08 · spec/01 PLT-079–082): จ่ายงานให้รถที่ยังไม่ถูกนับเดือนนี้และจะทำให้รถ active เกินโควตา → คำเตือน `vehicle_quota_exceeded` — `POST /v1/trips/{id}/dispatch` (และ `/assign` แบบ `dispatch: true`) ตอบ 409 `assignment_warnings` จนกว่าจะยืนยันด้วย `ruleKeys` + `overrideReason` · 409 `connector_limit_reached` / `webhook_limit_reached` / `seat_limit_reached` เพิ่ม `featureKey` `used` `upgradePlan` (เพิ่มค่า — ไม่มี gate)",
+        "changes": []
       }
     ]
   },
@@ -78043,6 +79005,22 @@
                 "$ref": "#/components/schemas/SignupJoinRequestDto"
               }
             ]
+          },
+          "planCode": {
+            "type": "string",
+            "nullable": true,
+            "example": "std",
+            "description": "แพ็กเกจที่เลือกในขั้น 3 (P1-ST2-T05)"
+          },
+          "demoRequestedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "ขอนัด demo แล้ว (แพ็กเกจตกลงราคา — ไม่สร้างบริษัท)"
+          },
+          "existingAccount": {
+            "type": "boolean",
+            "description": "P1-ST2-T07 เริ่มจากบัญชีเดิมในแอป (\"สร้างบริษัทใหม่\" ในเมนูบริษัท) — ข้ามขั้น 1, owner ใหม่ใช้อีเมล/รหัสผ่านเดิม"
           }
         },
         "required": [
@@ -78054,7 +79032,10 @@
           "otp",
           "company",
           "certificate",
-          "joinRequest"
+          "joinRequest",
+          "planCode",
+          "demoRequestedAt",
+          "existingAccount"
         ]
       },
       "SignupStartResultDto": {
@@ -78394,6 +79375,235 @@
           "kind"
         ]
       },
+      "SignupPlanChoiceDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "std"
+          },
+          "nameTh": {
+            "type": "string",
+            "example": "Growth"
+          },
+          "nameEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "badge": {
+            "type": "string",
+            "nullable": true,
+            "example": "นิยม"
+          },
+          "isContactSales": {
+            "type": "boolean",
+            "description": "ตกลงราคากับฝ่ายขาย → \"นัด demo\" (ไม่สร้างบริษัท)"
+          },
+          "pricePerVehicleMonthly": {
+            "type": "string",
+            "nullable": true,
+            "example": "280.00",
+            "description": "บาท/รถ active/เดือน ก่อน VAT — null = ตกลงราคา หรือยังไม่เปิดราคาสาธารณะ (`pricing.publicVisible = false`)"
+          },
+          "minimumMonthly": {
+            "type": "string",
+            "nullable": true,
+            "description": "ก่อน VAT (null เมื่อไม่เปิดราคา)"
+          },
+          "annualDiscountPct": {
+            "type": "string",
+            "nullable": true,
+            "example": "15.00",
+            "description": "null เมื่อไม่เปิดราคา"
+          },
+          "volumeTiers": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "fromVehicle": {
+                  "type": "integer"
+                },
+                "discountPct": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "ส่วนลดตามจำนวนรถ (ว่างเมื่อไม่เปิดราคา)"
+          },
+          "vehicleMin": {
+            "type": "number",
+            "nullable": true,
+            "example": 16,
+            "description": "ช่วงจำนวนรถของ tier — null เมื่อไม่เปิดราคา"
+          },
+          "vehicleMax": {
+            "type": "number",
+            "nullable": true,
+            "example": 60
+          }
+        },
+        "required": [
+          "code",
+          "nameTh",
+          "nameEn",
+          "badge",
+          "isContactSales",
+          "pricePerVehicleMonthly",
+          "minimumMonthly",
+          "annualDiscountPct",
+          "volumeTiers",
+          "vehicleMin",
+          "vehicleMax"
+        ]
+      },
+      "SignupPlansDto": {
+        "type": "object",
+        "properties": {
+          "trialDays": {
+            "type": "number",
+            "example": 30,
+            "description": "จำนวนวันทดลองใช้ของบริษัทใหม่ (`trial.days`)"
+          },
+          "pricesVisible": {
+            "type": "boolean",
+            "description": "เปิดราคาสาธารณะแล้ว (`pricing.publicVisible`) — false = ไม่แสดงราคา/ประมาณการ"
+          },
+          "plans": {
+            "description": "เรียงตาม sortOrder",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SignupPlanChoiceDto"
+            }
+          }
+        },
+        "required": [
+          "trialDays",
+          "pricesVisible",
+          "plans"
+        ]
+      },
+      "CompleteSignupDto": {
+        "type": "object",
+        "properties": {
+          "planCode": {
+            "type": "string",
+            "example": "std",
+            "description": "รหัสแพ็กเกจจาก `GET …/session/plans`"
+          },
+          "codeChallenge": {
+            "type": "string",
+            "description": "PKCE S256: BASE64URL(SHA256(code_verifier)) — ใช้ออก authorization code ให้เข้าแอปทันทีเมื่อสถานะ `trialing`"
+          }
+        },
+        "required": [
+          "planCode",
+          "codeChallenge"
+        ]
+      },
+      "SignupCompletionDto": {
+        "type": "object",
+        "properties": {
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "ready",
+              "pending",
+              "demo"
+            ],
+            "description": "ready = บริษัทสถานะ trialing (\"พร้อมใช้งานแล้ว\") · pending = pending_verification (\"เราได้รับข้อมูลแล้ว\") · demo = ขอนัด demo (ไม่สร้างบริษัท)"
+          },
+          "tenantStatus": {
+            "type": "string",
+            "nullable": true,
+            "example": "trialing",
+            "description": "สถานะบริษัท (ค่าเดียวกับ `tenant.status` 7 ค่า — ครั้งแรกเป็น trialing หรือ pending_verification; เรียกซ้ำ = สถานะปัจจุบัน) · null = ขอนัด demo"
+          },
+          "companyName": {
+            "type": "string"
+          },
+          "planCode": {
+            "type": "string",
+            "example": "std"
+          },
+          "planName": {
+            "type": "string",
+            "example": "Growth"
+          },
+          "trialEndsAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "required": [
+          "outcome",
+          "tenantStatus",
+          "companyName",
+          "planCode",
+          "planName",
+          "trialEndsAt"
+        ]
+      },
+      "SignupSignInDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "code",
+              "mfa"
+            ],
+            "description": "code = authorization code (แลกที่ `POST /v1/oauth/token` ด้วย code_verifier) · mfa = ต้องผ่าน 2FA ก่อน (เหมือน login: `/v1/auth/2fa/*`)"
+          },
+          "code": {
+            "type": "string"
+          },
+          "expiresIn": {
+            "type": "number",
+            "example": 60
+          },
+          "mfaToken": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "verify",
+              "enroll"
+            ]
+          }
+        },
+        "required": [
+          "kind"
+        ]
+      },
+      "SignupCompleteResultDto": {
+        "type": "object",
+        "properties": {
+          "session": {
+            "$ref": "#/components/schemas/SignupSessionDto"
+          },
+          "completion": {
+            "$ref": "#/components/schemas/SignupCompletionDto"
+          },
+          "signIn": {
+            "nullable": true,
+            "description": "มีเฉพาะ outcome = ready ครั้งแรก (เรียกซ้ำ = null — เข้าสู่ระบบด้วยรหัสผ่าน)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SignupSignInDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "session",
+          "completion",
+          "signIn"
+        ]
+      },
       "InvitationTokenDto": {
         "type": "object",
         "properties": {
@@ -78569,6 +79779,85 @@
             "type": "string",
             "example": "พนักงานลาออก",
             "description": "เหตุผล (บังคับ — ลง audit)"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "JoinRequestDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "jrq_…"
+          },
+          "applicantName": {
+            "type": "string"
+          },
+          "email": {
+            "type": "string"
+          },
+          "mobile": {
+            "type": "string",
+            "nullable": true,
+            "description": "เฉพาะผู้มีสิทธิ์ users:write"
+          },
+          "branchCode": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending_owner",
+              "pending",
+              "info_requested"
+            ],
+            "description": "pending_owner = รอผู้ดูแลระบบตัดสิน · pending = เลย 3 วันทำการแล้ว ทีมงาน TMS ตรวจแทน (ยังตัดสินเองได้) · info_requested = ทีมงานขอข้อมูลเพิ่มจากผู้ขอ"
+          },
+          "ownerDueAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "applicantName",
+          "email",
+          "mobile",
+          "branchCode",
+          "status",
+          "ownerDueAt",
+          "createdAt"
+        ]
+      },
+      "JoinRequestListDto": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/JoinRequestDto"
+            }
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "DeclineJoinRequestDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "ไม่ใช่พนักงานของบริษัท",
+            "minLength": 10,
+            "description": "เหตุผล (ส่งถึงผู้ขอทางอีเมล + ลง audit)"
           }
         },
         "required": [
@@ -79169,62 +80458,6 @@
           "reason"
         ]
       },
-      "CreateExportDto": {
-        "type": "object",
-        "properties": {
-          "resource": {
-            "type": "string",
-            "enum": [
-              "orders",
-              "customers",
-              "customer-sites",
-              "carriers",
-              "vehicles",
-              "vehicle-documents",
-              "drivers",
-              "vehicle-types",
-              "routes",
-              "products",
-              "service-items",
-              "rate-cards",
-              "reason-codes",
-              "unbilled-delivery-orders",
-              "receivables-aging",
-              "revenue",
-              "accounting-sales",
-              "accounting-receipts",
-              "accounting-settlements",
-              "accounting-wht-summary",
-              "reconcile-period-close"
-            ],
-            "example": "orders"
-          },
-          "format": {
-            "type": "string",
-            "enum": [
-              "xlsx",
-              "csv",
-              "pdf"
-            ],
-            "default": "xlsx",
-            "description": ".xlsx (แนะนำ — เลข 0 นำหน้าไม่หาย) หรือ .csv UTF-8 + BOM · `pdf` (ตาราง A4 ≤ 2,000 แถว) เฉพาะรายงาน — resource `revenue`, `unbilled-delivery-orders`, `receivables-aging`, `reconcile-period-close` (อื่น ๆ = 422)"
-          },
-          "filter": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "string"
-            },
-            "example": {
-              "held": "true",
-              "holdReason": "RATE_MISSING"
-            },
-            "description": "ตัวกรองชุดเดียวกับ query ของ `GET /v1/{resource}` (ค่าเป็น string) — ตรวจกติกาเดียวกัน (field แปลก = 422) · `limit`/`cursor`/`sort`/`fields`/`updatedAfter` ไม่มีผล (ไฟล์มีทุกแถวที่ตรงตัวกรอง)"
-          }
-        },
-        "required": [
-          "resource"
-        ]
-      },
       "ExportAcceptedDto": {
         "type": "object",
         "properties": {
@@ -79262,9 +80495,10 @@
             "enum": [
               "too_many_rows",
               "permission_denied",
+              "too_large",
               "failed"
             ],
-            "description": "too_many_rows = เกิน 100000 แถว (กรองให้แคบลง)"
+            "description": "too_many_rows = เกิน 100000 แถว (กรองให้แคบลง) · too_large = ไฟล์ส่งออกทั้งบริษัทเกิน 2 GB"
           }
         },
         "required": [
@@ -79302,16 +80536,18 @@
               "accounting-settlements",
               "accounting-wht-summary",
               "reconcile-period-close",
-              "invoice-run-summary"
+              "invoice-run-summary",
+              "tenant"
             ],
-            "description": "`invoice-run-summary` = ไฟล์สรุปรอบวางบิล (สร้างเองเมื่อ `POST /v1/invoice-runs` จบ — `id` = jobId ของรอบ; สั่งผ่าน `POST /exports` ไม่ได้)"
+            "description": "`invoice-run-summary` = ไฟล์สรุปรอบวางบิล (สร้างเองเมื่อ `POST /v1/invoice-runs` จบ — `id` = jobId ของรอบ; สั่งผ่าน `POST /exports` ไม่ได้) · `tenant` = ส่งออกข้อมูลทั้งบริษัท (`POST /v1/exports/tenant` — ไฟล์ zip)"
           },
           "format": {
             "type": "string",
             "enum": [
               "xlsx",
               "csv",
-              "pdf"
+              "pdf",
+              "zip"
             ]
           },
           "filter": {
@@ -79395,6 +80631,76 @@
           "createdAt",
           "finishedAt",
           "expiresAt"
+        ]
+      },
+      "TenantExportListDto": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExportDto"
+            }
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "CreateExportDto": {
+        "type": "object",
+        "properties": {
+          "resource": {
+            "type": "string",
+            "enum": [
+              "orders",
+              "customers",
+              "customer-sites",
+              "carriers",
+              "vehicles",
+              "vehicle-documents",
+              "drivers",
+              "vehicle-types",
+              "routes",
+              "products",
+              "service-items",
+              "rate-cards",
+              "reason-codes",
+              "unbilled-delivery-orders",
+              "receivables-aging",
+              "revenue",
+              "accounting-sales",
+              "accounting-receipts",
+              "accounting-settlements",
+              "accounting-wht-summary",
+              "reconcile-period-close"
+            ],
+            "example": "orders"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "xlsx",
+              "csv",
+              "pdf"
+            ],
+            "default": "xlsx",
+            "description": ".xlsx (แนะนำ — เลข 0 นำหน้าไม่หาย) หรือ .csv UTF-8 + BOM · `pdf` (ตาราง A4 ≤ 2,000 แถว) เฉพาะรายงาน — resource `revenue`, `unbilled-delivery-orders`, `receivables-aging`, `reconcile-period-close` (อื่น ๆ = 422)"
+          },
+          "filter": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "example": {
+              "held": "true",
+              "holdReason": "RATE_MISSING"
+            },
+            "description": "ตัวกรองชุดเดียวกับ query ของ `GET /v1/{resource}` (ค่าเป็น string) — ตรวจกติกาเดียวกัน (field แปลก = 422) · `limit`/`cursor`/`sort`/`fields`/`updatedAfter` ไม่มีผล (ไฟล์มีทุกแถวที่ตรงตัวกรอง)"
+          }
+        },
+        "required": [
+          "resource"
         ]
       },
       "SetupStepDto": {
@@ -79489,6 +80795,151 @@
         },
         "required": [
           "reason"
+        ]
+      },
+      "SampleCountsDto": {
+        "type": "object",
+        "properties": {
+          "customer": {
+            "type": "number"
+          },
+          "customer_site": {
+            "type": "number",
+            "description": "สถานที่ / จุดรับส่ง"
+          },
+          "carrier": {
+            "type": "number",
+            "description": "รถร่วม"
+          },
+          "vehicle": {
+            "type": "number"
+          },
+          "driver": {
+            "type": "number",
+            "description": "คนขับ"
+          },
+          "rate_card": {
+            "type": "number"
+          },
+          "sales_order": {
+            "type": "number",
+            "description": "ใบสั่งขนส่ง"
+          }
+        },
+        "required": [
+          "customer",
+          "customer_site",
+          "carrier",
+          "vehicle",
+          "driver",
+          "rate_card",
+          "sales_order"
+        ]
+      },
+      "SampleDataStatusDto": {
+        "type": "object",
+        "properties": {
+          "allowed": {
+            "type": "boolean",
+            "description": "ใส่ข้อมูลตัวอย่างได้ไหม — บริษัทช่วงทดลองใช้ (TRIALING / PENDING_VERIFICATION) หรือ sandbox"
+          },
+          "loaded": {
+            "type": "boolean",
+            "description": "มีแถวที่ติดธงข้อมูลตัวอย่างอยู่"
+          },
+          "counts": {
+            "description": "จำนวนแถวตัวอย่างที่ยังอยู่ต่อชนิด",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SampleCountsDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "allowed",
+          "loaded",
+          "counts"
+        ]
+      },
+      "SampleKeptDto": {
+        "type": "object",
+        "properties": {
+          "entityType": {
+            "type": "string",
+            "enum": [
+              "customer",
+              "customer_site",
+              "carrier",
+              "vehicle",
+              "driver",
+              "rate_card",
+              "sales_order"
+            ]
+          },
+          "id": {
+            "type": "string",
+            "example": "ord_…"
+          },
+          "label": {
+            "type": "string",
+            "description": "รหัส/ชื่อ/เลขที่ให้ผู้ใช้จำได้",
+            "example": "SO-2611-0001"
+          },
+          "reason": {
+            "type": "string",
+            "example": "in_use",
+            "description": "in_use = ถูกใช้ต่อแล้ว (มี DO/เอกสาร หรือข้อมูลจริงอ้างถึง) — ไม่ลบ คงธงตัวอย่างไว้ · in_use:<SQLSTATE> = ฐานข้อมูลปฏิเสธการลบด้วยเหตุอื่น (เก็บไว้เช่นกัน)"
+          }
+        },
+        "required": [
+          "entityType",
+          "id",
+          "label",
+          "reason"
+        ]
+      },
+      "SampleDataClearDto": {
+        "type": "object",
+        "properties": {
+          "allowed": {
+            "type": "boolean",
+            "description": "ใส่ข้อมูลตัวอย่างได้ไหม — บริษัทช่วงทดลองใช้ (TRIALING / PENDING_VERIFICATION) หรือ sandbox"
+          },
+          "loaded": {
+            "type": "boolean",
+            "description": "มีแถวที่ติดธงข้อมูลตัวอย่างอยู่"
+          },
+          "counts": {
+            "description": "จำนวนแถวตัวอย่างที่ยังอยู่ต่อชนิด",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SampleCountsDto"
+              }
+            ]
+          },
+          "removed": {
+            "description": "จำนวนที่ลบต่อชนิด",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SampleCountsDto"
+              }
+            ]
+          },
+          "kept": {
+            "description": "แถวตัวอย่างที่ลบไม่ได้เพราะถูกใช้ต่อแล้ว",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SampleKeptDto"
+            }
+          }
+        },
+        "required": [
+          "allowed",
+          "loaded",
+          "counts",
+          "removed",
+          "kept"
         ]
       },
       "PlatformLoginDto": {
@@ -80353,299 +81804,172 @@
           "reason"
         ]
       },
-      "PlatformInvoiceDto": {
+      "BillingEstimateRowDto": {
         "type": "object",
         "properties": {
-          "id": {
-            "type": "string",
-            "example": "pinv_…"
-          },
           "tenantId": {
             "type": "string",
             "example": "ten_…"
           },
           "tenantName": {
-            "type": "string"
-          },
-          "number": {
             "type": "string",
-            "example": "INV-2611-0012"
+            "example": "บจก. ขนส่งตัวอย่าง"
           },
-          "period": {
+          "subscriptionStatus": {
             "type": "string",
-            "example": "2026-10"
+            "enum": [
+              "trialing",
+              "active",
+              "past_due",
+              "cancelled"
+            ]
           },
-          "description": {
+          "planCode": {
             "type": "string",
+            "example": "std"
+          },
+          "planName": {
+            "type": "string",
+            "example": "Growth"
+          },
+          "planVersion": {
+            "type": "number",
+            "example": 1,
+            "description": "เลขเวอร์ชันราคาที่ subscription อยู่ (ณ ตอนส่งออก)"
+          },
+          "billingCycle": {
+            "type": "string",
+            "enum": [
+              "monthly",
+              "annual"
+            ]
+          },
+          "committedVehicles": {
+            "type": "number",
             "nullable": true
           },
-          "issueDate": {
-            "type": "string",
-            "format": "date"
-          },
-          "dueDate": {
-            "type": "string",
-            "format": "date"
-          },
-          "subtotal": {
-            "type": "string",
-            "example": "6720.00"
-          },
-          "vatAmount": {
-            "type": "string",
-            "example": "470.40"
-          },
-          "total": {
-            "type": "string",
-            "example": "7190.40"
-          },
-          "paidAmount": {
-            "type": "string",
-            "example": "0.00"
-          },
-          "outstanding": {
-            "type": "string",
-            "example": "7190.40"
-          },
-          "status": {
+          "usageStatus": {
             "type": "string",
             "enum": [
               "open",
-              "partially_paid",
-              "paid",
-              "void"
-            ]
+              "finalized",
+              "invoiced"
+            ],
+            "description": "สถานะยอดรถ active ของเดือน"
           },
-          "overdue": {
-            "type": "boolean",
-            "description": "ยังชำระไม่ครบและเลยวันครบกำหนด (เวลาไทย)"
+          "ownVehicles": {
+            "type": "number",
+            "example": 12
           },
-          "paidAt": {
+          "subcontractVehicles": {
+            "type": "number",
+            "example": 3
+          },
+          "subconWeight": {
+            "type": "string",
+            "example": "1.00",
+            "description": "`usage.subconWeight` ที่ใช้ (ปิดยอดแล้ว = ค่า ณ ตอนปิดยอด)"
+          },
+          "billableVehicles": {
+            "type": "string",
+            "example": "15.00",
+            "description": "รถ active ที่คิดเงิน = รถบริษัท + รถร่วม × weight"
+          },
+          "pricePerVehicleMonthly": {
             "type": "string",
             "nullable": true,
-            "format": "date-time"
+            "example": "350.00"
           },
-          "voidReason": {
-            "type": "string",
-            "nullable": true
-          },
-          "voidedAt": {
+          "minimumMonthly": {
             "type": "string",
             "nullable": true,
-            "format": "date-time"
+            "example": "2500.00"
           },
-          "voidedByName": {
-            "type": "string",
-            "nullable": true
-          },
-          "replacesInvoiceId": {
-            "type": "string",
-            "nullable": true,
-            "example": "pinv_…"
-          },
-          "replacedById": {
-            "type": "string",
-            "nullable": true,
-            "example": "pinv_…"
-          },
-          "hasPdf": {
+          "minimumApplied": {
             "type": "boolean"
           },
-          "source": {
+          "vehicleCharge": {
             "type": "string",
-            "enum": [
-              "console",
-              "csv"
-            ]
+            "nullable": true,
+            "description": "ค่ารถก่อนเทียบขั้นต่ำ (รายปี = ส่วนเกิน committed)"
           },
-          "createdByName": {
+          "annualPrepaid": {
+            "type": "string",
+            "nullable": true,
+            "description": "รายปี: ค่ารายปีจ่ายล่วงหน้า (ไม่รวมในยอดของเดือน)"
+          },
+          "addons": {
+            "type": "string",
+            "example": "0.00"
+          },
+          "discounts": {
+            "type": "string",
+            "example": "0.00"
+          },
+          "subtotal": {
+            "type": "string",
+            "nullable": true,
+            "description": "ยอดก่อน VAT · null = ตกลงราคา (ประมาณการไม่ได้)"
+          },
+          "vatEstimate": {
+            "type": "string",
+            "nullable": true,
+            "description": "ประมาณการ VAT 7% — ไม่ใช่เอกสารภาษี (R-03)"
+          },
+          "totalEstimate": {
             "type": "string",
             "nullable": true
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
           }
         },
         "required": [
-          "id",
           "tenantId",
           "tenantName",
-          "number",
-          "period",
-          "description",
-          "issueDate",
-          "dueDate",
+          "subscriptionStatus",
+          "planCode",
+          "planName",
+          "planVersion",
+          "billingCycle",
+          "committedVehicles",
+          "usageStatus",
+          "ownVehicles",
+          "subcontractVehicles",
+          "subconWeight",
+          "billableVehicles",
+          "pricePerVehicleMonthly",
+          "minimumMonthly",
+          "minimumApplied",
+          "vehicleCharge",
+          "annualPrepaid",
+          "addons",
+          "discounts",
           "subtotal",
-          "vatAmount",
-          "total",
-          "paidAmount",
-          "outstanding",
-          "status",
-          "overdue",
-          "paidAt",
-          "voidReason",
-          "voidedAt",
-          "voidedByName",
-          "replacesInvoiceId",
-          "replacedById",
-          "hasPdf",
-          "source",
-          "createdByName",
-          "createdAt"
+          "vatEstimate",
+          "totalEstimate"
         ]
       },
-      "PlatformInvoiceListDto": {
+      "BillingEstimateListDto": {
         "type": "object",
         "properties": {
+          "period": {
+            "type": "string",
+            "example": "2026-11"
+          },
+          "subtotal": {
+            "type": "string",
+            "example": "42500.00",
+            "description": "ผลรวมยอดก่อน VAT ของทุกแถวที่ประมาณการได้"
+          },
           "data": {
             "type": "array",
             "items": {
-              "$ref": "#/components/schemas/PlatformInvoiceDto"
+              "$ref": "#/components/schemas/BillingEstimateRowDto"
             }
           }
         },
         "required": [
-          "data"
-        ]
-      },
-      "RecordPlatformInvoiceDto": {
-        "type": "object",
-        "properties": {
-          "reason": {
-            "type": "string",
-            "example": "บันทึกใบแจ้งหนี้ค่าบริการประจำเดือน ต.ค. 2569",
-            "minLength": 10
-          },
-          "tenantId": {
-            "type": "string",
-            "example": "ten_…",
-            "description": "ลูกค้า (tenant)"
-          },
-          "number": {
-            "type": "string",
-            "example": "INV-2611-0012",
-            "description": "เลขที่จากระบบบัญชีของ Innovera — TMS ไม่ออกเลขเอง (R-03)"
-          },
-          "period": {
-            "type": "string",
-            "example": "2026-10",
-            "description": "งวดค่าบริการ (YYYY-MM)"
-          },
-          "description": {
-            "type": "string",
-            "example": "ค่าบริการ TMS ต.ค. 2569 · 24 คัน",
-            "nullable": true
-          },
-          "issueDate": {
-            "type": "string",
-            "example": "2026-11-01",
-            "format": "date"
-          },
-          "dueDate": {
-            "type": "string",
-            "example": "2026-11-08",
-            "format": "date"
-          },
-          "subtotal": {
-            "type": "string",
-            "example": "6720.00",
-            "description": "ยอดก่อน VAT ตามเอกสาร"
-          },
-          "vatAmount": {
-            "type": "string",
-            "example": "470.40",
-            "description": "VAT ตามเอกสาร (TMS ไม่คำนวณ)"
-          },
-          "total": {
-            "type": "string",
-            "example": "7190.40",
-            "description": "ต้อง = subtotal + vatAmount"
-          },
-          "replacesInvoiceId": {
-            "type": "string",
-            "example": "pinv_…",
-            "description": "บันทึกแทนใบที่ void แล้ว (ลูกค้าเดียวกัน · แทนได้ครั้งเดียว)",
-            "nullable": true
-          }
-        },
-        "required": [
-          "reason",
-          "tenantId",
-          "number",
           "period",
-          "issueDate",
-          "dueDate",
           "subtotal",
-          "vatAmount",
-          "total"
-        ]
-      },
-      "ImportPlatformInvoicesDto": {
-        "type": "object",
-        "properties": {
-          "reason": {
-            "type": "string",
-            "example": "บันทึกใบแจ้งหนี้ค่าบริการประจำเดือน ต.ค. 2569",
-            "minLength": 10
-          },
-          "csv": {
-            "type": "string",
-            "description": "เนื้อไฟล์ CSV (UTF-8) จากระบบบัญชีของ Innovera — คอลัมน์ tenant (ten_…) หรือ tax_id, number, period, description, issue_date, due_date, subtotal, vat, total (ชื่อไทยได้: เลขที่, งวด, รายการ, วันที่ออก, วันครบกำหนด, ก่อน VAT, VAT, รวม) · มีแถวผิด = ไม่บันทึกเลย",
-            "example": "tenant,number,period,issue_date,due_date,subtotal,vat,total\nten_…,INV-2611-0012,2026-10,2026-11-01,2026-11-08,6720.00,470.40,7190.40"
-          }
-        },
-        "required": [
-          "reason",
-          "csv"
-        ]
-      },
-      "VoidPlatformInvoiceDto": {
-        "type": "object",
-        "properties": {
-          "reason": {
-            "type": "string",
-            "example": "บันทึกใบแจ้งหนี้ค่าบริการประจำเดือน ต.ค. 2569",
-            "minLength": 10
-          }
-        },
-        "required": [
-          "reason"
-        ]
-      },
-      "RecordPlatformInvoicePaymentDto": {
-        "type": "object",
-        "properties": {
-          "reason": {
-            "type": "string",
-            "example": "บันทึกใบแจ้งหนี้ค่าบริการประจำเดือน ต.ค. 2569",
-            "minLength": 10
-          },
-          "amount": {
-            "type": "string",
-            "example": "7190.40",
-            "description": "ยอดรับครั้งนี้ (≤ ยอดค้าง)"
-          }
-        },
-        "required": [
-          "reason",
-          "amount"
-        ]
-      },
-      "PlatformInvoicePaymentResultDto": {
-        "type": "object",
-        "properties": {
-          "invoice": {
-            "$ref": "#/components/schemas/PlatformInvoiceDto"
-          },
-          "tenantActivated": {
-            "type": "boolean",
-            "description": "tenant กลับเป็น active จากการชำระครั้งนี้ (PLT-013)"
-          }
-        },
-        "required": [
-          "invoice",
-          "tenantActivated"
+          "data"
         ]
       },
       "ApiUsageRateLimitDto": {
@@ -83760,6 +85084,540 @@
           "hasMore"
         ]
       },
+      "SignupQueueItemDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "ten_…",
+            "description": "`ten_…` = บริษัทที่รอยืนยัน · `jrq_…` = คำขอเข้าร่วมบริษัทเดิม"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "signup",
+              "join",
+              "contact"
+            ],
+            "description": "signup = สมัครใหม่ (pending_verification) · join = ขอเข้าร่วมบริษัทเดิม (owner ไม่ตอบใน 3 วันทำการ) · contact = \"ติดต่อเรา\""
+          },
+          "name": {
+            "type": "string",
+            "description": "ชื่อบริษัท (ที่กรอก / บริษัทเดิมของคำขอเข้าร่วม)"
+          },
+          "taxId": {
+            "type": "string",
+            "nullable": true
+          },
+          "branchCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "applicantName": {
+            "type": "string",
+            "nullable": true
+          },
+          "applicantEmail": {
+            "type": "string",
+            "nullable": true
+          },
+          "fleetSizeOwn": {
+            "type": "number",
+            "nullable": true
+          },
+          "fleetSizeSubcon": {
+            "type": "number",
+            "nullable": true
+          },
+          "check": {
+            "type": "string",
+            "enum": [
+              "duplicate",
+              "not_found",
+              "mismatch",
+              "match"
+            ],
+            "description": "ผลตรวจ: เลขซ้ำ / ไม่พบในกรมสรรพากร (หรือเรียกไม่สำเร็จ) / ข้อมูลต่าง / ตรงกัน"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "info_requested"
+            ]
+          },
+          "flags": {
+            "description": "ธง: same_tax_other_branch, no_accounting_software (R-02 — แปลงเป็นจ่ายจริงไม่ได้จนกว่า P1-ST7)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "submittedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "waitingSince": {
+            "type": "string",
+            "format": "date-time",
+            "description": "เริ่มนับเวลารอในคิว"
+          },
+          "overSla": {
+            "type": "boolean",
+            "description": "รอเกิน SLA 1 วันทำการ (ขอข้อมูลเพิ่มแล้ว = รอผู้สมัคร ไม่นับ)"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "taxId",
+          "branchCode",
+          "applicantName",
+          "applicantEmail",
+          "fleetSizeOwn",
+          "fleetSizeSubcon",
+          "check",
+          "status",
+          "flags",
+          "submittedAt",
+          "waitingSince",
+          "overSla"
+        ]
+      },
+      "SignupQueueListDto": {
+        "type": "object",
+        "properties": {
+          "policy": {
+            "type": "string",
+            "enum": [
+              "auto_when_verified",
+              "manual_all"
+            ],
+            "description": "นโยบาย `signup.approvalPolicy` ปัจจุบัน (เปลี่ยนที่ PUT /v1/platform/settings/signup.approvalPolicy)"
+          },
+          "data": {
+            "description": "เรียงตามเวลารอ นานสุดก่อน",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SignupQueueItemDto"
+            }
+          }
+        },
+        "required": [
+          "policy",
+          "data"
+        ]
+      },
+      "SignupQueueManualSearchDto": {
+        "type": "object",
+        "properties": {
+          "rd": {
+            "type": "string",
+            "description": "หน้าค้นผู้จด VAT ของกรมสรรพากร"
+          },
+          "dbd": {
+            "type": "string",
+            "description": "หน้าค้นนิติบุคคลของกรมพัฒนาธุรกิจการค้า"
+          }
+        },
+        "required": [
+          "rd",
+          "dbd"
+        ]
+      },
+      "SignupQueueCompareRowDto": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string",
+            "enum": [
+              "name",
+              "address",
+              "branch",
+              "businessStatus",
+              "vatRegisteredSince",
+              "tsic"
+            ]
+          },
+          "entered": {
+            "type": "string",
+            "nullable": true,
+            "description": "ที่กรอก"
+          },
+          "rd": {
+            "type": "string",
+            "nullable": true,
+            "description": "กรมสรรพากร (null = ไม่พบ/เรียกไม่สำเร็จ)"
+          },
+          "dbd": {
+            "type": "string",
+            "nullable": true,
+            "description": "กรมพัฒนาธุรกิจการค้า — เฟส 1 ไม่มี API (R-08) = null เสมอ ค้นด้วยมือ"
+          },
+          "differs": {
+            "type": "boolean",
+            "description": "ที่กรอกต่างจากข้อมูลทางการ → ไฮไลต์"
+          }
+        },
+        "required": [
+          "field",
+          "entered",
+          "rd",
+          "dbd",
+          "differs"
+        ]
+      },
+      "SignupQueueCertificateDto": {
+        "type": "object",
+        "properties": {
+          "filename": {
+            "type": "string",
+            "nullable": true
+          },
+          "mimeType": {
+            "type": "string"
+          },
+          "sizeBytes": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "filename",
+          "mimeType",
+          "sizeBytes"
+        ]
+      },
+      "SignupQueueDuplicateDto": {
+        "type": "object",
+        "properties": {
+          "tenantId": {
+            "type": "string",
+            "example": "ten_…"
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "tenantId",
+          "name",
+          "status"
+        ]
+      },
+      "SignupQueueHistoryRowDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "tenant",
+              "join",
+              "session"
+            ]
+          },
+          "name": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "match": {
+            "type": "string",
+            "enum": [
+              "ip",
+              "email",
+              "both"
+            ]
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "kind",
+          "name",
+          "status",
+          "match",
+          "at"
+        ]
+      },
+      "SignupQueueVerificationDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected",
+              "info_requested"
+            ]
+          },
+          "reason": {
+            "type": "string",
+            "nullable": true
+          },
+          "decidedByName": {
+            "type": "string",
+            "nullable": true
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "status",
+          "reason",
+          "decidedByName",
+          "decidedAt"
+        ]
+      },
+      "SignupQueueDetailDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "ten_…",
+            "description": "`ten_…` = บริษัทที่รอยืนยัน · `jrq_…` = คำขอเข้าร่วมบริษัทเดิม"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "signup",
+              "join",
+              "contact"
+            ],
+            "description": "signup = สมัครใหม่ (pending_verification) · join = ขอเข้าร่วมบริษัทเดิม (owner ไม่ตอบใน 3 วันทำการ) · contact = \"ติดต่อเรา\""
+          },
+          "name": {
+            "type": "string",
+            "description": "ชื่อบริษัท (ที่กรอก / บริษัทเดิมของคำขอเข้าร่วม)"
+          },
+          "taxId": {
+            "type": "string",
+            "nullable": true
+          },
+          "branchCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "applicantName": {
+            "type": "string",
+            "nullable": true
+          },
+          "applicantEmail": {
+            "type": "string",
+            "nullable": true
+          },
+          "fleetSizeOwn": {
+            "type": "number",
+            "nullable": true
+          },
+          "fleetSizeSubcon": {
+            "type": "number",
+            "nullable": true
+          },
+          "check": {
+            "type": "string",
+            "enum": [
+              "duplicate",
+              "not_found",
+              "mismatch",
+              "match"
+            ],
+            "description": "ผลตรวจ: เลขซ้ำ / ไม่พบในกรมสรรพากร (หรือเรียกไม่สำเร็จ) / ข้อมูลต่าง / ตรงกัน"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "info_requested"
+            ]
+          },
+          "flags": {
+            "description": "ธง: same_tax_other_branch, no_accounting_software (R-02 — แปลงเป็นจ่ายจริงไม่ได้จนกว่า P1-ST7)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "submittedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "waitingSince": {
+            "type": "string",
+            "format": "date-time",
+            "description": "เริ่มนับเวลารอในคิว"
+          },
+          "overSla": {
+            "type": "boolean",
+            "description": "รอเกิน SLA 1 วันทำการ (ขอข้อมูลเพิ่มแล้ว = รอผู้สมัคร ไม่นับ)"
+          },
+          "rdStatus": {
+            "type": "string",
+            "enum": [
+              "found",
+              "tin_only",
+              "not_found",
+              "unavailable"
+            ]
+          },
+          "manualSearch": {
+            "description": "ลิงก์ค้นด้วยมือ (spec §10.3 ข้อ 8)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SignupQueueManualSearchDto"
+              }
+            ]
+          },
+          "compare": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SignupQueueCompareRowDto"
+            }
+          },
+          "certificate": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SignupQueueCertificateDto"
+              }
+            ]
+          },
+          "duplicate": {
+            "nullable": true,
+            "description": "บริษัทเดิมที่ใช้เลขนี้",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SignupQueueDuplicateDto"
+              }
+            ]
+          },
+          "history": {
+            "description": "การสมัครอื่นจาก IP/อีเมลเดียวกัน",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/SignupQueueHistoryRowDto"
+            }
+          },
+          "accountingSoftware": {
+            "type": "string",
+            "nullable": true
+          },
+          "planCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "ownerDueAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "description": "กำหนด owner ตอบ (join)"
+          },
+          "verification": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/SignupQueueVerificationDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name",
+          "taxId",
+          "branchCode",
+          "applicantName",
+          "applicantEmail",
+          "fleetSizeOwn",
+          "fleetSizeSubcon",
+          "check",
+          "status",
+          "flags",
+          "submittedAt",
+          "waitingSince",
+          "overSla",
+          "rdStatus",
+          "manualSearch",
+          "compare",
+          "certificate",
+          "duplicate",
+          "history",
+          "accountingSoftware",
+          "planCode",
+          "ownerDueAt",
+          "verification"
+        ]
+      },
+      "SignupQueueApproveDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "ชื่อไม่ตรงกับ ภ.พ.20 ที่แนบมา กรุณาส่งเอกสารใหม่",
+            "minLength": 10,
+            "description": "ปฏิเสธ / ขอข้อมูลเพิ่ม: ส่งถึงผู้สมัครทางอีเมล (PLT-105) · อนุมัติ / ปิดเรื่อง / ตรวจต่อ / ส่งต่อ owner: เหตุผลภายใน ลง audit อย่างเดียว"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "ข้อความถึงผู้สมัครในอีเมลอนุมัติ (ไม่บังคับ — เหตุผลภายในไม่ถูกส่ง)"
+          },
+          "applyOfficialData": {
+            "type": "boolean",
+            "description": "PLT-106 แก้ชื่อ/ที่อยู่ของบริษัทให้ตรงข้อมูลกรมสรรพากรในขั้นเดียวกับอนุมัติ (เฉพาะ signup ที่พบใน RD)"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "SignupQueueDecisionDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "ชื่อไม่ตรงกับ ภ.พ.20 ที่แนบมา กรุณาส่งเอกสารใหม่",
+            "minLength": 10,
+            "description": "ปฏิเสธ / ขอข้อมูลเพิ่ม: ส่งถึงผู้สมัครทางอีเมล (PLT-105) · อนุมัติ / ปิดเรื่อง / ตรวจต่อ / ส่งต่อ owner: เหตุผลภายใน ลง audit อย่างเดียว"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "SignupQueueCloseDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "ชื่อไม่ตรงกับ ภ.พ.20 ที่แนบมา กรุณาส่งเอกสารใหม่",
+            "minLength": 10,
+            "description": "ปฏิเสธ / ขอข้อมูลเพิ่ม: ส่งถึงผู้สมัครทางอีเมล (PLT-105) · อนุมัติ / ปิดเรื่อง / ตรวจต่อ / ส่งต่อ owner: เหตุผลภายใน ลง audit อย่างเดียว"
+          },
+          "message": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "ข้อความถึงผู้ติดต่อ (ไม่บังคับ — ไม่ส่ง = ข้อความมาตรฐาน)"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
       "ReadinessDto": {
         "type": "object",
         "properties": {
@@ -84246,6 +86104,106 @@
           "name"
         ]
       },
+      "MeVehicleQuotaDto": {
+        "type": "object",
+        "properties": {
+          "active": {
+            "type": "number",
+            "description": "รถ active เดือนนี้ (เวลาไทย — P1-ST1-T06)"
+          },
+          "limit": {
+            "type": "number",
+            "nullable": true,
+            "description": "โควตารถ (สัญญา → แพ็กเกจ) · null = ไม่จำกัด"
+          }
+        },
+        "required": [
+          "active",
+          "limit"
+        ]
+      },
+      "MeAccountDto": {
+        "type": "object",
+        "properties": {
+          "trialEndsAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "trialDaysLeft": {
+            "type": "number",
+            "nullable": true,
+            "description": "trialing: เหลือกี่วัน (วันที่ไทยของวันหมด − วันนี้, ≥ 0) · สถานะอื่น null"
+          },
+          "pastDueSince": {
+            "type": "string",
+            "format": "date",
+            "nullable": true,
+            "description": "past_due: วันครบกำหนดของใบที่ค้าง (วัน 0 ของ dunning)"
+          },
+          "readOnlyInDays": {
+            "type": "number",
+            "nullable": true,
+            "description": "past_due: เหลือกี่วันก่อนเป็นอ่านอย่างเดียว (ตามค่าตั้ง `dunning.pastDueDays`) · สถานะอื่น null"
+          },
+          "cancelAtPeriodEnd": {
+            "type": "boolean",
+            "description": "ขอยกเลิกเมื่อครบรอบแล้ว"
+          },
+          "dataPurgeAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "P1-ST3-T07 cancelled: วันครบระยะเก็บข้อมูล (`retention.operationalDays` หลังยกเลิก) — ขอส่งออกข้อมูลทั้งบริษัทได้ถึงวันนี้ · สถานะอื่น null"
+          },
+          "retentionDaysLeft": {
+            "type": "number",
+            "nullable": true,
+            "description": "cancelled: เหลือกี่วันถึงวันครบระยะเก็บข้อมูล (เวลาจริง ปัดขึ้น — ครบแล้ว = 0) · สถานะอื่น null"
+          },
+          "dataExportOpen": {
+            "type": "boolean",
+            "description": "P1-ST3-T07 ขอส่งออกข้อมูลได้ตอนนี้ไหม (cancelled ที่เลยวันครบระยะเก็บ = false · สถานะอื่น true) — ด่านเดียวกับ `POST /v1/exports*`"
+          },
+          "canExportTenant": {
+            "type": "boolean",
+            "description": "P1-ST3-T07 ผู้ใช้นี้สั่งส่งออกข้อมูลทั้งบริษัทได้ (บทบาท owner · ไม่ใช่การเข้าใช้งานแทน)"
+          },
+          "currentPeriodEnd": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "vehicles": {
+            "$ref": "#/components/schemas/MeVehicleQuotaDto"
+          },
+          "accountingSoftware": {
+            "type": "string",
+            "nullable": true,
+            "example": "none",
+            "description": "โปรแกรมบัญชีที่ตอบตอนสมัคร (P1-ST2-T05) — `none` = ไม่มี (UI แสดงข้อความ R-02) · null = ไม่ได้มาจากหน้าสมัคร"
+          },
+          "canManageBilling": {
+            "type": "boolean",
+            "description": "ผู้ใช้นี้จัดการแพ็กเกจ/ชำระเงินได้ (`billing.manage` — ตอนนี้ใช้สิทธิ์ `settings:write` แทน)"
+          }
+        },
+        "required": [
+          "trialEndsAt",
+          "trialDaysLeft",
+          "pastDueSince",
+          "readOnlyInDays",
+          "cancelAtPeriodEnd",
+          "dataPurgeAt",
+          "retentionDaysLeft",
+          "dataExportOpen",
+          "canExportTenant",
+          "currentPeriodEnd",
+          "vehicles",
+          "accountingSoftware",
+          "canManageBilling"
+        ]
+      },
       "MeDto": {
         "type": "object",
         "properties": {
@@ -84312,6 +86270,14 @@
             },
             "description": "[deprecated — ใช้ `locks` แทน; คงไว้เพื่อไม่ breaking] ฟีเจอร์ที่ยังไม่มี → ชื่อแพ็กเกจแรกที่รวมไว้ (หน้า \"ไม่รวมในแพ็กเกจ\" — spec/01 PLT-076)"
           },
+          "account": {
+            "description": "ข้อมูลแถบสถานะบัญชี (P1-ST1-T05)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MeAccountDto"
+              }
+            ]
+          },
           "locks": {
             "type": "object",
             "additionalProperties": {
@@ -84329,7 +86295,186 @@
           "features",
           "plan",
           "lockedIn",
+          "account",
           "locks"
+        ]
+      },
+      "MeBillingAdminDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "MeBillingAdminListDto": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MeBillingAdminDto"
+            }
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "BillingNotifyResultDto": {
+        "type": "object",
+        "properties": {
+          "notified": {
+            "type": "number",
+            "description": "จำนวนผู้ดูแลที่ได้รับแจ้ง (0 เมื่อแจ้งซ้ำภายใน 24 ชม.)"
+          },
+          "alreadyRequested": {
+            "type": "boolean",
+            "description": "แจ้งไปแล้วภายใน 24 ชม. — ไม่ส่งซ้ำ"
+          }
+        },
+        "required": [
+          "notified",
+          "alreadyRequested"
+        ]
+      },
+      "MeMembershipDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "ten_…"
+          },
+          "name": {
+            "type": "string",
+            "example": "บริษัท ศรีไทยขนส่ง จำกัด"
+          },
+          "branchLabel": {
+            "type": "string",
+            "nullable": true,
+            "example": "สำนักงานใหญ่",
+            "description": "สาขาที่ออกเอกสารเป็นค่าเริ่มต้นของนิติบุคคลแรก (null = ยังไม่ตั้ง)"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending_verification",
+              "trialing",
+              "active",
+              "past_due",
+              "read_only",
+              "suspended",
+              "cancelled"
+            ],
+            "description": "สถานะบัญชีบริษัท 7 ค่า (P1-ST1-T03 · spec/01 PLT-010) — `X-Api-Version` ก่อน 2026-11-27 ได้ชุดเดิม 4 ค่า (trial / active / suspended / cancelled)"
+          },
+          "planCode": {
+            "type": "string",
+            "example": "std"
+          },
+          "planName": {
+            "type": "string",
+            "example": "Growth"
+          },
+          "current": {
+            "type": "boolean",
+            "description": "บริษัทของ token ที่เรียกอยู่"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "branchLabel",
+          "status",
+          "planCode",
+          "planName",
+          "current"
+        ]
+      },
+      "MeMembershipListDto": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "description": "เรียงตามใช้ล่าสุด (PLT-033) — บริษัทปัจจุบันอยู่ในรายการเสมอ",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MeMembershipDto"
+            }
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "MeCompanySignupDto": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "token ทำต่อของการสมัคร — ส่งใน header `X-Signup-Token` ของ `/v1/public/signup/session*` (ขั้น 2–3) · แสดงครั้งเดียว"
+          },
+          "session": {
+            "$ref": "#/components/schemas/SignupSessionDto"
+          }
+        },
+        "required": [
+          "token",
+          "session"
+        ]
+      },
+      "SwitchTenantDto": {
+        "type": "object",
+        "properties": {
+          "tenantId": {
+            "type": "string",
+            "example": "ten_…",
+            "description": "บริษัทปลายทาง (id จาก `GET /v1/me/tenants`)"
+          },
+          "codeChallenge": {
+            "type": "string",
+            "description": "PKCE S256: BASE64URL(SHA256(code_verifier)) — เหมือน login"
+          }
+        },
+        "required": [
+          "tenantId",
+          "codeChallenge"
+        ]
+      },
+      "SwitchTenantResultDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "code",
+              "mfa"
+            ],
+            "description": "code = authorization code ของบริษัทปลายทาง (แลกที่ `POST /v1/oauth/token` ด้วย code_verifier → token ใหม่ผูกบริษัทนั้น) · mfa = บริษัทปลายทางต้องผ่าน 2FA ก่อน (ใช้ `mfaToken` ต่อที่ `/v1/auth/2fa/verify` หรือ `/v1/auth/2fa/enroll` เหมือน login)"
+          },
+          "code": {
+            "type": "string"
+          },
+          "expiresIn": {
+            "type": "number",
+            "example": 60,
+            "description": "วินาที (อายุ code หรือ mfaToken)"
+          },
+          "mfaToken": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "verify",
+              "enroll"
+            ]
+          }
+        },
+        "required": [
+          "kind"
         ]
       },
       "NavBadgeDto": {
@@ -122188,7 +124333,7 @@
                   "title": "ไม่มีสิทธิ์ทำรายการนี้",
                   "status": 403,
                   "code": "permission_denied",
-                  "instance": "/v1/exports",
+                  "instance": "/v1/exports/tenant",
                   "requestId": "b6a1c2d3-…",
                   "module": "export",
                   "action": "run",
@@ -122971,11 +125116,11 @@
         "name": "X-Api-Version",
         "in": "header",
         "required": false,
-        "description": "เวอร์ชันพฤติกรรมของ API (วันที่ YYYY-MM-DD ตั้งแต่ 2026-11-01 ถึงวันนี้ — ได้ทุกการเปลี่ยนที่ออกในหรือก่อนวันนั้น; ล่าสุด 2026-11-27). ไม่ส่ง = เวอร์ชันที่ pin ไว้บน API key → วันที่สร้างบริษัท. ผิดรูปแบบ/ก่อนเวอร์ชันแรก/อนาคต → 400 `invalid_api_version`. เพิ่ม field/enum ใหม่ไม่ถือว่า breaking — client ต้องรับค่า enum ที่ไม่รู้จักได้",
+        "description": "เวอร์ชันพฤติกรรมของ API (วันที่ YYYY-MM-DD ตั้งแต่ 2026-11-01 ถึงวันนี้ — ได้ทุกการเปลี่ยนที่ออกในหรือก่อนวันนั้น; ล่าสุด 2026-11-28). ไม่ส่ง = เวอร์ชันที่ pin ไว้บน API key → วันที่สร้างบริษัท. ผิดรูปแบบ/ก่อนเวอร์ชันแรก/อนาคต → 400 `invalid_api_version`. เพิ่ม field/enum ใหม่ไม่ถือว่า breaking — client ต้องรับค่า enum ที่ไม่รู้จักได้",
         "schema": {
           "type": "string",
           "format": "date",
-          "example": "2026-11-27"
+          "example": "2026-11-28"
         }
       }
     }
@@ -123708,6 +125853,16 @@
       "title": "บริษัทมีหลายนิติบุคคลแต่ยังไม่ได้กำหนดนิติบุคคลออกบิล — ส่ง billingCompanyId (จาก GET /v1/companies) หรือตั้ง \"ออกบิลในนาม\" ที่ลูกค้า/ค่าตั้งต้นของบริษัท",
       "titleEn": "Several legal entities and no billing entity set — send billingCompanyId (from GET /v1/companies) or set the customer/company default"
     },
+    "sample_data_loaded": {
+      "status": 409,
+      "title": "มีข้อมูลตัวอย่างอยู่แล้ว — ล้างข้อมูลตัวอย่างก่อนจึงใส่ใหม่ได้",
+      "titleEn": "Sample data is already loaded — clear it first"
+    },
+    "sample_data_not_allowed": {
+      "status": 409,
+      "title": "ใส่ข้อมูลตัวอย่างได้เฉพาะช่วงทดลองใช้หรือใน sandbox",
+      "titleEn": "Sample data is available only during the trial or in the sandbox"
+    },
     "sandbox_finalize_disabled": {
       "status": 409,
       "title": "โหมดทดสอบ (sandbox) ยังออกเลขใบแจ้งหนี้ไม่ได้",
@@ -123798,6 +125953,11 @@
       "title": "การสมัครยังไม่เสร็จ ทำต่อจากขั้นที่ค้างไว้",
       "titleEn": "Your sign-up is not finished — continue where you left off"
     },
+    "signup_join_limit": {
+      "status": 429,
+      "title": "ส่งคำขอเข้าร่วมบริษัทครบจำนวนแล้ว ติดต่อเราหากต้องการความช่วยเหลือ",
+      "titleEn": "Too many company join requests for this sign-up — contact us for help"
+    },
     "signup_lookup_limit": {
       "status": 429,
       "title": "ค้นหาเลขผู้เสียภาษีครบจำนวนครั้งแล้ว กรอกข้อมูลบริษัทเองได้",
@@ -123878,6 +126038,16 @@
       "title": "จุดนี้ไม่มีใบส่งของแล้ว (นัดส่งใหม่ไปเที่ยวอื่น) — ไม่ต้องบันทึกที่จุดนี้",
       "titleEn": "This stop has no delivery orders left (rescheduled) — nothing to record here"
     },
+    "switch_login_required": {
+      "status": 409,
+      "title": "บริษัทนี้ต้องตั้งการยืนยันตัวตน 2 ชั้นก่อน เข้าสู่ระบบด้วยรหัสผ่านเพื่อตั้งค่า",
+      "titleEn": "This company requires two-factor setup — sign in with your password to set it up"
+    },
+    "switch_password_required": {
+      "status": 403,
+      "title": "บริษัทนี้ใช้รหัสผ่านต่างจากบริษัทปัจจุบัน เข้าสู่ระบบด้วยรหัสผ่านของบริษัทนั้น",
+      "titleEn": "This company uses a different password — sign in with its password"
+    },
     "tax_document_owned_by_erp": {
       "status": 409,
       "title": "นิติบุคคลนี้ให้ระบบบัญชีเป็นผู้ออกใบกำกับภาษี — TMS ออกได้เฉพาะใบแจ้งหนี้/ใบวางบิล",
@@ -123887,6 +126057,11 @@
       "status": 403,
       "title": "บัญชีบริษัทถูกยกเลิก ขอส่งออกข้อมูลได้จนถึงวันครบระยะเก็บข้อมูล",
       "titleEn": "This company account is cancelled — you can still request a data export until the retention date"
+    },
+    "tenant_export_in_progress": {
+      "status": 409,
+      "title": "มีการส่งออกข้อมูลทั้งบริษัทที่กำลังทำอยู่ รอให้เสร็จก่อนแล้วสั่งใหม่",
+      "titleEn": "A company data export is already in progress — wait for it to finish"
     },
     "tenant_read_only": {
       "status": 403,

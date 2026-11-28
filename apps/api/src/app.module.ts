@@ -17,6 +17,7 @@ import { PasswordResetController, PasswordResetService } from './auth/password-r
 import { SignupController } from './modules/signup/signup.controller';
 import { SignupService } from './modules/signup/signup.service';
 import { SignupCompanyService } from './modules/signup/signup-company.service';
+import { SignupCompleteService } from './modules/signup/signup-complete.service';
 import { CompanyLookupService } from './modules/signup/company-lookup/company-lookup.service';
 import { OtpChannelService } from './modules/signup/otp-channel';
 import { SignupEnabledMiddleware } from './modules/signup/signup-enabled.middleware';
@@ -50,6 +51,10 @@ import { ExportRegistry } from './modules/exports/export-spec';
 import { ExportsController } from './modules/exports/exports.controller';
 import { ExportsService } from './modules/exports/exports.service';
 import { ListExports } from './modules/exports/list-exports';
+import { TenantExportService } from './modules/exports/tenant-export.service';
+import { TenantPurgeService } from './modules/tenants/tenant-purge.service';
+import { SampleDataController } from './modules/sample-data/sample-data.controller';
+import { SampleDataService } from './modules/sample-data/sample-data.service';
 import { SetupChecklistController } from './modules/setup/setup.controller';
 import { PlatformAuthController } from './platform/platform-auth.controller';
 import { PlatformConnectorsController } from './platform/platform-connectors.controller';
@@ -68,9 +73,11 @@ import {
 import { PlatformUsageController } from './platform/platform-usage.controller';
 import { PlatformInvoicesController } from './platform/platform-invoices.controller';
 import { PlatformInvoiceService } from './modules/platform-invoices/platform-invoice.service';
+import { PlatformBillingController } from './platform/platform-billing.controller';
 import { PlatformApiUsageController } from './platform/platform-api-usage.controller';
 import { UsageController } from './modules/usage/usage.controller';
 import { UsageFinalizeService } from './modules/usage/usage-finalize.service';
+import { QuotaAlertService } from './modules/usage/quota-alert.service';
 import { apiUsageMiddleware } from './modules/usage/api-usage-meter';
 import { ImpersonationController } from './platform/impersonation.controller';
 import {
@@ -78,6 +85,9 @@ import {
   InvitationAcceptService,
 } from './auth/invitation-accept.controller';
 import { InvitationsController } from './modules/users/invitations.controller';
+import { JoinRequestsController } from './modules/users/join-requests.controller';
+import { PlatformSignupQueueController } from './platform/platform-signup-queue.controller';
+import { SignupQueueService } from './modules/signup/signup-queue.service';
 import { PasswordPolicy } from './auth/password-policy';
 import { MfaService } from './auth/mfa.service';
 import { BranchesController } from './modules/branches/branches.controller';
@@ -304,6 +314,8 @@ import { MonitorScheduler } from './modules/monitoring/monitor-scheduler';
 import { httpMetricsMiddleware } from './modules/monitoring/http-metrics';
 import { JobsController } from './modules/jobs/jobs.controller';
 import { MeController } from './modules/me/me.controller';
+import { MeTenantsController } from './modules/me/me-tenants.controller';
+import { TenantSwitchController } from './auth/tenant-switch.controller';
 import { NavBadgesController, NavBadgesService } from './modules/me/nav-badges.controller';
 import { ProfileController } from './modules/me/profile.controller';
 import { SavedViewsController } from './modules/saved-views/saved-views.controller';
@@ -332,15 +344,18 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     SignupController,
     InvitationAcceptController,
     InvitationsController,
+    JoinRequestsController,
     NotificationsController,
     NotificationPreferencesController,
     ImportsController,
     ExportsController,
     SetupChecklistController,
+    SampleDataController,
     PlatformAuthController,
     PlatformTenantsController,
     PlatformUsageController,
     PlatformInvoicesController,
+    PlatformBillingController,
     PlatformApiUsageController,
     PlatformPlansController,
     PublicPlansController,
@@ -349,11 +364,14 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     PlatformTeamController,
     PlatformInvitationController,
     PlatformAuditController,
+    PlatformSignupQueueController,
     ImpersonationController,
     HealthController,
     MonitoringController,
     PlatformMonitoringController,
     MeController,
+    MeTenantsController,
+    TenantSwitchController,
     NavBadgesController,
     ProfileController,
     SavedViewsController,
@@ -448,6 +466,8 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     PasswordResetService,
     SignupService,
     SignupCompanyService,
+    SignupQueueService,
+    SignupCompleteService,
     CompanyLookupService,
     OtpChannelService,
     InvitationAcceptService,
@@ -463,6 +483,8 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     ExportRegistry,
     ExportsService,
     ListExports,
+    TenantExportService,
+    TenantPurgeService,
     FileExportAdapterRegistry,
     AccountingExportService,
     EntitlementService,
@@ -495,6 +517,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     RateCardsService,
     PricingService,
     OrderIntakeService,
+    SampleDataService,
     OrderBillingService,
     OrderMatchingService,
     DeliveryOrderService,
@@ -598,6 +621,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     UnbilledReminderService,
     DepreciationService,
     UsageFinalizeService,
+    QuotaAlertService,
     GeoService,
     AuditService,
     BranchesService,

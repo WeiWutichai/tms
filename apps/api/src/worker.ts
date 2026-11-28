@@ -25,6 +25,7 @@ import {
 import { AvailabilityService } from './modules/monitoring/availability.service';
 import { WebhookRetentionService } from './modules/webhooks/webhook-retention';
 import { RetentionService } from './modules/retention/retention.service';
+import { TenantPurgeService } from './modules/tenants/tenant-purge.service';
 import {
   CONNECTOR_PULL_EVERY_MS,
   ConnectorPullScheduler,
@@ -42,6 +43,7 @@ import {
   USAGE_FINALIZE_EVERY_MS,
   UsageFinalizeService,
 } from './modules/usage/usage-finalize.service';
+import { QuotaAlertService } from './modules/usage/quota-alert.service';
 import {
   OFFER_TIMEOUT_EVERY_MS,
   SubconTimeoutService,
@@ -93,6 +95,8 @@ async function main() {
   const availability = ctx.get(AvailabilityService);
   // ST9-T14 ระยะเก็บต่อ tenant (docs/04 J): audit log / ประวัติ login / GPS / ไฟล์ POD / ไฟล์ส่งออก 7 วัน
   const retention = ctx.get(RetentionService);
+  // P1-ST3-T07 ลบข้อมูล tenant ที่ยกเลิกครบระยะเก็บ — ปิดอยู่ (retention.purgeEnabled=false, R-12): นับอย่างเดียว ไม่ลบ
+  const tenantPurge = ctx.get(TenantPurgeService);
   const daily = () =>
     Promise.all([
       // ST9-T19 heartbeat เก่า 1 วัน · probe 400 วัน · ตัวนับคำขอ 35 วัน
@@ -107,6 +111,10 @@ async function main() {
       retention
         .run()
         .then((r) => log.info({ retention: r }, 'retention'))
+        .catch((e) => log.error(e)),
+      tenantPurge
+        .run()
+        .then((r) => r.due && log.info({ tenantPurge: r }, 'tenant purge'))
         .catch((e) => log.error(e)),
       purgeAuthData(prisma.platform)
         .then((r) => log.info({ purged: r }, 'auth maintenance'))
@@ -205,12 +213,15 @@ async function main() {
   const depreciationTimer = setInterval(scheduleDepreciation, 10 * 60 * 1000);
   // P1-ST1-T06 ปิดยอดรถ active: ตรวจทุก 10 นาที — ตั้งแต่วันที่ 1 เวลา 02:00 น. ไทย ปิดยอดเดือนที่เพิ่งจบให้ tenant ที่ยังไม่ปิด (spec/01 PLT-074 · ซ้ำได้)
   const usageFinalize = ctx.get(UsageFinalizeService);
+  const quotaAlerts = ctx.get(QuotaAlertService);
   const scheduleUsageFinalize = () =>
     usageFinalize
       .scheduleDue()
       .then((n) => n && log.info({ tenants: n }, 'active vehicle usage finalized'))
       // P1-ST1-T07 ยอดรายวัน (DO / ใบแจ้งหนี้ / snapshot POD-connector-ผู้ใช้) — หลังปิดยอด (เดือนที่ปิดแล้วไม่แตะ)
       .then(() => usageFinalize.rollupDaily())
+      // P1-ST1-T08 แจ้งผู้ดูแลเมื่อรถ active ถึง 80/90/100% ของโควตา (ครั้งเดียวต่อระดับต่อเดือน — PLT-082)
+      .then(() => quotaAlerts.scheduleDue())
       .catch((e) => log.error(e));
   void scheduleUsageFinalize();
   const usageFinalizeTimer = setInterval(scheduleUsageFinalize, USAGE_FINALIZE_EVERY_MS);

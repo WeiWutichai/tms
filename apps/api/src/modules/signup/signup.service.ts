@@ -18,6 +18,7 @@ import { otpRecipientBuckets, phoneE164 } from '../../http/public-entry/public-e
 import { RateLimitService } from '../../http/rate-limit/rate-limit.service';
 import type { CompanyAddress } from './company-lookup/types';
 import { OtpChannelService } from './otp-channel';
+import { ACCESS_TENANT_STATUSES } from '../tenants/tenant-status';
 
 /**
  * สมัครขั้น 1 "สร้างบัญชี" (P1-ST2-T03; spec/01 §2 ขั้น 1, ข้อ 6, 8; plan/13 P1-ST2-T03)
@@ -133,6 +134,12 @@ export interface SignupSessionView {
     taxId: string;
     requestedAt: string;
   } | null;
+  /** P1-ST2-T05 แพ็กเกจที่เลือกในขั้น 3 (null = ยังไม่เลือก) */
+  planCode: string | null;
+  /** P1-ST2-T05 ขอนัด demo แล้ว (แพ็กเกจตกลงราคา — ไม่สร้างบริษัท) */
+  demoRequestedAt: string | null;
+  /** P1-ST2-T07 เริ่มจากบัญชีเดิมในแอป (ข้ามขั้น 1 — ไม่มีฟอร์มบัญชีให้ย้อนกลับไป) */
+  existingAccount: boolean;
 }
 
 function certificateOf(s: SignupSession): SignupCompanyState['certificate'] {
@@ -192,6 +199,9 @@ export function viewOf(s: SignupSession, now = Date.now()): SignupSessionView {
             requestedAt: s.joinRequestedAt.toISOString(),
           }
         : null,
+    planCode: s.planCode,
+    demoRequestedAt: s.demoRequestedAt?.toISOString() ?? null,
+    existingAccount: !!s.existingUserId,
   };
 }
 
@@ -263,7 +273,7 @@ export class SignupService {
         // อีเมลเดียวกันพร้อมกัน → ทีละคำขอ (ตัวนับผิด/ล็อกไม่หลุด)
         await tx.$executeRaw`SELECT pg_advisory_xact_lock(31, hashtext(${email}))`;
         const user = await tx.appUser.findFirst({
-          where: { email: iEquals(email), status: { in: ['ACTIVE', 'INVITED'] } },
+          where: { email: iEquals(email), status: { in: ['ACTIVE', 'INVITED', 'DISABLED'] } },
           select: { id: true },
         });
         if (user) throw new ProblemException('account_exists');
@@ -327,6 +337,62 @@ export class SignupService {
           ttlMinutes: OTP_TTL_MS / 60_000,
         });
         return withOtp;
+      },
+      { maxWait: 2_000, timeout: 10_000 },
+    );
+    return { token, session: viewOf(session, now) };
+  }
+
+  /**
+   * P1-ST2-T07 ผู้ใช้เดิม (login อยู่) สร้างบริษัทที่สอง — ข้ามขั้น 1: บัญชี/อีเมลยืนยันแล้ว → session `account_verified` + token ทำต่อ
+   * ใช้หน้าสมัครขั้น 2–3 เดิม · ไม่เก็บ hash รหัสผ่านใน session (ขั้น 3 ใช้ hash ปัจจุบันของบัญชีต้นทาง)
+   * กดซ้ำ = เริ่มใหม่ (การสมัครที่ค้างของบัญชีนี้ถูกทิ้ง — token เดิมใช้ไม่ได้)
+   */
+  async startFromAccount(
+    userId: string,
+    tenantId: string,
+    meta: { ip?: string },
+  ): Promise<{ token: string; session: SignupSessionView }> {
+    const u = await this.db.appUser.findFirst({
+      where: { id: userId, tenantId, status: 'ACTIVE' },
+    });
+    if (!u || !u.passwordHash) throw new ProblemException('forbidden');
+    // บริษัทต้นทางถูกระงับ/ยกเลิก → ไม่ให้เปิดบริษัทใหม่จากบัญชีนี้ (conservative — review MINOR)
+    const src = await this.db.tenant.findUnique({
+      where: { id: tenantId },
+      select: { status: true },
+    });
+    if (!src || !(ACCESS_TENANT_STATUSES as readonly string[]).includes(src.status))
+      throw new ProblemException('forbidden');
+    const email = u.email.trim().toLowerCase();
+    const now = Date.now();
+    const { token, hash } = newOpaqueToken();
+    const session = await this.db.$transaction(
+      async (tx) => {
+        await tx.$executeRaw`SELECT pg_advisory_xact_lock(31, hashtext(${email}))`;
+        await tx.signupSession.updateMany({
+          where: { existingUserId: u.id, status: { in: RESUMABLE } },
+          data: {
+            status: 'abandoned',
+            abandonedAt: new Date(now),
+            resumeTokenHash: null,
+            otpHash: null,
+          },
+        });
+        return tx.signupSession.create({
+          data: {
+            status: 'account_verified',
+            existingUserId: u.id,
+            fullName: u.name,
+            email,
+            mobile: u.phone ? thaiMobileE164(u.phone) : null,
+            resumeTokenHash: hash,
+            ip: meta.ip ?? null,
+            locale: u.locale === 'en' ? 'en' : 'th',
+            verifiedAt: new Date(now),
+            lastActivityAt: new Date(now),
+          },
+        });
       },
       { maxWait: 2_000, timeout: 10_000 },
     );

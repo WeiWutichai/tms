@@ -57,7 +57,7 @@ function MetricRow({ a, s, b }: { a: string; s?: string; b: string }) {
 }
 
 /** เดือนปฏิทินเวลาไทยย้อนหลัง n เดือน (YYYY-MM) */
-function months(n: number, now = new Date()): string[] {
+export function months(n: number, now = new Date()): string[] {
   const bkk = new Date(now.getTime() + 7 * 3600_000);
   let y = bkk.getUTCFullYear();
   let m = bkk.getUTCMonth() + 1;

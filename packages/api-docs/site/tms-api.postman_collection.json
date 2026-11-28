@@ -25,7 +25,7 @@
     },
     {
       "key": "apiVersion",
-      "value": "2026-11-27"
+      "value": "2026-11-28"
     }
   ],
   "item": [
@@ -2744,7 +2744,7 @@
                 }
               ]
             },
-            "description": "scope: trips:assign\n\nPLANNING → ASSIGNED (รถบริษัท) · ASSIGNED → ASSIGNED · OFFERED → ASSIGNED (รถร่วมรับงาน) · `dispatch: true` → ปล่อยรถต่อทันที (atomic; ต้องมี `trips:dispatch`; คำเตือนที่ยังไม่ยืนยัน → 409 `assignment_warnings`)",
+            "description": "scope: trips:assign\n\nPLANNING → ASSIGNED (รถบริษัท) · ASSIGNED → ASSIGNED · OFFERED → ASSIGNED (รถร่วมรับงาน) · `dispatch: true` → ปล่อยรถต่อทันที (atomic; ต้องมี `trips:dispatch`; คำเตือนที่ยังไม่ยืนยัน → 409 `assignment_warnings`) · รถที่ยังไม่ถูกนับเดือนนี้และจะทำให้รถ active เกินโควตา → คำเตือน `vehicle_quota_exceeded`",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"ruleKeys\": [\n    \"OVERWEIGHT|v=…\"\n  ],\n  \"vehicleId\": \"veh_3f2a…\"\n}",
@@ -16912,6 +16912,64 @@
     {
       "name": "ส่งออกไฟล์ (exports)",
       "item": [
+        {
+          "name": "GET /v1/exports/tenant",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/exports/tenant",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "exports",
+                "tenant"
+              ]
+            },
+            "description": "scope: export:run"
+          }
+        },
+        {
+          "name": "POST /v1/exports/tenant",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "X-Step-Up",
+                "value": "",
+                "description": "stepUpToken จาก `POST /v1/auth/step-up` (ยืนยัน TOTP อายุ 5 นาที) — ผู้ใช้ต้องส่งเมื่อทุกครั้ง ไม่งั้น 403 `step_up_required` · API key / OAuth client ไม่ต้อง",
+                "disabled": true
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/exports/tenant",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "exports",
+                "tenant"
+              ]
+            },
+            "description": "scope: export:run"
+          }
+        },
         {
           "name": "POST /v1/exports",
           "request": {

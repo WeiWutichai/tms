@@ -59,7 +59,12 @@ export class MfaService {
     return v['security.require2faAll'] === true;
   }
 
-  async createChallenge(user: AppUser, purpose: MfaPurpose, codeChallenge: string) {
+  async createChallenge(
+    user: AppUser,
+    purpose: MfaPurpose,
+    codeChallenge: string,
+    opts: { switchedFromUserId?: string } = {},
+  ) {
     const { token, hash } = newOpaqueToken();
     await this.db.mfaChallenge.create({
       data: {
@@ -69,6 +74,7 @@ export class MfaService {
         purpose,
         codeChallenge,
         expiresAt: new Date(Date.now() + MFA_CHALLENGE_TTL_MS),
+        switchedFromUserId: opts.switchedFromUserId ?? null,
       },
     });
     return token;

@@ -123,6 +123,27 @@ export interface TemplateVars {
   /** P1-ST2-T03 รหัสยืนยันการสมัคร (OtpChannel ทางอีเมล — จนกว่า X-04 SMS) · เนื้ออีเมลถูกลบหลังส่ง (outbox) */
   signup_otp: { code: string; minutes: number };
   /**
+   * P1-ST2-T05 สมัครเสร็จ (ถึงเจ้าของบัญชี) — `pending` = รอทีมงานตรวจข้อมูลบริษัท (tenant pending_verification)
+   * trialEnds = วันที่แสดงผลแล้ว (เวลาไทย) · link = หน้าเข้าสู่ระบบ
+   */
+  /** P1-ST2-T05 คำขอนัด demo จากหน้าสมัคร → ทีมขาย/support (อีเมลระบบ ไม่มี tenant) */
+  signup_demo_request: {
+    companyName: string;
+    taxId: string;
+    planName: string;
+    applicantName: string;
+    email: string;
+    mobile: string;
+    vehicles: number;
+  };
+  signup_completed: {
+    companyName: string;
+    planName: string;
+    trialEnds: string;
+    pending: boolean;
+    link: string;
+  };
+  /**
    * คำถามค้าง #81 (PO 24 พ.ย. 2569) แจ้งเจ้าของบัญชีเมื่อถูกรีเซ็ต 2FA — โดยผู้ดูแลของบริษัท (`byStaff` false)
    * หรือทีม Innovera ผ่าน Console (`byStaff` true) · actorName ผ่าน safeName แล้ว
    */
@@ -157,6 +178,35 @@ export interface TemplateVars {
     tenantName: string;
     inviterName: string;
     roles: string;
+  };
+  /**
+   * P1-ST2-T06 คิวอนุมัติ: ทีมงานขอข้อมูลเพิ่มจากผู้สมัคร (PLT-105 — เหตุผล ≥ 10 ตัว) · ส่งถึง owner ของบริษัทที่รอยืนยัน
+   * ผู้สมัครตอบโดยตอบกลับอีเมลนี้ (ยังไม่มีหน้าตอบในแอป — DECISION spec/12 §3)
+   */
+  signup_info_requested: { companyName: string; reason: string };
+  /** P1-ST2-T06 PLT-107 แจ้ง owner ของบริษัทเดิมว่ามีคำขอเข้าร่วม (ตัดสินใน 3 วันทำการ ไม่ตอบ = ทีมงานตรวจแทน) · ชื่อผ่าน safeName แล้ว */
+  join_request_owner: {
+    companyName: string;
+    applicantName: string;
+    applicantEmail: string;
+    dueDate: string;
+    link: string;
+  };
+  /** P1-ST2-T06 ผลคำขอเข้าร่วมบริษัทเดิม ถึงผู้สมัคร (ปฏิเสธ / ขอข้อมูลเพิ่ม — อนุมัติ = อีเมลคำเชิญ `user_invitation`) */
+  join_request_decision: {
+    companyName: string;
+    /** closed = ทีมงานปิดเรื่อง "ติดต่อเรา" (reason = ข้อความถึงผู้สมัคร ว่างได้) */
+    outcome: 'rejected' | 'info_requested' | 'closed';
+    reason: string;
+  };
+  /** P1-ST2-T06 อนุมัติการสมัคร — ถึงผู้สมัคร: วันหมดทดลอง + ข้อความจากทีมงาน (ไม่บังคับ — เหตุผลภายในไม่อยู่ในอีเมล) */
+  signup_approved: { companyName: string; trialEnds: string; message: string | null; link: string };
+  /** P1-ST2-T06 PLT-107 ทีมงานเพิ่มผู้ขอเข้าบริษัทเพราะ owner ไม่ตอบใน 3 วันทำการ — แจ้ง owner ทุกคน + วิธีปิดผู้ใช้ */
+  join_request_added: {
+    companyName: string;
+    applicantName: string;
+    applicantEmail: string;
+    link: string;
   };
 }
 export type TemplateName = keyof TemplateVars;
@@ -504,6 +554,239 @@ const TEMPLATES: { [K in TemplateName]: Record<EmailLocale, Renderer<K>> } = {
         subject: 'Your sign-up code — TMS',
         text: `${title}\n\n${paras.join('\n\n')}\n`,
         html: layout('en', title, paras),
+      };
+    },
+  },
+  signup_demo_request: {
+    th: (v) => {
+      const title = `คำขอนัด demo — ${v.companyName}`;
+      const paras = [
+        `ผู้สมัครเลือกแพ็กเกจ${v.planName} (ตกลงราคา) และขอนัด demo — ติดต่อกลับภายใน 1 วันทำการ`,
+        `บริษัท: ${v.companyName} · เลขผู้เสียภาษี ${v.taxId}`,
+        `ผู้ติดต่อ: ${v.applicantName} · ${v.email} · ${v.mobile}`,
+        `จำนวนรถโดยประมาณ: ${v.vehicles} คัน`,
+      ];
+      return {
+        subject: `${title} — TMS`,
+        text: `${title}\n\n${paras.join('\n\n')}\n`,
+        html: layout('th', title, paras),
+      };
+    },
+    en: (v) => {
+      const title = `Demo request — ${v.companyName}`;
+      const paras = [
+        `A sign-up chose the ${v.planName} plan (contact sales) and asked for a demo — reply within 1 business day.`,
+        `Company: ${v.companyName} · Tax ID ${v.taxId}`,
+        `Contact: ${v.applicantName} · ${v.email} · ${v.mobile}`,
+        `Approx. vehicles: ${v.vehicles}`,
+      ];
+      return {
+        subject: `${title} — TMS`,
+        text: `${title}\n\n${paras.join('\n\n')}\n`,
+        html: layout('en', title, paras),
+      };
+    },
+  },
+  signup_completed: {
+    th: (v) => {
+      const title = v.pending ? 'เราได้รับข้อมูลการสมัครแล้ว' : 'พร้อมใช้งานแล้ว';
+      const paras = v.pending
+        ? [
+            `ขอบคุณที่สมัครใช้งาน TMS สำหรับ ${v.companyName}`,
+            'ทีมงานจะตรวจข้อมูลบริษัทและแจ้งผลทางอีเมลภายใน 1 วันทำการ ระหว่างนี้ยังไม่ต้องทำอะไรเพิ่ม',
+            `ระหว่างรอ คุณเข้าสู่ระบบด้วยอีเมลและรหัสผ่านที่ตั้งไว้ได้ และใช้งานแบบทดลองได้บางส่วน ทดลองใช้แพ็กเกจ${v.planName}ถึง ${v.trialEnds}`,
+          ]
+        : [
+            `${v.companyName} เริ่มทดลองใช้แพ็กเกจ${v.planName} ถึง ${v.trialEnds}`,
+            'เข้าสู่ระบบด้วยอีเมลและรหัสผ่านที่ตั้งไว้ตอนสมัคร ไม่มีการตัดเงินระหว่างทดลองใช้',
+          ];
+      return {
+        subject: `${title} — TMS`,
+        text: `${title}\n\n${paras.join('\n\n')}\n\n${v.link}\n`,
+        html: layout('th', title, paras, { href: v.link, label: 'เข้าใช้งาน TMS' }),
+      };
+    },
+    en: (v) => {
+      const title = v.pending ? 'We received your sign-up' : "You're all set";
+      const paras = v.pending
+        ? [
+            `Thank you for signing up to TMS for ${v.companyName}.`,
+            'Our team will review your company details and email you within 1 business day. Nothing else to do for now.',
+            `Meanwhile you can sign in with the email and password you set and use a limited trial of the ${v.planName} plan until ${v.trialEnds}.`,
+          ]
+        : [
+            `${v.companyName} is now on a ${v.planName} trial until ${v.trialEnds}.`,
+            'Sign in with the email and password you set during sign-up. You will not be charged during the trial.',
+          ];
+      return {
+        subject: `${title} — TMS`,
+        text: `${title}\n\n${paras.join('\n\n')}\n\n${v.link}\n`,
+        html: layout('en', title, paras, { href: v.link, label: 'Open TMS' }),
+      };
+    },
+  },
+  signup_info_requested: {
+    th: (v) => {
+      const title = 'ขอข้อมูลเพิ่มเติมเพื่อยืนยันบริษัท';
+      const paras = [
+        `ทีมงานกำลังตรวจข้อมูลการสมัครของ ${v.companyName} และต้องการข้อมูลเพิ่มเติม`,
+        `รายละเอียด: ${v.reason}`,
+        'กรุณาตอบกลับอีเมลนี้พร้อมข้อมูลหรือเอกสารที่ขอ ทีมงานจะตรวจต่อและแจ้งผลทางอีเมล',
+      ];
+      return {
+        subject: `${title} — TMS`,
+        text: `${title}\n\n${paras.join('\n\n')}\n`,
+        html: layout('th', title, paras),
+      };
+    },
+    en: (v) => {
+      const title = 'More information needed to verify your company';
+      const paras = [
+        `Our team is reviewing the sign-up for ${v.companyName} and needs more information.`,
+        `Details: ${v.reason}`,
+        'Please reply to this email with the requested information or documents. We will continue the review and email you the result.',
+      ];
+      return {
+        subject: `${title} — TMS`,
+        text: `${title}\n\n${paras.join('\n\n')}\n`,
+        html: layout('en', title, paras),
+      };
+    },
+  },
+  join_request_owner: {
+    th: (v) => {
+      const title = `คำขอเข้าร่วม ${v.companyName}`;
+      const paras = [
+        `${v.applicantName} (${v.applicantEmail}) ขอเข้าร่วม ${v.companyName} ใน TMS`,
+        'ถ้ารู้จักผู้ขอ ให้เชิญเข้าบริษัทพร้อมเลือกบทบาทจากหน้าตั้งค่า → ผู้ใช้และสิทธิ์ ถ้าไม่รู้จักให้ปฏิเสธพร้อมเหตุผล',
+        `ถ้าไม่ตัดสินภายใน ${v.dueDate} ทีมงาน TMS จะตรวจคำขอนี้แทน`,
+      ];
+      return {
+        subject: `${title} — TMS`,
+        text: `${title}\n\n${paras.join('\n\n')}\n\n${v.link}\n`,
+        html: layout('th', title, paras, { href: v.link, label: 'ดูคำขอ' }),
+      };
+    },
+    en: (v) => {
+      const title = `Request to join ${v.companyName}`;
+      const paras = [
+        `${v.applicantName} (${v.applicantEmail}) asked to join ${v.companyName} on TMS.`,
+        'If you know this person, invite them with a role from Settings → Users and permissions. Otherwise decline with a reason.',
+        `If no decision is made by ${v.dueDate}, the TMS team will review the request.`,
+      ];
+      return {
+        subject: `${title} — TMS`,
+        text: `${title}\n\n${paras.join('\n\n')}\n\n${v.link}\n`,
+        html: layout('en', title, paras, { href: v.link, label: 'View request' }),
+      };
+    },
+  },
+  join_request_decision: {
+    th: (v) => {
+      const title =
+        v.outcome === 'closed'
+          ? `ทีมงานตรวจเรื่องที่คุณติดต่อเกี่ยวกับ ${v.companyName} แล้ว`
+          : v.outcome === 'rejected'
+            ? `คำขอเข้าร่วม ${v.companyName} ไม่ได้รับอนุมัติ`
+            : `ขอข้อมูลเพิ่มเติมสำหรับคำขอเข้าร่วม ${v.companyName}`;
+      const paras =
+        v.outcome === 'closed'
+          ? [
+              ...(v.reason ? [v.reason] : []),
+              'ถ้ายังต้องการเข้าใช้งาน ให้ติดต่อผู้ดูแลระบบของบริษัท หรือตอบกลับอีเมลนี้',
+            ]
+          : v.outcome === 'rejected'
+            ? [`เหตุผล: ${v.reason}`, 'ถ้าคิดว่าข้อมูลไม่ถูกต้อง ตอบกลับอีเมลนี้เพื่อติดต่อทีมงาน']
+            : [
+                `รายละเอียด: ${v.reason}`,
+                'กรุณาตอบกลับอีเมลนี้พร้อมข้อมูลที่ขอ ทีมงานจะตรวจต่อและแจ้งผลทางอีเมล',
+              ];
+      return {
+        subject: `${title} — TMS`,
+        text: `${title}\n\n${paras.join('\n\n')}\n`,
+        html: layout('th', title, paras),
+      };
+    },
+    en: (v) => {
+      const title =
+        v.outcome === 'closed'
+          ? `We have reviewed your enquiry about ${v.companyName}`
+          : v.outcome === 'rejected'
+            ? `Your request to join ${v.companyName} was declined`
+            : `More information needed for your request to join ${v.companyName}`;
+      const paras =
+        v.outcome === 'closed'
+          ? [
+              ...(v.reason ? [v.reason] : []),
+              "If you still need access, contact your company's administrator or reply to this email.",
+            ]
+          : v.outcome === 'rejected'
+            ? [
+                `Reason: ${v.reason}`,
+                'If you think this is a mistake, reply to this email to contact our team.',
+              ]
+            : [
+                `Details: ${v.reason}`,
+                'Please reply to this email with the requested information. We will continue the review and email you the result.',
+              ];
+      return {
+        subject: `${title} — TMS`,
+        text: `${title}\n\n${paras.join('\n\n')}\n`,
+        html: layout('en', title, paras),
+      };
+    },
+  },
+  signup_approved: {
+    th: (v) => {
+      const title = 'ยืนยันบริษัทแล้ว พร้อมใช้งาน';
+      const paras = [
+        `ทีมงานตรวจข้อมูลของ ${v.companyName} แล้ว ใช้งานแบบทดลองได้เต็มรูปแบบ ถึง ${v.trialEnds}`,
+        ...(v.message ? [v.message] : []),
+        'เข้าสู่ระบบด้วยอีเมลและรหัสผ่านที่ตั้งไว้ตอนสมัคร',
+      ];
+      return {
+        subject: `${title} — TMS`,
+        text: `${title}\n\n${paras.join('\n\n')}\n\n${v.link}\n`,
+        html: layout('th', title, paras, { href: v.link, label: 'เข้าใช้งาน TMS' }),
+      };
+    },
+    en: (v) => {
+      const title = 'Your company is verified';
+      const paras = [
+        `We have verified ${v.companyName}. Your full trial runs until ${v.trialEnds}.`,
+        ...(v.message ? [v.message] : []),
+        'Sign in with the email and password you set during sign-up.',
+      ];
+      return {
+        subject: `${title} — TMS`,
+        text: `${title}\n\n${paras.join('\n\n')}\n\n${v.link}\n`,
+        html: layout('en', title, paras, { href: v.link, label: 'Open TMS' }),
+      };
+    },
+  },
+  join_request_added: {
+    th: (v) => {
+      const title = `ทีมงาน TMS เพิ่มผู้ใช้เข้า ${v.companyName}`;
+      const paras = [
+        `${v.applicantName} (${v.applicantEmail}) ขอเข้าร่วม ${v.companyName} และไม่มีผู้ดูแลระบบตัดสินภายใน 3 วันทำการ ทีมงานตรวจแล้วจึงส่งคำเชิญในบทบาท "ดูอย่างเดียว"`,
+        'ถ้าไม่รู้จักผู้ใช้นี้ ให้เพิกถอนคำเชิญหรือระงับผู้ใช้ได้ที่ ตั้งค่า → ผู้ใช้และสิทธิ์ (เมนู ⋮ ของแถวผู้ใช้)',
+      ];
+      return {
+        subject: `${title} — TMS`,
+        text: `${title}\n\n${paras.join('\n\n')}\n\n${v.link}\n`,
+        html: layout('th', title, paras, { href: v.link, label: 'ดูผู้ใช้' }),
+      };
+    },
+    en: (v) => {
+      const title = `The TMS team added a user to ${v.companyName}`;
+      const paras = [
+        `${v.applicantName} (${v.applicantEmail}) asked to join ${v.companyName} and no administrator decided within 3 business days. Our team reviewed the request and sent an invitation with the Viewer role.`,
+        'If you do not know this person, revoke the invitation or suspend the user in Settings → Users and permissions (⋮ menu on the user row).',
+      ];
+      return {
+        subject: `${title} — TMS`,
+        text: `${title}\n\n${paras.join('\n\n')}\n\n${v.link}\n`,
+        html: layout('en', title, paras, { href: v.link, label: 'View users' }),
       };
     },
   },

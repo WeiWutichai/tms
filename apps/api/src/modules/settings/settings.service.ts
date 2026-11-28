@@ -29,7 +29,7 @@ export const OWNER_ONLY_SETTINGS: readonly SettingKey[] = [
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 /** ผู้เรียกมีบทบาท owner ใน tenant นี้ไหม (RLS กรอง tenant) — actor ที่ไม่ใช่ผู้ใช้ (API key/ระบบ) = ไม่ใช่ owner */
-async function isOwner(tx: Tx, actorId: string | null | undefined): Promise<boolean> {
+export async function isOwner(tx: Tx, actorId: string | null | undefined): Promise<boolean> {
   // ไม่ query ด้วย id ที่ไม่ใช่ uuid (query ผิด type ใน transaction = transaction ใช้ต่อไม่ได้)
   if (!actorId || !UUID_RE.test(actorId)) return false;
   const owner = await tx.role.findFirst({ where: { code: 'owner' }, select: { id: true } });

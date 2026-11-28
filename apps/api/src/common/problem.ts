@@ -125,6 +125,12 @@ export const PROBLEMS = {
     th: 'บัญชีบริษัทถูกยกเลิก ขอส่งออกข้อมูลได้จนถึงวันครบระยะเก็บข้อมูล',
     en: 'This company account is cancelled — you can still request a data export until the retention date',
   },
+  /** P1-ST3-T07 มีงานส่งออกข้อมูลทั้งบริษัทที่เจ้าของอีกคนสั่งไว้และยังไม่จบ — 1 งานต่อบริษัท */
+  tenant_export_in_progress: {
+    status: 409,
+    th: 'มีการส่งออกข้อมูลทั้งบริษัทที่กำลังทำอยู่ รอให้เสร็จก่อนแล้วสั่งใหม่',
+    en: 'A company data export is already in progress — wait for it to finish',
+  },
   impersonation_read_only: {
     status: 403,
     th: 'กำลังเข้าใช้งานแทนแบบอ่านอย่างเดียว — แก้ไขข้อมูลไม่ได้',
@@ -194,6 +200,18 @@ export const PROBLEMS = {
     th: 'อีเมลนี้เป็นสมาชิกของบริษัทแล้ว',
     en: 'This email is already a member',
   },
+  /** P1-ST2-T07 สลับบริษัท: บริษัทปลายทางใช้รหัสผ่านต่างจากบริษัทปัจจุบัน → เข้าสู่ระบบด้วยรหัสผ่านของบริษัทนั้น */
+  switch_password_required: {
+    status: 403,
+    th: 'บริษัทนี้ใช้รหัสผ่านต่างจากบริษัทปัจจุบัน เข้าสู่ระบบด้วยรหัสผ่านของบริษัทนั้น',
+    en: 'This company uses a different password — sign in with its password',
+  },
+  /** P1-ST2-T07 สลับบริษัท: บริษัทปลายทางต้องตั้ง 2FA ก่อน → เข้าสู่ระบบด้วยรหัสผ่านแล้วตั้ง 2FA */
+  switch_login_required: {
+    status: 409,
+    th: 'บริษัทนี้ต้องตั้งการยืนยันตัวตน 2 ชั้นก่อน เข้าสู่ระบบด้วยรหัสผ่านเพื่อตั้งค่า',
+    en: 'This company requires two-factor setup — sign in with your password to set it up',
+  },
   /** P1-ST2-T03 สมัคร: อีเมลมีบัญชีแล้ว — ผู้ใช้เดิมเข้าสู่ระบบแล้วเพิ่มบริษัทใหม่ (spec/01 §2 ข้อ 8) */
   account_exists: {
     status: 409,
@@ -245,6 +263,12 @@ export const PROBLEMS = {
     en: 'This company already uses TMS — request to join or contact us',
   },
   /** P1-ST2-T04 สมัคร: กด "ค้นหา" เกินเพดานต่อการสมัคร (กันใช้เป็นช่องทางไล่เลขผู้เสียภาษี) */
+  /** P1-ST2-T06 คำขอเข้าร่วมบริษัทครบเพดานต่อการสมัคร */
+  signup_join_limit: {
+    status: 429,
+    th: 'ส่งคำขอเข้าร่วมบริษัทครบจำนวนแล้ว ติดต่อเราหากต้องการความช่วยเหลือ',
+    en: 'Too many company join requests for this sign-up — contact us for help',
+  },
   signup_lookup_limit: {
     status: 429,
     th: 'ค้นหาเลขผู้เสียภาษีครบจำนวนครั้งแล้ว กรอกข้อมูลบริษัทเองได้',
@@ -262,7 +286,7 @@ export const PROBLEMS = {
     th: 'บันทึกได้สูงสุด 50 มุมมองต่อหน้า',
     en: 'At most 50 saved views per page',
   },
-  /** ST7-T13 จำนวน connector ครบตามแพ็กเกจ (entitlement `conn`) — มี `limit` */
+  /** ST7-T13 จำนวน connector ครบตามแพ็กเกจ (entitlement `conn`) — มี `limit` · P1-ST1-T08 + `featureKey` `used` `upgradePlan` */
   connector_limit_reached: {
     status: 409,
     th: 'จำนวนการเชื่อมระบบบัญชีครบตามแพ็กเกจแล้ว',
@@ -331,7 +355,7 @@ export const PROBLEMS = {
     th: 'ทดสอบการเชื่อมต่อไม่ผ่าน ตรวจค่าตั้งและ credential แล้วลองใหม่',
     en: 'Connection test failed — check settings and credentials',
   },
-  /** ST7-T04 จำนวน webhook endpoint ครบตามแพ็กเกจ (entitlement `webhook`) — มี `limit` */
+  /** ST7-T04 จำนวน webhook endpoint ครบตามแพ็กเกจ (entitlement `webhook`) — มี `limit` · P1-ST1-T08 + `featureKey` `used` `upgradePlan` */
   webhook_limit_reached: {
     status: 409,
     th: 'จำนวน webhook endpoint ครบตามแพ็กเกจแล้ว',
@@ -355,6 +379,7 @@ export const PROBLEMS = {
     th: 'endpoint นี้ไม่ได้สมัคร event ชนิดนี้',
     en: 'The endpoint is not subscribed to this event type',
   },
+  /** จำนวนผู้ใช้ (ACTIVE + INVITED) ครบตามแพ็กเกจ (entitlement `users`) — P1-ST1-T08 มี `featureKey` `limit` `used` `upgradePlan` */
   seat_limit_reached: {
     status: 409,
     th: 'จำนวนผู้ใช้ครบตามแพ็กเกจแล้ว',
@@ -379,6 +404,18 @@ export const PROBLEMS = {
     status: 409,
     th: 'อ่านข้อมูลลับเดิมไม่ได้ (กุญแจเข้ารหัสเดิมถูกถอดออกแล้ว) — กรอกเลขใหม่แทน',
     en: 'Stored secret cannot be decrypted (retired key) — provide a new value',
+  },
+  /** P1-ST2-T09 ใส่ข้อมูลตัวอย่างได้เฉพาะบริษัทช่วงทดลองใช้ / sandbox */
+  sample_data_not_allowed: {
+    status: 409,
+    th: 'ใส่ข้อมูลตัวอย่างได้เฉพาะช่วงทดลองใช้หรือใน sandbox',
+    en: 'Sample data is available only during the trial or in the sandbox',
+  },
+  /** P1-ST2-T09 มีข้อมูลตัวอย่างอยู่แล้ว — ล้างก่อนจึงใส่ใหม่ได้ */
+  sample_data_loaded: {
+    status: 409,
+    th: 'มีข้อมูลตัวอย่างอยู่แล้ว — ล้างข้อมูลตัวอย่างก่อนจึงใส่ใหม่ได้',
+    en: 'Sample data is already loaded — clear it first',
   },
   in_use_active: {
     status: 409,

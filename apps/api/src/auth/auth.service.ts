@@ -21,7 +21,7 @@ import { iEquals } from '../common/ilike';
 import { resumeSignupByPassword, signupEnabled } from '../modules/signup/signup.service';
 import { LOGIN_TENANT_STATUSES } from '../modules/tenants/tenant-status';
 
-const CODE_TTL_MS = 60 * 1000;
+export const CODE_TTL_MS = 60 * 1000;
 export const REFRESH_TTL_MS = 7 * 24 * 60 * 60 * 1000;
 /** idle 8 ชม. ค่าเริ่มต้น — tenant ตั้งเองได้ที่ `security.idleTimeoutMinutes` (ST1-T17) */
 /** review 10 พ.ย. 2569 ข้อ 3 */
@@ -189,7 +189,11 @@ export class AuthService {
   }
 
   /** ออก authorization code (ผูก PKCE) หลังผ่านทุกขั้น — ใช้ทั้ง login ปกติและหลังผ่าน 2FA */
-  async issueAuthCode(user: AppUser, codeChallenge: string): Promise<string> {
+  async issueAuthCode(
+    user: AppUser,
+    codeChallenge: string,
+    opts: { switchedFromUserId?: string } = {},
+  ): Promise<string> {
     const now = Date.now();
     const { token: code, hash } = newOpaqueToken();
     await this.db.authCode.create({
@@ -199,6 +203,7 @@ export class AuthService {
         tenantId: user.tenantId,
         userId: user.id,
         expiresAt: new Date(now + CODE_TTL_MS),
+        switchedFromUserId: opts.switchedFromUserId ?? null,
       },
     });
     await this.db.appUser.update({ where: { id: user.id }, data: { lastLoginAt: new Date(now) } });
@@ -206,7 +211,12 @@ export class AuthService {
   }
 
   /** grant_type=authorization_code — ตรวจ PKCE แล้วออก access + refresh */
-  async exchangeCode(code: string, verifier: string, client: ClientInfo): Promise<TokenPair> {
+  async exchangeCode(
+    code: string,
+    verifier: string,
+    client: ClientInfo,
+    currentRefresh?: string,
+  ): Promise<TokenPair> {
     const row = await this.db.authCode.findUnique({ where: { codeHash: sha256(code) } });
     const now = new Date();
     if (!row || row.usedAt || row.expiresAt <= now || pkceChallenge(verifier) !== row.codeChallenge)
@@ -218,6 +228,15 @@ export class AuthService {
       data: { usedAt: now },
     });
     if (claimed.count !== 1) throw new ProblemException('invalid_grant');
+    // P1-ST2-T07 (review S2): code จากการสลับบริษัท → เพิกถอน session (refresh family) ของบริษัทเดิมทันที
+    // เฉพาะเมื่อ cookie ที่ส่งมาเป็นของผู้ใช้ต้นทางจริง (ไม่แตะ session ของคนอื่นในเบราว์เซอร์เดียวกัน)
+    if (row.switchedFromUserId && currentRefresh) {
+      const old = await this.db.refreshToken.findUnique({
+        where: { tokenHash: sha256(currentRefresh) },
+        select: { familyId: true, userId: true },
+      });
+      if (old && old.userId === row.switchedFromUserId) await this.revokeFamily(old.familyId);
+    }
     return this.issue(
       row.tenantId,
       row.userId,
