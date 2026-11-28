@@ -115,6 +115,8 @@ export const can = {
   usage: (r?: StaffRole) => r === 'SUPER_ADMIN' || r === 'BILLING',
   /** P1-ST3-T02 Console การเงิน: บันทึก/นำเข้า/ยกเลิกใบ/รับชำระ/แนบ PDF (spec/01 §10.6 finance + owner) */
   finance: (r?: StaffRole) => r === 'SUPER_ADMIN' || r === 'BILLING',
+  /** P1-ST4-T05 ปิด/เปิด Open API ของลูกค้า — owner + support (spec/01 §10.7 / §11.4 "ปิด API/AI") */
+  api: (r?: StaffRole) => r === 'SUPER_ADMIN' || r === 'SUPPORT',
 };
 
 export function useStaff() {
