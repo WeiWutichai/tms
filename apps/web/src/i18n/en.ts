@@ -932,6 +932,7 @@ export const en: Partial<Record<MessageKey, string>> = {
   'usage.bar.unit': 'vehicles',
   'usage.note': 'Company and subcontractor vehicles that ran this month',
   'usage.own': 'Company vehicle',
+  'usage.subOnly': 'Subcontractors',
   'veh.col.plate': 'Plate',
   'veh.col.type': 'Type',
   'veh.col.odo': 'Odometer (km)',

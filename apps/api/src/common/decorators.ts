@@ -120,7 +120,9 @@ export const LIVE_ONLY = 'tms:liveOnly';
  * หมายเหตุ D-81 · D68-58: ตอนนี้ไม่มี route ใดใช้ (route connector/ERP ใช้ได้ใน sandbox กับ DemoProvider — กันที่
  * `ErpAdapterRegistry.usableIn` แทน) · คงไว้สำหรับ route ใหม่ที่ติดต่อภายนอกจริงและไม่มีตัวจำลอง
  */
-export const LiveOnly = () => SetMetadata(LIVE_ONLY, true);
+export const LiveOnly = (
+  code: 'sandbox_unsupported' | 'billing_sandbox_unavailable' = 'sandbox_unsupported',
+) => SetMetadata(LIVE_ONLY, code);
 export const ALLOW_READ_ONLY_TENANT = 'tms:allowReadOnlyTenant';
 /**
  * P1-ST1-T03: route เขียน (POST/PUT/PATCH/DELETE) ที่ tenant สถานะ `read_only` ยังเรียกได้ (spec/01 ตาราง 1.6)

@@ -8,6 +8,7 @@ import {
   SYSTEM_ROLES,
 } from '@tms/domain';
 import { randomUUID } from 'node:crypto';
+import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { Clock } from '../src/common/clock';
 import { encodeId } from '../src/common/ids';
@@ -349,6 +350,59 @@ describe('หน้าแพ็กเกจและการเรียกเ�
       .expect(404);
     const listB = await api(app, tokB).get('/v1/billing/invoices').expect(200);
     expect(listB.body.data).toHaveLength(1);
+    // ใบที่มี PDF แล้วถูก void ภายหลัง → ดาวน์โหลดไม่ได้ (404) และไม่อยู่ในรายการ
+    const voided = await platformInvoiceWithPdf(db, a, 5);
+    await db.platformInvoice.update({
+      where: { id: voided },
+      data: { status: 'void', voidedAt: new Date(), voidReason: 'บันทึกยอดผิด บันทึกใหม่แทน' },
+    });
+    await api(app, tokA)
+      .get(`/v1/billing/invoices/${encodeId('platformInvoice', voided)}/pdf`)
+      .expect(404);
+    expect(
+      (await api(app, tokA).get('/v1/billing/invoices').expect(200)).body.data.map(
+        (x: { id: string }) => x.id,
+      ),
+    ).not.toContain(encodeId('platformInvoice', voided));
+  });
+
+  it('Sandbox (key tk_test_) → 403 billing_sandbox_unavailable · UI ไม่สลับโหมด · API key ขอ billing:write ไม่ได้', async () => {
+    const u = await db.appUser.create({
+      data: {
+        tenantId: b,
+        email: `owner-${randomUUID().slice(0, 6)}@bill.test`,
+        name: 'เจ้าของ',
+        status: 'ACTIVE',
+      },
+    });
+    // บริษัท b (แพ็กเกจที่มี Open API — Starter ของ a ออก API key ไม่ได้)
+    const admin = await tokenFor(b, '*', u.id);
+    const k = await api(app, admin)
+      .post('/v1/api-keys')
+      .set('X-Tms-Mode', 'test')
+      .send({ name: 'sandbox อ่านแพ็กเกจ', mode: 'test', scopes: ['billing:read'] })
+      .expect(201);
+    // ผู้ใช้ (UI): route นี้ไม่ใช่ @SandboxAware → header X-Tms-Mode ไม่มีผล ได้ข้อมูลบริษัทจริงเสมอ
+    const ui = await api(app, admin)
+      .get('/v1/billing/summary')
+      .set('X-Tms-Mode', 'test')
+      .expect(200);
+    expect(ui.body.plan.code).toBeTruthy();
+    const viaKey = await request(app.getHttpServer())
+      .get('/v1/billing/summary')
+      .set('Authorization', `Bearer ${k.body.secret}`);
+    expect(viaKey.status).toBe(403);
+    expect(viaKey.body.code).toBe('billing_sandbox_unavailable');
+    // billing:write ให้ API key ไม่ได้ (แบบ settings:write) · billing:read ได้
+    const w = await api(app, admin)
+      .post('/v1/api-keys')
+      .send({ name: 'ห้าม billing:write', scopes: ['billing:write'] });
+    expect(w.status).toBe(422);
+    expect(w.body.errors[0].code).toBe('unknown_scope');
+    await api(app, admin)
+      .post('/v1/api-keys')
+      .send({ name: 'อ่านแพ็กเกจ', scopes: ['billing:read'] })
+      .expect(201);
   });
 
   it('ข้อมูลผู้ซื้อ: ค่าเริ่มจากนิติบุคคล · บันทึก (billing.manage) + audit · ตรวจเลขผู้เสียภาษี/อีเมล · If-Match เก่า → 412', async () => {
@@ -368,11 +422,11 @@ describe('หน้าแพ็กเกจและการเรียกเ�
         taxId: '1234567890123',
         branchCode: '0',
         address: 'x',
-        emails: ['nope'],
+        emails: ['ok@x.co', 'OK@x.co', 'nope'],
       })
       .expect(422);
     expect(bad.body.errors.map((e: { field: string }) => e.field).sort()).toEqual(
-      ['branchCode', 'emails[0]', 'taxId'].sort(),
+      ['branchCode', 'emails[2]', 'taxId'].sort(),
     );
 
     const body = {

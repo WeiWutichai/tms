@@ -131,7 +131,6 @@ export class BillingAccountService {
       t.status === 'TRIALING' && sub?.trialEndsAt
         ? Math.max(0, daysBetween(today, bangkokToday(sub.trialEndsAt)))
         : null;
-    const eff = ent.effective;
     return {
       status: t.status.toLowerCase(),
       plan: {
@@ -163,8 +162,9 @@ export class BillingAccountService {
         connectorEnabled: !!ent.beforeStatus.conn?.enabled,
         connectorLimit: ent.beforeStatus.conn?.enabled ? (ent.beforeStatus.conn.limit ?? null) : 0,
         apiCalls: metrics.apiCalls.total,
-        apiEnabled: !!eff.api?.enabled,
-        apiRateLimit: eff.api?.enabled ? (eff.api.limit ?? null) : null,
+        // ก่อนตัดตามสถานะ (เหมือนแถว connector และ 🔒 ของเมนู) — สถานะบริษัทบอกด้วยแถบสถานะ ไม่ใช่ "ไม่รวมในแพ็กเกจ"
+        apiEnabled: !!ent.beforeStatus.api?.enabled,
+        apiRateLimit: ent.beforeStatus.api?.enabled ? (ent.beforeStatus.api.limit ?? null) : null,
       },
       estimate: {
         priced: e.priced,
@@ -355,8 +355,10 @@ export class BillingAccountService {
     if (!/^\d{5}$/.test(body.branchCode)) f('branchCode', 'format', 'branchCode must be 5 digits');
     if (!body.address) f('address', 'required', 'address is required');
     if (!emails.length) f('emails', 'required', 'at least one email is required');
-    emails.forEach((x, i) => {
-      if (!EMAIL.test(x)) f(`emails[${i}]`, 'format', 'invalid email');
+    // index ของ error = ตำแหน่งในอาร์เรย์ที่ส่งมา (ก่อนตัดซ้ำ/ช่องว่าง)
+    body.emails.forEach((x, i) => {
+      const v = x.trim();
+      if (v && !EMAIL.test(v)) f(`emails[${i}]`, 'format', 'invalid email');
     });
     if (errs.length) throw new ProblemException('validation_failed', undefined, errs);
     const tx = this.db.tx;

@@ -922,6 +922,7 @@ export const zh: Partial<Record<MessageKey, string>> = {
   'usage.bar.unit': '辆',
   'usage.note': '统计本月实际运行的自有车与外包车',
   'usage.own': '自有车辆',
+  'usage.subOnly': '外包车',
   'veh.col.plate': '车牌',
   'veh.col.type': '类型',
   'veh.col.odo': '里程（公里）',

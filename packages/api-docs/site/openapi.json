@@ -98083,6 +98083,11 @@
       "title": "ฟีเจอร์พื้นฐานต้องรวมอยู่ในทุกแพ็กเกจ — ตั้งเป็นซื้อเพิ่มหรือไม่มีไม่ได้",
       "titleEn": "Basic features must be included in every plan"
     },
+    "billing_sandbox_unavailable": {
+      "status": 403,
+      "title": "แพ็กเกจและค่าบริการ TMS ดูได้เฉพาะบริษัทจริง ไม่ใช่ Sandbox — ใช้ key tk_live_ หรือสลับกลับเป็นโหมดใช้งานจริง",
+      "titleEn": "Plan and TMS billing are available for the live company only, not in sandbox"
+    },
     "bot_check_failed": {
       "status": 403,
       "title": "ยืนยันว่าไม่ใช่บอทไม่สำเร็จ กรุณาลองใหม่อีกครั้ง",

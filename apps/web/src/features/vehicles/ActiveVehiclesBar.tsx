@@ -149,7 +149,7 @@ export function ActiveVehiclesDrawer({
                 key={`${v.plate ?? ''}-${i}`}
                 style={{
                   display: 'grid',
-                  gridTemplateColumns: 'minmax(0,1fr) 80px 90px',
+                  gridTemplateColumns: 'minmax(0,1fr) 80px auto',
                   gap: 10,
                   padding: '8px 12px',
                   borderBottom: i < u.data.length - 1 ? '1px solid #E4E6E0' : 0,
@@ -162,7 +162,11 @@ export function ActiveVehiclesDrawer({
                   </span>
                   <span style={{ fontSize: 12.5, color: '#59606B' }}>
                     {[
-                      v.subcontract ? t('usage.sub', { c: v.carrierName ?? '—' }) : t('usage.own'),
+                      v.subcontract
+                        ? v.carrierName
+                          ? t('usage.sub', { c: v.carrierName })
+                          : t('usage.subOnly')
+                        : t('usage.own'),
                       v.adjusted ? t('usage.adjusted') : null,
                     ]
                       .filter(Boolean)
@@ -181,7 +185,14 @@ export function ActiveVehiclesDrawer({
                 <span style={{ textAlign: 'right', color: '#3B424C' }}>
                   {t('usage.trips', { n: v.trips })}
                 </span>
-                <span style={{ textAlign: 'right', fontSize: 12.5, color: '#59606B' }}>
+                <span
+                  style={{
+                    textAlign: 'right',
+                    fontSize: 12.5,
+                    color: '#59606B',
+                    whiteSpace: 'nowrap',
+                  }}
+                >
                   {t('usage.ran', { d: formatDate(new Date(v.firstCountedAt), lang) })}
                 </span>
               </div>

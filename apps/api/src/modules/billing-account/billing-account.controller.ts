@@ -8,7 +8,7 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
-import { RequireScope, TenantResource } from '../../common/decorators';
+import { LiveOnly, RequireScope, TenantResource } from '../../common/decorators';
 import { expectedVersion, setEtag } from '../../common/etag';
 import { decodeIdOr404 } from '../../common/ids';
 import {
@@ -25,6 +25,8 @@ import { BillingAccountService } from './billing-account.service';
  * - คนละเรื่องกับใบแจ้งหนี้ที่บริษัทออกให้ลูกค้าของตัวเอง (`/v1/invoices`, `/v1/billing-notes`)
  */
 @ApiTags('billing-account')
+// sandbox (key tk_test_ / ผู้ใช้สลับโหมด) → 403 `billing_sandbox_unavailable` [DECISION — lead 29 พ.ย. 2569, ย้อนได้ — spec/12 §3]
+@LiveOnly('billing_sandbox_unavailable')
 @ApiBearerAuth()
 @Controller('billing')
 export class BillingAccountController {

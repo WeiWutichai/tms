@@ -160,10 +160,12 @@ const ROWS = Array.from({ length: 12 }, (_, i) => ({
 }));
 
 let summary: Record<string, unknown> = SUMMARY;
+let contact: Record<string, unknown> = CONTACT;
+let contactEtag = '"0"';
 const GET = vi.fn((p: string) => {
   if (p === '/v1/billing/summary') return ok(summary);
   if (p === '/v1/billing/invoices') return ok(DOCS);
-  if (p === '/v1/billing/contact') return ok(CONTACT, { etag: '"0"' });
+  if (p === '/v1/billing/contact') return ok(contact, { etag: contactEtag });
   if (p === '/v1/usage/active-vehicles')
     return ok({
       period: '2026-11',
@@ -204,6 +206,8 @@ const mount = () =>
 describe('หน้าแพ็กเกจและการเรียกเก็บเงิน (P1-ST3-T03)', () => {
   beforeEach(() => {
     summary = SUMMARY;
+    contact = CONTACT;
+    contactEtag = '"0"';
     GET.mockClear();
     PUT.mockClear();
   });
@@ -323,6 +327,55 @@ describe('หน้าแพ็กเกจและการเรียกเ�
       headers: { 'If-Match': '"0"' },
     });
     expect(await screen.findByRole('status')).toHaveTextContent('บันทึกข้อมูลผู้ซื้อแล้ว');
+  });
+
+  it('412 ข้อมูลผู้ซื้อถูกแก้โดยผู้อื่น → ฟอร์มแสดงข้อมูลล่าสุด (ทิ้งค่าที่พิมพ์) + บันทึกครั้งถัดไปใช้ ETag ใหม่', async () => {
+    PUT.mockImplementationOnce(() => {
+      // คนอื่นบันทึกไปแล้ว
+      contact = { ...CONTACT, name: 'ชื่อที่ผู้อื่นแก้', isDefault: false };
+      contactEtag = '"1"';
+      return Promise.resolve({
+        data: undefined,
+        error: { code: 'precondition_failed', status: 412, title: '', type: '' },
+        response: new Response(null, { status: 412 }),
+      } as never);
+    });
+    mount();
+    await screen.findByTestId('bla-ct');
+    fireEvent.click(screen.getByTestId('bla-ct-edit'));
+    const dlg = await screen.findByRole('dialog');
+    const name = within(dlg).getByLabelText('ชื่อผู้ซื้อ') as HTMLInputElement;
+    fireEvent.change(name, { target: { value: 'ค่าที่ฉันพิมพ์' } });
+    fireEvent.click(within(dlg).getByRole('button', { name: 'บันทึก' }));
+    expect(await within(dlg).findByRole('alert')).toHaveTextContent(
+      'ข้อมูลถูกแก้ไขโดยผู้อื่น — แสดงข้อมูลล่าสุดแล้ว',
+    );
+    await waitFor(() => expect(name.value).toBe('ชื่อที่ผู้อื่นแก้'));
+    fireEvent.click(within(dlg).getByRole('button', { name: 'บันทึก' }));
+    await waitFor(() => expect(PUT).toHaveBeenCalledTimes(2));
+    expect(PUT.mock.calls[1]![1]).toMatchObject({
+      body: { name: 'ชื่อที่ผู้อื่นแก้' },
+      headers: { 'If-Match': '"1"' },
+    });
+  });
+
+  it('รอยืนยันตัวตน = ข้อความทดลองใช้ · วันสุดท้ายของทดลองใช้ = "หมดวันนี้"', async () => {
+    summary = { ...SUMMARY, status: 'pending_verification', trialDaysLeft: null };
+    const a = mount();
+    expect(await screen.findByTestId('bla-renew')).toHaveTextContent('เริ่มคิดเงิน 10 ธ.ค. 2569');
+    expect(screen.getByTestId('bla-renew')).not.toHaveTextContent('ต่ออายุ');
+    a.unmount();
+    summary = { ...SUMMARY, trialDaysLeft: 0 };
+    mount();
+    expect(await screen.findByTestId('bla-renew')).toHaveTextContent(
+      'เริ่มคิดเงิน 10 ธ.ค. 2569 · ทดลองใช้หมดวันนี้',
+    );
+  });
+
+  it('ระหว่างโหลดแสดงโครงการ์ด (skeleton)', () => {
+    GET.mockImplementationOnce(() => new Promise(() => {}) as never);
+    mount();
+    expect(screen.getByTestId('bla-loading')).toHaveAttribute('aria-busy', 'true');
   });
 
   it('ผู้ใช้ billing.view อย่างเดียว: ไม่มีปุ่มจัดการและไม่มีปุ่มแก้ข้อมูลผู้ซื้อ', async () => {

@@ -146,11 +146,46 @@ export function BillingAccountPage() {
           />
         </Section>
       ) : !q.data ? (
-        <div aria-busy="true" data-testid="bla-loading" style={{ minHeight: 320 }} />
+        <Skeleton />
       ) : (
         <Body s={q.data} />
       )}
     </>
+  );
+}
+
+/** โครงหน้าระหว่างโหลด — การ์ดเดียวกับหน้าจริง + แถบเทา (#EEF0EC รูปแบบ skeleton ของระบบ) */
+function Skeleton() {
+  const bar = (w: string, h = 14) => (
+    <span
+      style={{ display: 'block', width: w, height: h, borderRadius: 4, background: '#EEF0EC' }}
+    />
+  );
+  const card = (rows: [string, number?][]) => (
+    <Section style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
+      {rows.map(([w, h], i) => (
+        <span key={i}>{bar(w, h)}</span>
+      ))}
+    </Section>
+  );
+  return (
+    <div
+      aria-busy="true"
+      data-testid="bla-loading"
+      style={{ display: 'flex', flexDirection: 'column', gap: 16 }}
+    >
+      <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0,1fr) minmax(0,1fr)', gap: 16 }}>
+        {card([['30%'], ['55%', 28], ['40%'], ['70%'], ['45%', 18]])}
+        {card([
+          ['35%', 16],
+          ['100%', 6],
+          ['100%', 6],
+          ['100%', 6],
+          ['100%', 6],
+        ])}
+      </div>
+      {card([['25%', 16], ['90%'], ['80%'], ['85%']])}
+    </div>
   );
 }
 
@@ -203,11 +238,14 @@ function PlanCard({ s }: { s: Summary }) {
         ? t('bla.cycle.annualN', { n: s.committedVehicles })
         : t('bla.cycle.annual')
       : t('bla.cycle.monthly');
+  // ทดลองใช้ / รอยืนยันตัวตน (ยังไม่คิดเงิน) = "เริ่มคิดเงิน {วันหมดทดลอง}" · วันสุดท้าย = "หมดวันนี้" (แบบแถบสถานะ acctBn.trialToday)
   const renew =
-    s.status === 'trialing'
-      ? s.trialDaysLeft !== null
-        ? t('bla.renew.trialLeft', { d: d(s.trialEndsAt), n: s.trialDaysLeft })
-        : t('bla.renew.trial', { d: d(s.trialEndsAt) })
+    s.status === 'trialing' || s.status === 'pending_verification'
+      ? s.trialDaysLeft === 0
+        ? t('bla.renew.trialToday', { d: d(s.trialEndsAt) })
+        : s.trialDaysLeft
+          ? t('bla.renew.trialLeft', { d: d(s.trialEndsAt), n: s.trialDaysLeft })
+          : t('bla.renew.trial', { d: d(s.trialEndsAt) })
       : s.cancelAtPeriodEnd
         ? t('bla.renew.cancel', { d: d(s.currentPeriodEnd) })
         : t('bla.renew.on', { d: d(s.currentPeriodEnd) });
@@ -226,7 +264,16 @@ function PlanCard({ s }: { s: Summary }) {
     e.priced && e.subtotal ? t('bla.baht', { n: formatMoney(e.subtotal) }) : t('bla.est.contract');
   const canPay = s.status === 'past_due' || s.status === 'read_only';
   return (
-    <Section style={{ padding: 20, display: 'flex', flexDirection: 'column', gap: 14 }}>
+    <Section
+      style={{
+        padding: 20,
+        display: 'flex',
+        flexDirection: 'column',
+        gap: 14,
+        // ไม่มีสิทธิ์จัดการ = ไม่มีแถวปุ่ม → การ์ดสูงตามเนื้อหา (ไม่เว้นช่องว่างที่ปุ่มเคยอยู่)
+        ...(s.canManage ? {} : { alignSelf: 'start' }),
+      }}
+    >
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
         <span style={CAP}>{t('bla.cur')}</span>
         <span style={{ ...PILL, background: b.bg, color: b.c }} data-testid="bla-status">
@@ -449,29 +496,46 @@ function ModulesCard({ s }: { s: Summary }) {
                     style={{ display: 'flex', alignItems: 'center', gap: 10, minHeight: 36 }}
                   >
                     <Icon n={ok ? 'check' : 'lock'} s={16} style={{ color, flexShrink: 0 }} />
-                    <span style={{ flex: 1, minWidth: 0 }}>{m.nameTh}</span>
-                    <span
+                    {/* ชื่อโมดูลไม่ถูกบีบ: สถานะ + ลิงก์ขึ้นบรรทัดใหม่เองเมื่อคอลัมน์แคบ (แทนการหักชื่อหลายบรรทัด) */}
+                    <div
                       style={{
-                        fontSize: 13,
-                        color,
-                        whiteSpace: 'nowrap',
-                        fontVariantNumeric: 'tabular-nums',
+                        flex: 1,
+                        minWidth: 0,
+                        display: 'flex',
+                        flexWrap: 'wrap',
+                        alignItems: 'center',
+                        columnGap: 10,
                       }}
                     >
-                      {modText(m, t)}
-                    </span>
-                    {m.state === 'addon_available' && s.canManage && (
-                      <SoonButton style={{ ...LINK, fontSize: 13 }}>{t('bla.mod.buy')}</SoonButton>
-                    )}
-                    {page && (
-                      <button
-                        type="button"
-                        style={{ ...LINK, fontSize: 13 }}
-                        onClick={() => go(page)}
+                      <span style={{ flex: '1 1 160px', minWidth: 0 }}>{m.nameTh}</span>
+                      <span
+                        style={{
+                          display: 'inline-flex',
+                          alignItems: 'center',
+                          gap: 10,
+                          marginLeft: 'auto',
+                          whiteSpace: 'nowrap',
+                        }}
                       >
-                        {t('bla.mod.see')}
-                      </button>
-                    )}
+                        <span style={{ fontSize: 13, color, fontVariantNumeric: 'tabular-nums' }}>
+                          {modText(m, t)}
+                        </span>
+                        {m.state === 'addon_available' && s.canManage && (
+                          <SoonButton style={{ ...LINK, fontSize: 13 }}>
+                            {t('bla.mod.buy')}
+                          </SoonButton>
+                        )}
+                        {page && (
+                          <button
+                            type="button"
+                            style={{ ...LINK, fontSize: 13 }}
+                            onClick={() => go(page)}
+                          >
+                            {t('bla.mod.see')}
+                          </button>
+                        )}
+                      </span>
+                    </div>
                   </div>
                 );
               })}
@@ -617,7 +681,8 @@ function Documents() {
             data-testid="bla-doc"
             style={{
               display: 'grid',
-              gridTemplateColumns: '150px minmax(0,1fr) 120px auto 32px',
+              // คอลัมน์ป้ายสถานะกว้างคงที่ → ยอดตรงคอลัมน์ทุกแถว และรายการไม่ถูกบีบตามความกว้างป้าย
+              gridTemplateColumns: '150px minmax(0,1fr) 110px 118px 32px',
               gap: 12,
               alignItems: 'center',
               padding: '10px 20px',
@@ -782,13 +847,16 @@ function ContactDrawer({
   onSaved: () => void;
 }) {
   const { t } = useI18n();
-  const [f, setF] = useState({
-    name: c.name,
-    taxId: c.taxId,
-    branchCode: c.branchCode,
-    address: c.address,
-    emails: c.emails.join(', '),
+  const toForm = (x: Contact) => ({
+    name: x.name,
+    taxId: x.taxId,
+    branchCode: x.branchCode,
+    address: x.address,
+    emails: x.emails.join(', '),
   });
+  const [f, setF] = useState(() => toForm(c));
+  // version ที่ฟอร์มนี้แก้จาก — ไม่ตาม query ที่โหลดใหม่ (กันบันทึกค่าเก่าทับการแก้ของคนอื่นด้วย ETag ใหม่)
+  const [ver, setVer] = useState(etag);
   const m = useMutation({
     mutationFn: () =>
       unwrap(
@@ -803,7 +871,7 @@ function ContactDrawer({
               .map((x) => x.trim())
               .filter(Boolean),
           },
-          headers: etag ? { 'If-Match': etag } : {},
+          headers: ver ? { 'If-Match': ver } : {},
         }),
       ),
     onSuccess: () => {
@@ -811,7 +879,14 @@ function ContactDrawer({
       onSaved();
     },
     onError: (e) => {
-      if (isStale(e)) void queryClient.invalidateQueries({ queryKey: ['billing', 'contact'] });
+      if (!isStale(e)) return;
+      // 412 = คนอื่นบันทึกก่อน → แสดงข้อมูลล่าสุดในฟอร์ม (ทิ้งค่าที่ผู้ใช้พิมพ์) ให้แก้ใหม่ก่อนบันทึก — แบบ `loc.stale`
+      void queryClient.invalidateQueries({ queryKey: ['billing', 'contact'] });
+      void api.GET('/v1/billing/contact').then(async (r) => {
+        if (!r.response.ok || !r.data) return;
+        setF(toForm(r.data));
+        setVer(r.response.headers.get('etag') ?? undefined);
+      });
     },
   });
   const errs = fieldErrors(m.error, t);

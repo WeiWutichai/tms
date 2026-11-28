@@ -892,6 +892,12 @@ export const PROBLEMS = {
     th: 'ใช้ได้เฉพาะโหมด Sandbox (key tk_test_ หรือสลับเป็น Sandbox)',
     en: 'Available in sandbox (test) mode only',
   },
+  /** P1-ST3-T03: หน้าแพ็กเกจ/ค่าบริการ TMS (`/v1/billing/*`) เป็นของบริษัทจริง — sandbox ไม่มีแพ็กเกจ/ใบค่าบริการของตัวเอง */
+  billing_sandbox_unavailable: {
+    status: 403,
+    th: 'แพ็กเกจและค่าบริการ TMS ดูได้เฉพาะบริษัทจริง ไม่ใช่ Sandbox — ใช้ key tk_live_ หรือสลับกลับเป็นโหมดใช้งานจริง',
+    en: 'Plan and TMS billing are available for the live company only, not in sandbox',
+  },
   sandbox_unsupported: {
     status: 403,
     th: 'ใช้ใน Sandbox ไม่ได้ (เชื่อมระบบภายนอกจริง)',

@@ -326,6 +326,8 @@ export const NAV: NavGroup[] = [
 /** หน้าย่อยที่ไม่อยู่ในเมนู → key ของหน้า (META) + path ของเมนูแม่ (สิทธิ์/แพ็กเกจเดียวกัน) */
 export const SUBPAGES: { re: RegExp; page: string; parent: string }[] = [
   { re: /^\/fleet\/vehicles\/[^/]+$/, page: 'fprof', parent: '/fleet/vehicles' },
+  // P1-ST3-T03 ปลายทางปุ่มในหน้าโมดูลที่ล็อก = หน้าแพ็กเกจ → กางกลุ่มตั้งค่า + เมนูแพ็กเกจ active
+  { re: /^\/settings\/billing$/, page: 'billing', parent: '/billing' },
 ];
 export const parentOf = (pathname: string) =>
   SUBPAGES.find((x) => x.re.test(pathname))?.parent ?? pathname;
