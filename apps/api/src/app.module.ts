@@ -53,6 +53,8 @@ import { ExportsService } from './modules/exports/exports.service';
 import { ListExports } from './modules/exports/list-exports';
 import { TenantExportService } from './modules/exports/tenant-export.service';
 import { TenantPurgeService } from './modules/tenants/tenant-purge.service';
+import { SampleDataController } from './modules/sample-data/sample-data.controller';
+import { SampleDataService } from './modules/sample-data/sample-data.service';
 import { SetupChecklistController } from './modules/setup/setup.controller';
 import { PlatformAuthController } from './platform/platform-auth.controller';
 import { PlatformConnectorsController } from './platform/platform-connectors.controller';
@@ -72,6 +74,7 @@ import { PlatformUsageController } from './platform/platform-usage.controller';
 import { PlatformApiUsageController } from './platform/platform-api-usage.controller';
 import { UsageController } from './modules/usage/usage.controller';
 import { UsageFinalizeService } from './modules/usage/usage-finalize.service';
+import { QuotaAlertService } from './modules/usage/quota-alert.service';
 import { apiUsageMiddleware } from './modules/usage/api-usage-meter';
 import { ImpersonationController } from './platform/impersonation.controller';
 import {
@@ -79,6 +82,9 @@ import {
   InvitationAcceptService,
 } from './auth/invitation-accept.controller';
 import { InvitationsController } from './modules/users/invitations.controller';
+import { JoinRequestsController } from './modules/users/join-requests.controller';
+import { PlatformSignupQueueController } from './platform/platform-signup-queue.controller';
+import { SignupQueueService } from './modules/signup/signup-queue.service';
 import { PasswordPolicy } from './auth/password-policy';
 import { MfaService } from './auth/mfa.service';
 import { BranchesController } from './modules/branches/branches.controller';
@@ -333,11 +339,13 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     SignupController,
     InvitationAcceptController,
     InvitationsController,
+    JoinRequestsController,
     NotificationsController,
     NotificationPreferencesController,
     ImportsController,
     ExportsController,
     SetupChecklistController,
+    SampleDataController,
     PlatformAuthController,
     PlatformTenantsController,
     PlatformUsageController,
@@ -349,6 +357,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     PlatformTeamController,
     PlatformInvitationController,
     PlatformAuditController,
+    PlatformSignupQueueController,
     ImpersonationController,
     HealthController,
     MonitoringController,
@@ -448,6 +457,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     PasswordResetService,
     SignupService,
     SignupCompanyService,
+    SignupQueueService,
     SignupCompleteService,
     CompanyLookupService,
     OtpChannelService,
@@ -497,6 +507,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     RateCardsService,
     PricingService,
     OrderIntakeService,
+    SampleDataService,
     OrderBillingService,
     OrderMatchingService,
     DeliveryOrderService,
@@ -600,6 +611,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     UnbilledReminderService,
     DepreciationService,
     UsageFinalizeService,
+    QuotaAlertService,
     GeoService,
     AuditService,
     BranchesService,
