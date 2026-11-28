@@ -125,6 +125,12 @@ export const PROBLEMS = {
     th: 'บัญชีบริษัทถูกยกเลิก ขอส่งออกข้อมูลได้จนถึงวันครบระยะเก็บข้อมูล',
     en: 'This company account is cancelled — you can still request a data export until the retention date',
   },
+  /** P1-ST3-T07 มีงานส่งออกข้อมูลทั้งบริษัทที่เจ้าของอีกคนสั่งไว้และยังไม่จบ — 1 งานต่อบริษัท */
+  tenant_export_in_progress: {
+    status: 409,
+    th: 'มีการส่งออกข้อมูลทั้งบริษัทที่กำลังทำอยู่ รอให้เสร็จก่อนแล้วสั่งใหม่',
+    en: 'A company data export is already in progress — wait for it to finish',
+  },
   impersonation_read_only: {
     status: 403,
     th: 'กำลังเข้าใช้งานแทนแบบอ่านอย่างเดียว — แก้ไขข้อมูลไม่ได้',

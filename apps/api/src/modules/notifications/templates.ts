@@ -143,6 +143,10 @@ export interface NotificationVars {
   'export.ready': { label: string; rows: number; days: number };
   /** ST9-T10 ส่งออกไม่สำเร็จ — reason = too_many_rows / permission_denied / failed */
   'export.failed': { label: string; reason: string; max: number };
+  /** P1-ST3-T07 ไฟล์ส่งออกข้อมูลทั้งบริษัทพร้อม — rows = แถวรวมทุกตาราง, documents = PDF, days = อายุไฟล์ */
+  'tenant_export.ready': { rows: number; documents: number; days: number };
+  /** P1-ST3-T07 ส่งออกข้อมูลทั้งบริษัทไม่สำเร็จ — reason = permission_denied / too_large / failed */
+  'tenant_export.failed': { reason: string };
 }
 export interface DailyDigestGroup {
   /** NotificationEvent หรือ 'other' */
@@ -621,6 +625,36 @@ const TEMPLATES: {
     en: (v) => ({
       title: 'Your export is ready',
       body: `${v.label}: ${n(v.rows)} rows exported — open the link to download (valid for ${v.days} days).`,
+    }),
+  },
+  'tenant_export.ready': {
+    th: (v) => ({
+      title: 'ไฟล์ส่งออกข้อมูลทั้งบริษัทพร้อมแล้ว',
+      body: `ส่งออกข้อมูลทั้งบริษัท ${n(v.rows)} แถว + PDF ${n(v.documents)} ไฟล์เสร็จแล้ว — กดลิงก์เพื่อดาวน์โหลด (ใช้ได้ ${v.days} วัน)`,
+    }),
+    en: (v) => ({
+      title: 'Your company data export is ready',
+      body: `Company data export: ${n(v.rows)} rows + ${n(v.documents)} PDFs — open the link to download (valid for ${v.days} days).`,
+    }),
+  },
+  'tenant_export.failed': {
+    th: (v) => ({
+      title: 'ส่งออกข้อมูลทั้งบริษัทไม่สำเร็จ',
+      body:
+        v.reason === 'permission_denied'
+          ? 'ส่งออกข้อมูลทั้งบริษัทไม่สำเร็จ เพราะไม่ได้เป็นเจ้าของบัญชีแล้ว'
+          : v.reason === 'too_large'
+            ? 'ส่งออกข้อมูลทั้งบริษัทไม่สำเร็จ เพราะไฟล์ใหญ่เกิน 2 GB — ติดต่อทีมงาน Innovera เพื่อขอไฟล์'
+            : 'ส่งออกข้อมูลทั้งบริษัทไม่สำเร็จ — ลองสร้างไฟล์ใหม่อีกครั้ง',
+    }),
+    en: (v) => ({
+      title: 'Company data export failed',
+      body:
+        v.reason === 'permission_denied'
+          ? 'Company data export failed: you are no longer an owner.'
+          : v.reason === 'too_large'
+            ? 'Company data export failed: the file is larger than 2 GB — contact Innovera support.'
+            : 'Company data export failed — please try again.',
     }),
   },
   'export.failed': {

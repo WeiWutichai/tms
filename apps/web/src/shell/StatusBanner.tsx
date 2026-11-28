@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { color, Icon, useEscapeLayer, useModalFocus } from '@tms/ui';
+import { Button, color, EmptyState, Icon, useEscapeLayer, useModalFocus } from '@tms/ui';
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, unwrap } from '../api';
@@ -17,13 +17,18 @@ export interface BannerInput {
     readOnlyInDays: number | null;
     cancelAtPeriodEnd: boolean;
     currentPeriodEnd: string | null;
+    /** P1-ST3-T07 cancelled: วันครบระยะเก็บข้อมูล + เหลือกี่วัน */
+    dataPurgeAt?: string | null;
+    retentionDaysLeft?: number | null;
+    /** ขอส่งออกได้ตอนนี้ (API ตัดสินด้วยเวลาจริง — เลย dataPurgeAt = false) */
+    dataExportOpen?: boolean;
     vehicles: { active: number; limit: number | null };
     accountingSoftware: string | null;
   };
 }
 
 export type BannerKind =
-  'read_only' | 'past_due' | 'pending' | 'trial_soon' | 'quota' | 'trial' | 'cancel';
+  'cancelled' | 'read_only' | 'past_due' | 'pending' | 'trial_soon' | 'quota' | 'trial' | 'cancel';
 
 /** แถบที่ปิดได้ (spec/01 §5 คอลัมน์ "ปิดได้") — ปิดแล้วกลับมาวันถัดไป */
 export const DISMISSIBLE: readonly BannerKind[] = ['trial', 'quota', 'cancel'];
@@ -31,11 +36,14 @@ export const DISMISSIBLE: readonly BannerKind[] = ['trial', 'quota', 'cancel'];
 /** ปลายทาง "ดูสถานะ" ของ pending_verification — หน้าตั้งค่า → ข้อมูลบริษัท */
 export const PENDING_STATUS_PATH = '/settings?sec=org';
 
+/** ปลายทางปุ่ม "ส่งออกข้อมูล" ของแถบ cancelled — ตั้งค่า → ส่งออกข้อมูลทั้งบริษัท (P1-ST3-T07) */
+export const TENANT_EXPORT_PATH = '/settings?sec=export';
+
 /** quota ≥ 90% (spec/01 §5 · §7) */
 export const QUOTA_WARN = 0.9;
 
 /**
- * PLT-050 แสดงทีละ 1 แถบตามลำดับ: impersonation > read_only > past_due > pending_verification > trial ≤ 7 > quota > trial > 7
+ * PLT-050 แสดงทีละ 1 แถบตามลำดับ: impersonation > (cancelled — P1-ST3-T07) > read_only > past_due > pending_verification > trial ≤ 7 > quota > trial > 7
  * > cancelAtPeriodEnd · impersonation ใช้แถบลอยส้มของ AppShell (ImpersonationBanner) → ที่นี่ไม่แสดงอะไร
  * `dismissed` = ชนิดที่ผู้ใช้ปิดไว้วันนี้ (ข้ามไปชนิดถัดไป)
  */
@@ -47,6 +55,8 @@ export function pickBanner(
   const a = m.account;
   const q = a.vehicles.limit && a.vehicles.active / a.vehicles.limit >= QUOTA_WARN;
   const cand: [BannerKind, boolean][] = [
+    // P1-ST3-T07 ยกเลิกแล้ว (อ่านอย่างเดียว + นับถอยหลังระยะเก็บข้อมูล) — สถานะนี้ไม่ซ้อนกับแถบอื่น
+    ['cancelled', m.status === 'cancelled' && !!a.dataPurgeAt],
     ['read_only', m.status === 'read_only'],
     ['past_due', m.status === 'past_due'],
     ['pending', m.status === 'pending_verification'],
@@ -71,6 +81,15 @@ const SPEC: Record<
   BannerKind,
   { tone: keyof typeof TONE; icon: string; t: MessageKey; d: MessageKey; btn?: MessageKey }
 > = {
+  // P1-ST3-T07 ต้นแบบไม่มีแถบ cancelled — ใช้โทน err + โครงเดียวกับแถบ read_only (vBanner) · ปุ่มไปหน้าส่งออกข้อมูลทั้งบริษัท (owner)
+  // [DECISION — lead 28 พ.ย. 2569, ย้อนได้]
+  cancelled: {
+    tone: 'err',
+    icon: 'archive',
+    t: 'acctBn.cancelled.t',
+    d: 'acctBn.cancelled.d',
+    btn: 'acctBn.btn.export',
+  },
   read_only: {
     tone: 'err',
     icon: 'eye',
@@ -163,12 +182,15 @@ export function StatusBanner({
   tenantId,
   planName,
   canManageBilling,
+  canExportTenant = false,
   yearStyle,
 }: {
   input: BannerInput;
   tenantId: string;
   planName: string;
   canManageBilling: boolean;
+  /** owner — ปุ่ม "ส่งออกข้อมูล" ของแถบ cancelled (P1-ST3-T07) */
+  canExportTenant?: boolean;
   yearStyle: 'BE' | 'CE';
 }) {
   const { t, lang } = useI18n();
@@ -182,20 +204,30 @@ export function StatusBanner({
   const date = (d: Date) => formatDate(d, lang, yearStyle);
   const vars = {
     plan: planName,
-    n: (kind === 'past_due' ? a.readOnlyInDays : a.trialDaysLeft) ?? 0,
+    n:
+      (kind === 'past_due'
+        ? a.readOnlyInDays
+        : kind === 'cancelled'
+          ? a.retentionDaysLeft
+          : a.trialDaysLeft) ?? 0,
     date:
-      kind === 'past_due' && a.pastDueSince
-        ? date(ymdDate(a.pastDueSince))
-        : kind === 'cancel' && a.currentPeriodEnd
-          ? date(bkkDate(a.currentPeriodEnd))
-          : a.trialEndsAt
-            ? date(bkkDate(a.trialEndsAt))
-            : '',
+      kind === 'cancelled' && a.dataPurgeAt
+        ? date(bkkDate(a.dataPurgeAt))
+        : kind === 'past_due' && a.pastDueSince
+          ? date(ymdDate(a.pastDueSince))
+          : kind === 'cancel' && a.currentPeriodEnd
+            ? date(bkkDate(a.currentPeriodEnd))
+            : a.trialEndsAt
+              ? date(bkkDate(a.trialEndsAt))
+              : '',
     x: a.vehicles.active,
     limit: a.vehicles.limit ?? 0,
   };
-  const titleKey: MessageKey =
-    kind === 'past_due' && a.readOnlyInDays === null
+  // P1-ST3-T07 เลยวันครบระยะเก็บ: ไม่บอกว่ายังส่งออกได้ + ไม่มีปุ่ม (ตัดสินจาก API — เวลาจริง)
+  const cancelledDue = kind === 'cancelled' && a.dataExportOpen === false;
+  const titleKey: MessageKey = cancelledDue
+    ? 'acctBn.cancelledDue.t'
+    : kind === 'past_due' && a.readOnlyInDays === null
       ? 'acctBn.pastDue.t0'
       : kind === 'trial_soon' && a.trialDaysLeft === 0
         ? 'acctBn.trialToday.t'
@@ -232,19 +264,25 @@ export function StatusBanner({
         <div style={{ flex: 1, minWidth: 240, display: 'flex', flexDirection: 'column' }}>
           <span style={{ fontWeight: 600, color: c }}>{title}</span>
           <span style={{ fontSize: 13, color: color.text2 }}>
-            {kind === 'past_due' && !a.pastDueSince ? t('acctBn.pastDue.d0') : t(s.d, vars)}
+            {kind === 'past_due' && !a.pastDueSince
+              ? t('acctBn.pastDue.d0')
+              : cancelledDue
+                ? t('acctBn.cancelledDue.d')
+                : t(s.d, vars)}
             {r02}
           </span>
         </div>
-        {s.btn && (
+        {s.btn && (kind !== 'cancelled' || (canExportTenant && !cancelledDue)) && (
           <button
             type="button"
             onClick={() =>
-              kind === 'pending'
-                ? nav(PENDING_STATUS_PATH)
-                : canManageBilling
-                  ? nav('/billing')
-                  : setAdmins(true)
+              kind === 'cancelled'
+                ? nav(TENANT_EXPORT_PATH)
+                : kind === 'pending'
+                  ? nav(PENDING_STATUS_PATH)
+                  : canManageBilling
+                    ? nav('/billing')
+                    : setAdmins(true)
             }
             style={{
               display: 'inline-flex',
@@ -262,7 +300,9 @@ export function StatusBanner({
               whiteSpace: 'nowrap',
             }}
           >
-            {kind === 'pending' || canManageBilling ? t(s.btn) : t('acctBn.btn.notify')}
+            {kind === 'pending' || kind === 'cancelled' || canManageBilling
+              ? t(s.btn)
+              : t('acctBn.btn.notify')}
           </button>
         )}
         {DISMISSIBLE.includes(kind) && (
@@ -433,5 +473,65 @@ function AdminsDialog({ onClose }: { onClose: () => void }) {
         </div>
       </div>
     </div>
+  );
+}
+
+/**
+ * P1-ST3-T07 บัญชียกเลิกแล้ว (spec/01 ตาราง 1.6: ใช้ได้เฉพาะขอส่งออก/แพ็กเกจ) — หน้าอื่นแสดงหน้านี้แทนเนื้อหา
+ * (ไม่ให้เห็นปุ่มสร้าง/KPI ที่ API ตอบ 403) · ต้นแบบไม่มี → EmptyState แบบเต็มหน้า (แบบหน้า "ไม่พบหน้า") [DECISION — lead 29 พ.ย. 2569, ย้อนได้]
+ */
+export function CancelledPage({
+  account,
+  canExportTenant,
+  yearStyle,
+}: {
+  account: BannerInput['account'];
+  canExportTenant: boolean;
+  yearStyle: 'BE' | 'CE';
+}) {
+  const { t, lang } = useI18n();
+  const nav = useNavigate();
+  const date = account.dataPurgeAt ? formatDate(bkkDate(account.dataPurgeAt), lang, yearStyle) : '';
+  const open = account.dataExportOpen !== false;
+  const vars = { date, n: account.retentionDaysLeft ?? 0 };
+  return (
+    <EmptyState
+      variant="page"
+      icon="archive"
+      title={t('acctBn.cancelledPage.t')}
+      description={
+        !open
+          ? t('acctBn.cancelledPage.dDue', vars)
+          : canExportTenant
+            ? t('acctBn.cancelledPage.d', vars)
+            : t('acctBn.cancelledPage.dOther', vars)
+      }
+      action={
+        open && canExportTenant ? (
+          <Button icon="archive" onClick={() => nav(TENANT_EXPORT_PATH)}>
+            {t('acctBn.cancelledPage.btn')}
+          </Button>
+        ) : undefined
+      }
+    />
+  );
+}
+
+/**
+ * เส้นทางที่ยังใช้ได้เมื่อบัญชียกเลิก (spec/01 ตาราง 1.6 "หน้าแพ็กเกจ/ชำระเงิน ✓" + PLT-018 กลับมาใช้งาน):
+ * แพ็กเกจ/ชำระเงิน (`/billing`, `/settings/billing`) · ลิงก์ดาวน์โหลด `/exports/{id}` · หน้าส่งออกทั้งบริษัท (owner เท่านั้น —
+ * คนอื่นเห็นหน้าแจ้งแทน)
+ */
+export function allowedWhenCancelled(
+  pathname: string,
+  search: string,
+  canExportTenant: boolean,
+): boolean {
+  if (pathname.startsWith('/exports/')) return true;
+  if (pathname === '/billing' || pathname === '/settings/billing') return true;
+  return (
+    canExportTenant &&
+    pathname === '/settings' &&
+    new URLSearchParams(search).get('sec') === 'export'
   );
 }

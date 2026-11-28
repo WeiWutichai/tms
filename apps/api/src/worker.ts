@@ -25,6 +25,7 @@ import {
 import { AvailabilityService } from './modules/monitoring/availability.service';
 import { WebhookRetentionService } from './modules/webhooks/webhook-retention';
 import { RetentionService } from './modules/retention/retention.service';
+import { TenantPurgeService } from './modules/tenants/tenant-purge.service';
 import {
   CONNECTOR_PULL_EVERY_MS,
   ConnectorPullScheduler,
@@ -94,6 +95,8 @@ async function main() {
   const availability = ctx.get(AvailabilityService);
   // ST9-T14 ระยะเก็บต่อ tenant (docs/04 J): audit log / ประวัติ login / GPS / ไฟล์ POD / ไฟล์ส่งออก 7 วัน
   const retention = ctx.get(RetentionService);
+  // P1-ST3-T07 ลบข้อมูล tenant ที่ยกเลิกครบระยะเก็บ — ปิดอยู่ (retention.purgeEnabled=false, R-12): นับอย่างเดียว ไม่ลบ
+  const tenantPurge = ctx.get(TenantPurgeService);
   const daily = () =>
     Promise.all([
       // ST9-T19 heartbeat เก่า 1 วัน · probe 400 วัน · ตัวนับคำขอ 35 วัน
@@ -108,6 +111,10 @@ async function main() {
       retention
         .run()
         .then((r) => log.info({ retention: r }, 'retention'))
+        .catch((e) => log.error(e)),
+      tenantPurge
+        .run()
+        .then((r) => r.due && log.info({ tenantPurge: r }, 'tenant purge'))
         .catch((e) => log.error(e)),
       purgeAuthData(prisma.platform)
         .then((r) => log.info({ purged: r }, 'auth maintenance'))

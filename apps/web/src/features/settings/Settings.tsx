@@ -2,11 +2,12 @@ import { Badge, EmptyState, Icon } from '@tms/ui';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useI18n } from '../../i18n';
 import type { MessageKey } from '../../i18n/th';
-import { can, canAny } from '../../nav';
+import { BILLING_MANAGE, can, canAny } from '../../nav';
 import { useMe } from '../../shell/AppShell';
 import { PageHeader } from '../../shell/Header';
 import { ConnectorSettingsSection } from './ConnectorSettings';
 import { EntitiesSection } from './Entities';
+import { TenantExportSection } from './TenantExport';
 import { NotificationsSection } from './Notifications';
 import { NumbersSection } from './Numbers';
 import {
@@ -32,6 +33,8 @@ export const SECTIONS: Array<{
   perm?: string[];
   stage?: string;
   go?: string;
+  /** เห็นเฉพาะผู้ใช้บทบาท owner (P1-ST3-T07) */
+  owner?: boolean;
 }> = [
   { k: 'org', icon: 'building-2', perm: ['settings:read'] },
   { k: 'ent', icon: 'landmark', perm: ['settings:read'] },
@@ -53,6 +56,10 @@ export const SECTIONS: Array<{
   { k: 'sec', icon: 'shield', perm: ['settings:read'] },
   // #40 (PO 24 พ.ย. 2569 ประกอบจากโครงสร้างต้นแบบ): ค่าตั้ง reminders.expiryAlerts
   { k: 'docalert', icon: 'bell-ring', perm: ['settings:read'] },
+  // ต้นแบบ vSet: "แพ็กเกจและการเรียกเก็บเงิน" (credit-card) ท้ายเมนู → หน้า /billing (P1-ST3-T03) · ยังใช้ได้เมื่อยกเลิก (ตาราง 1.6 / PLT-018)
+  { k: 'billing', icon: 'credit-card', perm: [BILLING_MANAGE], go: '/billing' },
+  // P1-ST3-T07 ส่งออกข้อมูลทั้งบริษัท — owner เท่านั้น (ต้นแบบไม่มีหัวข้อนี้ — ประกอบจากโครงหน้าตั้งค่า [DECISION spec/12 §3])
+  { k: 'export', icon: 'archive', perm: ['export:run'], owner: true },
 ];
 
 export function SettingsPage() {
@@ -61,8 +68,16 @@ export function SettingsPage() {
   const scopes = me.data?.scopes ?? [];
   const [params, setParams] = useSearchParams();
   const go = useNavigate();
-  const menu = SECTIONS.filter((s) => canAny(scopes, s.perm));
-  const sec = menu.find((s) => s.k === params.get('sec') && !s.go) ?? menu[0];
+  // P1-ST3-T07 (review B1): `user.roles` เป็นชื่อไทย — ใช้ธงจาก API · บัญชียกเลิก = เหลือเฉพาะหัวข้อส่งออก
+  const isOwner = me.data?.account.canExportTenant ?? false;
+  const cancelled = me.data?.tenant.status === 'cancelled';
+  const menu = SECTIONS.filter(
+    (s) =>
+      canAny(scopes, s.perm) &&
+      (!s.owner || isOwner) &&
+      (!cancelled || s.k === 'export' || s.k === 'billing'),
+  );
+  const sec = menu.find((s) => s.k === params.get('sec') && !s.go) ?? menu.find((s) => !s.go);
   const canWrite = can(scopes, 'settings:write');
 
   return (
@@ -95,6 +110,7 @@ export function SettingsPage() {
           {sec?.k === 'docalert' && <DocAlertSection canWrite={canWrite} />}
           {sec?.k === 'noti' && <NotificationsSection />}
           {sec?.k === 'conn' && <ConnectorSettingsSection canWrite={canWrite} />}
+          {sec?.k === 'export' && <TenantExportSection />}
           {sec?.stage && (
             <section className="set-card">
               <div className="set-card__hd">
