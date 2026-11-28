@@ -14,6 +14,7 @@ import { ConsoleShell } from './ConsoleShell';
 import { consoleLogin, consoleMfa, consoleSession } from './session';
 import { ConnectorsPage } from './Connectors';
 import { PackagesPage } from './Packages';
+import { FinancePage } from './Finance';
 import { SettingsPage } from './Settings';
 import { TenantsPage } from './Tenants';
 import { TeamPage } from './Team';
@@ -46,6 +47,7 @@ export function ConsoleApp() {
                 <Route path="team" element={<TeamPage />} />
                 <Route path="audit" element={<AuditPage />} />
                 <Route path="settings" element={<SettingsPage />} />
+                <Route path="finance" element={<FinancePage />} />
                 <Route path="*" element={<Navigate to="/console/tenants" replace />} />
               </Routes>
             </ConsoleShell>

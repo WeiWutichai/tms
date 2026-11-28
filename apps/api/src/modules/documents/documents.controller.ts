@@ -447,7 +447,9 @@ export class DocumentsController {
       tx.storedDocument.findUnique({ where: { id: docId } }),
     );
     if (!doc || doc.status !== 'READY' || !doc.fileKey) throw new ProblemException('not_found');
-    const data = await store().get(doc.fileKey);
+    // P1-ST3-T07 ส่งแบบ stream (zip ส่งออกทั้งบริษัทอาจใหญ่หลายร้อย MB)
+    const data = await store().getStream(doc.fileKey);
+    res.setHeader('Content-Length', String(doc.sizeBytes));
     const name = (
       doc.filename ?? `${enc(doc.id)}.${EXT[doc.mimeType as AllowedMime] ?? 'bin'}`
     ).replace(/[^\w.\-]/g, '_');

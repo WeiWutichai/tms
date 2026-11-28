@@ -152,7 +152,12 @@ export class MfaController {
       res.cookie(TRUSTED_COOKIE, d.token, trustedCookie(d.expiresAt));
       await this.mfa.audit(user, 'security.device_trusted', client.ip, { expiresAt: d.expiresAt });
     }
-    return { code: await this.auth.issueAuthCode(user, row.codeChallenge), expiresIn: CODE_TTL };
+    return {
+      code: await this.auth.issueAuthCode(user, row.codeChallenge, {
+        switchedFromUserId: row.switchedFromUserId ?? undefined,
+      }),
+      expiresIn: CODE_TTL,
+    };
   }
 
   @Public()
@@ -187,7 +192,9 @@ export class MfaController {
     await this.mfa.recordOtpSuccess(user, client, 'mfa_enrolled');
     await this.mfa.audit(user, 'security.2fa_enabled', client.ip);
     return {
-      code: await this.auth.issueAuthCode(user, row.codeChallenge),
+      code: await this.auth.issueAuthCode(user, row.codeChallenge, {
+        switchedFromUserId: row.switchedFromUserId ?? undefined,
+      }),
       expiresIn: CODE_TTL,
       backupCodes: codes,
     };

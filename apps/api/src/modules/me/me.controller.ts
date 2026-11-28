@@ -121,6 +121,31 @@ export class MeAccountDto {
   })
   readOnlyInDays!: number | null;
   @ApiProperty({ description: 'ขอยกเลิกเมื่อครบรอบแล้ว' }) cancelAtPeriodEnd!: boolean;
+  @ApiProperty({
+    type: String,
+    format: 'date-time',
+    nullable: true,
+    description:
+      'P1-ST3-T07 cancelled: วันครบระยะเก็บข้อมูล (`retention.operationalDays` หลังยกเลิก) — ขอส่งออกข้อมูลทั้งบริษัทได้ถึงวันนี้ · สถานะอื่น null',
+  })
+  dataPurgeAt!: string | null;
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description:
+      'cancelled: เหลือกี่วันถึงวันครบระยะเก็บข้อมูล (เวลาจริง ปัดขึ้น — ครบแล้ว = 0) · สถานะอื่น null',
+  })
+  retentionDaysLeft!: number | null;
+  @ApiProperty({
+    description:
+      'P1-ST3-T07 ขอส่งออกข้อมูลได้ตอนนี้ไหม (cancelled ที่เลยวันครบระยะเก็บ = false · สถานะอื่น true) — ด่านเดียวกับ `POST /v1/exports*`',
+  })
+  dataExportOpen!: boolean;
+  @ApiProperty({
+    description:
+      'P1-ST3-T07 ผู้ใช้นี้สั่งส่งออกข้อมูลทั้งบริษัทได้ (บทบาท owner · ไม่ใช่การเข้าใช้งานแทน)',
+  })
+  canExportTenant!: boolean;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) currentPeriodEnd!:
     string | null;
   @ApiProperty({ type: () => MeVehicleQuotaDto }) vehicles!: MeVehicleQuotaDto;
@@ -368,6 +393,10 @@ export class MeController {
         })
       : null;
     const account = await this.account(t, ent.effective.veh?.limit ?? null, ctx.scopes ?? []);
+    // P1-ST3-T07 (review B1): `user.roles` เป็นชื่อไทย — ตัดสินจากรหัสบทบาทที่นี่ (เว็บไม่เดาจากชื่อ)
+    account.canExportTenant =
+      ['user', 'dev'].includes(ctx.principalType ?? 'user') &&
+      roles.some((r) => r.code === 'owner');
     return {
       account,
       impersonation: imp
@@ -490,6 +519,7 @@ export class MeController {
       pastDueSince: Date | null;
       dunningKind: string | null;
       vehicleQuota: number | null;
+      dataPurgeAt?: Date | null;
     },
     planVehicleLimit: number | null,
     scopes: readonly string[],
@@ -511,6 +541,9 @@ export class MeController {
         ? Math.max(0, daysBetween(today, bangkokToday(sub.trialEndsAt)))
         : null;
     // past_due ที่ไม่มีวัน 0 ของใบ (ทีมงานตั้งเอง) → null: UI ใช้หัวข้อแบบไม่มีจำนวนวัน
+    const now = this.clock.now();
+    const purgeAt = t.dataPurgeAt ?? null;
+    const cancelled = t.status === 'CANCELLED' && !!purgeAt;
     const readOnlyInDays =
       dunning && since ? Math.max(0, dunning.pastDueDays + 1 - daysBetween(since, today)) : null;
     return {
@@ -519,6 +552,13 @@ export class MeController {
       pastDueSince: pastDue ? since : null,
       readOnlyInDays,
       cancelAtPeriodEnd: sub?.cancelAtPeriodEnd ?? false,
+      dataPurgeAt: cancelled ? purgeAt!.toISOString() : null,
+      // เวลาจริงแบบเดียวกับด่านของ API (`assertExportWindow`: เลย dataPurgeAt = ปิด) — ปัดขึ้น: เหลือ 1 ชม. = "อีก 1 วัน"
+      retentionDaysLeft: cancelled
+        ? Math.max(0, Math.ceil((purgeAt!.getTime() - now.getTime()) / 86_400_000))
+        : null,
+      dataExportOpen: !cancelled || purgeAt!.getTime() > now.getTime(),
+      canExportTenant: false,
       currentPeriodEnd: sub?.currentPeriodEnd?.toISOString() ?? null,
       vehicles: { active, limit: t.vehicleQuota ?? planVehicleLimit },
       accountingSoftware,

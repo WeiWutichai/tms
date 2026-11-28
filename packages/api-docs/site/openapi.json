@@ -176,6 +176,163 @@
         ]
       }
     },
+    "/v1/exports/tenant": {
+      "get": {
+        "operationId": "Exports_listTenant",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "งานส่งออกข้อมูลทั้งบริษัทของผู้เรียก 10 งานล่าสุด (เฉพาะ owner) — ไม่มีลิงก์ดาวน์โหลด (ขอที่ `GET /v1/exports/{id}`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantExportListDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_export.run"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "exports"
+        ],
+        "x-required-scopes": [
+          "export:run"
+        ]
+      },
+      "post": {
+        "operationId": "Exports_createTenant",
+        "parameters": [
+          {
+            "name": "X-Step-Up",
+            "in": "header",
+            "required": false,
+            "description": "stepUpToken จาก `POST /v1/auth/step-up` (ยืนยัน TOTP อายุ 5 นาที) — ผู้ใช้ต้องส่งเมื่อทุกครั้ง ไม่งั้น 403 `step_up_required` · API key / OAuth client ไม่ต้อง",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "รับงานแล้ว — เฉพาะผู้ใช้บทบาท owner (อื่น ๆ / API key = 403 `permission_denied`) · ไฟล์ zip:.xlsx ต่อตาราง (ข้อมูลหลัก / งานขนส่ง / เอกสารการเงิน / ผู้ใช้) + PDF ของเอกสารที่ออกเลขแล้ว · มีงานที่ยังไม่จบอยู่ = คืนงานเดิม · ดาวน์โหลดผ่าน `GET /v1/exports/{id}` (ไฟล์ใช้ได้ 7 วัน) · tenant ยกเลิกแล้วและเลยวันครบระยะเก็บข้อมูล = 403 `tenant_cancelled` · งานค้างของ owner คนอื่น = 409 `tenant_export_in_progress` (1 งานต่อบริษัท)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportAcceptedDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "ไม่มีสิทธิ์ (`export:run`) · ต้องยืนยัน 2FA ซ้ำ (`step_up_required`) เมื่อทุกครั้ง",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "permission_denied": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/permission_denied",
+                      "title": "ไม่มีสิทธิ์ทำรายการนี้",
+                      "status": 403,
+                      "code": "permission_denied",
+                      "instance": "/v1/exports/tenant",
+                      "requestId": "b6a1c2d3-…",
+                      "module": "export",
+                      "action": "run",
+                      "required": [
+                        "export:run"
+                      ]
+                    }
+                  },
+                  "step_up_required": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/step_up_required",
+                      "title": "ยืนยันตัวตน 2 ชั้นอีกครั้งก่อนทำรายการนี้",
+                      "status": 403,
+                      "code": "step_up_required",
+                      "instance": "/v1/exports/tenant",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "exports"
+        ],
+        "x-required-scopes": [
+          "export:run"
+        ],
+        "x-step-up": {
+          "mode": "human",
+          "when": "ทุกครั้ง (ข้อมูลทั้งบริษัท — D-67)"
+        }
+      }
+    },
     "/v1/exports": {
       "post": {
         "operationId": "Exports_create",
@@ -253,7 +410,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -2175,7 +2332,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -9199,7 +9356,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -11071,7 +11228,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -12691,7 +12848,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -14996,7 +15153,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -16544,7 +16701,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -17987,7 +18144,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -24634,7 +24791,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -54587,7 +54744,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -56479,7 +56636,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -58400,7 +58557,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -59661,7 +59818,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -71139,16 +71296,18 @@
               "accounting-settlements",
               "accounting-wht-summary",
               "reconcile-period-close",
-              "invoice-run-summary"
+              "invoice-run-summary",
+              "tenant"
             ],
-            "description": "`invoice-run-summary` = ไฟล์สรุปรอบวางบิล (สร้างเองเมื่อ `POST /v1/invoice-runs` จบ — `id` = jobId ของรอบ; สั่งผ่าน `POST /exports` ไม่ได้)"
+            "description": "`invoice-run-summary` = ไฟล์สรุปรอบวางบิล (สร้างเองเมื่อ `POST /v1/invoice-runs` จบ — `id` = jobId ของรอบ; สั่งผ่าน `POST /exports` ไม่ได้) · `tenant` = ส่งออกข้อมูลทั้งบริษัท (`POST /v1/exports/tenant` — ไฟล์ zip)"
           },
           "format": {
             "type": "string",
             "enum": [
               "xlsx",
               "csv",
-              "pdf"
+              "pdf",
+              "zip"
             ]
           },
           "filter": {
@@ -71242,9 +71401,10 @@
             "enum": [
               "too_many_rows",
               "permission_denied",
+              "too_large",
               "failed"
             ],
-            "description": "too_many_rows = เกิน 100000 แถว (กรองให้แคบลง)"
+            "description": "too_many_rows = เกิน 100000 แถว (กรองให้แคบลง) · too_large = ไฟล์ส่งออกทั้งบริษัทเกิน 2 GB"
           }
         },
         "required": [
@@ -84412,6 +84572,20 @@
           "fieldSync"
         ]
       },
+      "TenantExportListDto": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExportDto"
+            }
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
       "TokenDto": {
         "type": "object",
         "properties": {
@@ -96027,7 +96201,7 @@
                   "title": "ไม่มีสิทธิ์ทำรายการนี้",
                   "status": 403,
                   "code": "permission_denied",
-                  "instance": "/v1/exports",
+                  "instance": "/v1/exports/tenant",
                   "requestId": "b6a1c2d3-…",
                   "module": "export",
                   "action": "run",
@@ -97731,6 +97905,16 @@
       "title": "จุดนี้ไม่มีใบส่งของแล้ว (นัดส่งใหม่ไปเที่ยวอื่น) — ไม่ต้องบันทึกที่จุดนี้",
       "titleEn": "This stop has no delivery orders left (rescheduled) — nothing to record here"
     },
+    "switch_login_required": {
+      "status": 409,
+      "title": "บริษัทนี้ต้องตั้งการยืนยันตัวตน 2 ชั้นก่อน เข้าสู่ระบบด้วยรหัสผ่านเพื่อตั้งค่า",
+      "titleEn": "This company requires two-factor setup — sign in with your password to set it up"
+    },
+    "switch_password_required": {
+      "status": 403,
+      "title": "บริษัทนี้ใช้รหัสผ่านต่างจากบริษัทปัจจุบัน เข้าสู่ระบบด้วยรหัสผ่านของบริษัทนั้น",
+      "titleEn": "This company uses a different password — sign in with its password"
+    },
     "tax_document_owned_by_erp": {
       "status": 409,
       "title": "นิติบุคคลนี้ให้ระบบบัญชีเป็นผู้ออกใบกำกับภาษี — TMS ออกได้เฉพาะใบแจ้งหนี้/ใบวางบิล",
@@ -97740,6 +97924,11 @@
       "status": 403,
       "title": "บัญชีบริษัทถูกยกเลิก ขอส่งออกข้อมูลได้จนถึงวันครบระยะเก็บข้อมูล",
       "titleEn": "This company account is cancelled — you can still request a data export until the retention date"
+    },
+    "tenant_export_in_progress": {
+      "status": 409,
+      "title": "มีการส่งออกข้อมูลทั้งบริษัทที่กำลังทำอยู่ รอให้เสร็จก่อนแล้วสั่งใหม่",
+      "titleEn": "A company data export is already in progress — wait for it to finish"
     },
     "tenant_read_only": {
       "status": 403,

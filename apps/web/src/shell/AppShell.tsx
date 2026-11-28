@@ -3,15 +3,15 @@ import { Icon } from '@tms/ui';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { api, queryClient, unwrap } from '../api';
-import { dropAccessToken, endImpersonation, logout } from '../auth/session';
+import { dropAccessToken, endImpersonation, logout, onTenantChange } from '../auth/session';
 import { useI18n } from '../i18n';
 import type { MessageKey } from '../i18n/th';
-import { featureOf, isLocked, pageOf } from '../nav';
+import { featureOf, isLocked, pageOf, parentOf } from '../nav';
 import { clearStepUp, StepUpHost } from '../features/stepup/stepUp';
 import { CommandPalette } from './CommandPalette';
 import { Header } from './Header';
 import { Sidebar } from './Sidebar';
-import { StatusBanner } from './StatusBanner';
+import { allowedWhenCancelled, CancelledPage, StatusBanner } from './StatusBanner';
 import './shell.css';
 
 export function useMe() {
@@ -47,6 +47,17 @@ export function AppShell({ children }: { children: ReactNode }) {
     if (l !== lang) setLang(l);
   }, [me.data, me.isFetching, lang, setLang]);
   const navigate = useNavigate();
+  // P1-ST2-T07: token เปลี่ยนบริษัท (สลับจากเมนูบริษัท หรือแท็บอื่นสลับแล้ว refresh cookie เป็นของบริษัทใหม่) →
+  // ทิ้ง step-up และออกจากหน้ารายละเอียดของบริษัทเดิม (ต้นแบบ: panel: null)
+  useEffect(
+    () =>
+      onTenantChange(() => {
+        clearStepUp();
+        navigate(parentOf(window.location.pathname), { replace: true });
+        // cache ถูก reset โดยผู้ฟังใน api.ts แล้ว
+      }),
+    [navigate],
+  );
   const page = pageOf(loc.pathname);
   // หน้าโมดูลนอกแพ็กเกจ: หัวหน้าเป็น "แพ็กเกจ > ชื่อโมดูล" ตาม META locked ของต้นแบบ (ST1-T18)
   const feature = featureOf(loc.pathname);
@@ -125,10 +136,22 @@ export function AppShell({ children }: { children: ReactNode }) {
               tenantId={me.data.tenant.id}
               planName={me.data.plan.name}
               canManageBilling={me.data.account.canManageBilling}
+              canExportTenant={me.data.account.canExportTenant}
               yearStyle={(me.data.tenant.yearStyle as 'BE' | 'CE') ?? 'BE'}
             />
           )}
-          {children}
+          {/* P1-ST3-T07 บัญชียกเลิกแล้ว: หน้าอื่น (ยกเว้นส่งออกข้อมูล) ใช้ไม่ได้ — แสดงหน้าแจ้งแทน · เข้าใช้งานแทนยังอ่านได้ (ตาราง 1.6) */}
+          {me.data?.tenant.status === 'cancelled' &&
+          !me.data.impersonation &&
+          !allowedWhenCancelled(loc.pathname, loc.search, me.data.account.canExportTenant) ? (
+            <CancelledPage
+              account={me.data.account}
+              canExportTenant={me.data.account.canExportTenant}
+              yearStyle={(me.data.tenant.yearStyle as 'BE' | 'CE') ?? 'BE'}
+            />
+          ) : (
+            children
+          )}
         </main>
       </div>
       <CommandPalette open={cmdk} onClose={() => setCmdk(false)} scopes={me.data?.scopes ?? []} />

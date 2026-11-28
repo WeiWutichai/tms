@@ -81,7 +81,7 @@ const D67_STEP_UP_ROUTES: [string, RegExp][] = [
   ['POST', /^\/v1\/carriers(\/[^/?]+\/reveal)?(\?|$)/],
   ['PATCH', /^\/v1\/carriers\/[^?]+$/],
   ['PUT', /^\/v1\/carriers\/external\/[^/?]+(\?|$)/],
-  ['POST', /^\/v1\/exports(\?|$)/],
+  ['POST', /^\/v1\/exports(\/tenant)?(\?|$)/],
   ['GET', /^\/v1\/[\w-]+\/export(\?|$)/],
   ['POST', /^\/v1\/invoices\/[^/?]+\/void(\?|$)/],
   ['POST', /^\/v1\/billing-notes\/[^/?]+\/cancel(\?|$)/],

@@ -3089,6 +3089,163 @@
         ]
       }
     },
+    "/v1/exports/tenant": {
+      "post": {
+        "operationId": "Exports_createTenant",
+        "parameters": [
+          {
+            "name": "X-Step-Up",
+            "in": "header",
+            "required": false,
+            "description": "stepUpToken จาก `POST /v1/auth/step-up` (ยืนยัน TOTP อายุ 5 นาที) — ผู้ใช้ต้องส่งเมื่อทุกครั้ง (ข้อมูลทั้งบริษัท — D-67) ไม่งั้น 403 `step_up_required` · API key / OAuth client ไม่ต้อง (คุมด้วย scope — D-67)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "202": {
+            "description": "รับงานแล้ว — เฉพาะผู้ใช้บทบาท owner (อื่น ๆ / API key = 403 `permission_denied`) · ไฟล์ zip: .xlsx ต่อตาราง (ข้อมูลหลัก / งานขนส่ง / เอกสารการเงิน / ผู้ใช้) + PDF ของเอกสารที่ออกเลขแล้ว · มีงานที่ยังไม่จบอยู่ = คืนงานเดิม · ดาวน์โหลดผ่าน `GET /v1/exports/{id}` (ไฟล์ใช้ได้ 7 วัน) · tenant ยกเลิกแล้วและเลยวันครบระยะเก็บข้อมูล = 403 `tenant_cancelled` · งานค้างของ owner คนอื่น = 409 `tenant_export_in_progress` (1 งานต่อบริษัท)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ExportAcceptedDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "ไม่มีสิทธิ์ (`export:run`) · ต้องยืนยัน 2FA ซ้ำ (`step_up_required`) เมื่อทุกครั้ง (ข้อมูลทั้งบริษัท — D-67)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "permission_denied": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/permission_denied",
+                      "title": "ไม่มีสิทธิ์ทำรายการนี้",
+                      "status": 403,
+                      "code": "permission_denied",
+                      "instance": "/v1/exports/tenant",
+                      "requestId": "b6a1c2d3-…",
+                      "module": "export",
+                      "action": "run",
+                      "required": [
+                        "export:run"
+                      ]
+                    }
+                  },
+                  "step_up_required": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/step_up_required",
+                      "title": "ยืนยันตัวตน 2 ชั้นอีกครั้งก่อนทำรายการนี้",
+                      "status": 403,
+                      "code": "step_up_required",
+                      "instance": "/v1/exports/tenant",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "exports"
+        ],
+        "x-required-scopes": [
+          "export:run"
+        ],
+        "x-step-up": {
+          "mode": "human",
+          "when": "ทุกครั้ง (ข้อมูลทั้งบริษัท — D-67)"
+        }
+      },
+      "get": {
+        "operationId": "Exports_listTenant",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "งานส่งออกข้อมูลทั้งบริษัทของผู้เรียก 10 งานล่าสุด (เฉพาะ owner) — ไม่มีลิงก์ดาวน์โหลด (ขอที่ `GET /v1/exports/{id}`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TenantExportListDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_export.run"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "exports"
+        ],
+        "x-required-scopes": [
+          "export:run"
+        ]
+      }
+    },
     "/v1/exports": {
       "post": {
         "operationId": "Exports_create",
@@ -3166,7 +3323,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -5136,6 +5293,103 @@
           }
         ],
         "summary": "นับทะเบียนที่ตัดออกกลับเข้าไป",
+        "tags": [
+          "platform-console"
+        ]
+      }
+    },
+    "/v1/platform/billing/estimates": {
+      "get": {
+        "operationId": "PlatformBilling_list",
+        "parameters": [
+          {
+            "name": "period",
+            "required": false,
+            "in": "query",
+            "description": "เดือนปฏิทินเวลาไทย YYYY-MM (ไม่ส่ง = เดือนนี้)",
+            "schema": {
+              "example": "2026-11",
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/BillingEstimateListDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ประมาณการค่าบริการของเดือน ทุกลูกค้า (ยอดก่อน VAT)",
+        "tags": [
+          "platform-console"
+        ]
+      }
+    },
+    "/v1/platform/billing/usage-export": {
+      "get": {
+        "operationId": "PlatformBilling_export",
+        "parameters": [
+          {
+            "name": "period",
+            "required": false,
+            "in": "query",
+            "description": "เดือนปฏิทินเวลาไทย YYYY-MM (ไม่ส่ง = เดือนนี้)",
+            "schema": {
+              "example": "2026-11",
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ไฟล์ .csv UTF-8 + BOM หนึ่งแถวต่อลูกค้า",
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ส่งออก usage CSV ของเดือน (ออกบิลมือ) — คอลัมน์เดียวกับประมาณการ",
         "tags": [
           "platform-console"
         ]
@@ -8363,6 +8617,229 @@
         ],
         "tags": [
           "platform"
+        ]
+      }
+    },
+    "/v1/me/tenants": {
+      "get": {
+        "operationId": "MeTenants_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeMembershipListDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "บริษัทที่ผู้ใช้เป็นสมาชิก (เมนูสลับบริษัท)",
+        "tags": [
+          "platform"
+        ]
+      }
+    },
+    "/v1/me/tenants/signup": {
+      "post": {
+        "operationId": "MeTenants_startSignup",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MeCompanySignupDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "forbidden — ไม่ใช่ session ของผู้ใช้ (API key / เข้าใช้งานแทน)"
+          },
+          "404": {
+            "description": "not_found — ปิดการสมัครอยู่ (`SIGNUP_ENABLED`)"
+          },
+          "429": {
+            "description": "rate_limited — 5/ชม./ผู้ใช้, 20/ชม./IP",
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "เริ่มสร้างบริษัทใหม่ด้วยบัญชีเดิม (ข้ามขั้น 1 ของการสมัคร)",
+        "tags": [
+          "platform"
+        ]
+      }
+    },
+    "/v1/auth/switch-tenant": {
+      "post": {
+        "operationId": "TenantSwitch_switchTenant",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SwitchTenantDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SwitchTenantResultDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "forbidden — ไม่ใช่ session ของผู้ใช้ (API key / เข้าใช้งานแทน) · switch_password_required — รหัสผ่านของบริษัทปลายทางต่างจากบริษัทปัจจุบัน (เข้าสู่ระบบด้วยรหัสนั้น)"
+          },
+          "404": {
+            "description": "not_found — ไม่ได้เป็นสมาชิกบริษัทนั้น"
+          },
+          "409": {
+            "description": "switch_login_required — บริษัทปลายทางต้องตั้ง 2FA ก่อน (เข้าสู่ระบบด้วยรหัสผ่าน)"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "description": "rate_limited / account_locked — มี Retry-After",
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "สลับบริษัท — ออก authorization code ของบริษัทปลายทาง (token ต่อ tenant)",
+        "tags": [
+          "auth"
         ]
       }
     },
@@ -12415,7 +12892,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -19439,7 +19916,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -21311,7 +21788,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -22931,7 +23408,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -25236,7 +25713,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -26784,7 +27261,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -28227,7 +28704,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -37756,7 +38233,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -71017,7 +71494,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -72909,7 +73386,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -74830,7 +75307,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -76193,7 +76670,7 @@
                       "title": "ไม่มีสิทธิ์ทำรายการนี้",
                       "status": 403,
                       "code": "permission_denied",
-                      "instance": "/v1/exports",
+                      "instance": "/v1/exports/tenant",
                       "requestId": "b6a1c2d3-…",
                       "module": "export",
                       "action": "run",
@@ -78814,6 +79291,10 @@
             "format": "date-time",
             "nullable": true,
             "description": "ขอนัด demo แล้ว (แพ็กเกจตกลงราคา — ไม่สร้างบริษัท)"
+          },
+          "existingAccount": {
+            "type": "boolean",
+            "description": "P1-ST2-T07 เริ่มจากบัญชีเดิมในแอป (\"สร้างบริษัทใหม่\" ในเมนูบริษัท) — ข้ามขั้น 1, owner ใหม่ใช้อีเมล/รหัสผ่านเดิม"
           }
         },
         "required": [
@@ -78827,7 +79308,8 @@
           "certificate",
           "joinRequest",
           "planCode",
-          "demoRequestedAt"
+          "demoRequestedAt",
+          "existingAccount"
         ]
       },
       "SignupStartResultDto": {
@@ -80250,62 +80732,6 @@
           "reason"
         ]
       },
-      "CreateExportDto": {
-        "type": "object",
-        "properties": {
-          "resource": {
-            "type": "string",
-            "enum": [
-              "orders",
-              "customers",
-              "customer-sites",
-              "carriers",
-              "vehicles",
-              "vehicle-documents",
-              "drivers",
-              "vehicle-types",
-              "routes",
-              "products",
-              "service-items",
-              "rate-cards",
-              "reason-codes",
-              "unbilled-delivery-orders",
-              "receivables-aging",
-              "revenue",
-              "accounting-sales",
-              "accounting-receipts",
-              "accounting-settlements",
-              "accounting-wht-summary",
-              "reconcile-period-close"
-            ],
-            "example": "orders"
-          },
-          "format": {
-            "type": "string",
-            "enum": [
-              "xlsx",
-              "csv",
-              "pdf"
-            ],
-            "default": "xlsx",
-            "description": ".xlsx (แนะนำ — เลข 0 นำหน้าไม่หาย) หรือ .csv UTF-8 + BOM · `pdf` (ตาราง A4 ≤ 2,000 แถว) เฉพาะรายงาน — resource `revenue`, `unbilled-delivery-orders`, `receivables-aging`, `reconcile-period-close` (อื่น ๆ = 422)"
-          },
-          "filter": {
-            "type": "object",
-            "additionalProperties": {
-              "type": "string"
-            },
-            "example": {
-              "held": "true",
-              "holdReason": "RATE_MISSING"
-            },
-            "description": "ตัวกรองชุดเดียวกับ query ของ `GET /v1/{resource}` (ค่าเป็น string) — ตรวจกติกาเดียวกัน (field แปลก = 422) · `limit`/`cursor`/`sort`/`fields`/`updatedAfter` ไม่มีผล (ไฟล์มีทุกแถวที่ตรงตัวกรอง)"
-          }
-        },
-        "required": [
-          "resource"
-        ]
-      },
       "ExportAcceptedDto": {
         "type": "object",
         "properties": {
@@ -80343,9 +80769,10 @@
             "enum": [
               "too_many_rows",
               "permission_denied",
+              "too_large",
               "failed"
             ],
-            "description": "too_many_rows = เกิน 100000 แถว (กรองให้แคบลง)"
+            "description": "too_many_rows = เกิน 100000 แถว (กรองให้แคบลง) · too_large = ไฟล์ส่งออกทั้งบริษัทเกิน 2 GB"
           }
         },
         "required": [
@@ -80383,16 +80810,18 @@
               "accounting-settlements",
               "accounting-wht-summary",
               "reconcile-period-close",
-              "invoice-run-summary"
+              "invoice-run-summary",
+              "tenant"
             ],
-            "description": "`invoice-run-summary` = ไฟล์สรุปรอบวางบิล (สร้างเองเมื่อ `POST /v1/invoice-runs` จบ — `id` = jobId ของรอบ; สั่งผ่าน `POST /exports` ไม่ได้)"
+            "description": "`invoice-run-summary` = ไฟล์สรุปรอบวางบิล (สร้างเองเมื่อ `POST /v1/invoice-runs` จบ — `id` = jobId ของรอบ; สั่งผ่าน `POST /exports` ไม่ได้) · `tenant` = ส่งออกข้อมูลทั้งบริษัท (`POST /v1/exports/tenant` — ไฟล์ zip)"
           },
           "format": {
             "type": "string",
             "enum": [
               "xlsx",
               "csv",
-              "pdf"
+              "pdf",
+              "zip"
             ]
           },
           "filter": {
@@ -80476,6 +80905,76 @@
           "createdAt",
           "finishedAt",
           "expiresAt"
+        ]
+      },
+      "TenantExportListDto": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ExportDto"
+            }
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "CreateExportDto": {
+        "type": "object",
+        "properties": {
+          "resource": {
+            "type": "string",
+            "enum": [
+              "orders",
+              "customers",
+              "customer-sites",
+              "carriers",
+              "vehicles",
+              "vehicle-documents",
+              "drivers",
+              "vehicle-types",
+              "routes",
+              "products",
+              "service-items",
+              "rate-cards",
+              "reason-codes",
+              "unbilled-delivery-orders",
+              "receivables-aging",
+              "revenue",
+              "accounting-sales",
+              "accounting-receipts",
+              "accounting-settlements",
+              "accounting-wht-summary",
+              "reconcile-period-close"
+            ],
+            "example": "orders"
+          },
+          "format": {
+            "type": "string",
+            "enum": [
+              "xlsx",
+              "csv",
+              "pdf"
+            ],
+            "default": "xlsx",
+            "description": ".xlsx (แนะนำ — เลข 0 นำหน้าไม่หาย) หรือ .csv UTF-8 + BOM · `pdf` (ตาราง A4 ≤ 2,000 แถว) เฉพาะรายงาน — resource `revenue`, `unbilled-delivery-orders`, `receivables-aging`, `reconcile-period-close` (อื่น ๆ = 422)"
+          },
+          "filter": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "example": {
+              "held": "true",
+              "holdReason": "RATE_MISSING"
+            },
+            "description": "ตัวกรองชุดเดียวกับ query ของ `GET /v1/{resource}` (ค่าเป็น string) — ตรวจกติกาเดียวกัน (field แปลก = 422) · `limit`/`cursor`/`sort`/`fields`/`updatedAfter` ไม่มีผล (ไฟล์มีทุกแถวที่ตรงตัวกรอง)"
+          }
+        },
+        "required": [
+          "resource"
         ]
       },
       "SetupStepDto": {
@@ -81577,6 +82076,174 @@
         },
         "required": [
           "reason"
+        ]
+      },
+      "BillingEstimateRowDto": {
+        "type": "object",
+        "properties": {
+          "tenantId": {
+            "type": "string",
+            "example": "ten_…"
+          },
+          "tenantName": {
+            "type": "string",
+            "example": "บจก. ขนส่งตัวอย่าง"
+          },
+          "subscriptionStatus": {
+            "type": "string",
+            "enum": [
+              "trialing",
+              "active",
+              "past_due",
+              "cancelled"
+            ]
+          },
+          "planCode": {
+            "type": "string",
+            "example": "std"
+          },
+          "planName": {
+            "type": "string",
+            "example": "Growth"
+          },
+          "planVersion": {
+            "type": "number",
+            "example": 1,
+            "description": "เลขเวอร์ชันราคาที่ subscription อยู่ (ณ ตอนส่งออก)"
+          },
+          "billingCycle": {
+            "type": "string",
+            "enum": [
+              "monthly",
+              "annual"
+            ]
+          },
+          "committedVehicles": {
+            "type": "number",
+            "nullable": true
+          },
+          "usageStatus": {
+            "type": "string",
+            "enum": [
+              "open",
+              "finalized",
+              "invoiced"
+            ],
+            "description": "สถานะยอดรถ active ของเดือน"
+          },
+          "ownVehicles": {
+            "type": "number",
+            "example": 12
+          },
+          "subcontractVehicles": {
+            "type": "number",
+            "example": 3
+          },
+          "subconWeight": {
+            "type": "string",
+            "example": "1.00",
+            "description": "`usage.subconWeight` ที่ใช้ (ปิดยอดแล้ว = ค่า ณ ตอนปิดยอด)"
+          },
+          "billableVehicles": {
+            "type": "string",
+            "example": "15.00",
+            "description": "รถ active ที่คิดเงิน = รถบริษัท + รถร่วม × weight"
+          },
+          "pricePerVehicleMonthly": {
+            "type": "string",
+            "nullable": true,
+            "example": "350.00"
+          },
+          "minimumMonthly": {
+            "type": "string",
+            "nullable": true,
+            "example": "2500.00"
+          },
+          "minimumApplied": {
+            "type": "boolean"
+          },
+          "vehicleCharge": {
+            "type": "string",
+            "nullable": true,
+            "description": "ค่ารถก่อนเทียบขั้นต่ำ (รายปี = ส่วนเกิน committed)"
+          },
+          "annualPrepaid": {
+            "type": "string",
+            "nullable": true,
+            "description": "รายปี: ค่ารายปีจ่ายล่วงหน้า (ไม่รวมในยอดของเดือน)"
+          },
+          "addons": {
+            "type": "string",
+            "example": "0.00"
+          },
+          "discounts": {
+            "type": "string",
+            "example": "0.00"
+          },
+          "subtotal": {
+            "type": "string",
+            "nullable": true,
+            "description": "ยอดก่อน VAT · null = ตกลงราคา (ประมาณการไม่ได้)"
+          },
+          "vatEstimate": {
+            "type": "string",
+            "nullable": true,
+            "description": "ประมาณการ VAT 7% — ไม่ใช่เอกสารภาษี (R-03)"
+          },
+          "totalEstimate": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "tenantId",
+          "tenantName",
+          "subscriptionStatus",
+          "planCode",
+          "planName",
+          "planVersion",
+          "billingCycle",
+          "committedVehicles",
+          "usageStatus",
+          "ownVehicles",
+          "subcontractVehicles",
+          "subconWeight",
+          "billableVehicles",
+          "pricePerVehicleMonthly",
+          "minimumMonthly",
+          "minimumApplied",
+          "vehicleCharge",
+          "annualPrepaid",
+          "addons",
+          "discounts",
+          "subtotal",
+          "vatEstimate",
+          "totalEstimate"
+        ]
+      },
+      "BillingEstimateListDto": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "string",
+            "example": "2026-11"
+          },
+          "subtotal": {
+            "type": "string",
+            "example": "42500.00",
+            "description": "ผลรวมยอดก่อน VAT ของทุกแถวที่ประมาณการได้"
+          },
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/BillingEstimateRowDto"
+            }
+          }
+        },
+        "required": [
+          "period",
+          "subtotal",
+          "data"
         ]
       },
       "ApiUsageRateLimitDto": {
@@ -86328,6 +86995,25 @@
             "type": "boolean",
             "description": "ขอยกเลิกเมื่อครบรอบแล้ว"
           },
+          "dataPurgeAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "P1-ST3-T07 cancelled: วันครบระยะเก็บข้อมูล (`retention.operationalDays` หลังยกเลิก) — ขอส่งออกข้อมูลทั้งบริษัทได้ถึงวันนี้ · สถานะอื่น null"
+          },
+          "retentionDaysLeft": {
+            "type": "number",
+            "nullable": true,
+            "description": "cancelled: เหลือกี่วันถึงวันครบระยะเก็บข้อมูล (เวลาจริง ปัดขึ้น — ครบแล้ว = 0) · สถานะอื่น null"
+          },
+          "dataExportOpen": {
+            "type": "boolean",
+            "description": "P1-ST3-T07 ขอส่งออกข้อมูลได้ตอนนี้ไหม (cancelled ที่เลยวันครบระยะเก็บ = false · สถานะอื่น true) — ด่านเดียวกับ `POST /v1/exports*`"
+          },
+          "canExportTenant": {
+            "type": "boolean",
+            "description": "P1-ST3-T07 ผู้ใช้นี้สั่งส่งออกข้อมูลทั้งบริษัทได้ (บทบาท owner · ไม่ใช่การเข้าใช้งานแทน)"
+          },
           "currentPeriodEnd": {
             "type": "string",
             "format": "date-time",
@@ -86353,6 +87039,10 @@
           "pastDueSince",
           "readOnlyInDays",
           "cancelAtPeriodEnd",
+          "dataPurgeAt",
+          "retentionDaysLeft",
+          "dataExportOpen",
+          "canExportTenant",
           "currentPeriodEnd",
           "vehicles",
           "accountingSoftware",
@@ -86494,6 +87184,142 @@
         "required": [
           "notified",
           "alreadyRequested"
+        ]
+      },
+      "MeMembershipDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "ten_…"
+          },
+          "name": {
+            "type": "string",
+            "example": "บริษัท ศรีไทยขนส่ง จำกัด"
+          },
+          "branchLabel": {
+            "type": "string",
+            "nullable": true,
+            "example": "สำนักงานใหญ่",
+            "description": "สาขาที่ออกเอกสารเป็นค่าเริ่มต้นของนิติบุคคลแรก (null = ยังไม่ตั้ง)"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending_verification",
+              "trialing",
+              "active",
+              "past_due",
+              "read_only",
+              "suspended",
+              "cancelled"
+            ],
+            "description": "สถานะบัญชีบริษัท 7 ค่า (P1-ST1-T03 · spec/01 PLT-010) — `X-Api-Version` ก่อน 2026-11-27 ได้ชุดเดิม 4 ค่า (trial / active / suspended / cancelled)"
+          },
+          "planCode": {
+            "type": "string",
+            "example": "std"
+          },
+          "planName": {
+            "type": "string",
+            "example": "Growth"
+          },
+          "current": {
+            "type": "boolean",
+            "description": "บริษัทของ token ที่เรียกอยู่"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "branchLabel",
+          "status",
+          "planCode",
+          "planName",
+          "current"
+        ]
+      },
+      "MeMembershipListDto": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "description": "เรียงตามใช้ล่าสุด (PLT-033) — บริษัทปัจจุบันอยู่ในรายการเสมอ",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MeMembershipDto"
+            }
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "MeCompanySignupDto": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "token ทำต่อของการสมัคร — ส่งใน header `X-Signup-Token` ของ `/v1/public/signup/session*` (ขั้น 2–3) · แสดงครั้งเดียว"
+          },
+          "session": {
+            "$ref": "#/components/schemas/SignupSessionDto"
+          }
+        },
+        "required": [
+          "token",
+          "session"
+        ]
+      },
+      "SwitchTenantDto": {
+        "type": "object",
+        "properties": {
+          "tenantId": {
+            "type": "string",
+            "example": "ten_…",
+            "description": "บริษัทปลายทาง (id จาก `GET /v1/me/tenants`)"
+          },
+          "codeChallenge": {
+            "type": "string",
+            "description": "PKCE S256: BASE64URL(SHA256(code_verifier)) — เหมือน login"
+          }
+        },
+        "required": [
+          "tenantId",
+          "codeChallenge"
+        ]
+      },
+      "SwitchTenantResultDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "code",
+              "mfa"
+            ],
+            "description": "code = authorization code ของบริษัทปลายทาง (แลกที่ `POST /v1/oauth/token` ด้วย code_verifier → token ใหม่ผูกบริษัทนั้น) · mfa = บริษัทปลายทางต้องผ่าน 2FA ก่อน (ใช้ `mfaToken` ต่อที่ `/v1/auth/2fa/verify` หรือ `/v1/auth/2fa/enroll` เหมือน login)"
+          },
+          "code": {
+            "type": "string"
+          },
+          "expiresIn": {
+            "type": "number",
+            "example": 60,
+            "description": "วินาที (อายุ code หรือ mfaToken)"
+          },
+          "mfaToken": {
+            "type": "string"
+          },
+          "purpose": {
+            "type": "string",
+            "enum": [
+              "verify",
+              "enroll"
+            ]
+          }
+        },
+        "required": [
+          "kind"
         ]
       },
       "NavBadgeDto": {
@@ -124352,7 +125178,7 @@
                   "title": "ไม่มีสิทธิ์ทำรายการนี้",
                   "status": 403,
                   "code": "permission_denied",
-                  "instance": "/v1/exports",
+                  "instance": "/v1/exports/tenant",
                   "requestId": "b6a1c2d3-…",
                   "module": "export",
                   "action": "run",
@@ -126062,6 +126888,16 @@
       "title": "จุดนี้ไม่มีใบส่งของแล้ว (นัดส่งใหม่ไปเที่ยวอื่น) — ไม่ต้องบันทึกที่จุดนี้",
       "titleEn": "This stop has no delivery orders left (rescheduled) — nothing to record here"
     },
+    "switch_login_required": {
+      "status": 409,
+      "title": "บริษัทนี้ต้องตั้งการยืนยันตัวตน 2 ชั้นก่อน เข้าสู่ระบบด้วยรหัสผ่านเพื่อตั้งค่า",
+      "titleEn": "This company requires two-factor setup — sign in with your password to set it up"
+    },
+    "switch_password_required": {
+      "status": 403,
+      "title": "บริษัทนี้ใช้รหัสผ่านต่างจากบริษัทปัจจุบัน เข้าสู่ระบบด้วยรหัสผ่านของบริษัทนั้น",
+      "titleEn": "This company uses a different password — sign in with its password"
+    },
     "tax_document_owned_by_erp": {
       "status": 409,
       "title": "นิติบุคคลนี้ให้ระบบบัญชีเป็นผู้ออกใบกำกับภาษี — TMS ออกได้เฉพาะใบแจ้งหนี้/ใบวางบิล",
@@ -126071,6 +126907,11 @@
       "status": 403,
       "title": "บัญชีบริษัทถูกยกเลิก ขอส่งออกข้อมูลได้จนถึงวันครบระยะเก็บข้อมูล",
       "titleEn": "This company account is cancelled — you can still request a data export until the retention date"
+    },
+    "tenant_export_in_progress": {
+      "status": 409,
+      "title": "มีการส่งออกข้อมูลทั้งบริษัทที่กำลังทำอยู่ รอให้เสร็จก่อนแล้วสั่งใหม่",
+      "titleEn": "A company data export is already in progress — wait for it to finish"
     },
     "tenant_read_only": {
       "status": 403,

@@ -57,6 +57,9 @@ importers:
       '@tms/domain':
         specifier: workspace:*
         version: link:../../packages/domain
+      archiver:
+        specifier: 5.3.2
+        version: 5.3.2
       class-transformer:
         specifier: ^0.5.1
         version: 0.5.1
@@ -133,6 +136,9 @@ importers:
       ajv:
         specifier: ^8.20.0
         version: 8.20.0
+      jszip:
+        specifier: 3.10.2
+        version: 3.10.2
       pixelmatch:
         specifier: ^6.0.0
         version: 6.0.0

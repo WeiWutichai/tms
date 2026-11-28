@@ -51,6 +51,8 @@ import { ExportRegistry } from './modules/exports/export-spec';
 import { ExportsController } from './modules/exports/exports.controller';
 import { ExportsService } from './modules/exports/exports.service';
 import { ListExports } from './modules/exports/list-exports';
+import { TenantExportService } from './modules/exports/tenant-export.service';
+import { TenantPurgeService } from './modules/tenants/tenant-purge.service';
 import { SampleDataController } from './modules/sample-data/sample-data.controller';
 import { SampleDataService } from './modules/sample-data/sample-data.service';
 import { SetupChecklistController } from './modules/setup/setup.controller';
@@ -71,6 +73,7 @@ import {
   PlatformTeamController,
 } from './platform/platform-team.controller';
 import { PlatformUsageController } from './platform/platform-usage.controller';
+import { PlatformBillingController } from './platform/platform-billing.controller';
 import { PlatformApiUsageController } from './platform/platform-api-usage.controller';
 import { UsageController } from './modules/usage/usage.controller';
 import { UsageFinalizeService } from './modules/usage/usage-finalize.service';
@@ -311,6 +314,8 @@ import { MonitorScheduler } from './modules/monitoring/monitor-scheduler';
 import { httpMetricsMiddleware } from './modules/monitoring/http-metrics';
 import { JobsController } from './modules/jobs/jobs.controller';
 import { MeController } from './modules/me/me.controller';
+import { MeTenantsController } from './modules/me/me-tenants.controller';
+import { TenantSwitchController } from './auth/tenant-switch.controller';
 import { NavBadgesController, NavBadgesService } from './modules/me/nav-badges.controller';
 import { ProfileController } from './modules/me/profile.controller';
 import { SavedViewsController } from './modules/saved-views/saved-views.controller';
@@ -349,6 +354,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     PlatformAuthController,
     PlatformTenantsController,
     PlatformUsageController,
+    PlatformBillingController,
     PlatformApiUsageController,
     PlatformPlansController,
     PlatformPlanMigrationsController,
@@ -364,6 +370,8 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     MonitoringController,
     PlatformMonitoringController,
     MeController,
+    MeTenantsController,
+    TenantSwitchController,
     NavBadgesController,
     ProfileController,
     SavedViewsController,
@@ -476,6 +484,8 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     ExportRegistry,
     ExportsService,
     ListExports,
+    TenantExportService,
+    TenantPurgeService,
     FileExportAdapterRegistry,
     AccountingExportService,
     EntitlementService,
