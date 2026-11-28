@@ -16,7 +16,6 @@ import { requestContext } from '../../common/request-context';
 import { DbService, type Tx } from '../../db/db.service';
 import { JobQueue, type JobContext } from '../../jobs/job-queue.service';
 import { defaultFileStore, FILE_KEY_LOCK_NS, sha256OfFile } from '../../pdf/file-store';
-import { redactNationalIds } from '../erp/personal-data';
 import { NotificationService } from '../notifications/notification.service';
 import { isOwner } from '../settings/settings.service';
 import { EXPORT_RETENTION_DAYS, FINANCE_PDF_ENTITY_TYPES } from '../retention/retention-policy';
@@ -41,7 +40,33 @@ const CREATE_LOCK_NS = 0x7e7f;
 /** โฟลเดอร์ชั่วคราวที่ค้าง (worker ล่มกลางงาน) เก่ากว่านี้ลบตอนเริ่มงานถัดไป */
 const STALE_TMP_MS = 24 * 3600_000;
 const TMP_PREFIX = 'tms-tenant-export-';
-/** คอลัมน์ JSON ที่มาจากระบบภายนอก/ผู้ใช้พิมพ์ — แทนเลขบัตรประชาชนที่รู้จักด้วย *** (D-80 `redactNationalIds`) */
+/**
+ * ไฟล์ zip ใหญ่สุดที่เก็บได้ — `stored_document.size_bytes` เป็น int4 [DECISION — lead 29 พ.ย. 2569, ย้อนได้]
+ * (เปลี่ยนเป็น bigint กระทบ DTO/การ serialize หลายโมดูล) · เกิน = งานล้มด้วย `too_large` ก่อนเขียนเข้าที่เก็บ
+ */
+export const TENANT_EXPORT_MAX_BYTES = 2_147_483_647;
+/**
+ * เลข 13 หลักที่ยืนตัวเดียว (คั่น - หรือช่องว่างได้ · ไม่ติดตัวเลขอื่นหน้า/หลัง) — ตัวเลขสั้นกว่า (พิกัด วันที่ เบอร์โทร) ไม่ถูกแตะ
+ * แทนเฉพาะเลขที่ตรงกับเลขบัตรประชาชนของรถร่วม/คนขับที่รู้จัก (Set lookup — ไม่สร้าง regex ต่อเลข)
+ */
+const THIRTEEN_DIGITS = /(?<!\d)\d(?:[ -]?\d){12}(?!\d)/g;
+
+/** แทนเลขบัตรประชาชนที่รู้จักในข้อความด้วย `***` — คืนข้อความใหม่ + มีการแทนหรือไม่ */
+export function redactKnownNationalIds(
+  text: string,
+  ids: ReadonlySet<string>,
+): { text: string; hit: boolean } {
+  if (!ids.size) return { text, hit: false };
+  let hit = false;
+  const out = text.replace(THIRTEEN_DIGITS, (m) => {
+    if (!ids.has(m.replace(/[ -]/g, ''))) return m;
+    hit = true;
+    return '***';
+  });
+  return { text: out, hit };
+}
+
+/** คอลัมน์ JSON ที่มาจากระบบภายนอก/ผู้ใช้พิมพ์ — แทนเลขบัตรประชาชนที่รู้จักด้วย *** (D-80) */
 const FREE_TEXT_COLUMNS = new Set(['raw_payload', 'input', 'payload', 'source_diff', 'changes']);
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -141,6 +166,8 @@ export interface TenantExportResult extends ExportResult {
   missingDocuments: string[];
   /** เซลล์ที่ยาวเกินและถูกตัด */
   truncatedCells: number;
+  /** เซลล์ที่มีเลขบัตรประชาชนถูกแทนด้วย *** */
+  redactedCells: number;
 }
 
 /** วันเวลา Bangkok สำหรับชื่อไฟล์ เช่น 20261128-0930 */
@@ -183,6 +210,8 @@ export class TenantExportService implements OnModuleInit {
   private readonly logger = new Logger('TenantExport');
   /** ขนาดรอบอ่าน (test ปรับได้) */
   batch = TENANT_EXPORT_BATCH;
+  /** ขนาด zip สูงสุด (test ปรับได้) */
+  maxBytes = TENANT_EXPORT_MAX_BYTES;
   /** แถวต่อ sheet (test ปรับได้) */
   sheetRows = TENANT_EXPORT_SHEET_ROWS;
   /** ปลายทางของไฟล์ zip (test แทนเพื่อจำลองดิสก์เต็ม) */
@@ -293,13 +322,20 @@ export class TenantExportService implements OnModuleInit {
       if (!n.startsWith(TMP_PREFIX)) continue;
       const path = join(root, n);
       const st = await stat(path).catch(() => null);
-      if (st && now - st.mtimeMs > STALE_TMP_MS)
+      if (!st) continue;
+      // ใช้ mtime ล่าสุดของโฟลเดอร์และไฟล์ข้างใน (งานยาวที่ยังเขียนไฟล์อยู่ = ไม่ลบ)
+      let last = st.mtimeMs;
+      for (const f of await readdir(path).catch(() => [] as string[])) {
+        const fs = await stat(join(path, f)).catch(() => null);
+        if (fs) last = Math.max(last, fs.mtimeMs);
+      }
+      if (now - last > STALE_TMP_MS)
         await rm(path, { recursive: true, force: true }).catch(() => undefined);
     }
   }
 
   /** เลขบัตรประชาชนเต็มของรถร่วมบุคคลธรรมดา/คนขับของ tenant (ถอดรหัส) — ใช้แทนด้วย *** ในคอลัมน์ข้อความอิสระ */
-  private async nationalIds(ctx: JobContext): Promise<string[]> {
+  private async nationalIds(ctx: JobContext): Promise<Set<string>> {
     const rows = await ctx.withTx(async (tx) => [
       ...(
         await tx.carrier.findMany({
@@ -314,19 +350,16 @@ export class TenantExportService implements OnModuleInit {
         })
       ).map((r) => r.nationalIdEnc!),
     ]);
-    if (!rows.length) return [];
-    let cipher: FieldCipher;
-    try {
-      cipher = new FieldCipher();
-    } catch {
-      return [];
-    }
-    const out: string[] = [];
+    const out = new Set<string>();
+    if (!rows.length) return out;
+    // มีค่าที่เข้ารหัสแต่สร้างตัวถอดรหัสไม่ได้ (ไม่ได้ตั้งกุญแจ) = ล้มทั้งงาน (fail-closed — ไม่ส่งไฟล์ที่อาจมีเลขบัตรหลุด)
+    const cipher = new FieldCipher();
     for (const enc of rows)
       try {
-        out.push(cipher.decrypt(enc));
+        const v = cipher.decrypt(enc).replace(/[ -]/g, '');
+        if (/^\d{13}$/.test(v)) out.add(v);
       } catch {
-        /* กุญแจเดิมถูกถอดแล้ว — ไม่มีค่าเต็มให้ค้น */
+        /* กุญแจเดิมถูกถอดออกแล้ว (ค่าเก่า) — ไม่มีค่าเต็มให้ค้น (README บอกข้อจำกัด) */
       }
     return out;
   }
@@ -390,6 +423,7 @@ export class TenantExportService implements OnModuleInit {
       let step = 0;
       let rows = 0;
       let truncatedCells = 0;
+      let redactedCells = 0;
       const datasets: TenantExportResult['datasets'] = [];
       for (const ds of TENANT_EXPORT_DATASETS) {
         const file = `${ds.group}/${ds.table}.xlsx`;
@@ -399,6 +433,7 @@ export class TenantExportService implements OnModuleInit {
         });
         rows += r.rows;
         truncatedCells += r.truncated;
+        redactedCells += r.redacted;
         datasets.push({ file, rows: r.rows });
         zip.file(local, { name: file });
         queued++;
@@ -459,9 +494,12 @@ export class TenantExportService implements OnModuleInit {
       }
 
       const now = this.clock.now();
-      zip.append(readme(now, datasets, documents, missingDocuments, truncatedCells), {
-        name: 'README.txt',
-      });
+      zip.append(
+        readme(now, datasets, documents, missingDocuments, truncatedCells, redactedCells),
+        {
+          name: 'README.txt',
+        },
+      );
       queued++;
       await zip.finalize();
       await closed;
@@ -470,6 +508,7 @@ export class TenantExportService implements OnModuleInit {
 
       // hash + คัดลอกเข้าที่เก็บก่อนเปิด transaction (ไฟล์ใหญ่ไม่ถือ transaction/lock ระหว่างอ่าน)
       const fileName = `company-export-${stamp(now)}.zip`;
+      if ((await stat(zipPath)).size > this.maxBytes) throw new ExportError('too_large');
       const sha256 = await sha256OfFile(zipPath);
       const f = await files.putPath(tenantId, zipPath, sha256, 'zip');
       return await ctx.withTx(async (tx) => {
@@ -532,6 +571,7 @@ export class TenantExportService implements OnModuleInit {
           documents,
           missingDocuments,
           truncatedCells,
+          redactedCells,
         };
       });
     } finally {
@@ -563,9 +603,9 @@ export class TenantExportService implements OnModuleInit {
     table: string,
     key: string,
     path: string,
-    secrets: string[],
+    secrets: ReadonlySet<string>,
     tick: () => Promise<void>,
-  ): Promise<{ rows: number; truncated: number }> {
+  ): Promise<{ rows: number; truncated: number; redacted: number }> {
     if (!/^[a-z_]+$/.test(table) || !/^[a-z_]+$/.test(key)) throw new Error(`bad table ${table}`);
     const cols = await ctx.withTx((tx) => this.columns(tx, table, key));
     const ExcelJS = (await import('exceljs')).default;
@@ -592,11 +632,17 @@ export class TenantExportService implements OnModuleInit {
     newSheet();
     const redactCols = new Set(cols.filter((c) => FREE_TEXT_COLUMNS.has(c)));
     let truncated = 0;
+    let redacted = 0;
     const cell = (c: string, v: string | null): string | null => {
       if (v == null) return null;
       let out = v;
-      if (secrets.length && redactCols.has(c) && /\d{6}/.test(out))
-        out = redactNationalIds(out, secrets);
+      if (secrets.size && redactCols.has(c)) {
+        const r = redactKnownNationalIds(out, secrets);
+        if (r.hit) {
+          redacted++;
+          out = r.text;
+        }
+      }
       if (out.length > CELL_MAX) {
         truncated++;
         out = out.slice(0, CELL_MAX) + TRUNCATED_MARK;
@@ -635,7 +681,7 @@ export class TenantExportService implements OnModuleInit {
     }
     (ws as unknown as { commit(): void }).commit();
     await wb.commit();
-    return { rows: n, truncated };
+    return { rows: n, truncated, redacted };
   }
 
   private async notifyFailed(tx: Tx, job: Job, error: unknown): Promise<void> {
@@ -659,6 +705,7 @@ function readme(
   documents: number,
   missing: string[],
   truncated: number,
+  redacted: number,
 ): string {
   const lines = [
     'ข้อมูลทั้งบริษัทจาก TMS',
@@ -678,7 +725,9 @@ function readme(
     '  · ข้อมูล JSON (ที่อยู่ รายละเอียด) เป็นข้อความ JSON',
     `- ข้อความที่ยาวเกิน ${CELL_MAX.toLocaleString('en-US')} ตัวอักษรถูกตัดและต่อท้ายด้วย ${TRUNCATED_MARK}` +
       (truncated ? ` (${truncated} ช่อง)` : ''),
-    '- ไม่รวมค่าที่เข้ารหัส (เลขบัตรประชาชน/เลขบัญชีเต็ม — มี 4 หลักท้าย), รหัสผ่าน และ token · เลขบัตรประชาชนในข้อมูลที่รับจากระบบภายนอกแทนด้วย ***',
+    '- ไม่รวมค่าที่เข้ารหัส (เลขบัตรประชาชน/เลขบัญชีเต็ม — มี 4 หลักท้าย), รหัสผ่าน และ token',
+    `- เลขบัตรประชาชนของรถร่วม/คนขับในข้อมูลที่รับจากระบบภายนอก (raw_payload ฯลฯ) แทนด้วย ***${redacted ? ` (${redacted} ช่อง)` : ''}` +
+      ' — ข้อจำกัด: เลขบัตรที่ถูกลบออกจากระบบแล้ว (รถร่วม/คนขับที่ลบเลขหรือเข้ารหัสด้วยกุญแจที่ถอดออกแล้ว) จะไม่ถูกแทนใน payload เก่า',
     '- อ่านทีละตารางระหว่างสร้างไฟล์ (ไม่ใช่ภาพ ณ เวลาเดียวกันทั้งชุด) — รายการที่แก้ระหว่างสร้างไฟล์อาจไม่ตรงกันข้ามตาราง',
     '',
     ...datasets.map((d) => `${d.file}\t${d.rows} แถว`),

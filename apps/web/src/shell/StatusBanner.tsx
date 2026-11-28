@@ -517,8 +517,21 @@ export function CancelledPage({
   );
 }
 
-/** เส้นทางที่ยังใช้ได้เมื่อบัญชียกเลิก: หน้าส่งออกข้อมูลทั้งบริษัท + ลิงก์ดาวน์โหลด `/exports/{id}` */
-export function allowedWhenCancelled(pathname: string, search: string): boolean {
+/**
+ * เส้นทางที่ยังใช้ได้เมื่อบัญชียกเลิก (spec/01 ตาราง 1.6 "หน้าแพ็กเกจ/ชำระเงิน ✓" + PLT-018 กลับมาใช้งาน):
+ * แพ็กเกจ/ชำระเงิน (`/billing`, `/settings/billing`) · ลิงก์ดาวน์โหลด `/exports/{id}` · หน้าส่งออกทั้งบริษัท (owner เท่านั้น —
+ * คนอื่นเห็นหน้าแจ้งแทน)
+ */
+export function allowedWhenCancelled(
+  pathname: string,
+  search: string,
+  canExportTenant: boolean,
+): boolean {
   if (pathname.startsWith('/exports/')) return true;
-  return pathname === '/settings' && new URLSearchParams(search).get('sec') === 'export';
+  if (pathname === '/billing' || pathname === '/settings/billing') return true;
+  return (
+    canExportTenant &&
+    pathname === '/settings' &&
+    new URLSearchParams(search).get('sec') === 'export'
+  );
 }

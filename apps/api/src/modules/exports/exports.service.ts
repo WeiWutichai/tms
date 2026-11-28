@@ -47,7 +47,9 @@ export type ExportFormat = keyof typeof EXPORT_MIME;
 
 /** ข้อผิดพลาดที่ผู้ใช้แก้ได้ — `String(err)` = `ExportError: <code>` (เก็บใน job.error แล้วแปลงกลับเป็น code) */
 export class ExportError extends Error {
-  constructor(readonly code: 'too_many_rows' | 'permission_denied' | 'unknown_resource') {
+  constructor(
+    readonly code: 'too_many_rows' | 'permission_denied' | 'unknown_resource' | 'too_large',
+  ) {
     super(code);
     this.name = 'ExportError';
   }

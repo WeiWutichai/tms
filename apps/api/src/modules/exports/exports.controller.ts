@@ -102,8 +102,8 @@ export class ExportAcceptedDto {
 
 export class ExportErrorDto {
   @ApiProperty({
-    enum: ['too_many_rows', 'permission_denied', 'failed'],
-    description: `too_many_rows = เกิน ${EXPORT_JOB_MAX_ROWS} แถว (กรองให้แคบลง)`,
+    enum: ['too_many_rows', 'permission_denied', 'too_large', 'failed'],
+    description: `too_many_rows = เกิน ${EXPORT_JOB_MAX_ROWS} แถว (กรองให้แคบลง) · too_large = ไฟล์ส่งออกทั้งบริษัทเกิน 2 GB`,
   })
   code!: string;
 }

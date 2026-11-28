@@ -140,7 +140,7 @@ export interface NotificationVars {
   'export.failed': { label: string; reason: string; max: number };
   /** P1-ST3-T07 ไฟล์ส่งออกข้อมูลทั้งบริษัทพร้อม — rows = แถวรวมทุกตาราง, documents = PDF, days = อายุไฟล์ */
   'tenant_export.ready': { rows: number; documents: number; days: number };
-  /** P1-ST3-T07 ส่งออกข้อมูลทั้งบริษัทไม่สำเร็จ — reason = permission_denied / failed */
+  /** P1-ST3-T07 ส่งออกข้อมูลทั้งบริษัทไม่สำเร็จ — reason = permission_denied / too_large / failed */
   'tenant_export.failed': { reason: string };
 }
 export interface DailyDigestGroup {
@@ -638,14 +638,18 @@ const TEMPLATES: {
       body:
         v.reason === 'permission_denied'
           ? 'ส่งออกข้อมูลทั้งบริษัทไม่สำเร็จ เพราะไม่ได้เป็นเจ้าของบัญชีแล้ว'
-          : 'ส่งออกข้อมูลทั้งบริษัทไม่สำเร็จ — ลองสร้างไฟล์ใหม่อีกครั้ง',
+          : v.reason === 'too_large'
+            ? 'ส่งออกข้อมูลทั้งบริษัทไม่สำเร็จ เพราะไฟล์ใหญ่เกิน 2 GB — ติดต่อทีมงาน Innovera เพื่อขอไฟล์'
+            : 'ส่งออกข้อมูลทั้งบริษัทไม่สำเร็จ — ลองสร้างไฟล์ใหม่อีกครั้ง',
     }),
     en: (v) => ({
       title: 'Company data export failed',
       body:
         v.reason === 'permission_denied'
           ? 'Company data export failed: you are no longer an owner.'
-          : 'Company data export failed — please try again.',
+          : v.reason === 'too_large'
+            ? 'Company data export failed: the file is larger than 2 GB — contact Innovera support.'
+            : 'Company data export failed — please try again.',
     }),
   },
   'export.failed': {

@@ -14,6 +14,7 @@ import { FieldCipher } from '../src/common/crypto';
 import { JobQueue } from '../src/jobs/job-queue.service';
 import {
   CELL_MAX,
+  redactKnownNationalIds,
   TenantExportService,
   TRUNCATED_MARK,
 } from '../src/modules/exports/tenant-export.service';
@@ -292,6 +293,8 @@ describe('tenant export + cancellation (P1-ST3-T07)', () => {
     const readme = await zip.file('README.txt')!.async('string');
     expect(readme).toContain(`operations/delivery_order.xlsx\t${N} แถว`);
     expect(readme).toContain('(UTC+7)');
+    expect(readme).toMatch(/แทนด้วย \*\*\* \(1 ช่อง\)/);
+    expect(readme).toContain('ถูกลบออกจากระบบแล้ว');
     expect(readme).toContain('=VALUE(');
     expect(readme).toContain('ไม่ใช่ภาพ ณ เวลาเดียวกัน');
     // ตารางที่เพิ่มตาม review (keyset ไม่ใช่ id: tenant_setting)
@@ -501,6 +504,67 @@ describe('tenant export + cancellation (P1-ST3-T07)', () => {
     expect(name.length).toBe(CELL_MAX + TRUNCATED_MARK.length);
     expect(name.endsWith(TRUNCATED_MARK)).toBe(true);
     expect(readme).toContain('(1 ช่อง)');
+  }, 120_000);
+
+  it('แทนเลขบัตร: เฉพาะเลข 13 หลักที่รู้จัก (คั่นได้) · พิกัด/วันที่/เบอร์/เลขนิติบุคคลอื่น/ตัวเลขยาวกว่าไม่ถูกแตะ · เร็วพอ', () => {
+    const id = validTaxId(902);
+    const other = validTaxId(903);
+    const ids = new Set([id]);
+    const keep = [
+      '13.7563309,100.5017651',
+      '2026-11-28T09:30:00+07:00',
+      '081-234-5678',
+      '+66 81 234 5678',
+      other,
+      `9${id}9`,
+      'PO 45890',
+    ];
+    for (const k of keep)
+      expect(redactKnownNationalIds(`x ${k} y`, ids)).toEqual({
+        text: `x ${k} y`,
+        hit: false,
+      });
+    for (const f of [
+      id,
+      `${id[0]}-${id.slice(1, 5)}-${id.slice(5, 10)}-${id.slice(10, 12)}-${id[12]}`,
+      `${id.slice(0, 1)} ${id.slice(1, 5)} ${id.slice(5)}`,
+    ])
+      expect(redactKnownNationalIds(`{"remark":"บัตร ${f} ok"}`, ids)).toEqual({
+        text: '{"remark":"บัตร *** ok"}',
+        hit: true,
+      });
+    // ข้อความ 200 KB × เลขที่รู้จัก 5,000 เลข
+    const many = new Set(Array.from({ length: 5000 }, (_, i) => validTaxId(10_000 + i)));
+    many.add(id);
+    const big =
+      Array.from({ length: 4000 }, (_, i) => `แถว ${i} พิกัด 13.75${i},100.50 โทร 08${i}`).join(
+        ' ',
+      ) + ` ${id}`;
+    const t0 = Date.now();
+    const r = redactKnownNationalIds(big, many);
+    expect(Date.now() - t0).toBeLessThan(500);
+    expect(r.hit).toBe(true);
+    expect(r.text.endsWith(' ***')).toBe(true);
+  });
+
+  it('zip ใหญ่เกินเพดาน (size_bytes int4 — 2 GB) → งานล้ม too_large ก่อนเขียนเข้าที่เก็บ + แจ้งเตือน', async () => {
+    const c = await as(tC, ownerC);
+    const svc = app.get(TenantExportService);
+    svc.maxBytes = 10;
+    let r;
+    try {
+      r = await c.post('/v1/exports/tenant').expect(202);
+      await drain();
+    } finally {
+      svc.maxBytes = 2_147_483_647;
+    }
+    const st = (await c.get(r.body.statusUrl).expect(200)).body;
+    expect(st).toMatchObject({ status: 'failed', error: { code: 'too_large' } });
+    const n = await db.notification.findFirst({
+      where: { tenantId: tC, templateCode: 'tenant_export.failed', channel: 'in_app' },
+      orderBy: { createdAt: 'desc' },
+    });
+    expect(n?.body).toContain('2 GB');
   }, 120_000);
 
   it('purgeTenant ไม่มีโค้ดลบแถว (R-12 — จนกว่าทนายอนุมัติขอบเขต)', () => {

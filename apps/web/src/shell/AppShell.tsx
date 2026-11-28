@@ -132,7 +132,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           {/* P1-ST3-T07 บัญชียกเลิกแล้ว: หน้าอื่น (ยกเว้นส่งออกข้อมูล) ใช้ไม่ได้ — แสดงหน้าแจ้งแทน · เข้าใช้งานแทนยังอ่านได้ (ตาราง 1.6) */}
           {me.data?.tenant.status === 'cancelled' &&
           !me.data.impersonation &&
-          !allowedWhenCancelled(loc.pathname, loc.search) ? (
+          !allowedWhenCancelled(loc.pathname, loc.search, me.data.account.canExportTenant) ? (
             <CancelledPage
               account={me.data.account}
               canExportTenant={me.data.account.canExportTenant}

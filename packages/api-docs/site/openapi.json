@@ -71396,9 +71396,10 @@
             "enum": [
               "too_many_rows",
               "permission_denied",
+              "too_large",
               "failed"
             ],
-            "description": "too_many_rows = เกิน 100000 แถว (กรองให้แคบลง)"
+            "description": "too_many_rows = เกิน 100000 แถว (กรองให้แคบลง) · too_large = ไฟล์ส่งออกทั้งบริษัทเกิน 2 GB"
           }
         },
         "required": [

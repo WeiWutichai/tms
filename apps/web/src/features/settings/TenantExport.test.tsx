@@ -159,7 +159,11 @@ describe('ส่งออกข้อมูลทั้งบริษัท (P1
     wrap(<SettingsPage />, true);
     const nav = await screen.findByRole('navigation');
     await within(nav).findByText(th['set.menu.export']);
-    expect(within(nav).getAllByRole('button')).toHaveLength(1);
+    expect(
+      within(nav)
+        .getAllByRole('button')
+        .map((b) => b.textContent),
+    ).toEqual([th['set.menu.billing'], th['set.menu.export']]);
     expect(await screen.findByText(th['tex.title'], { selector: 'h2' })).toBeTruthy();
   });
 
@@ -192,10 +196,14 @@ describe('ส่งออกข้อมูลทั้งบริษัท (P1
     );
     expect(screen.getByText(/ครบระยะเก็บข้อมูลแล้ว/)).toBeTruthy();
     expect(screen.queryByRole('button')).toBeNull();
-    expect(allowedWhenCancelled('/settings', '?sec=export')).toBe(true);
-    expect(allowedWhenCancelled('/exports/job_1', '')).toBe(true);
-    expect(allowedWhenCancelled('/settings', '?sec=org')).toBe(false);
-    expect(allowedWhenCancelled('/', '')).toBe(false);
+    expect(allowedWhenCancelled('/settings', '?sec=export', true)).toBe(true);
+    // ไม่ใช่ owner เข้าหน้าส่งออกตรง ๆ → หน้าแจ้ง (ไม่ใช่หน้าที่กดอะไรไม่ได้)
+    expect(allowedWhenCancelled('/settings', '?sec=export', false)).toBe(false);
+    expect(allowedWhenCancelled('/exports/job_1', '', false)).toBe(true);
+    expect(allowedWhenCancelled('/billing', '', false)).toBe(true);
+    expect(allowedWhenCancelled('/settings/billing', '', false)).toBe(true);
+    expect(allowedWhenCancelled('/settings', '?sec=org', true)).toBe(false);
+    expect(allowedWhenCancelled('/', '', true)).toBe(false);
   });
 
   it('แถบ cancelled: มาก่อนแถบอื่น · owner เห็นปุ่มส่งออกข้อมูล · คนอื่นไม่มีปุ่ม', () => {
