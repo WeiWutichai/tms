@@ -141,6 +141,8 @@ model DocStatusHistory {
   at           DateTime @default(now()) @db.Timestamptz(6)
 
   @@index([tenantId, docType, docId, at])
+  /// P1-ST3-T07 keyset อ่านทั้ง tenant ตาม id (ส่งออกข้อมูลทั้งบริษัท)
+  @@index([tenantId, id])
   @@map("doc_status_history")
 }
 
@@ -903,6 +905,8 @@ model VehicleOdometerReading {
   createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6) /// receivedAt
 
   @@index([tenantId, vehicleId, readAt])
+  /// P1-ST3-T07 keyset อ่านทั้ง tenant ตาม id (ส่งออกข้อมูลทั้งบริษัท)
+  @@index([tenantId, id])
   @@map("vehicle_odometer_reading")
 }
 
@@ -1421,6 +1425,8 @@ model SalesOrder {
   @@index([tenantId, status, requestedDate])
   @@index([tenantId, customerId])
   @@index([tenantId, updatedAt, id])
+  /// P1-ST3-T07 keyset อ่านทั้ง tenant ตาม id (ส่งออกข้อมูลทั้งบริษัท)
+  @@index([tenantId, id])
   @@map("sales_order")
 }
 
@@ -1506,6 +1512,8 @@ model SalesOrderStop {
 
   @@unique([tenantId, salesOrderId, sequence])
   @@index([tenantId, siteId])
+  /// P1-ST3-T07 keyset อ่านทั้ง tenant ตาม id (ส่งออกข้อมูลทั้งบริษัท)
+  @@index([tenantId, id])
   @@map("sales_order_stop")
 }
 
@@ -1532,6 +1540,8 @@ model SalesOrderLine {
   deliveryOrderLines DeliveryOrderLine[]
 
   @@unique([tenantId, salesOrderId, lineNo])
+  /// P1-ST3-T07 keyset อ่านทั้ง tenant ตาม id (ส่งออกข้อมูลทั้งบริษัท)
+  @@index([tenantId, id])
   @@map("sales_order_line")
 }
 
@@ -1576,6 +1586,8 @@ model SalesOrderCharge {
   @@unique([tenantId, salesOrderId, lineNo])
   @@index([tenantId, serviceItemId])
   @@index([tenantId, rateCardId])
+  /// P1-ST3-T07 keyset อ่านทั้ง tenant ตาม id (ส่งออกข้อมูลทั้งบริษัท)
+  @@index([tenantId, id])
   @@map("sales_order_charge")
 }
 
@@ -1631,6 +1643,8 @@ model RevenueLine {
   @@unique([tenantId, salesOrderId, lineNo])
   @@index([tenantId, deliveryOrderId])
   @@index([tenantId, serviceItemId])
+  /// P1-ST3-T07 keyset อ่านทั้ง tenant ตาม id (ส่งออกข้อมูลทั้งบริษัท)
+  @@index([tenantId, id])
   @@map("revenue_line")
 }
 
@@ -1796,6 +1810,8 @@ model Trip {
   /// P1-ST1-T06 นับรถ active ต่อเดือน (trigger tms_trip_active_vehicle)
   @@index([tenantId, dispatchedAt])
   @@index([tenantId, completedAt])
+  /// P1-ST3-T07 keyset อ่านทั้ง tenant ตาม id (ส่งออกข้อมูลทั้งบริษัท)
+  @@index([tenantId, id])
   @@map("trip")
 }
 
@@ -1849,6 +1865,8 @@ model TripStop {
   @@unique([id, tripId], map: "trip_stop_id_trip_id_key")
   @@index([tenantId, tripId])
   @@index([tenantId, siteId])
+  /// P1-ST3-T07 keyset อ่านทั้ง tenant ตาม id (ส่งออกข้อมูลทั้งบริษัท)
+  @@index([tenantId, id])
   @@map("trip_stop")
 }
 
@@ -1956,6 +1974,8 @@ model DeliveryOrder {
   @@index([tenantId, redeliveryOfId])
   @@index([tenantId, rejectedFromId])
   @@index([tenantId, updatedAt, id])
+  /// P1-ST3-T07 keyset อ่านทั้ง tenant ตาม id (ส่งออกข้อมูลทั้งบริษัท)
+  @@index([tenantId, id])
   @@map("delivery_order")
 }
 
@@ -2036,6 +2056,8 @@ model DeliveryOrderLine {
   @@unique([tenantId, deliveryOrderId, salesOrderLineId])
   @@index([tenantId, deliveryOrderId])
   @@index([tenantId, salesOrderLineId])
+  /// P1-ST3-T07 keyset อ่านทั้ง tenant ตาม id (ส่งออกข้อมูลทั้งบริษัท)
+  @@index([tenantId, id])
   @@map("delivery_order_line")
 }
 
@@ -2130,6 +2152,8 @@ model TripCost {
 
   @@index([tenantId, tripId])
   @@index([tenantId, doSurchargeId])
+  /// P1-ST3-T07 keyset อ่านทั้ง tenant ตาม id (ส่งออกข้อมูลทั้งบริษัท)
+  @@index([tenantId, id])
   @@map("trip_cost")
 }
 
@@ -2424,6 +2448,8 @@ model StopEvent {
   @@index([tenantId, receivedAt])
   @@index([tenantId, reasonCodeId])
   @@index([resolutionId], map: "stop_event_resolution_id_idx")
+  /// P1-ST3-T07 keyset อ่านทั้ง tenant ตาม id (ส่งออกข้อมูลทั้งบริษัท)
+  @@index([tenantId, id])
   @@map("stop_event")
 }
 
@@ -2490,6 +2516,8 @@ model StoredDocument {
   @@index([kind, createdAt])
   /// ST9-T14 ตรวจว่ายังมีแถวอ้างไฟล์ก่อนลบ
   @@index([fileKey])
+  /// P1-ST3-T07 keyset อ่านทั้ง tenant ตาม id (ส่งออกข้อมูลทั้งบริษัท)
+  @@index([tenantId, id])
   @@map("stored_document")
 }
 
@@ -4342,6 +4370,8 @@ model Invoice {
   @@index([tenantId, overdueAt])
   @@index([tenantId, dueDate])
   @@index([tenantId, updatedAt, id]) /// ST9-T09 ค้นหา ⌘K + รายการเรียงแก้ล่าสุด
+  /// P1-ST3-T07 keyset อ่านทั้ง tenant ตาม id (ส่งออกข้อมูลทั้งบริษัท)
+  @@index([tenantId, id])
   @@map("invoice")
 }
 
@@ -4394,6 +4424,8 @@ model InvoiceLine {
   @@index([tenantId, deliveryOrderId])
   @@index([tenantId, doSurchargeId])
   @@index([tenantId, serviceItemId])
+  /// P1-ST3-T07 keyset อ่านทั้ง tenant ตาม id (ส่งออกข้อมูลทั้งบริษัท)
+  @@index([tenantId, id])
   @@map("invoice_line")
 }
 
@@ -4500,6 +4532,8 @@ model PaymentAllocation {
 
   @@unique([paymentId, invoiceId])
   @@index([tenantId, invoiceId])
+  /// P1-ST3-T07 keyset อ่านทั้ง tenant ตาม id (ส่งออกข้อมูลทั้งบริษัท)
+  @@index([tenantId, id])
   @@map("payment_allocation")
 }
 

@@ -5,11 +5,14 @@ declare module 'archiver' {
   interface EntryData {
     name: string;
     date?: Date;
+    /** เก็บแบบไม่บีบอัด */
+    store?: boolean;
   }
   interface Archiver extends Transform {
     append(source: Readable | Buffer | string, data: EntryData): this;
     file(path: string, data: EntryData): this;
     finalize(): Promise<void>;
+    abort(): this;
   }
   function archiver(format: 'zip', options?: { zlib?: { level?: number } }): Archiver;
   export default archiver;

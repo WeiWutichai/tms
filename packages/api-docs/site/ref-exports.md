@@ -20,7 +20,7 @@ scope: `export:run` · operationId: `Exports_listTenant`
 
 | สถานะ | ความหมาย | body |
 |---|---|---|
-| `200` | งานส่งออกข้อมูลทั้งบริษัทของผู้เรียก 10 งานล่าสุด (เฉพาะ owner) | `TenantExportListDto` |
+| `200` | งานส่งออกข้อมูลทั้งบริษัทของผู้เรียก 10 งานล่าสุด (เฉพาะ owner) — ไม่มีลิงก์ดาวน์โหลด (ขอที่ `GET /v1/exports/{id}`) | `TenantExportListDto` |
 | `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
 | `403` | ไม่มีสิทธิ์ (`export:run`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
 | `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
@@ -52,7 +52,7 @@ scope: `export:run` · operationId: `Exports_createTenant`
 
 | สถานะ | ความหมาย | body |
 |---|---|---|
-| `202` | รับงานแล้ว — เฉพาะผู้ใช้บทบาท owner (อื่น ๆ / API key = 403 `permission_denied`) · ไฟล์ zip:.xlsx ต่อตาราง (ข้อมูลหลัก / งานขนส่ง / เอกสารการเงิน / ผู้ใช้) + PDF ของเอกสารที่ออกเลขแล้ว · มีงานที่ยังไม่จบอยู่ = คืนงานเดิม · ดาวน์โหลดผ่าน `GET /v1/exports/{id}` (ไฟล์ใช้ได้ 7 วัน) · tenant ยกเลิกแล้วและเลยวันครบระยะเก็บข้อมูล = 403 `tenant_cancelled` | `ExportAcceptedDto` |
+| `202` | รับงานแล้ว — เฉพาะผู้ใช้บทบาท owner (อื่น ๆ / API key = 403 `permission_denied`) · ไฟล์ zip:.xlsx ต่อตาราง (ข้อมูลหลัก / งานขนส่ง / เอกสารการเงิน / ผู้ใช้) + PDF ของเอกสารที่ออกเลขแล้ว · มีงานที่ยังไม่จบอยู่ = คืนงานเดิม · ดาวน์โหลดผ่าน `GET /v1/exports/{id}` (ไฟล์ใช้ได้ 7 วัน) · tenant ยกเลิกแล้วและเลยวันครบระยะเก็บข้อมูล = 403 `tenant_cancelled` · งานค้างของ owner คนอื่น = 409 `tenant_export_in_progress` (1 งานต่อบริษัท) | `ExportAcceptedDto` |
 | `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
 | `403` | ไม่มีสิทธิ์ (`export:run`) · ต้องยืนยัน 2FA ซ้ำ (`step_up_required`) เมื่อทุกครั้ง — [permission_denied](errors.md#permission_denied), [step_up_required](errors.md#step_up_required) | `ProblemDto` |
 | `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |

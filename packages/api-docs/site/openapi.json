@@ -181,7 +181,7 @@
         ],
         "responses": {
           "200": {
-            "description": "งานส่งออกข้อมูลทั้งบริษัทของผู้เรียก 10 งานล่าสุด (เฉพาะ owner)",
+            "description": "งานส่งออกข้อมูลทั้งบริษัทของผู้เรียก 10 งานล่าสุด (เฉพาะ owner) — ไม่มีลิงก์ดาวน์โหลด (ขอที่ `GET /v1/exports/{id}`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -244,7 +244,7 @@
         ],
         "responses": {
           "202": {
-            "description": "รับงานแล้ว — เฉพาะผู้ใช้บทบาท owner (อื่น ๆ / API key = 403 `permission_denied`) · ไฟล์ zip:.xlsx ต่อตาราง (ข้อมูลหลัก / งานขนส่ง / เอกสารการเงิน / ผู้ใช้) + PDF ของเอกสารที่ออกเลขแล้ว · มีงานที่ยังไม่จบอยู่ = คืนงานเดิม · ดาวน์โหลดผ่าน `GET /v1/exports/{id}` (ไฟล์ใช้ได้ 7 วัน) · tenant ยกเลิกแล้วและเลยวันครบระยะเก็บข้อมูล = 403 `tenant_cancelled`",
+            "description": "รับงานแล้ว — เฉพาะผู้ใช้บทบาท owner (อื่น ๆ / API key = 403 `permission_denied`) · ไฟล์ zip:.xlsx ต่อตาราง (ข้อมูลหลัก / งานขนส่ง / เอกสารการเงิน / ผู้ใช้) + PDF ของเอกสารที่ออกเลขแล้ว · มีงานที่ยังไม่จบอยู่ = คืนงานเดิม · ดาวน์โหลดผ่าน `GET /v1/exports/{id}` (ไฟล์ใช้ได้ 7 วัน) · tenant ยกเลิกแล้วและเลยวันครบระยะเก็บข้อมูล = 403 `tenant_cancelled` · งานค้างของ owner คนอื่น = 409 `tenant_export_in_progress` (1 งานต่อบริษัท)",
             "content": {
               "application/json": {
                 "schema": {
@@ -97888,6 +97888,11 @@
       "status": 403,
       "title": "บัญชีบริษัทถูกยกเลิก ขอส่งออกข้อมูลได้จนถึงวันครบระยะเก็บข้อมูล",
       "titleEn": "This company account is cancelled — you can still request a data export until the retention date"
+    },
+    "tenant_export_in_progress": {
+      "status": 409,
+      "title": "มีการส่งออกข้อมูลทั้งบริษัทที่กำลังทำอยู่ รอให้เสร็จก่อนแล้วสั่งใหม่",
+      "titleEn": "A company data export is already in progress — wait for it to finish"
     },
     "tenant_read_only": {
       "status": 403,

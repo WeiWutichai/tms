@@ -71,33 +71,31 @@ export function TenantExportSection() {
     return () => clearTimeout(h);
   }, [toast]);
 
-  const acct = me.data?.account;
-  const cancelled = me.data?.tenant.status === 'cancelled' && !!acct?.dataPurgeAt;
+  // ขอได้ตอนนี้ไหม (cancelled เลยวันครบระยะเก็บ = ปิด — API ตัดสิน) · ข้อความยกเลิก/นับถอยหลังอยู่ที่แถบสถานะด้านบน
+  const open = me.data?.account.dataExportOpen !== false;
   const rows: ExportStatus[] = q.data?.data ?? [];
   const busy =
-    create.isPending || rows.some((x) => x.status === 'pending' || x.status === 'running');
+    !open || create.isPending || rows.some((x) => x.status === 'pending' || x.status === 'running');
   const label = (x: ExportStatus) => t(`tex.st.${x.status}` as MessageKey, { p: x.progress });
 
   return (
     <section className="set-card">
-      <div className="set-card__hd">
-        <div style={{ display: 'flex', flexDirection: 'column' }}>
+      <div className="set-card__hd" style={{ gap: 16, alignItems: 'flex-start' }}>
+        <div style={{ display: 'flex', flexDirection: 'column', flex: 1, minWidth: 0 }}>
           <h2>{t('tex.title')}</h2>
           <span style={{ color: '#3B424C' }}>{t('tex.sub')}</span>
         </div>
-        <button type="button" className="set-btn2" disabled={busy} onClick={() => create.mutate()}>
+        <button
+          type="button"
+          className="set-btn2"
+          style={{ flexShrink: 0 }}
+          disabled={busy}
+          onClick={() => create.mutate()}
+        >
           <Icon n="archive" s={16} />
           {t('tex.create')}
         </button>
       </div>
-      {cancelled && (
-        <div className="set-alert" role="status" style={{ margin: '0 20px 14px' }}>
-          {t('tex.cancelled', {
-            date: dateText(bkkDay(acct!.dataPurgeAt!)),
-            n: acct!.retentionDaysLeft ?? 0,
-          })}
-        </div>
-      )}
       {q.isError ? (
         <EmptyState
           icon="triangle-alert"

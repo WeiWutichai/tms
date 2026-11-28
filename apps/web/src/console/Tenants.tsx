@@ -78,19 +78,17 @@ function dayMonthYear(iso: string, lang: Lang, time = false): string {
   }).format(new Date(iso));
 }
 
-/** วันที่ Bangkok (YYYY-MM-DD) ของเวลา ISO */
-const bkkYmd = (ms: number) => new Date(ms + 7 * 3600_000).toISOString().slice(0, 10);
-
-/** "28 ก.พ. 2570 (อีก 90 วัน · ยังไม่ลบข้อมูล)" — นับตามวันที่ไทย (P1-ST3-T07) */
+/**
+ * "28 ก.พ. 2570 (อีก 90 วัน · ยังไม่ลบข้อมูล)" (P1-ST3-T07) — นับแบบเดียวกับ API (`/v1/me` retentionDaysLeft):
+ * เวลาจริง ปัดขึ้น · เลย dataPurgeAt แล้ว = "ครบแล้ว"
+ */
 export function purgeText(
   iso: string,
   lang: Lang,
   t: (k: MessageKey, v?: Record<string, string | number>) => string,
   now = Date.now(),
 ): string {
-  const days = Math.round(
-    (Date.parse(bkkYmd(Date.parse(iso))) - Date.parse(bkkYmd(now))) / 86_400_000,
-  );
+  const days = Math.max(0, Math.ceil((Date.parse(iso) - now) / 86_400_000));
   const date = dayMonthYear(iso, lang);
   return days > 0 ? t('con.kv.purgeV', { date, n: days }) : t('con.kv.purgeDue', { date });
 }

@@ -14,6 +14,7 @@ import type { Request, Response } from 'express';
 import { RateLimitClass, RequireScope, StepUpWhen, TenantResource } from '../../common/decorators';
 import { assertHumanStepUp, exportNeedsStepUp, EXPORT_STEP_UP_WHEN } from '../../auth/step-up';
 import { decodeIdOr404, encodeId } from '../../common/ids';
+import { AuditService } from '../../audit/audit.service';
 import { apiOrigin, readyDocumentDto } from '../documents/documents.controller';
 import {
   errorCode,
@@ -214,6 +215,7 @@ export class ExportsController {
   constructor(
     private readonly exports: ExportsService,
     private readonly tenantExports: TenantExportService,
+    private readonly audit: AuditService,
   ) {}
 
   /**
@@ -231,7 +233,7 @@ export class ExportsController {
       'รับงานแล้ว — เฉพาะผู้ใช้บทบาท owner (อื่น ๆ / API key = 403 `permission_denied`) · ไฟล์ zip: .xlsx ต่อตาราง ' +
       '(ข้อมูลหลัก / งานขนส่ง / เอกสารการเงิน / ผู้ใช้) + PDF ของเอกสารที่ออกเลขแล้ว · มีงานที่ยังไม่จบอยู่ = คืนงานเดิม · ' +
       `ดาวน์โหลดผ่าน \`GET /v1/exports/{id}\` (ไฟล์ใช้ได้ ${EXPORT_RETENTION_DAYS} วัน) · ` +
-      'tenant ยกเลิกแล้วและเลยวันครบระยะเก็บข้อมูล = 403 `tenant_cancelled`',
+      'tenant ยกเลิกแล้วและเลยวันครบระยะเก็บข้อมูล = 403 `tenant_cancelled` · งานค้างของ owner คนอื่น = 409 `tenant_export_in_progress` (1 งานต่อบริษัท)',
   })
   async createTenant(): Promise<ExportAcceptedDto> {
     const job = await this.tenantExports.create();
@@ -243,7 +245,8 @@ export class ExportsController {
   @RequireScope('export:run')
   @ApiOkResponse({
     type: TenantExportListDto,
-    description: 'งานส่งออกข้อมูลทั้งบริษัทของผู้เรียก 10 งานล่าสุด (เฉพาะ owner)',
+    description:
+      'งานส่งออกข้อมูลทั้งบริษัทของผู้เรียก 10 งานล่าสุด (เฉพาะ owner) — ไม่มีลิงก์ดาวน์โหลด (ขอที่ `GET /v1/exports/{id}`)',
   })
   async listTenant(
     @Req() req: Request,
@@ -252,7 +255,15 @@ export class ExportsController {
     const jobs = await this.tenantExports.list();
     res.setHeader('Cache-Control', 'private, no-store');
     const data: ExportDto[] = [];
-    for (const j of jobs) data.push(toExportDto(await this.exports.get(j.id), req));
+    // รายการไม่ออกลิงก์ดาวน์โหลด (ขอลิงก์ที่ `GET /v1/exports/{id}` — ลง audit ทุกครั้ง)
+    for (const j of jobs) {
+      const {
+        downloadUrl: _u,
+        urlExpiresAt: _e,
+        ...dto
+      } = toExportDto(await this.exports.get(j.id), req);
+      data.push(dto);
+    }
     return { data };
   }
 
@@ -290,6 +301,15 @@ export class ExportsController {
   ): Promise<ExportDto> {
     const x = await this.exports.get(decodeIdOr404('job', id));
     res.setHeader('Cache-Control', 'private, no-store');
-    return toExportDto(x, req);
+    const dto = toExportDto(x, req);
+    // P1-ST3-T07 ลิงก์ดาวน์โหลดข้อมูลทั้งบริษัท = ลง audit ทุกครั้งที่ออกลิงก์
+    if (dto.downloadUrl && x.payload.resource === TENANT_EXPORT_RESOURCE)
+      await this.audit.record({
+        action: 'tenant.data_export_link_issued',
+        entityType: 'job',
+        entityId: x.job.id,
+        after: { document: x.result?.documentId ?? null },
+      });
+    return dto;
   }
 }

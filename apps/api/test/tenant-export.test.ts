@@ -2,12 +2,21 @@ import type { NestExpressApplication } from '@nestjs/platform-express';
 import { PrismaClient } from '@prisma/client';
 import ExcelJS from 'exceljs';
 import JSZip from 'jszip';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
+import { Writable } from 'node:stream';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ensureSystemRoles } from '../src/auth/system-roles';
+import { signAccessToken } from '../src/auth/tokens';
 import { Clock } from '../src/common/clock';
+import { FieldCipher } from '../src/common/crypto';
 import { JobQueue } from '../src/jobs/job-queue.service';
-import { TenantExportService } from '../src/modules/exports/tenant-export.service';
+import {
+  CELL_MAX,
+  TenantExportService,
+  TRUNCATED_MARK,
+} from '../src/modules/exports/tenant-export.service';
 import { createTenantWithDefaults } from '../src/modules/tenants/bootstrap';
 import { TenantPurgeService } from '../src/modules/tenants/tenant-purge.service';
 import { defaultFileStore } from '../src/pdf/file-store';
@@ -28,7 +37,11 @@ describe('tenant export + cancellation (P1-ST3-T07)', () => {
   let owner: string;
   let admin: string;
   let ownerB: string;
+  let owner2: string;
+  let tC: string;
+  let ownerC: string;
   const N = 10_000;
+  const NID = validTaxId(901); // เลขบัตรประชาชนรถร่วมบุคคลธรรมดา (เข้ารหัสในฐาน)
 
   async function member(tenantId: string, email: string, role: string) {
     const roles = await ensureSystemRoles(db, tenantId);
@@ -58,15 +71,20 @@ describe('tenant export + cancellation (P1-ST3-T07)', () => {
       .expect(200);
     return r.body as Buffer;
   }
-  async function sheet(buf: Buffer): Promise<string[][]> {
+  /** ทุก sheet ต่อกัน (หัวตารางของ sheet ถัดไปตัดออก) + ชื่อ sheet */
+  async function book(buf: Buffer): Promise<{ rows: string[][]; names: string[] }> {
     const wb = new ExcelJS.Workbook();
     await wb.xlsx.load(buf as unknown as ArrayBuffer);
-    const out: string[][] = [];
-    wb.worksheets[0]!.eachRow((row) =>
-      out.push((row.values as unknown[]).slice(1).map((v) => (v == null ? '' : String(v)))),
+    const rows: string[][] = [];
+    wb.worksheets.forEach((ws, i) =>
+      ws.eachRow((row, n) => {
+        if (i > 0 && n === 1) return;
+        rows.push((row.values as unknown[]).slice(1).map((v) => (v == null ? '' : String(v))));
+      }),
     );
-    return out;
+    return { rows, names: wb.worksheets.map((w) => w.name) };
   }
+  const sheet = async (buf: Buffer) => (await book(buf)).rows;
 
   /** ลูกค้า + สถานที่ + SO 1 ใบ + DO n ใบ */
   async function seedOps(tenantId: string, n: number, tag: string) {
@@ -98,6 +116,8 @@ describe('tenant export + cancellation (P1-ST3-T07)', () => {
         billingCompanyId: co.id,
         requestedDate: new Date('2026-11-12'),
         status: 'RECEIVED',
+        // ข้อความจากระบบภายนอกที่มีเลขบัตรประชาชน (D-80) — ต้องถูกแทนด้วย *** ในไฟล์
+        rawPayload: { remark: `คนขับบัตร ${NID.slice(0, 1)}-${NID.slice(1, 5)}-${NID.slice(5)}` },
         stops: {
           create: [
             { tenantId, sequence: 1, type: 'PICKUP', siteId: a!.id, siteText: 'A' },
@@ -133,6 +153,19 @@ describe('tenant export + cancellation (P1-ST3-T07)', () => {
     owner = await member(tA, 'owner@tx.test', 'owner');
     admin = await member(tA, 'admin@tx.test', 'admin');
     ownerB = await member(tB, 'owner@tx-b.test', 'owner');
+    owner2 = await member(tA, 'owner2@tx.test', 'owner');
+    tC = (await createTenantWithDefaults(db, { name: 'บริษัท ส่งออกทั้งหมด ซี' })).id;
+    ownerC = await member(tC, 'owner@tx-c.test', 'owner');
+    await db.carrier.create({
+      data: {
+        tenantId: tA,
+        code: 'CR-NID',
+        legalName: 'นายรถร่วม บุคคล',
+        entityType: 'INDIVIDUAL',
+        taxIdEnc: new FieldCipher().encrypt(NID),
+        taxIdLast4: NID.slice(-4),
+      },
+    });
     await seedOps(tA, N, 'A');
     await seedOps(tB, 3, 'B');
     // PDF ณ วันออกของใบแจ้งหนี้ (tenant A) + ของ tenant B (ต้องไม่อยู่ในไฟล์ A)
@@ -183,10 +216,15 @@ describe('tenant export + cancellation (P1-ST3-T07)', () => {
 
     const svc = app.get(TenantExportService);
     svc.batch = 1500; // หลายรอบอ่าน (keyset) ต่อตาราง
+    svc.sheetRows = 4000; // แตก sheet (Excel 1,048,576 แถว/sheet — จริงตัดทุก 1,000,000)
     const started = Date.now();
-    await drain();
+    try {
+      await drain();
+    } finally {
+      svc.batch = 2000;
+      svc.sheetRows = 1_000_000;
+    }
     expect(Date.now() - started).toBeLessThan(90_000);
-    svc.batch = 2000;
 
     const st = (await a.get(r.body.statusUrl).expect(200)).body;
     expect(st).toMatchObject({
@@ -218,7 +256,9 @@ describe('tenant export + cancellation (P1-ST3-T07)', () => {
     const pdf = await zip.file('documents/invoice/INV-2611-0001.pdf')!.async('string');
     expect(pdf).toContain(tA);
 
-    const dos = await sheet(await zip.file('operations/delivery_order.xlsx')!.async('nodebuffer'));
+    const dob = await book(await zip.file('operations/delivery_order.xlsx')!.async('nodebuffer'));
+    expect(dob.names).toEqual(['delivery_order', 'delivery_order_2', 'delivery_order_3']);
+    const dos = dob.rows;
     expect(dos.length).toBe(N + 1);
     const head = dos[0]!;
     expect(head).toContain('do_no');
@@ -240,22 +280,39 @@ describe('tenant export + cancellation (P1-ST3-T07)', () => {
         .slice(1)
         .map((u) => u[users[0]!.indexOf('email')])
         .sort(),
-    ).toEqual(['admin@tx.test', 'owner@tx.test']);
+    ).toEqual(['admin@tx.test', 'owner2@tx.test', 'owner@tx.test']);
+    // เลขบัตรประชาชนในข้อความจากระบบภายนอก → *** · คอลัมน์เข้ารหัสไม่อยู่ในไฟล์
+    const sos = await sheet(await zip.file('operations/sales_order.xlsx')!.async('nodebuffer'));
+    const raw = sos[1]![sos[0]!.indexOf('raw_payload')]!;
+    expect(raw).toContain('***');
+    expect(raw.replace(/\D/g, '')).not.toContain(NID.slice(1, 7));
+    const crs = await sheet(await zip.file('master/carrier.xlsx')!.async('nodebuffer'));
+    expect(crs[0]).not.toContain('tax_id_enc');
+    expect(crs.flat().some((v) => v.includes(NID))).toBe(false);
     const readme = await zip.file('README.txt')!.async('string');
     expect(readme).toContain(`operations/delivery_order.xlsx\t${N} แถว`);
+    expect(readme).toContain('(UTC+7)');
+    expect(readme).toContain('=VALUE(');
+    expect(readme).toContain('ไม่ใช่ภาพ ณ เวลาเดียวกัน');
+    // ตารางที่เพิ่มตาม review (keyset ไม่ใช่ id: tenant_setting)
+    expect(names).toEqual(
+      expect.arrayContaining(['master/tenant_setting.xlsx', 'finance/doc_status_history.xlsx']),
+    );
 
     // แจ้งเตือนผู้สั่งพร้อมลิงก์ + audit คำขอ/ไฟล์พร้อม
     const note = await db.notification.findFirst({
-      where: { tenantId: tA, recipientId: owner, templateCode: 'export.ready' },
+      where: { tenantId: tA, recipientId: owner, templateCode: 'tenant_export.ready' },
     });
     expect(note?.link).toBe(`/exports/${r.body.id}`);
     const audits = await db.auditLog.findMany({
       where: { tenantId: tA, action: { startsWith: 'tenant.data_export' } },
       orderBy: { at: 'asc' },
     });
+    // ออกลิงก์ดาวน์โหลด (GET /exports/{id}) = audit ทุกครั้ง
     expect(audits.map((x) => x.action)).toEqual([
       'tenant.data_export_requested',
       'tenant.data_export_ready',
+      'tenant.data_export_link_issued',
     ]);
     expect(audits.every((x) => x.actorId === owner)).toBe(true);
 
@@ -263,7 +320,14 @@ describe('tenant export + cancellation (P1-ST3-T07)', () => {
     const list = (await a.get('/v1/exports/tenant').expect(200)).body.data;
     expect(list).toHaveLength(1);
     expect(list[0]).toMatchObject({ id: r.body.id, status: 'succeeded' });
-    expect(list[0].downloadUrl).toContain('/v1/documents/doc_');
+    // รายการไม่ออกลิงก์ (ไม่ลง audit ทุกครั้งที่หน้าเว็บ poll)
+    expect(list[0].downloadUrl).toBeUndefined();
+    // /me บอกเว็บว่าเป็น owner (user.roles เป็นชื่อไทย — review B1)
+    expect((await a.get('/v1/me').expect(200)).body.account).toMatchObject({
+      canExportTenant: true,
+      dataExportOpen: true,
+      dataPurgeAt: null,
+    });
   }, 180_000);
 
   it('ไม่ใช่ owner (admin มีทุกสิทธิ์อื่น) = 403 · ข้าม tenant = 404 · ไม่ยืนยัน 2FA = 403 step_up_required', async () => {
@@ -271,13 +335,52 @@ describe('tenant export + cancellation (P1-ST3-T07)', () => {
     const r1 = await ad.post('/v1/exports/tenant').expect(403);
     expect(r1.body.code).toBe('permission_denied');
     await ad.get('/v1/exports/tenant').expect(403);
+    expect((await ad.get('/v1/me').expect(200)).body.account.canExportTenant).toBe(false);
 
     const a = await as(tA, owner);
     const r = await a.post('/v1/exports/tenant').expect(202);
     // owner ของบริษัทอื่น / ผู้ใช้อื่นในบริษัทเดียวกัน ไม่เห็นงานนี้
     await (await as(tB, ownerB)).get(`/v1/exports/${r.body.id}`).expect(404);
     await ad.get(`/v1/exports/${r.body.id}`).expect(404);
+    // 1 งานค้างต่อบริษัท: owner อีกคนสั่งระหว่างนั้น = 409
+    const o2 = await as(tA, owner2);
+    expect((await o2.post('/v1/exports/tenant').expect(409)).body.code).toBe(
+      'tenant_export_in_progress',
+    );
     await drain();
+    // ทีม Innovera ที่เข้าใช้งานแทนในนาม owner ไม่เห็นงาน/ลิงก์ (404) และสั่งไม่ได้
+    const staff = await db.platformUser.create({
+      data: {
+        email: `support-${Date.now()}@innovera.test`,
+        name: 'ทีม SUPPORT',
+        role: 'SUPPORT',
+        passwordHash: 'x',
+        totpSecret: 'x',
+      },
+    });
+    const sess = await db.impersonationSession.create({
+      data: {
+        platformUserId: staff.id,
+        tenantId: tA,
+        asUserId: owner,
+        reason: 'ตรวจปัญหาส่งออกของลูกค้า',
+        expiresAt: new Date(Date.now() + 30 * 60_000),
+      },
+    });
+    const imp = api(
+      app,
+      await signAccessToken({
+        sub: owner,
+        tid: tA,
+        scope: '*',
+        pt: 'imp',
+        act: staff.id,
+        sid: sess.id,
+      }),
+    );
+    await imp.get(`/v1/exports/${r.body.id}`).expect(404);
+    await imp.get('/v1/exports/tenant').expect(403);
+    expect((await imp.get('/v1/me').expect(200)).body.account.canExportTenant).toBe(false);
 
     const raw = await request(app.getHttpServer())
       .post('/v1/exports/tenant')
@@ -303,8 +406,8 @@ describe('tenant export + cancellation (P1-ST3-T07)', () => {
     expect((await b.get('/v1/customers').expect(403)).body.code).toBe('tenant_cancelled');
     const me = (await b.get('/v1/me').expect(200)).body;
     expect(me.account.dataPurgeAt).toBeTruthy();
-    expect(me.account.retentionDaysLeft).toBeGreaterThanOrEqual(days - 1);
-    expect(me.account.retentionDaysLeft).toBeLessThanOrEqual(days);
+    expect(me.account.retentionDaysLeft).toBe(days);
+    expect(me.account.dataExportOpen).toBe(true);
 
     const r = await b.post('/v1/exports/tenant').expect(202);
     await drain();
@@ -319,10 +422,94 @@ describe('tenant export + cancellation (P1-ST3-T07)', () => {
     app.get(Clock).set(new Date(now.getTime() + (days + 1) * 86_400_000));
     try {
       expect((await b.post('/v1/exports/tenant').expect(403)).body.code).toBe('tenant_cancelled');
+      // ส่งออกตามตัวกรองก็ปิดเหมือนกัน (ด่านเดียวกัน)
+      expect(
+        (await b.post('/v1/exports').send({ resource: 'customers' }).expect(403)).body.code,
+      ).toBe('tenant_cancelled');
+      expect((await b.get('/v1/me').expect(200)).body.account).toMatchObject({
+        retentionDaysLeft: 0,
+        dataExportOpen: false,
+      });
     } finally {
       app.get(Clock).set(null);
     }
   }, 120_000);
+
+  it('ดิสก์เต็ม/zip ล้ม → งาน failed (worker ไม่ล่ม, ไม่มีไฟล์ค้าง) · PDF หาย = ข้าม + README · เซลล์ยาวเกินตัด', async () => {
+    const c = await as(tC, ownerC);
+    const svc = app.get(TenantExportService);
+    const orig = svc.openOutput;
+    svc.openOutput = () =>
+      new Writable({
+        write(_chunk, _enc, cb) {
+          cb(Object.assign(new Error('ENOSPC: no space left on device'), { code: 'ENOSPC' }));
+        },
+      });
+    let r;
+    try {
+      r = await c.post('/v1/exports/tenant').expect(202);
+      await drain();
+    } finally {
+      svc.openOutput = orig;
+    }
+    const st = (await c.get(r.body.statusUrl).expect(200)).body;
+    expect(st).toMatchObject({ status: 'failed', error: { code: 'failed' } });
+    expect(
+      await db.notification.count({
+        where: {
+          tenantId: tC,
+          recipientId: ownerC,
+          templateCode: 'tenant_export.failed',
+          channel: 'in_app',
+        },
+      }),
+    ).toBe(1);
+    expect(
+      await db.storedDocument.count({
+        where: { tenantId: tC, kind: 'EXPORT' },
+      }),
+    ).toBe(0);
+
+    // PDF ที่ไฟล์หาย + ข้อความยาวเกิน Excel
+    await db.storedDocument.create({
+      data: {
+        tenantId: tC,
+        status: 'READY',
+        kind: 'PDF',
+        mimeType: 'application/pdf',
+        sizeBytes: 10,
+        fileKey: `${tC}/${'0'.repeat(64)}.pdf`,
+        sha256: '0'.repeat(64),
+        filename: 'INV-C-LOST.pdf',
+        entityType: 'invoice',
+        entityId: tC,
+      },
+    });
+    await db.customer.create({
+      data: { tenantId: tC, code: 'LONG', legalName: 'ก'.repeat(CELL_MAX + 5000) },
+    });
+    const r2 = await c.post('/v1/exports/tenant').expect(202);
+    await drain();
+    const ok = (await c.get(r2.body.statusUrl).expect(200)).body;
+    expect(ok.status).toBe('succeeded');
+    const zip = await JSZip.loadAsync(await download(ok.downloadUrl));
+    const readme = await zip.file('README.txt')!.async('string');
+    expect(readme).toContain('documents/invoice/INV-C-LOST.pdf');
+    expect(Object.keys(zip.files)).not.toContain('documents/invoice/INV-C-LOST.pdf');
+    const cus = await sheet(await zip.file('master/customer.xlsx')!.async('nodebuffer'));
+    const name = cus[1]![cus[0]!.indexOf('legal_name')]!;
+    expect(name.length).toBe(CELL_MAX + TRUNCATED_MARK.length);
+    expect(name.endsWith(TRUNCATED_MARK)).toBe(true);
+    expect(readme).toContain('(1 ช่อง)');
+  }, 120_000);
+
+  it('purgeTenant ไม่มีโค้ดลบแถว (R-12 — จนกว่าทนายอนุมัติขอบเขต)', () => {
+    const src = readFileSync(
+      join(__dirname, '../src/modules/tenants/tenant-purge.service.ts'),
+      'utf8',
+    ).replace(/\/\*[\s\S]*?\*\/|\/\/.*$/gm, '');
+    expect(src).not.toMatch(/\bDELETE\b|deleteMany|\.delete\(|TRUNCATE|\$executeRaw/i);
+  });
 
   it('purgeEnabled=false (ค่าเริ่ม) → ครบ 90 วันแล้วไม่มีแถวถูกลบ · เปิดสวิตช์ก็ไม่ลบ (ขอบเขตยังไม่อนุมัติ — R-12)', async () => {
     const tables = ['delivery_order', 'customer', 'sales_order', 'stored_document', 'app_user'];

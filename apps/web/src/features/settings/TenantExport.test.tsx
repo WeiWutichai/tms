@@ -28,7 +28,14 @@ vi.mock('../../api', async (orig) => {
 });
 import { I18nProvider } from '../../i18n';
 import { th } from '../../i18n/th';
-import { pickBanner, StatusBanner, TENANT_EXPORT_PATH } from '../../shell/StatusBanner';
+import {
+  allowedWhenCancelled,
+  CancelledPage,
+  pickBanner,
+  StatusBanner,
+  TENANT_EXPORT_PATH,
+} from '../../shell/StatusBanner';
+import { SettingsPage } from './Settings';
 import { purgeText } from '../../console/Tenants';
 import { TenantExportSection } from './TenantExport';
 
@@ -49,9 +56,11 @@ const job = (o: Record<string, unknown>) => ({
   ...o,
 });
 
-function wrap(ui: React.ReactNode) {
+function wrap(ui: React.ReactNode, preloadMe = false) {
+  const client = new QueryClient();
+  if (preloadMe) client.setQueryData(['me'], me);
   return render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={client}>
       <I18nProvider lang="th">
         <MemoryRouter>{ui}</MemoryRouter>
       </I18nProvider>
@@ -63,10 +72,17 @@ describe('ส่งออกข้อมูลทั้งบริษัท (P1
   beforeEach(() => {
     calls.length = 0;
     jobs = [];
+    // รูปข้อมูลจริงของ GET /v1/me: user.roles = ชื่อไทย · ธง owner อยู่ที่ account.canExportTenant (review B1)
     me = {
       tenant: { id: 'ten_x', status: 'active' },
-      account: { dataPurgeAt: null, retentionDaysLeft: null },
-      user: { roles: ['owner'] },
+      account: {
+        dataPurgeAt: null,
+        retentionDaysLeft: null,
+        dataExportOpen: true,
+        canExportTenant: true,
+      },
+      user: { name: 'เจ้าของ', email: 'o@x.test', roles: ['เจ้าของ'], locale: 'th' },
+      scopes: ['*'],
     };
   });
 
@@ -109,16 +125,77 @@ describe('ส่งออกข้อมูลทั้งบริษัท (P1
     ).toBe(true);
   });
 
-  it('cancelled: แสดงวันครบระยะเก็บ + จำนวนวันที่เหลือ', async () => {
+  it('cancelled เลยวันครบระยะเก็บ (API dataExportOpen=false) → ปุ่มสร้างไฟล์กดไม่ได้', async () => {
     me = {
+      ...me,
       tenant: { id: 'ten_x', status: 'cancelled' },
-      account: { dataPurgeAt: '2027-02-26T03:00:00.000Z', retentionDaysLeft: 90 },
-      user: { roles: ['owner'] },
+      account: {
+        dataPurgeAt: '2026-11-01T03:00:00.000Z',
+        retentionDaysLeft: 0,
+        dataExportOpen: false,
+        canExportTenant: true,
+      },
     };
     wrap(<TenantExportSection />);
+    await screen.findByText(th['tex.emptyTitle']);
+    await waitFor(() =>
+      expect(
+        (screen.getByRole('button', { name: th['tex.create'] }) as HTMLButtonElement).disabled,
+      ).toBe(true),
+    );
+  });
+
+  it('ตั้งค่า: owner ตาม canExportTenant (ไม่ใช่ชื่อ role) · บัญชียกเลิก = เหลือเมนูส่งออกอย่างเดียว', async () => {
+    me = {
+      ...me,
+      tenant: { id: 'ten_x', status: 'cancelled' },
+      account: {
+        dataPurgeAt: '2027-02-26T03:00:00.000Z',
+        retentionDaysLeft: 90,
+        dataExportOpen: true,
+        canExportTenant: true,
+      },
+    };
+    wrap(<SettingsPage />, true);
+    const nav = await screen.findByRole('navigation');
+    await within(nav).findByText(th['set.menu.export']);
+    expect(within(nav).getAllByRole('button')).toHaveLength(1);
+    expect(await screen.findByText(th['tex.title'], { selector: 'h2' })).toBeTruthy();
+  });
+
+  it('หน้าแทนเนื้อหาเมื่อยกเลิก: owner มีปุ่มไปหน้าส่งออก · คนอื่น/เลยกำหนดไม่มีปุ่ม · เส้นทางที่ยังเข้าได้', () => {
+    const acc = {
+      trialEndsAt: null,
+      trialDaysLeft: null,
+      pastDueSince: null,
+      readOnlyInDays: null,
+      cancelAtPeriodEnd: false,
+      currentPeriodEnd: null,
+      vehicles: { active: 0, limit: 20 },
+      accountingSoftware: null,
+      dataPurgeAt: '2027-02-26T03:00:00.000Z',
+      retentionDaysLeft: 90,
+      dataExportOpen: true,
+    };
+    const { unmount } = wrap(<CancelledPage account={acc} canExportTenant yearStyle="BE" />);
+    expect(screen.getByText(th['acctBn.cancelledPage.t'])).toBeTruthy();
     expect(
-      await screen.findByText(/บัญชีถูกยกเลิก · เก็บข้อมูลถึง .* \(อีก 90 วัน\)/),
+      screen.getByText(/ส่งออกข้อมูลทั้งบริษัทได้จนถึง 26 ก.พ. 2570 \(อีก 90 วัน\)/),
     ).toBeTruthy();
+    expect(screen.getByRole('button', { name: th['acctBn.cancelledPage.btn'] })).toBeTruthy();
+    unmount();
+    const r2 = wrap(<CancelledPage account={acc} canExportTenant={false} yearStyle="BE" />);
+    expect(screen.queryByRole('button')).toBeNull();
+    r2.unmount();
+    wrap(
+      <CancelledPage account={{ ...acc, dataExportOpen: false }} canExportTenant yearStyle="BE" />,
+    );
+    expect(screen.getByText(/ครบระยะเก็บข้อมูลแล้ว/)).toBeTruthy();
+    expect(screen.queryByRole('button')).toBeNull();
+    expect(allowedWhenCancelled('/settings', '?sec=export')).toBe(true);
+    expect(allowedWhenCancelled('/exports/job_1', '')).toBe(true);
+    expect(allowedWhenCancelled('/settings', '?sec=org')).toBe(false);
+    expect(allowedWhenCancelled('/', '')).toBe(false);
   });
 
   it('แถบ cancelled: มาก่อนแถบอื่น · owner เห็นปุ่มส่งออกข้อมูล · คนอื่นไม่มีปุ่ม', () => {
@@ -136,6 +213,7 @@ describe('ส่งออกข้อมูลทั้งบริษัท (P1
         accountingSoftware: null,
         dataPurgeAt: '2027-02-26T03:00:00.000Z',
         retentionDaysLeft: 90,
+        dataExportOpen: true,
       },
     };
     expect(pickBanner(input)).toBe('cancelled');
@@ -165,6 +243,42 @@ describe('ส่งออกข้อมูลทั้งบริษัท (P1
         yearStyle="BE"
       />,
     );
+    expect(screen.queryByRole('button')).toBeNull();
+  });
+
+  it('แถบ cancelled เลยวันครบระยะเก็บ: ไม่บอกว่ายังส่งออกได้ + ไม่มีปุ่ม', () => {
+    wrap(
+      <StatusBanner
+        input={{
+          impersonating: false,
+          status: 'cancelled',
+          account: {
+            trialEndsAt: null,
+            trialDaysLeft: null,
+            pastDueSince: null,
+            readOnlyInDays: null,
+            cancelAtPeriodEnd: false,
+            currentPeriodEnd: null,
+            vehicles: { active: 0, limit: 20 },
+            accountingSoftware: null,
+            dataPurgeAt: '2026-11-01T03:00:00.000Z',
+            retentionDaysLeft: 0,
+            dataExportOpen: false,
+          },
+        }}
+        tenantId="ten_x"
+        planName="มาตรฐาน"
+        canManageBilling
+        canExportTenant
+        yearStyle="BE"
+      />,
+    );
+    const bn = screen.getByRole('status');
+    expect(
+      within(bn).getByText('บัญชีถูกยกเลิก · ครบระยะเก็บข้อมูลแล้วเมื่อ 1 พ.ย. 2569'),
+    ).toBeTruthy();
+    expect(within(bn).getByText(th['acctBn.cancelledDue.d'])).toBeTruthy();
+    expect(within(bn).queryByText(/ส่งออกข้อมูลทั้งบริษัทเป็น Excel ได้/)).toBeNull();
     expect(screen.queryByRole('button')).toBeNull();
   });
 

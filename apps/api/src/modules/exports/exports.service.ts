@@ -9,6 +9,8 @@ import { encodeId, tryDecodeId } from '../../common/ids';
 import { redactPrices } from '../../common/price-fields';
 import { ProblemException, type FieldError } from '../../common/problem';
 import { requestContext } from '../../common/request-context';
+import { Clock } from '../../common/clock';
+import { assertExportWindow } from '../tenants/export-window';
 import { DbService, type Tx } from '../../db/db.service';
 import { JobQueue, type JobContext } from '../../jobs/job-queue.service';
 import { putFileLocked } from '../documents/documents.controller';
@@ -76,6 +78,8 @@ export interface FileJobAdapter {
     result: ExportResult | null;
     /** P1-ST3-T07 ผู้สั่งเห็นสถานะ pending/running/failed ก่อนมีไฟล์ (ไม่ใช่ 404) */
     visibleWhilePending?: boolean;
+    /** P1-ST3-T07 ทีม Innovera ที่เข้าใช้งานแทนเห็นไม่ได้ (404) — ไฟล์ทั้งบริษัท */
+    hiddenFromImpersonation?: boolean;
   } | null;
 }
 
@@ -189,6 +193,7 @@ export class ExportsService implements OnModuleInit {
     private readonly audit: AuditService,
     private readonly pdf: PdfRenderer,
     private readonly entitlements: EntitlementService,
+    private readonly clock: Clock,
   ) {}
 
   onModuleInit() {
@@ -306,6 +311,7 @@ export class ExportsService implements OnModuleInit {
     filter: Record<string, string>;
   }): Promise<Job> {
     const ctx = requestContext.require();
+    await assertExportWindow(this.db.tx, ctx.tenantId!, this.clock.now());
     const spec = this.spec(input.resource);
     const scopes = ctx.scopes ?? [];
     if (!anyScope(scopes, spec.scope)) {
@@ -525,6 +531,8 @@ export class ExportsService implements OnModuleInit {
     } else {
       const d = this.fileJobs.get(job.type)?.describe(job);
       if (!d || d.actorId !== (ctx.actorId ?? null)) throw new ProblemException('not_found');
+      if (d.hiddenFromImpersonation && ctx.principalType === 'imp')
+        throw new ProblemException('not_found');
       payload = d;
       result = d.result;
       visibleWhilePending = d.visibleWhilePending === true;

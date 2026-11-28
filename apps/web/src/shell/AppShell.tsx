@@ -11,7 +11,7 @@ import { clearStepUp, StepUpHost } from '../features/stepup/stepUp';
 import { CommandPalette } from './CommandPalette';
 import { Header } from './Header';
 import { Sidebar } from './Sidebar';
-import { StatusBanner } from './StatusBanner';
+import { allowedWhenCancelled, CancelledPage, StatusBanner } from './StatusBanner';
 import './shell.css';
 
 export function useMe() {
@@ -125,11 +125,22 @@ export function AppShell({ children }: { children: ReactNode }) {
               tenantId={me.data.tenant.id}
               planName={me.data.plan.name}
               canManageBilling={me.data.account.canManageBilling}
-              canExportTenant={me.data.user?.roles.includes('owner') ?? false}
+              canExportTenant={me.data.account.canExportTenant}
               yearStyle={(me.data.tenant.yearStyle as 'BE' | 'CE') ?? 'BE'}
             />
           )}
-          {children}
+          {/* P1-ST3-T07 บัญชียกเลิกแล้ว: หน้าอื่น (ยกเว้นส่งออกข้อมูล) ใช้ไม่ได้ — แสดงหน้าแจ้งแทน · เข้าใช้งานแทนยังอ่านได้ (ตาราง 1.6) */}
+          {me.data?.tenant.status === 'cancelled' &&
+          !me.data.impersonation &&
+          !allowedWhenCancelled(loc.pathname, loc.search) ? (
+            <CancelledPage
+              account={me.data.account}
+              canExportTenant={me.data.account.canExportTenant}
+              yearStyle={(me.data.tenant.yearStyle as 'BE' | 'CE') ?? 'BE'}
+            />
+          ) : (
+            children
+          )}
         </main>
       </div>
       <CommandPalette open={cmdk} onClose={() => setCmdk(false)} scopes={me.data?.scopes ?? []} />

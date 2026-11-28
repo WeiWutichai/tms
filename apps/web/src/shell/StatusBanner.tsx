@@ -1,5 +1,5 @@
 import { useMutation, useQuery } from '@tanstack/react-query';
-import { color, Icon, useEscapeLayer, useModalFocus } from '@tms/ui';
+import { Button, color, EmptyState, Icon, useEscapeLayer, useModalFocus } from '@tms/ui';
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { api, unwrap } from '../api';
@@ -20,6 +20,8 @@ export interface BannerInput {
     /** P1-ST3-T07 cancelled: วันครบระยะเก็บข้อมูล + เหลือกี่วัน */
     dataPurgeAt?: string | null;
     retentionDaysLeft?: number | null;
+    /** ขอส่งออกได้ตอนนี้ (API ตัดสินด้วยเวลาจริง — เลย dataPurgeAt = false) */
+    dataExportOpen?: boolean;
     vehicles: { active: number; limit: number | null };
     accountingSoftware: string | null;
   };
@@ -221,8 +223,11 @@ export function StatusBanner({
     x: a.vehicles.active,
     limit: a.vehicles.limit ?? 0,
   };
-  const titleKey: MessageKey =
-    kind === 'past_due' && a.readOnlyInDays === null
+  // P1-ST3-T07 เลยวันครบระยะเก็บ: ไม่บอกว่ายังส่งออกได้ + ไม่มีปุ่ม (ตัดสินจาก API — เวลาจริง)
+  const cancelledDue = kind === 'cancelled' && a.dataExportOpen === false;
+  const titleKey: MessageKey = cancelledDue
+    ? 'acctBn.cancelledDue.t'
+    : kind === 'past_due' && a.readOnlyInDays === null
       ? 'acctBn.pastDue.t0'
       : kind === 'trial_soon' && a.trialDaysLeft === 0
         ? 'acctBn.trialToday.t'
@@ -259,11 +264,15 @@ export function StatusBanner({
         <div style={{ flex: 1, minWidth: 240, display: 'flex', flexDirection: 'column' }}>
           <span style={{ fontWeight: 600, color: c }}>{title}</span>
           <span style={{ fontSize: 13, color: color.text2 }}>
-            {kind === 'past_due' && !a.pastDueSince ? t('acctBn.pastDue.d0') : t(s.d, vars)}
+            {kind === 'past_due' && !a.pastDueSince
+              ? t('acctBn.pastDue.d0')
+              : cancelledDue
+                ? t('acctBn.cancelledDue.d')
+                : t(s.d, vars)}
             {r02}
           </span>
         </div>
-        {s.btn && (kind !== 'cancelled' || canExportTenant) && (
+        {s.btn && (kind !== 'cancelled' || (canExportTenant && !cancelledDue)) && (
           <button
             type="button"
             onClick={() =>
@@ -465,4 +474,51 @@ function AdminsDialog({ onClose }: { onClose: () => void }) {
       </div>
     </div>
   );
+}
+
+/**
+ * P1-ST3-T07 บัญชียกเลิกแล้ว (spec/01 ตาราง 1.6: ใช้ได้เฉพาะขอส่งออก/แพ็กเกจ) — หน้าอื่นแสดงหน้านี้แทนเนื้อหา
+ * (ไม่ให้เห็นปุ่มสร้าง/KPI ที่ API ตอบ 403) · ต้นแบบไม่มี → EmptyState แบบเต็มหน้า (แบบหน้า "ไม่พบหน้า") [DECISION — lead 29 พ.ย. 2569, ย้อนได้]
+ */
+export function CancelledPage({
+  account,
+  canExportTenant,
+  yearStyle,
+}: {
+  account: BannerInput['account'];
+  canExportTenant: boolean;
+  yearStyle: 'BE' | 'CE';
+}) {
+  const { t, lang } = useI18n();
+  const nav = useNavigate();
+  const date = account.dataPurgeAt ? formatDate(bkkDate(account.dataPurgeAt), lang, yearStyle) : '';
+  const open = account.dataExportOpen !== false;
+  const vars = { date, n: account.retentionDaysLeft ?? 0 };
+  return (
+    <EmptyState
+      variant="page"
+      icon="archive"
+      title={t('acctBn.cancelledPage.t')}
+      description={
+        !open
+          ? t('acctBn.cancelledPage.dDue', vars)
+          : canExportTenant
+            ? t('acctBn.cancelledPage.d', vars)
+            : t('acctBn.cancelledPage.dOther', vars)
+      }
+      action={
+        open && canExportTenant ? (
+          <Button icon="archive" onClick={() => nav(TENANT_EXPORT_PATH)}>
+            {t('acctBn.cancelledPage.btn')}
+          </Button>
+        ) : undefined
+      }
+    />
+  );
+}
+
+/** เส้นทางที่ยังใช้ได้เมื่อบัญชียกเลิก: หน้าส่งออกข้อมูลทั้งบริษัท + ลิงก์ดาวน์โหลด `/exports/{id}` */
+export function allowedWhenCancelled(pathname: string, search: string): boolean {
+  if (pathname.startsWith('/exports/')) return true;
+  return pathname === '/settings' && new URLSearchParams(search).get('sec') === 'export';
 }

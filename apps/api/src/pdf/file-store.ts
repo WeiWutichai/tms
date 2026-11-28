@@ -2,6 +2,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
 import { copyFile, constants, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
+import type { Readable } from 'node:stream';
 
 export interface StoredFile {
   key: string; // tenantId/sha256.ext
@@ -59,6 +60,26 @@ export class LocalFileStore implements FileStore {
   async get(key: string): Promise<Buffer> {
     if (key.includes('..')) throw new Error('invalid key');
     return readFile(join(this.root, key));
+  }
+
+  /**
+   * P1-ST3-T07 อ่านไฟล์แบบ stream (ดาวน์โหลดไฟล์ใหญ่ เช่น zip ส่งออกทั้งบริษัท — ไม่โหลดทั้งไฟล์เข้าหน่วยความจำ)
+   * ตรวจว่ามีไฟล์ก่อน (ไม่มี = throw ตอนเรียก ไม่ใช่กลางการส่ง)
+   */
+  /** มีไฟล์ของ key นี้ไหม */
+  async exists(key: string): Promise<boolean> {
+    if (key.includes('..')) throw new Error('invalid key');
+    return stat(join(this.root, key)).then(
+      () => true,
+      () => false,
+    );
+  }
+
+  async getStream(key: string): Promise<Readable> {
+    if (key.includes('..')) throw new Error('invalid key');
+    const path = join(this.root, key);
+    await stat(path);
+    return createReadStream(path);
   }
 
   /**
@@ -123,17 +144,4 @@ export async function putFileLocked(
   const key = fileKeyFor(tenantId, data, ext);
   await tx.$queryRaw`SELECT pg_advisory_xact_lock(${FILE_KEY_LOCK_NS}::int, hashtext(${key}))::text`;
   return defaultFileStore().put(tenantId, data, ext);
-}
-
-/** `putFileLocked` สำหรับไฟล์บนดิสก์ (P1-ST3-T07 zip ส่งออกทั้งบริษัท) — ล็อก key เดียวกับ retention job ก่อนเขียน */
-export async function putPathLocked(
-  tx: { $queryRaw: (q: TemplateStringsArray, ...v: unknown[]) => PromiseLike<unknown> },
-  tenantId: string,
-  src: string,
-  ext: string,
-): Promise<StoredFile> {
-  const sha256 = await sha256OfFile(src);
-  const key = `${tenantId}/${sha256}.${ext}`;
-  await tx.$queryRaw`SELECT pg_advisory_xact_lock(${FILE_KEY_LOCK_NS}::int, hashtext(${key}))::text`;
-  return defaultFileStore().putPath(tenantId, src, sha256, ext);
 }

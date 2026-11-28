@@ -66,8 +66,12 @@ export function SettingsPage() {
   const scopes = me.data?.scopes ?? [];
   const [params, setParams] = useSearchParams();
   const go = useNavigate();
-  const isOwner = me.data?.user?.roles.includes('owner') ?? false;
-  const menu = SECTIONS.filter((s) => canAny(scopes, s.perm) && (!s.owner || isOwner));
+  // P1-ST3-T07 (review B1): `user.roles` เป็นชื่อไทย — ใช้ธงจาก API · บัญชียกเลิก = เหลือเฉพาะหัวข้อส่งออก
+  const isOwner = me.data?.account.canExportTenant ?? false;
+  const cancelled = me.data?.tenant.status === 'cancelled';
+  const menu = SECTIONS.filter(
+    (s) => canAny(scopes, s.perm) && (!s.owner || isOwner) && (!cancelled || s.k === 'export'),
+  );
   const sec = menu.find((s) => s.k === params.get('sec') && !s.go) ?? menu[0];
   const canWrite = can(scopes, 'settings:write');
 
