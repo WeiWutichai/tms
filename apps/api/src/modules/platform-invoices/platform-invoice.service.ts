@@ -56,12 +56,14 @@ export function checkInvoiceFields(
   x: Pick<
     RecordInvoiceInput,
     'number' | 'period' | 'issueDate' | 'dueDate' | 'subtotal' | 'vatAmount' | 'total'
-  >,
+  > & { description?: string | null },
   prefix = '',
 ): FieldError[] {
   const e: FieldError[] = [];
   const f = (field: string, code: string, message: string) =>
     e.push({ field: `${prefix}${field}`, code, message });
+  if ((x.description ?? '').length > 300)
+    f('description', 'too_long', 'description must be at most 300 characters');
   if (!x.number.trim() || x.number.trim().length > 40)
     f('number', 'required', 'number from the accounting system is required (≤ 40)');
   if (!PERIOD.test(x.period)) f('period', 'format', 'period must be YYYY-MM');
@@ -189,6 +191,7 @@ export class PlatformInvoiceService {
           replacesInvoiceId: input.replacesInvoiceId ?? null,
           source: input.source ?? 'console',
           createdBy: this.staffId(),
+          createdAt: this.clock.now(),
         },
       });
     } catch (e) {
@@ -308,6 +311,31 @@ export class PlatformInvoiceService {
       seen.set(key, sheet.rowNumbers[i]!);
       inputs.push(x);
     });
+    // review: ตรวจกับฐานทุกแถวก่อน (ลูกค้า live, เลขที่ซ้ำกับใบที่บันทึกแล้ว) — รายงานครบทุกแถว ไม่ใช่แถวแรกที่ชน
+    const ids = [...new Set(inputs.map((x) => x.tenantId).filter(Boolean))];
+    const liveIds = new Set(
+      (
+        await this.db.tenant.findMany({
+          where: { id: { in: ids }, mode: 'live' },
+          select: { id: true },
+        })
+      ).map((t) => t.id),
+    );
+    const keys = inputs.map((x) => x.number.trim().toUpperCase()).filter(Boolean);
+    const taken = new Set(
+      (
+        await this.db.$queryRaw<{ k: string }[]>`
+          SELECT upper(btrim(number)) AS k FROM platform_invoice
+           WHERE status <> 'void' AND upper(btrim(number)) = ANY(${keys}::text[])`
+      ).map((r) => r.k),
+    );
+    inputs.forEach((x, i) => {
+      const p = `rows[${sheet.rowNumbers[i]}].`;
+      if (x.tenantId && !liveIds.has(x.tenantId))
+        errors.push({ field: `${p}tenant`, code: 'unknown_tenant', message: 'tenant not found' });
+      if (taken.has(x.number.trim().toUpperCase()))
+        errors.push({ field: `${p}number`, code: 'duplicate', message: 'number already recorded' });
+    });
     if (errors.length)
       throw new ProblemException('validation_failed', undefined, errors.slice(0, 200));
     return this.db.$transaction(
@@ -323,7 +351,7 @@ export class PlatformInvoiceService {
 
   /** void + เหตุผล — เฉพาะใบที่ยังไม่มีรับชำระ (open) · ใบ void แก้ไม่ได้อีก (trigger) */
   async void(id: string, reason: string): Promise<PlatformInvoice> {
-    return this.db.$transaction(async (tx) => {
+    const inv = await this.db.$transaction(async (tx) => {
       const cur = await this.lock(tx, id);
       if (cur.status !== 'open') throw new ProblemException('invalid_state_transition');
       const next = await tx.platformInvoice.update({
@@ -346,6 +374,13 @@ export class PlatformInvoiceService {
       );
       return next;
     });
+    // review B1: ยกเลิกใบที่ค้างเลยกำหนด → ไม่มีใบค้างเหลือ = tenant กลับ active (ไม่นับเป็นการชำระ — ช่วงหลัง trial ไม่ปลด)
+    await this.settle(
+      inv,
+      `ยกเลิกใบแจ้งหนี้ค่าบริการ ${inv.number} — ไม่มีใบค้างเลยกำหนดแล้ว`,
+      false,
+    );
+    return inv;
   }
 
   /**
@@ -396,36 +431,29 @@ export class PlatformInvoiceService {
       );
       return next;
     });
-    const tenantActivated = inv.status === 'paid' ? await this.releaseIfSettled(inv) : false;
+    const tenantActivated =
+      inv.status === 'paid'
+        ? await this.settle(inv, `ชำระใบแจ้งหนี้ค่าบริการ ${inv.number} ครบแล้ว`, true)
+        : false;
     return { invoice: inv, tenantActivated };
   }
 
-  /** ชำระใบสุดท้ายที่เลยกำหนดแล้ว → tenant ในช่วงค้างชำระกลับ active (PLT-013) · ระงับด้วยมือไม่ปลดอัตโนมัติ */
-  private async releaseIfSettled(inv: PlatformInvoice): Promise<boolean> {
-    const t = await this.db.tenant.findUnique({ where: { id: inv.tenantId } });
-    if (!t || !['PAST_DUE', 'READ_ONLY', 'SUSPENDED'].includes(t.status) || !t.dunningKind)
-      return false;
-    if (t.status === 'SUSPENDED' && (await this.lifecycle.manuallySuspended(t.id))) return false;
-    const today = bangkokToday(this.clock.now());
-    const left = await this.db.platformInvoice.count({
-      where: {
-        tenantId: t.id,
-        status: { in: UNPAID_STATUSES },
-        dueDate: { lt: new Date(`${today}T00:00:00Z`) },
-      },
-    });
-    if (left) return false;
-    await this.lifecycle.markPaid(
-      t.id,
-      `ชำระใบแจ้งหนี้ค่าบริการ ${inv.number} ครบแล้ว`,
+  /**
+   * หลังรับชำระ/ยกเลิกใบ: ปรับสถานะ tenant ตามใบที่ยังค้างเลยกำหนดจริง (review B1/S2/S4 — ตรวจซ้ำหลัง lock ใน TenantLifecycleService)
+   * ไม่มีใบค้างเลยกำหนด → active (PLT-013/018) · ยังค้าง → เลื่อนวัน 0 ตามใบค้างที่เก่าสุด · แข่งกันไม่ error
+   */
+  private async settle(inv: PlatformInvoice, reason: string, payment: boolean): Promise<boolean> {
+    const r = await this.lifecycle.reconcileInvoices(
+      inv.tenantId,
+      bangkokToday(this.clock.now()),
       { type: 'platform_user', id: this.staffId() },
-      'platform.tenant_activated',
+      { includeTrial: payment, reason, auditAction: 'platform.tenant_activated' },
     );
-    return true;
+    return r === 'released';
   }
 
   /** แนบ PDF จากระบบบัญชี (ครั้งเดียว — แทนไม่ได้) · เก็บเป็นไฟล์ของ tenant (ลูกค้าดาวน์โหลดได้ใน P1-ST3-T03) */
-  async attachPdf(id: string, data: Buffer): Promise<PlatformInvoice> {
+  async attachPdf(id: string, data: Buffer, reason: string): Promise<PlatformInvoice> {
     const bad = (code: string, message: string) =>
       new ProblemException('validation_failed', undefined, [{ field: 'content', code, message }]);
     if (!data.length) throw bad('empty_file', 'file is empty');
@@ -458,13 +486,10 @@ export class PlatformInvoiceService {
           where: { id: cur.id },
           data: { pdfDocumentId: doc.id, version: { increment: 1 } },
         });
-        await this.audit(
-          tx,
-          next,
-          'platform.invoice_pdf_attached',
-          'แนบ PDF จากระบบบัญชีของผู้ให้บริการ',
-          { sha256: f.sha256, bytes: f.size },
-        );
+        await this.audit(tx, next, 'platform.invoice_pdf_attached', reason, {
+          sha256: f.sha256,
+          bytes: f.size,
+        });
         return next;
       },
       { timeout: 30_000 },

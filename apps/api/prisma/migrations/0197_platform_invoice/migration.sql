@@ -47,6 +47,7 @@ CREATE TABLE "platform_invoice" (
       ("status" = 'void' AND "paid_amount" = 0)),
     CONSTRAINT "platform_invoice_void_check" CHECK (
       ("status" = 'void') = ("voided_at" IS NOT NULL) AND
+      ("status" = 'void' OR ("void_reason" IS NULL AND "voided_by" IS NULL)) AND
       ("status" <> 'void' OR length(btrim(coalesce("void_reason", ''))) >= 10))
 );
 
@@ -87,6 +88,16 @@ BEGIN
   IF OLD.pdf_document_id IS NOT NULL AND NEW.pdf_document_id IS DISTINCT FROM OLD.pdf_document_id THEN
     RAISE EXCEPTION 'platform_invoice %: the attached PDF cannot be replaced', OLD.id
       USING ERRCODE = 'check_violation', CONSTRAINT = 'platform_invoice_pdf_once';
+  END IF;
+  IF OLD.paid_at IS NOT NULL AND NEW.paid_at IS DISTINCT FROM OLD.paid_at THEN
+    RAISE EXCEPTION 'platform_invoice %: paid_at is write-once', OLD.id
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'platform_invoice_paid_at_once';
+  END IF;
+  IF NEW.pdf_document_id IS NOT NULL AND OLD.pdf_document_id IS NULL AND NOT EXISTS (
+       SELECT 1 FROM public.stored_document d
+        WHERE d.id = NEW.pdf_document_id AND d.tenant_id = NEW.tenant_id) THEN
+    RAISE EXCEPTION 'platform_invoice %: the PDF must be a file of the same tenant', OLD.id
+      USING ERRCODE = 'check_violation', CONSTRAINT = 'platform_invoice_pdf_tenant';
   END IF;
   IF NEW.paid_amount < OLD.paid_amount THEN
     RAISE EXCEPTION 'platform_invoice %: paid amount cannot decrease', OLD.id

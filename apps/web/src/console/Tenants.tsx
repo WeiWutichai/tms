@@ -636,6 +636,7 @@ export function ActionDialog({
   danger,
   check,
   stepUpFirst,
+  top,
   extra,
   onOk,
   onClose,
@@ -651,6 +652,8 @@ export function ActionDialog({
   check?: (v: Record<string, string>) => string;
   /** ST9-T13 R2-M02: ยืนยัน 2FA (StepUpBox) ก่อนส่งคำขอ เมื่อยังไม่มี step-up ของ Console ในหน่วยความจำ */
   stepUpFirst?: boolean;
+  /** เนื้อหาเหนือช่องกรอก/ช่องเหตุผล (เช่น ปุ่มเลือกไฟล์ — P1-ST3-T02) */
+  top?: ReactNode;
   /** เนื้อหาเพิ่มใต้ช่องกรอก (เช่น ลิงก์เปิดแท็บเมื่อเบราว์เซอร์บล็อกหน้าต่างใหม่) */
   extra?: ReactNode;
   onOk: (v: Record<string, string>, reason: string) => Promise<void>;
@@ -734,6 +737,7 @@ export function ActionDialog({
               <span>{warn}</span>
             </div>
           )}
+          {top}
           {(typeof fields === 'function' ? fields(v) : fields).map((f) => (
             <label key={f.k} className="con-field">
               <span className="con-field__l">{f.label ?? t(f.l)}</span>

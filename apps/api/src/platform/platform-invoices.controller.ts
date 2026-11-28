@@ -16,6 +16,7 @@ import {
   ApiBody,
   ApiConsumes,
   ApiCreatedResponse,
+  ApiHeader,
   ApiOkResponse,
   ApiOperation,
   ApiProduces,
@@ -30,6 +31,7 @@ import {
   IsInt,
   IsOptional,
   IsString,
+  Length,
   Matches,
   Max,
   MaxLength,
@@ -38,10 +40,12 @@ import {
 } from 'class-validator';
 import type { Request, Response } from 'express';
 import { Clock } from '../common/clock';
-import { PlatformAuth } from '../common/decorators';
+import { assertStepUp } from '../auth/step-up';
+import { PlatformAuth, StepUpAlways } from '../common/decorators';
 import { decodeIdOr404, encodeId, tryDecodeId } from '../common/ids';
 import { ProblemException } from '../common/problem';
 import { PrismaService } from '../db/prisma.service';
+import { platformIdempotent } from './platform-idempotency';
 import {
   PLATFORM_INVOICE_STATUSES,
   PlatformInvoiceService,
@@ -58,8 +62,7 @@ class InvoiceReasonBody {
   @ApiProperty({ example: 'บันทึกใบแจ้งหนี้ค่าบริการประจำเดือน ต.ค. 2569', minLength: 10 })
   @Transform(trim)
   @IsString()
-  @MinLength(10)
-  @MaxLength(500)
+  @Length(10, 500) // ข้อเดียวทั้งสั้น/ยาว — body ว่างไม่คืน error maxLength (review)
   reason!: string;
 }
 
@@ -132,11 +135,12 @@ export class ImportPlatformInvoicesDto extends InvoiceReasonBody {
   })
   @IsString()
   @MinLength(1)
-  @MaxLength(900_000)
+  @MaxLength(300_000) // ≤ ~900 KB UTF-8 — ไม่เกินเพดาน JSON 1 MB (เกิน = 422 ที่นี่ ไม่ใช่ 413)
   csv!: string;
 }
 
 export class VoidPlatformInvoiceDto extends InvoiceReasonBody {}
+export class AttachPdfQuery extends InvoiceReasonBody {}
 
 export class RecordPlatformInvoicePaymentDto extends InvoiceReasonBody {
   @ApiProperty({ example: '7190.40', description: 'ยอดรับครั้งนี้ (≤ ยอดค้าง)' })
@@ -219,7 +223,7 @@ export function isPlatformInvoicePdfUpload(req: {
 }): boolean {
   return (
     req.method === 'PUT' &&
-    /^\/v1\/platform\/invoices\/pinv_[0-9a-f]{32}\/pdf$/i.test(req.url ?? '') &&
+    /^\/v1\/platform\/invoices\/pinv_[0-9a-f]{32}\/pdf(\?.*)?$/i.test(req.url ?? '') &&
     typeof req.headers?.authorization === 'string' &&
     /^Bearer\s/i.test(req.headers.authorization)
   );
@@ -285,6 +289,14 @@ export class PlatformInvoicesController {
     const replaces = body.replacesInvoiceId
       ? tryDecodeId('platformInvoice', body.replacesInvoiceId)
       : null;
+    if (body.replacesInvoiceId && !replaces)
+      throw new ProblemException('validation_failed', undefined, [
+        {
+          field: 'replacesInvoiceId',
+          code: 'replaces_not_void',
+          message: 'replaced invoice not found',
+        },
+      ]);
     const row = await this.svc.record({ ...body, tenantId, replacesInvoiceId: replaces });
     return this.one(row);
   }
@@ -302,12 +314,15 @@ export class PlatformInvoicesController {
   @HttpCode(200)
   @PlatformAuth('SUPER_ADMIN', 'BILLING')
   @ApiOperation({ summary: 'ยกเลิก (void) ใบที่ยังไม่มีรับชำระ + เหตุผล — ไม่มีเหตุผล = 422' })
+  // review S6 (D-67 ข้อ 6 / D-77): ยกเลิกเอกสารการเงิน = ยืนยัน 2FA ซ้ำของ Console (ตรวจหลัง 404)
+  @StepUpAlways('platform')
   @ApiOkResponse({ type: PlatformInvoiceDto })
   async void(
     @Param('id') id: string,
     @Body() body: VoidPlatformInvoiceDto,
   ): Promise<PlatformInvoiceDto> {
     const cur = await this.find(id);
+    assertStepUp();
     return this.one(await this.svc.void(cur.id, body.reason));
   }
 
@@ -318,13 +333,31 @@ export class PlatformInvoicesController {
     summary: 'บันทึกรับชำระ (ยืนยันจากระบบบัญชี) — ชำระครบ + ไม่มีใบอื่นเลยกำหนด → tenant active',
   })
   @ApiOkResponse({ type: PlatformInvoicePaymentResultDto })
+  @ApiHeader({
+    name: 'Idempotency-Key',
+    required: false,
+    description:
+      'กันบันทึกรับชำระซ้ำ — key + body เดิมภายใน 24 ชม. = ผลเดิม (`Idempotent-Replayed: true`)',
+  })
   async pay(
     @Param('id') id: string,
     @Body() body: RecordPlatformInvoicePaymentDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
   ): Promise<PlatformInvoicePaymentResultDto> {
     const cur = await this.find(id);
-    const r = await this.svc.recordPayment(cur.id, body.amount, body.reason);
-    return { invoice: await this.one(r.invoice), tenantActivated: r.tenantActivated };
+    const run = async () => {
+      const r = await this.svc.recordPayment(cur.id, body.amount, body.reason);
+      return { invoice: await this.one(r.invoice), tenantActivated: r.tenantActivated };
+    };
+    const key = req.header('idempotency-key');
+    if (!key) return run();
+    return platformIdempotent(
+      this.prisma.platform,
+      { tenantId: cur.tenantId, key, path: req.baseUrl + req.path, body },
+      res,
+      run,
+    );
   }
 
   @Put(':id/pdf')
@@ -334,12 +367,19 @@ export class PlatformInvoicesController {
     description: 'ไฟล์ PDF จากระบบบัญชี (≤ 10 MB) — แนบได้ครั้งเดียว',
     schema: { type: 'string', format: 'binary' },
   })
-  @ApiOperation({ summary: 'แนบ PDF ของใบ (body ดิบ application/pdf)' })
+  @ApiOperation({
+    summary:
+      'แนบ PDF ของใบ (body ดิบ application/pdf) + เหตุผลใน query `reason` (≥ 10 ตัว — PLT-101)',
+  })
   @ApiOkResponse({ type: PlatformInvoiceDto })
-  async attach(@Param('id') id: string, @Req() req: Request): Promise<PlatformInvoiceDto> {
+  async attach(
+    @Param('id') id: string,
+    @Query() q: AttachPdfQuery,
+    @Req() req: Request,
+  ): Promise<PlatformInvoiceDto> {
     const cur = await this.find(id);
     const data = Buffer.isBuffer(req.body) ? (req.body as Buffer) : Buffer.alloc(0);
-    return this.one(await this.svc.attachPdf(cur.id, data));
+    return this.one(await this.svc.attachPdf(cur.id, data, q.reason));
   }
 
   @Get(':id/pdf')

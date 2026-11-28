@@ -184,6 +184,106 @@ export function RecordInvoiceDialog({
   );
 }
 
+/** ช่องเลือกไฟล์ภาษาไทย — ปุ่ม "เลือกไฟล์" แบบหน้านำเข้าข้อมูล (ImportWizard) ไม่ใช้ native file input ที่ขึ้น "Choose File" */
+function FilePick({
+  label,
+  accept,
+  name,
+  onPick,
+}: {
+  label: string;
+  accept: string;
+  name: string;
+  onPick: (f: File) => void | Promise<void>;
+}) {
+  const { t } = useI18n();
+  const input = useRef<HTMLInputElement>(null);
+  return (
+    <div className="con-field">
+      <span className="con-field__l">{label}</span>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
+        <button
+          type="button"
+          onClick={() => input.current?.click()}
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 6,
+            height: 32,
+            padding: '0 12px',
+            border: '1px solid #9DB6E3',
+            borderRadius: 999,
+            background: '#FFFFFF',
+            color: '#2257C4',
+            fontWeight: 500,
+            cursor: 'pointer',
+            whiteSpace: 'nowrap',
+          }}
+        >
+          <Icon n="folder-open" s={16} />
+          {t('imp.pick')}
+        </button>
+        {name && <span style={{ color: '#3B424C', overflowWrap: 'anywhere' }}>{name}</span>}
+      </div>
+      <input
+        ref={input}
+        type="file"
+        accept={accept}
+        hidden
+        aria-label={label}
+        data-testid="file-pick"
+        onChange={(e) => {
+          const f = e.target.files?.[0];
+          e.target.value = '';
+          if (f) void onPick(f);
+        }}
+      />
+    </div>
+  );
+}
+
+/** dialog แนบ PDF จากระบบบัญชี — ไฟล์ + เหตุผล ≥ 10 ตัว (PLT-101) · แนบได้ครั้งเดียว */
+function PdfDialog({
+  x,
+  onClose,
+  onDone,
+}: {
+  x: Invoice;
+  onClose: () => void;
+  onDone: () => void;
+}) {
+  const { t } = useI18n();
+  const [file, setFile] = useState<File | null>(null);
+  return (
+    <ActionDialog
+      title={t('con.finv.dlg.pdfT', { no: x.number })}
+      desc={t('con.finv.dlg.pdfD')}
+      okL={t('con.finv.act.pdf')}
+      check={() => (file ? '' : ' ')}
+      top={
+        <FilePick
+          label={t('con.finv.f.pdf')}
+          accept="application/pdf,.pdf"
+          name={file?.name ?? ''}
+          onPick={(f) => setFile(f)}
+        />
+      }
+      onClose={onClose}
+      onOk={async (_v, reason) => {
+        await cunwrap(
+          consoleApi.PUT('/v1/platform/invoices/{id}/pdf', {
+            params: { path: { id: x.id }, query: { reason } },
+            body: file as unknown as string,
+            bodySerializer: (b: unknown) => b as Blob,
+            headers: { 'Content-Type': 'application/pdf' },
+          }),
+        );
+        onDone();
+      }}
+    />
+  );
+}
+
 /** dialog นำเข้า CSV — ผิดแม้แถวเดียวไม่บันทึกเลย · แสดงรายการแถวที่ผิด */
 export function ImportInvoicesDialog({
   onClose,
@@ -201,35 +301,31 @@ export function ImportInvoicesDialog({
       title={t('con.finv.dlg.importT')}
       desc={t('con.finv.dlg.importD')}
       okL={t('con.finv.import')}
-      check={() => (csv ? '' : t('con.finv.chk.file'))}
+      // ยังไม่เลือกไฟล์ = ปุ่มยืนยันปิดเฉย ๆ ไม่ขึ้นข้อความแดงก่อนผู้ใช้ทำอะไร (QA-1)
+      check={() => (csv ? '' : ' ')}
+      top={
+        <FilePick
+          label={t('con.finv.f.file')}
+          accept=".csv,text/csv"
+          name={name}
+          onPick={async (f) => {
+            setRows([]);
+            setName(f.name);
+            setCsv(await f.text());
+          }}
+        />
+      }
       extra={
-        <>
-          <label className="con-field">
-            <span className="con-field__l">{t('con.finv.f.file')}</span>
-            <input
-              type="file"
-              accept=".csv,text/csv"
-              aria-label={t('con.finv.f.file')}
-              onChange={async (e) => {
-                const f = e.target.files?.[0];
-                setRows([]);
-                setName(f?.name ?? '');
-                setCsv(f ? await f.text() : '');
-              }}
-            />
-            {name && <span className="con-field__hint">{name}</span>}
-          </label>
-          {rows.length > 0 && (
-            <ul
-              data-testid="import-errors"
-              style={{ margin: 0, paddingLeft: 18, color: '#B3322A', fontSize: 12.5 }}
-            >
-              {rows.map((r) => (
-                <li key={r}>{r}</li>
-              ))}
-            </ul>
-          )}
-        </>
+        rows.length > 0 && (
+          <ul
+            data-testid="import-errors"
+            style={{ margin: 0, paddingLeft: 18, color: '#B3322A', fontSize: 12.5 }}
+          >
+            {rows.map((r) => (
+              <li key={r}>{r}</li>
+            ))}
+          </ul>
+        )
       }
       onClose={onClose}
       onOk={async (_v, reason) => {
@@ -273,8 +369,7 @@ export function InvoiceDrawer({
   const nav = useNavigate();
   const role = useStaff().data?.role;
   const edit = can.finance(role);
-  const [dlg, setDlg] = useState<'pay' | 'void' | 'rerecord' | null>(null);
-  const file = useRef<HTMLInputElement>(null);
+  const [dlg, setDlg] = useState<'pay' | 'void' | 'rerecord' | 'pdf' | null>(null);
   const q = useQuery({
     queryKey: ['console', 'invoices', 'one', id],
     queryFn: () =>
@@ -293,30 +388,12 @@ export function InvoiceDrawer({
   };
   const baht = (v: string) => t('con.finv.baht', { n: formatMoney(v) });
 
-  async function attach(f: File) {
-    if (!x) return;
-    try {
-      await cunwrap(
-        consoleApi.PUT('/v1/platform/invoices/{id}/pdf', {
-          params: { path: { id: x.id } },
-          body: f as unknown as string,
-          bodySerializer: (b: unknown) => b as Blob,
-          headers: { 'Content-Type': 'application/pdf' },
-        }),
-      );
-      refresh();
-      onToast(t('con.finv.toast.pdf', { no: x.number }));
-    } catch {
-      onToast(t('con.finv.toast.failed'));
-    }
-  }
-
   const unpaid = x && (x.status === 'open' || x.status === 'partially_paid');
   const acts: { l: MessageKey; i: string; fn: () => void; danger?: boolean }[] = [];
   if (x && edit && unpaid)
     acts.push({ l: 'con.finv.act.pay', i: 'banknote', fn: () => setDlg('pay') });
   if (x && edit && !x.hasPdf && x.status !== 'void')
-    acts.push({ l: 'con.finv.act.pdf', i: 'paperclip', fn: () => file.current?.click() });
+    acts.push({ l: 'con.finv.act.pdf', i: 'paperclip', fn: () => setDlg('pdf') });
   if (x && edit && x.status === 'void' && !x.replacedById)
     acts.push({ l: 'con.finv.act.rerecord', i: 'file-plus', fn: () => setDlg('rerecord') });
   if (x && edit && x.status === 'open')
@@ -427,18 +504,6 @@ export function InvoiceDrawer({
                       </button>
                     ))}
                   </div>
-                  <input
-                    ref={file}
-                    type="file"
-                    accept="application/pdf,.pdf"
-                    hidden
-                    data-testid="pdf-input"
-                    onChange={(e) => {
-                      const f = e.target.files?.[0];
-                      e.target.value = '';
-                      if (f) void attach(f);
-                    }}
-                  />
                 </section>
               )}
             </>
@@ -473,6 +538,7 @@ export function InvoiceDrawer({
           desc={t('con.finv.dlg.voidD')}
           okL={t('con.finv.act.void')}
           danger
+          stepUpFirst
           onClose={() => setDlg(null)}
           onOk={async (_v, reason) => {
             await cunwrap(
@@ -510,6 +576,17 @@ export function InvoiceDrawer({
                 ? t('con.finv.toast.activated', { no: x.number, co: x.tenantName })
                 : t('con.finv.toast.paid', { no: x.number }),
             );
+          }}
+        />
+      )}
+      {x && dlg === 'pdf' && (
+        <PdfDialog
+          x={x}
+          onClose={() => setDlg(null)}
+          onDone={() => {
+            setDlg(null);
+            refresh();
+            onToast(t('con.finv.toast.pdf', { no: x.number }));
           }}
         />
       )}

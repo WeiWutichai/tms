@@ -12,6 +12,7 @@ import { I18nProvider } from '../i18n';
 type Call = { method: string; path: string; opts?: { params?: unknown; body?: unknown } };
 const calls: Call[] = [];
 let role = 'BILLING';
+let stepped = true;
 const ok = (data: unknown) =>
   Promise.resolve({ data, response: new Response(null, { status: 200 }) });
 
@@ -94,6 +95,8 @@ vi.mock('./session', async (orig) => {
     ...real,
     consoleApi: { GET: handle('GET'), POST: handle('POST'), PUT: handle('PUT') },
     useStaff: () => ({ data: { id: 'stf_1', role, name: 'ทีม', email: 's@i.th' } }),
+    // D-77: ยืนยัน 2FA ของ Console แล้ว (ไม่เปิดกล่อง step-up ก่อนยกเลิกใบ)
+    consoleStepUpHeaders: () => (stepped ? { 'X-Step-Up': 'su' } : {}),
   };
 });
 
@@ -121,6 +124,7 @@ describe('Console: การเงิน — ใบแจ้งหนี้/ใ�
     cleanup();
     calls.length = 0;
     role = 'BILLING';
+    stepped = true;
   });
 
   it('ตารางตามต้นแบบ: คอลัมน์ · ยอดตามเอกสาร · ป้ายสถานะ · แท็บอื่นยังไม่เปิด', async () => {
@@ -231,5 +235,36 @@ describe('Console: การเงิน — ใบแจ้งหนี้/ใ�
     expect(
       calls.find((c) => c.path === '/v1/platform/invoices' && c.method === 'GET')?.opts?.params,
     ).toEqual({ query: { tenantId: 'ten_1' } });
+  });
+
+  it('ยกเลิกใบโดยยังไม่ยืนยัน 2FA → ขึ้นกล่องยืนยันก่อน ไม่ส่งคำขอ', async () => {
+    stepped = false;
+    mount('/console/finance?inv=pinv_1');
+    const drawer = await screen.findByRole('dialog', { name: 'INV-2611-0012' });
+    fireEvent.click(within(drawer).getByRole('button', { name: /ยกเลิกใบ/ }));
+    const dlg = await screen.findByRole('dialog', { name: 'ยกเลิกใบ INV-2611-0012' });
+    fireEvent.change(within(dlg).getByLabelText('เหตุผล'), {
+      target: { value: 'ยอดผิดจากระบบบัญชี ต้องออกใหม่' },
+    });
+    fireEvent.click(within(dlg).getAllByRole('button', { name: 'ยกเลิกใบ' }).at(-1)!);
+    await waitFor(() => expect(within(dlg).getAllByRole('textbox').length).toBeGreaterThan(1));
+    expect(calls.some((c) => c.path === '/v1/platform/invoices/{id}/void')).toBe(false);
+  });
+
+  it('นำเข้า CSV: ปุ่ม "เลือกไฟล์" ภาษาไทยอยู่เหนือช่องเหตุผล · ไม่มีข้อความแดงก่อนผู้ใช้ทำอะไร', async () => {
+    mount();
+    fireEvent.click(await screen.findByRole('button', { name: /นำเข้า CSV/ }));
+    const dlg = await screen.findByRole('dialog', { name: 'นำเข้าใบแจ้งหนี้จาก CSV' });
+    const pick = within(dlg).getByRole('button', { name: /เลือกไฟล์/ });
+    const reason = within(dlg).getByLabelText('เหตุผล');
+    expect(pick.compareDocumentPosition(reason) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    expect(within(dlg).queryByText('เลือกไฟล์ CSV')).toBeNull();
+    expect(dlg.querySelector('input[type=file]')!.hasAttribute('hidden')).toBe(true);
+    const ok = within(dlg)
+      .getAllByRole('button', { name: 'นำเข้า CSV' })
+      .at(-1) as HTMLButtonElement;
+    expect(ok.disabled).toBe(true);
+    // ไม่มีย่อหน้าหมายเหตุใต้ตาราง (ต้นแบบไม่มี — QA-2)
+    expect(screen.queryByText(/TMS ไม่ออกเลขเอกสารค่าบริการเอง/)).toBeNull();
   });
 });

@@ -4122,6 +4122,15 @@
             }
           },
           {
+            "name": "X-Step-Up",
+            "in": "header",
+            "required": false,
+            "description": "stepUpToken จาก `POST /v1/platform/auth/step-up` (ทีม Innovera ยืนยัน TOTP ซ้ำ อายุ 5 นาที — D-77) — ผู้ใช้ต้องส่งทุกครั้ง ไม่งั้น 403 `step_up_required`",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "$ref": "#/components/parameters/ApiVersion"
           }
         ],
@@ -4154,6 +4163,28 @@
           "401": {
             "$ref": "#/components/responses/Unauthorized"
           },
+          "403": {
+            "description": "ต้องยืนยัน 2FA ซ้ำ (`step_up_required`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "step_up_required": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/step_up_required",
+                      "title": "ยืนยันตัวตน 2 ชั้นอีกครั้งก่อนทำรายการนี้",
+                      "status": 403,
+                      "code": "step_up_required",
+                      "instance": "/v1/platform/invoices/3f2a…/void",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
@@ -4169,7 +4200,10 @@
         "summary": "ยกเลิก (void) ใบที่ยังไม่มีรับชำระ + เหตุผล — ไม่มีเหตุผล = 422",
         "tags": [
           "platform-console"
-        ]
+        ],
+        "x-step-up": {
+          "mode": "platform"
+        }
       }
     },
     "/v1/platform/invoices/{id}/payments": {
@@ -4180,6 +4214,15 @@
             "name": "id",
             "required": true,
             "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "description": "กันบันทึกรับชำระซ้ำ — key + body เดิมภายใน 24 ชม. = ผลเดิม (`Idempotent-Replayed: true`)",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -4248,6 +4291,16 @@
             }
           },
           {
+            "name": "reason",
+            "required": true,
+            "in": "query",
+            "schema": {
+              "minLength": 10,
+              "example": "บันทึกใบแจ้งหนี้ค่าบริการประจำเดือน ต.ค. 2569",
+              "type": "string"
+            }
+          },
+          {
             "$ref": "#/components/parameters/ApiVersion"
           }
         ],
@@ -4294,7 +4347,7 @@
             "bearer": []
           }
         ],
-        "summary": "แนบ PDF ของใบ (body ดิบ application/pdf)",
+        "summary": "แนบ PDF ของใบ (body ดิบ application/pdf) + เหตุผลใน query `reason` (≥ 10 ตัว — PLT-101)",
         "tags": [
           "platform-console"
         ]

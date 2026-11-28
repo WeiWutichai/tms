@@ -61,7 +61,10 @@ describe('กติกาของใบ (pure)', () => {
     expect(isPlatformInvoicePdfUpload({ method: 'PUT', url, headers: auth })).toBe(true);
     expect(isPlatformInvoicePdfUpload({ method: 'PUT', url, headers: {} })).toBe(false);
     expect(isPlatformInvoicePdfUpload({ method: 'POST', url, headers: auth })).toBe(false);
-    expect(isPlatformInvoicePdfUpload({ method: 'PUT', url: `${url}?x=1`, headers: auth })).toBe(
+    expect(
+      isPlatformInvoicePdfUpload({ method: 'PUT', url: `${url}?reason=x`, headers: auth }),
+    ).toBe(true);
+    expect(isPlatformInvoicePdfUpload({ method: 'PUT', url: `${url}/x`, headers: auth })).toBe(
       false,
     );
   });
@@ -79,6 +82,11 @@ describe('ใบแจ้งหนี้ค่าบริการ (P1-ST3-T02)
   /** เวลาไทย 2026-11-15 10:00 */
   const NOW = new Date('2026-11-15T10:00:00+07:00');
   let seq = 0;
+  /** cron ณ เวลาที่กำหนด (นาฬิกาที่ฉีดได้ — เวลาในประวัติ = เวลารัน) */
+  const cronAt = (iso: string) => {
+    clock.set(new Date(iso));
+    return svc.sweep(new Date(iso));
+  };
 
   async function tenant(status: TenantStatus = 'ACTIVE', name?: string) {
     const t = await createTenantWithDefaults(db, {
@@ -197,8 +205,20 @@ describe('ใบแจ้งหนี้ค่าบริการ (P1-ST3-T02)
     const b = body(t.ref);
     const inv = (await fin().post('/v1/platform/invoices').send(b)).body;
     const url = `/v1/platform/invoices/${inv.id}/void`;
-    expect((await fin().post(url).send({})).status).toBe(422);
+    const empty = await fin().post(url).send({});
+    expect(empty.status).toBe(422);
+    expect(new Set(empty.body.errors.map((e: { field: string }) => e.field))).toEqual(
+      new Set(['reason']),
+    );
+    expect(empty.body.errors.some((e: { code: string }) => /max/i.test(e.code))).toBe(false);
     expect((await fin().post(url).send({ reason: 'สั้น' })).status).toBe(422);
+    // review S6: ต้อง step-up ของ Console (ไม่มี X-Step-Up → 403 step_up_required)
+    const noSu = await request(app.getHttpServer())
+      .post(url)
+      .set('Authorization', `Bearer ${staff.BILLING}`)
+      .send({ reason: 'ยอดผิดจากระบบบัญชี ต้องออกใหม่' });
+    expect(noSu.status).toBe(403);
+    expect(noSu.body.code).toBe('step_up_required');
     expect(
       (await as('SUPPORT').post(url).send({ reason: 'ยอดผิดจากระบบบัญชี ต้องออกใหม่' })).status,
     ).toBe(403);
@@ -274,7 +294,8 @@ describe('ใบแจ้งหนี้ค่าบริการ (P1-ST3-T02)
     });
     expect(l.status).toBe('PAST_DUE');
     expect(l.dunningKind).toBe('invoice');
-    expect(l.pastDueSince!.toISOString().slice(0, 10)).toBe('2026-11-14');
+    // B2: วัน 0 = max(วันครบกำหนด 14, วันที่บันทึก 15) = 15
+    expect(l.pastDueSince!.toISOString().slice(0, 10)).toBe('2026-11-15');
     expect(l.subscription!.status).toBe('past_due');
     expect((await db.tenant.findUniqueOrThrow({ where: { id: today.id } })).status).toBe('ACTIVE');
     // สถานะอื่น (trial) ไม่เปลี่ยนจากใบ
@@ -291,18 +312,190 @@ describe('ใบแจ้งหนี้ค่าบริการ (P1-ST3-T02)
     );
   });
 
-  it('บันทึกย้อนหลังจนเลยช่วง past_due → cron เดินต่อถึง read_only (วัน 0 = วันครบกำหนดของใบเก่าสุด)', async () => {
+  it('B2: บันทึกย้อนหลัง (ครบกำหนดนานแล้ว) → เริ่มที่ past_due ไม่ข้ามขั้น (วัน 0 = วันที่บันทึก) แล้วเดินตามตาราง dunning', async () => {
     const t = await tenant();
     await fin()
       .post('/v1/platform/invoices')
-      .send(body(t.ref, { issueDate: '2026-10-25', dueDate: '2026-11-01' }));
+      .send(body(t.ref, { issueDate: '2026-10-01', dueDate: '2026-10-08' }));
+    await cronAt('2026-11-16T00:30:00+07:00');
+    let x = await db.tenant.findUniqueOrThrow({ where: { id: t.id } });
+    expect(x.status).toBe('PAST_DUE');
+    expect(x.pastDueSince!.toISOString().slice(0, 10)).toBe('2026-11-15');
+    // ระหว่าง past_due (วัน 1–7) ไม่เปลี่ยน · วันที่ 8 → read_only
+    await cronAt('2026-11-22T00:30:00+07:00');
+    expect((await db.tenant.findUniqueOrThrow({ where: { id: t.id } })).status).toBe('PAST_DUE');
+    await cronAt('2026-11-23T00:30:00+07:00');
+    clock.set(NOW);
+    x = await db.tenant.findUniqueOrThrow({ where: { id: t.id } });
+    expect(x.status).toBe('READ_ONLY');
+    // ประวัติเรียงตามเวลา ไม่มีขั้นที่ข้าม · อีเมลแจ้งทุกขั้น
+    const h = await db.tenantStatusHistory.findMany({
+      where: { tenantId: t.id },
+      orderBy: { seq: 'asc' },
+    });
+    expect(h.map((r) => r.toStatus)).toEqual(['PAST_DUE', 'READ_ONLY']);
+    expect(h[0]!.at.getTime()).toBeLessThan(h[1]!.at.getTime());
+  });
+
+  it('S1: cron หยุดไปหลายวัน → past_due ประทับวันที่มีผลจริง + เหตุผลบันทึกย้อนหลัง (ประวัติเรียงเวลา)', async () => {
+    const t = await tenant();
     await fin()
       .post('/v1/platform/invoices')
-      .send(body(t.ref, { issueDate: '2026-11-05', dueDate: '2026-11-10' }));
-    await svc.sweep(new Date('2026-11-15T00:30:00+07:00'));
+      .send(body(t.ref, { issueDate: '2026-11-08', dueDate: '2026-11-15' }));
+    // บันทึก 15 พ.ย. · cron รอบแรกที่ได้รัน = 20 พ.ย. (วัน 5)
+    await svc.sweep(new Date('2026-11-20T00:30:00+07:00'));
+    const h = await db.tenantStatusHistory.findMany({
+      where: { tenantId: t.id },
+      orderBy: { seq: 'asc' },
+    });
+    expect(h.map((r) => r.toStatus)).toEqual(['PAST_DUE']);
+    expect(h[0]!.at.toISOString()).toBe(new Date('2026-11-16T00:30:00+07:00').toISOString());
+    expect(h[0]!.reason).toContain('บันทึกย้อนหลัง');
+  });
+
+  it('B1: ยกเลิกใบที่เลยกำหนดขณะ past_due → กลับ active · cron อ่านก่อนการชำระ commit → ไม่เปลี่ยน (การชำระชนะ)', async () => {
+    const t = await tenant();
+    const inv = (
+      await fin()
+        .post('/v1/platform/invoices')
+        .send(body(t.ref, { issueDate: '2026-11-01', dueDate: '2026-11-08' }))
+    ).body;
+    await svc.sweep(new Date('2026-11-16T00:30:00+07:00'));
+    expect((await db.tenant.findUniqueOrThrow({ where: { id: t.id } })).status).toBe('PAST_DUE');
+    const v = await fin()
+      .post(`/v1/platform/invoices/${inv.id}/void`)
+      .send({ reason: 'ใบออกผิดลูกค้า ยกเลิกในระบบบัญชีแล้ว' });
+    expect(v.status).toBe(200);
     const x = await db.tenant.findUniqueOrThrow({ where: { id: t.id } });
-    expect(x.status).toBe('READ_ONLY'); // วันที่ 14 นับจาก 1 พ.ย. (> pastDueDays 7)
-    expect(x.pastDueSince!.toISOString().slice(0, 10)).toBe('2026-11-01');
+    expect(x.status).toBe('ACTIVE');
+    expect(x.dunningKind).toBeNull();
+
+    // race 1: cron อ่านรายการค้าง → ใบถูกชำระ → cron เปลี่ยนสถานะ (ตรวจซ้ำหลัง lock → ข้าม)
+    const r = await tenant();
+    const ri = (
+      await fin()
+        .post('/v1/platform/invoices')
+        .send(body(r.ref, { issueDate: '2026-11-01', dueDate: '2026-11-08' }))
+    ).body;
+    const day = '2026-11-16';
+    const stale = (await svc.overdueInvoices(day)).find((o) => o.tenantId === r.id)!;
+    expect(stale).toBeTruthy();
+    await fin()
+      .post(`/v1/platform/invoices/${ri.id}/payments`)
+      .send({ amount: '7190.40', reason: 'ยืนยันรับโอนจากรายการเดินบัญชี' });
+    const n = await (
+      svc as unknown as { pastDueFromInvoice: (a: string, b: string, c: string) => Promise<number> }
+    ).pastDueFromInvoice(r.id, stale.since, day);
+    expect(n).toBe(0);
+    expect((await db.tenant.findUniqueOrThrow({ where: { id: r.id } })).status).toBe('ACTIVE');
+
+    // race 2: tenant past_due · ใบถูกชำระ (commit แล้ว) ก่อน cron เดินต่อ → cron ปลดเป็น active แทน read_only
+    const q = await tenant();
+    const qi = (
+      await fin()
+        .post('/v1/platform/invoices')
+        .send(body(q.ref, { issueDate: '2026-11-01', dueDate: '2026-11-08' }))
+    ).body;
+    await svc.sweep(new Date('2026-11-16T00:30:00+07:00'));
+    expect((await db.tenant.findUniqueOrThrow({ where: { id: q.id } })).status).toBe('PAST_DUE');
+    // จำลองการชำระที่ commit แล้วแต่ขั้นปลดสถานะยังไม่ได้ทำ
+    await db.platformInvoice.update({
+      where: {
+        id: (await db.platformInvoice.findFirstOrThrow({ where: { number: qi.number } })).id,
+      },
+      data: { paidAmount: '7190.40', status: 'paid', paidAt: new Date() },
+    });
+    await svc.sweep(new Date('2026-11-25T00:30:00+07:00'));
+    expect((await db.tenant.findUniqueOrThrow({ where: { id: q.id } })).status).toBe('ACTIVE');
+  });
+
+  it('S2/S4: ชำระครบ 2 ใบพร้อมกันไม่ error · ชำระใบเก่าสุดแล้วยังค้างใบอื่น → วัน 0 เลื่อนตามใบที่เหลือ', async () => {
+    const t = await tenant();
+    clock.set(new Date('2026-11-10T10:00:00+07:00'));
+    const a = (
+      await fin()
+        .post('/v1/platform/invoices')
+        .send(body(t.ref, { issueDate: '2026-11-01', dueDate: '2026-11-08' }))
+    ).body;
+    clock.set(new Date('2026-11-13T10:00:00+07:00'));
+    const b = (
+      await fin()
+        .post('/v1/platform/invoices')
+        .send(body(t.ref, { issueDate: '2026-11-01', dueDate: '2026-11-12' }))
+    ).body;
+    clock.set(NOW);
+    await svc.sweep(new Date('2026-11-15T00:30:00+07:00'));
+    let x = await db.tenant.findUniqueOrThrow({ where: { id: t.id } });
+    expect(x.status).toBe('PAST_DUE');
+    expect(x.pastDueSince!.toISOString().slice(0, 10)).toBe('2026-11-10');
+    const pay = (id: string) =>
+      fin()
+        .post(`/v1/platform/invoices/${id}/payments`)
+        .send({ amount: '7190.40', reason: 'ยืนยันรับโอนจากรายการเดินบัญชี' });
+    expect((await pay(a.id)).body.tenantActivated).toBe(false);
+    x = await db.tenant.findUniqueOrThrow({ where: { id: t.id } });
+    expect(x.status).toBe('PAST_DUE');
+    expect(x.pastDueSince!.toISOString().slice(0, 10)).toBe('2026-11-13');
+
+    // ชำระ 2 ใบพร้อมกัน
+    const u = await tenant();
+    const c1 = (
+      await fin()
+        .post('/v1/platform/invoices')
+        .send(body(u.ref, { issueDate: '2026-11-01', dueDate: '2026-11-08' }))
+    ).body;
+    const c2 = (
+      await fin()
+        .post('/v1/platform/invoices')
+        .send(body(u.ref, { issueDate: '2026-11-01', dueDate: '2026-11-09' }))
+    ).body;
+    await svc.sweep(new Date('2026-11-16T00:30:00+07:00'));
+    expect((await db.tenant.findUniqueOrThrow({ where: { id: u.id } })).status).toBe('PAST_DUE');
+    const both = await Promise.all([pay(c1.id), pay(c2.id)]);
+    expect(both.map((r) => r.status)).toEqual([200, 200]);
+    expect(both.filter((r) => r.body.tenantActivated).length).toBeLessThanOrEqual(1);
+    expect((await db.tenant.findUniqueOrThrow({ where: { id: u.id } })).status).toBe('ACTIVE');
+  });
+
+  it('S3: รับชำระด้วย Idempotency-Key ซ้ำ → ผลเดิม ไม่บันทึกซ้ำ · body ต่าง → 422', async () => {
+    const t = await tenant();
+    const inv = (await fin().post('/v1/platform/invoices').send(body(t.ref))).body;
+    const url = `/v1/platform/invoices/${inv.id}/payments`;
+    const send = (amount: string) =>
+      fin()
+        .post(url)
+        .set('Idempotency-Key', 'pay-001')
+        .send({ amount, reason: 'ยืนยันรับโอนจากรายการเดินบัญชี' });
+    const r1 = await send('1000.00');
+    expect(r1.status).toBe(200);
+    expect(r1.body.invoice.paidAmount).toBe('1000.00');
+    const r2 = await send('1000.00');
+    expect(r2.status).toBe(200);
+    expect(r2.headers['idempotent-replayed']).toBe('true');
+    expect(r2.body.invoice.paidAmount).toBe('1000.00');
+    expect((await send('2000.00')).status).toBe(422);
+    const cur = await fin().get(`/v1/platform/invoices/${inv.id}`);
+    expect(cur.body.paidAmount).toBe('1000.00');
+  });
+
+  it('PLT-018: ยกเลิกเพราะค้างชำระ (ยังไม่ถึงวันลบข้อมูล) แล้วชำระครบ → active', async () => {
+    const t = await tenant();
+    const inv = (
+      await fin()
+        .post('/v1/platform/invoices')
+        .send(body(t.ref, { issueDate: '2026-11-01', dueDate: '2026-11-08' }))
+    ).body;
+    await svc.sweep(new Date('2026-11-16T00:30:00+07:00'));
+    await svc.sweep(new Date('2027-01-20T00:30:00+07:00')); // วัน > 60 → cancelled
+    const c = await db.tenant.findUniqueOrThrow({ where: { id: t.id } });
+    expect(c.status).toBe('CANCELLED');
+    clock.set(new Date('2027-01-21T10:00:00+07:00'));
+    const r = await fin()
+      .post(`/v1/platform/invoices/${inv.id}/payments`)
+      .send({ amount: '7190.40', reason: 'ลูกค้ากลับมาชำระค่าบริการค้าง' });
+    clock.set(NOW);
+    expect(r.body.tenantActivated).toBe(true);
+    expect((await db.tenant.findUniqueOrThrow({ where: { id: t.id } })).status).toBe('ACTIVE');
   });
 
   it('รับชำระ: บางส่วน → partially_paid · เกินยอดค้าง → 422 · ครบ → paid + tenant active ทันที (ไม่มีใบอื่นเลยกำหนด)', async () => {
@@ -396,9 +589,13 @@ describe('ใบแจ้งหนี้ค่าบริการ (P1-ST3-T02)
       total: '4815.00',
     });
     // นำเข้าซ้ำ = เลขซ้ำ → ไม่บันทึกเลย
+    const rep = await fin().post('/v1/platform/invoices/import').send({ csv: good, reason });
+    expect(rep.status).toBe(422);
     expect(
-      (await fin().post('/v1/platform/invoices/import').send({ csv: good, reason })).status,
-    ).toBe(409);
+      rep.body.errors
+        .filter((e: { code: string }) => e.code === 'duplicate')
+        .map((e: { field: string }) => e.field),
+    ).toEqual(['rows[2].number', 'rows[3].number']);
     // คอลัมน์ขาด
     const miss = await fin()
       .post('/v1/platform/invoices/import')
@@ -415,14 +612,19 @@ describe('ใบแจ้งหนี้ค่าบริการ (P1-ST3-T02)
     const inv = (await fin().post('/v1/platform/invoices').send(body(t.ref))).body;
     const url = `/v1/platform/invoices/${inv.id}/pdf`;
     const server = app.getHttpServer();
-    const put = (data: Buffer, token = staff.BILLING!) =>
+    const put = (
+      data: Buffer,
+      token = staff.BILLING!,
+      reason = 'แนบ PDF จากระบบบัญชีของ Innovera',
+    ) =>
       request(server)
-        .put(url)
+        .put(`${url}?reason=${encodeURIComponent(reason)}`)
         .set('Authorization', `Bearer ${token}`)
         .set('Content-Type', 'application/pdf')
         .send(data);
     const pdf = Buffer.from('%PDF-1.4\n% ใบแจ้งหนี้ทดสอบ\n%%EOF\n');
     expect((await put(Buffer.from('not a pdf'))).status).toBe(422);
+    expect((await put(Buffer.from('%PDF-1.4\n'), staff.BILLING!, 'สั้น')).status).toBe(422);
     expect((await put(pdf, staff.SUPPORT)).status).toBe(403);
     const ok = await put(pdf);
     expect(ok.status).toBe(200);

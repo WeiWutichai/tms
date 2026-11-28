@@ -132,7 +132,6 @@ export function FinancePage() {
           <div className="con-empty">{t('con.finv.empty')}</div>
         )}
       </section>
-      <p style={{ color: '#59606B', fontSize: 12.5, marginTop: 10 }}>{t('con.finv.note')}</p>
       {open && <InvoiceDrawer id={open} onClose={() => show(null)} onToast={setToast} />}
       {dlg === 'record' && (
         <RecordInvoiceDialog
