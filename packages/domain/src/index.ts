@@ -32,3 +32,4 @@ export * from './invoice-lines';
 export * from './baht-text';
 export * from './platform-plan';
 export * from './connector-guides';
+export * from './billing-estimate';

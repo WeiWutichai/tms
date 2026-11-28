@@ -529,6 +529,13 @@
 
 ## บันทึกรายวัน
 
+### 28 พ.ย. 2569 (P1-ST3-T01 ประมาณการค่าบริการ + usage CSV · lane p1c6, `p1/st3-t01-billing-estimate`, migration **0195**)
+
+- **ทำอะไร:** `estimateMonthlyBill` ใน `packages/domain/src/billing-estimate.ts` (max(รถ active × ราคาตาม volume tier, ขั้นต่ำ) + add-on − ส่วนลด · รายปี = ส่วนเกิน committed ที่ราคารายปี + ค่ารายปีจ่ายล่วงหน้าแยก · รถร่วม × `usage.subconWeight` เป็นหน่วย 1/100 คัน · bigint สตางค์ ไม่มี float · VAT 7% เป็นประมาณการแสดงผลเท่านั้น — R-03) · API Console `GET /v1/platform/billing/estimates` + `GET /v1/platform/billing/usage-export` (CSV UTF-8+BOM, SUPER_ADMIN/BILLING, ลง platform_audit_log `platform.billing_usage_exported`) · ไม่รวม `tenant.is_internal` (คอลัมน์ใหม่ 0195) และ sandbox · หน้า Console "การเงิน" (`apps/web/src/console/Finance.tsx`, route `/console/finance`)
+- **ตัดสินเอง:** spec/12 §3 แถว "ประมาณการค่าบริการ + usage CSV" — [DECISION — lead 28 พ.ย. 2569, ย้อนได้] 6 ข้อ (volume tier ขั้นบันได, ปัดเศษ, รายปีไม่ใช้ขั้นต่ำ, add-on/ส่วนลด = 0 จนมี P1-ST4-T04, ราคาตามเวอร์ชันปัจจุบัน, ส่งออกแบบทันทีด้วย `csvCell` ของ export framework แทน job — principal platform ใช้ job ของ tenant ไม่ได้)
+- **test:** `packages/domain/src/billing-estimate.test.ts` (22 กรณี) · `apps/api/test/platform-billing-estimate.test.ts`
+- **ค้าง:** ตั้ง isInternal จาก Console (P1-ST4-T02) · add-on/คูปองต่อ tenant (P1-ST4-T04) · แท็บ ใบแจ้งหนี้/ชำระ/สลิป/ค้างชำระ (P1-ST3-T02/T04) · ภาพเทียบต้นแบบ 1440
+
 ### 27 พ.ย. 2569 (P1-ST4-T06 Console ทีมงาน + Audit log · lane p1c5, `p1/st4-t06-console-team`, migration **0188**)
 - **ทำอะไร:** ต่อจาก Console เฟส 0 (ST1-T24/ST7-T20) — เปิดเมนู "ทีมงาน" (`/console/team`) และ "Audit log" (`/console/audit`) ตามต้นแบบ Platform Console `team` / `aud`
   - **API ทีมงาน** (`apps/api/src/platform/platform-team.controller.ts`): `GET /v1/platform/team` (ทุกบทบาท — role, 2FA, login ล่าสุด, สถานะ active/invited/disabled) · `POST /v1/platform/team/invitations` และ `POST /v1/platform/team/{id}/deactivate` (SUPER_ADMIN + step-up Console D-77 + เหตุผล ≥ 10 ตัว + audit) · ปิด = DISABLED + bump `tokenVersion` (token Console เดิม 401 ทันที — AuthGuard ตรวจทุก request อยู่แล้ว) + จบการเข้าใช้งานแทนที่เปิดอยู่ (`endReason=revoked`) · ปิดตัวเอง/SUPER_ADMIN คนสุดท้าย → 409 `staff_deactivate_not_allowed` (ล็อกแถว FOR UPDATE กันปิดพร้อมกัน) · เชิญอีเมลที่ปิดแล้ว = เชิญกลับ (ตั้งรหัส + 2FA ใหม่) · อีเมลที่ใช้งานอยู่ → 409 `duplicate`

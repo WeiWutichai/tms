@@ -64,6 +64,8 @@ model Tenant {
   /// ST7-T09 live = บริษัทจริง · test = sandbox ของบริษัท `liveTenantId` (แถวแยก ข้อมูลแยกด้วย RLS — migration 0107; แก้ไม่ได้)
   mode             String        @default("live") @db.VarChar(8)
   liveTenantId     String?       @unique @map("live_tenant_id") @db.Uuid
+  /// P1-ST3-T01 tenant ทดสอบ/demo ของ Innovera (spec/01 §2) — ไม่คิดเงิน ไม่อยู่ใน usage CSV · ตั้งจาก Console (P1-ST4-T02)
+  isInternal       Boolean       @default(false) @map("is_internal")
   liveTenant       Tenant?       @relation("TenantSandbox", fields: [liveTenantId], references: [id], onDelete: Restrict)
   sandbox          Tenant?       @relation("TenantSandbox")
   /// P1-ST1-T01 (สร้างใน bootstrapTenant — guard 0177)
