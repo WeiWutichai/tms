@@ -18,7 +18,8 @@ import { decimalFromSatang, mulRateHalfUp, satangFromDecimal, type Satang } from
 import type { VolumeTier } from './platform-plan';
 import { VAT_RATE_7 } from './tax';
 
-export type BillingCycle = 'monthly' | 'annual';
+import type { BillingCycle } from './platform-plan';
+export type { BillingCycle };
 
 export interface BillingEstimateInput {
   cycle: BillingCycle;

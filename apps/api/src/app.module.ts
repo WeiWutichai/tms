@@ -17,6 +17,7 @@ import { PasswordResetController, PasswordResetService } from './auth/password-r
 import { SignupController } from './modules/signup/signup.controller';
 import { SignupService } from './modules/signup/signup.service';
 import { SignupCompanyService } from './modules/signup/signup-company.service';
+import { SignupCompleteService } from './modules/signup/signup-complete.service';
 import { CompanyLookupService } from './modules/signup/company-lookup/company-lookup.service';
 import { OtpChannelService } from './modules/signup/otp-channel';
 import { SignupEnabledMiddleware } from './modules/signup/signup-enabled.middleware';
@@ -67,6 +68,7 @@ import {
 } from './platform/platform-team.controller';
 import { PlatformUsageController } from './platform/platform-usage.controller';
 import { PlatformBillingController } from './platform/platform-billing.controller';
+import { PlatformApiUsageController } from './platform/platform-api-usage.controller';
 import { UsageController } from './modules/usage/usage.controller';
 import { UsageFinalizeService } from './modules/usage/usage-finalize.service';
 import { apiUsageMiddleware } from './modules/usage/api-usage-meter';
@@ -339,6 +341,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     PlatformTenantsController,
     PlatformUsageController,
     PlatformBillingController,
+    PlatformApiUsageController,
     PlatformPlansController,
     PublicPlansController,
     PlatformSettingsController,
@@ -445,6 +448,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     PasswordResetService,
     SignupService,
     SignupCompanyService,
+    SignupCompleteService,
     CompanyLookupService,
     OtpChannelService,
     InvitationAcceptService,
