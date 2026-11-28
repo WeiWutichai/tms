@@ -151,6 +151,10 @@ describe('Console: การเงิน — ใบแจ้งหนี้/ใ�
     expect((screen.getByRole('tab', { name: 'ตรวจสลิปโอน' }) as HTMLButtonElement).disabled).toBe(
       true,
     );
+    // P1-ST3-T01 แท็บประมาณการอยู่หน้าเดียวกัน (?tab=est) — เปิดใช้ได้
+    expect(
+      (screen.getByRole('tab', { name: 'ประมาณการค่าบริการ' }) as HTMLButtonElement).disabled,
+    ).toBe(false);
     // R-03: ไม่มีปุ่ม "ส่งออกรายงานภาษีขาย" ของต้นแบบ (TMS ไม่ออกใบกำกับค่าบริการ)
     expect(screen.queryByText('ส่งออกรายงานภาษีขาย')).toBeNull();
     expect(screen.getByRole('button', { name: /บันทึกใบแจ้งหนี้/ })).toBeTruthy();
