@@ -504,6 +504,8 @@ describe('เปลี่ยนแพ็กเกจ/ยกเลิก — /v1/
     await api(app, tok).post('/v1/billing/plan-change').send({ planCode: 'std' }).expect(200);
     const me = await api(app, tok).get('/v1/me').expect(200);
     expect(me.body.account.planSelected).toBe(true);
+    // ยังทดลองใช้อยู่ = ยังไม่ถึงรอบบิล → ไม่ใช่ "รอชำระงวดแรก"
+    expect((await firstPaymentPending(db, [t])).has(t)).toBe(false);
     await svc.applyDue(bkk('2026-11-20T09:05:00'));
     expect((await db.tenant.findUniqueOrThrow({ where: { id: t } })).status).toBe('ACTIVE');
     const log = await db.platformAuditLog.findFirstOrThrow({
@@ -512,6 +514,39 @@ describe('เปลี่ยนแพ็กเกจ/ยกเลิก — /v1/
     expect(log.after).toMatchObject({ actor: 'system', planCode: 'std' });
     expect((await firstPaymentPending(db, [t, a])).has(t)).toBe(true);
     expect((await firstPaymentPending(db, [t, a])).has(a)).toBe(false);
+  });
+
+  it('review: ทดลองใช้ครบแล้วก่อน worker — คำขอปิดทดลองใช้ก่อน (ไม่ตอบวันมีผลย้อนหลัง) · ไม่ได้เลือกแพ็กเกจ = 409 trial_ended', async () => {
+    const t = await activeTenant('std', 'TRIALING');
+    const tok = await tokenFor(t, 'billing:read billing:write');
+    await api(app, tok).post('/v1/billing/plan-change').send({ planCode: 'std' }).expect(200);
+    // trialEndsAt = 20 พ.ย. 09:00 · ขอยกเลิก 20 พ.ย. 09:02 ก่อน worker
+    clock.set(bkk('2026-11-20T09:02:00'));
+    const r = await api(app, tok)
+      .post('/v1/billing/cancel')
+      .send({ reasonCode: 'price' })
+      .expect(200);
+    expect(r.body.effectiveAt).toBe(bkk('2026-12-01T00:00:00').toISOString());
+    expect((await db.tenant.findUniqueOrThrow({ where: { id: t } })).status).toBe('ACTIVE');
+    expect(
+      await db.platformAuditLog.count({
+        where: { action: 'subscription.first_invoice_due', entityId: encodeId('tenant', t) },
+      }),
+    ).toBe(1);
+    // ยกเลิกแล้ว → ไม่นับเป็นรอชำระงวดแรก
+    await svc.applyDue(bkk('2026-12-01T00:05:00'));
+    expect((await db.tenant.findUniqueOrThrow({ where: { id: t } })).status).toBe('CANCELLED');
+    expect((await firstPaymentPending(db, [t])).has(t)).toBe(false);
+
+    clock.set(D16);
+    const n = await activeTenant('start', 'TRIALING');
+    const tn = await tokenFor(n, 'billing:read billing:write');
+    clock.set(bkk('2026-11-20T09:02:00'));
+    const no = await api(app, tn)
+      .post('/v1/billing/cancel')
+      .send({ reasonCode: 'price' })
+      .expect(409);
+    expect(no.body).toMatchObject({ code: 'invalid_state_transition', reason: 'trial_ended' });
   });
 
   it('แยก tenant (RLS): role แอปเห็นประวัติเฉพาะของตัวเองและเขียนไม่ได้ · append-only', async () => {

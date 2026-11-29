@@ -178,7 +178,7 @@ export class PlatformTenantDto {
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiPropertyOptional({
     description:
-      'P1-ST3-T05 ลูกค้าเลือกแพ็กเกจจากทดลองใช้แล้ว (active ตั้งแต่ครบทดลองใช้) และยังไม่เคยชำระค่าบริการ — ฝ่ายการเงินออกใบงวดแรก · มีในรายการ/รายละเอียดลูกค้า',
+      'P1-ST3-T05 ลูกค้าเลือกแพ็กเกจจากทดลองใช้ ครบทดลองใช้แล้ว (สถานะ active / past_due / read_only / suspended — ไม่รวม trialing, cancelled) และยังไม่เคยชำระค่าบริการ — ฝ่ายการเงินออกใบงวดแรก · มีในรายการ/รายละเอียดลูกค้า',
   })
   firstPaymentPending?: boolean;
 }

@@ -426,8 +426,11 @@ export class PlanChangeService {
    */
   private async locked(tx: Tx, tenantId: string, now: Date) {
     const first = await this.lockedRaw(tx, tenantId);
-    if (!(await this.rollIn(tx, first.t, first.sub, now))) return first;
-    return this.lockedRaw(tx, tenantId);
+    // ทดลองใช้ที่ครบแล้ว (เลือกแพ็กเกจ/ขอยกเลิกไว้) ปิดก่อนเหมือน worker — ไม่ตอบวันมีผลที่ผ่านไปแล้ว
+    const changed =
+      (await this.endTrialIn(tx, first.t, first.sub, now)) ||
+      (await this.rollIn(tx, first.t, first.sub, now));
+    return changed ? this.lockedRaw(tx, tenantId) : first;
   }
 
   async changePlan(planCode: string): Promise<PlanChangeResultDto> {
@@ -641,6 +644,13 @@ export class PlanChangeService {
       // [DECISION — lead 29 พ.ย. 2569, ย้อนได้] ไม่มีวันสิ้นรอบ (ทดลองใช้ไม่มี trialEndsAt / รายปีไม่มี currentPeriodEnd) → 409
       // (`reason: no_period_end`) — ไม่เดาวันเอง ให้ทีมผู้ให้บริการตั้งรอบก่อน (ไม่อย่างนั้นคำขอค้างไม่มีวันปิด)
       const end = periodEndFor(t.status, sub, now);
+      // ทดลองใช้หมดแล้วแต่ cron ยังไม่ทำ read_only (ไม่ได้เลือกแพ็กเกจ) — ไม่รับคำขอที่วันมีผลผ่านไปแล้ว
+      if (end && end <= now)
+        throw new ProblemException('invalid_state_transition', undefined, undefined, {
+          from: tenantStatusOut(t.status),
+          to: 'cancelled',
+          reason: 'trial_ended',
+        });
       if (!end)
         throw new ProblemException('invalid_state_transition', undefined, undefined, {
           from: tenantStatusOut(t.status),
@@ -791,81 +801,88 @@ export class PlanChangeService {
     return this.db.$transaction(
       async (tx) => {
         const { t, sub } = await this.lockedRaw(tx, tenantId);
-        if (t.status !== 'TRIALING' || !sub?.trialEndsAt || sub.trialEndsAt > now) return false;
-        const at = sub.trialEndsAt;
-        if (sub.cancelAtPeriodEnd) {
-          const reason = `ครบระยะทดลองใช้หลังลูกค้าขอยกเลิก (${cancelLabel(sub)})`;
-          const r = await this.lifecycle.transition(
-            {
-              tenantId,
-              to: 'CANCELLED',
-              reason,
-              actor: { type: 'system' },
-              expectFrom: 'TRIALING',
-              auditAction: 'subscription.cancelled',
-              effectiveAt: at,
-            },
-            tx,
-          );
-          if (!r) return false;
-          await tx.subscription.update({
-            where: { tenantId },
-            data: { cancelAtPeriodEnd: false, nextPlanVersionId: null, version: { increment: 1 } },
-          });
-          await recordPlanChange(tx, {
-            tenantId,
-            kind: 'cancelled',
-            fromPlanCode: t.planCode,
-            fromPlanVersionId: sub.planVersionId,
-            effectiveAt: at,
-            reasonCode: sub.cancelReasonCode,
-            reason,
-            actorType: 'system',
-            actorId: null,
-            audit: false, // lifecycle.transition ลง audit_log `subscription.cancelled` แล้ว
-          });
-          return true;
-        }
-        // เลือกแพ็กเกจแล้ว ("active-pending-payment") → active · รอบบิลแรก = จากวันหมดทดลองถึงต้นเดือนถัดไป (ใบแรกออกวันที่ 1 — PLT-090)
-        const reason = 'ครบระยะทดลองใช้ — ลูกค้าเลือกแพ็กเกจแล้ว เริ่มรอบบิล (รอชำระงวดแรก)';
-        const r = await this.lifecycle.transition(
-          {
-            tenantId,
-            to: 'ACTIVE',
-            reason,
-            actor: { type: 'system' },
-            expectFrom: 'TRIALING',
-            auditAction: 'subscription.trial_converted',
-            effectiveAt: at,
-          },
-          tx,
-        );
-        if (!r) return false;
-        const end =
-          nextBangkokMonthStart(at) > now ? nextBangkokMonthStart(at) : nextBangkokMonthStart(now);
-        await tx.subscription.update({
-          where: { tenantId },
-          data: { currentPeriodStart: at, currentPeriodEnd: end, version: { increment: 1 } },
-        });
-        // ฝ่ายการเงินต้องเห็น: active โดยยังไม่เคยชำระ → ออกใบงวดแรก (Console: `firstPaymentPending` ในรายการ/รายละเอียดลูกค้า)
-        // ยังไม่มีช่องแจ้งเตือนทีมงานในแพลตฟอร์ม — ลง platform_audit_log ให้ค้นได้จากหน้า Audit ของ Console
-        await platformAudit(tx, {
-          action: 'subscription.first_invoice_due',
-          entityType: 'tenant',
-          entityId: encodeId('tenant', tenantId),
-          platformUserId: null,
-          reason,
-          after: {
-            actor: 'system',
-            planCode: t.planCode,
-            periodStart: at.toISOString(),
-            periodEnd: end.toISOString(),
-          },
-        });
-        return true;
+        return this.endTrialIn(tx, t, sub, now);
       },
       { timeout: 30_000 },
     );
+  }
+
+  /** ทดลองใช้ครบของ tenant ที่ lock แล้ว — เฉพาะที่เลือกแพ็กเกจ (→ active) หรือขอยกเลิก (→ cancelled); อื่น ๆ = cron วงจรสถานะ */
+  private async endTrialIn(tx: Tx, t: Tenant, sub: LockedSub | null, now: Date): Promise<boolean> {
+    const tenantId = t.id;
+    if (t.status !== 'TRIALING' || !sub?.trialEndsAt || sub.trialEndsAt > now) return false;
+    if (!sub.planSelectedAt && !sub.cancelAtPeriodEnd) return false;
+    const at = sub.trialEndsAt;
+    if (sub.cancelAtPeriodEnd) {
+      const reason = `ครบระยะทดลองใช้หลังลูกค้าขอยกเลิก (${cancelLabel(sub)})`;
+      const r = await this.lifecycle.transition(
+        {
+          tenantId,
+          to: 'CANCELLED',
+          reason,
+          actor: { type: 'system' },
+          expectFrom: 'TRIALING',
+          auditAction: 'subscription.cancelled',
+          effectiveAt: at,
+        },
+        tx,
+      );
+      if (!r) return false;
+      await tx.subscription.update({
+        where: { tenantId },
+        data: { cancelAtPeriodEnd: false, nextPlanVersionId: null, version: { increment: 1 } },
+      });
+      await recordPlanChange(tx, {
+        tenantId,
+        kind: 'cancelled',
+        fromPlanCode: t.planCode,
+        fromPlanVersionId: sub.planVersionId,
+        effectiveAt: at,
+        reasonCode: sub.cancelReasonCode,
+        reason,
+        actorType: 'system',
+        actorId: null,
+        audit: false, // lifecycle.transition ลง audit_log `subscription.cancelled` แล้ว
+      });
+      return true;
+    }
+    // เลือกแพ็กเกจแล้ว ("active-pending-payment") → active · รอบบิลแรก = จากวันหมดทดลองถึงต้นเดือนถัดไป (ใบแรกออกวันที่ 1 — PLT-090)
+    const reason = 'ครบระยะทดลองใช้ — ลูกค้าเลือกแพ็กเกจแล้ว เริ่มรอบบิล (รอชำระงวดแรก)';
+    const r = await this.lifecycle.transition(
+      {
+        tenantId,
+        to: 'ACTIVE',
+        reason,
+        actor: { type: 'system' },
+        expectFrom: 'TRIALING',
+        auditAction: 'subscription.trial_converted',
+        effectiveAt: at,
+      },
+      tx,
+    );
+    if (!r) return false;
+    const end =
+      nextBangkokMonthStart(at) > now ? nextBangkokMonthStart(at) : nextBangkokMonthStart(now);
+    await tx.subscription.update({
+      where: { tenantId },
+      data: { currentPeriodStart: at, currentPeriodEnd: end, version: { increment: 1 } },
+    });
+    // ฝ่ายการเงินต้องเห็น: active โดยยังไม่เคยชำระ → ออกใบงวดแรก (Console: `firstPaymentPending` ในรายการ/รายละเอียดลูกค้า)
+    // ยังไม่มีช่องแจ้งเตือนทีมงานในแพลตฟอร์ม — ลง platform_audit_log ให้ค้นได้จากหน้า Audit ของ Console
+    await platformAudit(tx, {
+      action: 'subscription.first_invoice_due',
+      entityType: 'tenant',
+      entityId: encodeId('tenant', tenantId),
+      platformUserId: null,
+      reason,
+      after: {
+        actor: 'system',
+        planCode: t.planCode,
+        periodStart: at.toISOString(),
+        periodEnd: end.toISOString(),
+      },
+    });
+    return true;
   }
 
   /**
@@ -1017,7 +1034,12 @@ export async function recordPlanChange(
 export async function firstPaymentPending(db: Db, tenantIds: string[]): Promise<Set<string>> {
   if (!tenantIds.length) return new Set();
   const subs = await db.subscription.findMany({
-    where: { tenantId: { in: tenantIds }, planSelectedAt: { not: null } },
+    where: {
+      tenantId: { in: tenantIds },
+      planSelectedAt: { not: null },
+      // ทดลองใช้ยังไม่ถึงรอบบิล · ยกเลิกแล้วไม่ออกใบใหม่ — แสดงเฉพาะสถานะที่อยู่ในรอบบิล
+      tenant: { status: { in: ['ACTIVE', 'PAST_DUE', 'READ_ONLY', 'SUSPENDED'] } },
+    },
     select: { tenantId: true },
   });
   if (!subs.length) return new Set();
