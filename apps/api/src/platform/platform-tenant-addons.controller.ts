@@ -24,7 +24,7 @@ import { ACTIVE_VEHICLES_METRIC, bangkokPeriod } from '../modules/usage/active-v
 import { couponState, fieldError } from './platform-addons.controller';
 import { platformAudit } from './platform-audit';
 import { addMonths } from './platform-tenant-actions.controller';
-import { ReasonBody } from './platform-tenants.controller';
+import { PlatformStaffRefDto, ReasonBody } from './platform-tenants.controller';
 import { bumpTenantVersion, TENANT_IF_MATCH, tenantIfMatch } from './tenant-lock';
 
 /**
@@ -65,7 +65,7 @@ export class SubscriptionAddOnDto {
   })
   endable!: boolean;
   @ApiProperty() reason!: string;
-  @ApiProperty({ type: Object, nullable: true }) createdBy!: Staff | null;
+  @ApiProperty({ type: PlatformStaffRefDto, nullable: true }) createdBy!: Staff | null;
   @ApiProperty({ type: String, nullable: true }) endReason!: string | null;
 }
 
@@ -97,8 +97,8 @@ export class SubscriptionCouponDto {
   @ApiProperty({ enum: ['pending', 'active', 'rejected', 'withdrawn', 'cancelled', 'ended'] })
   status!: string;
   @ApiProperty() reason!: string;
-  @ApiProperty({ type: Object, nullable: true }) requestedBy!: Staff | null;
-  @ApiProperty({ type: Object, nullable: true }) decidedBy!: Staff | null;
+  @ApiProperty({ type: PlatformStaffRefDto, nullable: true }) requestedBy!: Staff | null;
+  @ApiProperty({ type: PlatformStaffRefDto, nullable: true }) decidedBy!: Staff | null;
   @ApiProperty({ type: String, nullable: true, format: 'date-time' }) decidedAt!: string | null;
   @ApiProperty({ type: String, nullable: true }) decisionReason!: string | null;
   @ApiProperty({ type: String, nullable: true }) endReason!: string | null;

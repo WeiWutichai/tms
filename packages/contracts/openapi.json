@@ -86835,8 +86835,13 @@
             "type": "string"
           },
           "createdBy": {
+            "nullable": true,
             "type": "object",
-            "nullable": true
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PlatformStaffRefDto"
+              }
+            ]
           },
           "endReason": {
             "type": "string",
@@ -86954,12 +86959,22 @@
             "type": "string"
           },
           "requestedBy": {
+            "nullable": true,
             "type": "object",
-            "nullable": true
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PlatformStaffRefDto"
+              }
+            ]
           },
           "decidedBy": {
+            "nullable": true,
             "type": "object",
-            "nullable": true
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PlatformStaffRefDto"
+              }
+            ]
           },
           "decidedAt": {
             "type": "string",
