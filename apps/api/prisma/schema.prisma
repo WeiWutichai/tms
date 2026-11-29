@@ -79,6 +79,8 @@ model Tenant {
   salesOwner       PlatformUser?         @relation("TenantSalesOwner", fields: [salesOwnerId], references: [id], onDelete: SetNull)
   discounts        TenantDiscount[]
   overrideRequests EntitlementOverrideRequest[]
+  addOns           SubscriptionAddOn[]
+  coupons          SubscriptionCoupon[]
   liveTenant       Tenant?               @relation("TenantSandbox", fields: [liveTenantId], references: [id], onDelete: Restrict)
   sandbox          Tenant?               @relation("TenantSandbox")
   /// P1-ST1-T01 (สร้างใน bootstrapTenant — guard 0177)
@@ -2733,6 +2735,7 @@ model Feature {
   /// P1-ST2-T02 แสดงในหน้าราคาสาธารณะ — false = ฟีเจอร์นอกเฟส/ไม่มีถ้อยคำใน docs/02 §2 (migration 0187)
   showOnWeb    Boolean           @default(true) @map("show_on_web")
   entitlements PlanEntitlement[]
+  addOns       AddOn[]
 
   @@map("feature")
 }
@@ -2822,6 +2825,8 @@ model Subscription {
   tenant             Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   planVersion        PlanVersion  @relation("SubscriptionPlanVersion", fields: [planVersionId], references: [id], onDelete: Restrict)
   nextPlanVersion    PlanVersion? @relation("SubscriptionNextPlanVersion", fields: [nextPlanVersionId], references: [id], onDelete: Restrict)
+  addOns             SubscriptionAddOn[]
+  coupons            SubscriptionCoupon[]
 
   @@index([planVersionId])
   @@map("subscription")
@@ -5028,4 +5033,133 @@ model EntitlementOverrideRequest {
 
   @@index([tenantId, status])
   @@map("entitlement_override_request")
+}
+
+/// P1-ST4-T04 แคตตาล็อก add-on (spec/01 §10.5 PLT-110 · docs/02 §3 — ราคาเป็นข้อมูล ไม่ hard-code) — ตารางของแพลตฟอร์ม (ไม่มี tenant_id)
+/// แก้ราคา = มีผลกับการซื้อใหม่เท่านั้น (ของเดิมเก็บ priceSnapshot ใน subscription_add_on — PLT-111) · featureKey แก้ไม่ได้หลังสร้าง
+/// role แอปอ่านอย่างเดียว (ชื่อ add-on ในหน้าแพ็กเกจของลูกค้า) · ไม่มี hard delete (เลิกขาย = status retired)
+model AddOn {
+  id              String              @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  code            String              @unique @db.VarChar(40)
+  nameTh          String              @map("name_th")
+  nameEn          String?             @map("name_en")
+  /// ป้ายหน่วยที่แสดง เช่น "ต่อตัว / เดือน"
+  unit            String
+  /// monthly | one_time (CHECK)
+  billing         String              @db.VarChar(10)
+  /// บาทต่อหน่วย ก่อน VAT
+  price           Decimal             @db.Decimal(14, 2)
+  /// ฟีเจอร์ที่ add-on เปิด/เพิ่ม limit (ชั้น 2 ของ entitlement — PLT-062) · null = ไม่แตะสิทธิ์ (เช่น ค่า setup)
+  featureKey      String?             @map("feature_key")
+  /// จำนวนที่เพิ่มต่อ 1 หน่วยที่ซื้อ (ฟีเจอร์ชนิด limit)
+  featureQuantity Int                 @default(1) @map("feature_quantity")
+  /// แพ็กเกจที่ซื้อได้ (ว่าง = ทุกแพ็กเกจ)
+  planCodes       String[]            @default([]) @map("plan_codes")
+  /// active | retired (CHECK)
+  status          String              @default("active") @db.VarChar(10)
+  sortOrder       Int                 @default(0) @map("sort_order")
+  version         Int                 @default(1)
+  createdBy       String?             @map("created_by") @db.Uuid
+  createdAt       DateTime            @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  feature         Feature?            @relation(fields: [featureKey], references: [key], onUpdate: Cascade, onDelete: Restrict)
+  purchases       SubscriptionAddOn[]
+
+  @@map("add_on")
+}
+
+/// P1-ST4-T04 add-on ที่ลูกค้าซื้อ (spec/01 §6 `SubscriptionAddOn`) — tenant_id + RLS (แอปอ่านของตัวเอง เขียนไม่ได้)
+/// priceSnapshot = ราคาต่อหน่วย ณ ตอนซื้อ (PLT-111) · ยกเลิก = endAt + เหตุผล (ไม่มี hard delete) ·
+/// รายเดือนที่ยังมีผลได้ 1 แถวต่อ add-on ต่อบริษัท (unique index บางส่วน) — เปลี่ยนจำนวน = ยกเลิกแล้วเพิ่มใหม่
+model SubscriptionAddOn {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String       @map("tenant_id") @db.Uuid
+  subscriptionId String       @map("subscription_id") @db.Uuid
+  addOnId        String       @map("add_on_id") @db.Uuid
+  quantity       Int          @default(1)
+  priceSnapshot  Decimal      @map("price_snapshot") @db.Decimal(14, 2)
+  /// monthly | one_time — ตาม add-on ณ ตอนซื้อ
+  billing        String       @db.VarChar(10)
+  startAt        DateTime     @map("start_at") @db.Timestamptz(6)
+  /// เดือนแรกที่คิดเงิน YYYY-MM (เวลาไทย) = เดือนแรกที่ยังไม่ปิดยอด ณ ตอนซื้อ — ครั้งเดียว = เดือนที่เรียกเก็บ · รายเดือน = เริ่มคิดเดือนนี้
+  /// (ซื้อหลังปิดยอดเดือนนี้ → เดือนถัดไป: ไม่เปลี่ยนยอดเดือนที่ปิดแล้ว) · สิทธิ์ (entitlement) มีผลตั้งแต่ startAt
+  period         String       @db.Char(7)
+  endAt          DateTime?    @map("end_at") @db.Timestamptz(6)
+  reason         String
+  createdBy      String       @map("created_by") @db.Uuid
+  endedBy        String?      @map("ended_by") @db.Uuid
+  endReason      String?      @map("end_reason")
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant         Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  subscription   Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  addOn          AddOn        @relation(fields: [addOnId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, endAt])
+  @@index([addOnId])
+  @@map("subscription_add_on")
+}
+
+/// P1-ST4-T04 คูปอง (spec/01 §10.5 PLT-111) — ตารางของแพลตฟอร์ม (ไม่มี tenant_id · role แอปเข้าไม่ได้) · สร้าง/แก้ = owner
+/// percent: ร้อยละของค่าบริการรายเดือน (baseCharge) ก่อน VAT · amount: บาทต่อรอบบิล ก่อน VAT · cycles = จำนวนรอบบิลที่มีผล
+/// expiresAt = วันสุดท้ายที่ใช้คูปองได้ (หมดอายุไม่กระทบรอบที่ใช้ไปแล้ว) · usedCount นับเมื่อมีผลจริง (อนุมัติแล้ว) ≤ maxUses
+/// ไม่มี hard delete (เลิกใช้ = status disabled + เหตุผล)
+model Coupon {
+  id            String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// ตัวพิมพ์ใหญ่ A–Z 0–9 - _
+  code          String               @unique @db.VarChar(32)
+  /// percent | amount (CHECK)
+  kind          String               @db.VarChar(8)
+  value         Decimal              @db.Decimal(14, 2)
+  cycles        Int
+  expiresAt     DateTime?            @map("expires_at") @db.Timestamptz(6)
+  maxUses       Int?                 @map("max_uses")
+  usedCount     Int                  @default(0) @map("used_count")
+  /// แพ็กเกจที่ใช้ได้ (ว่าง = ทุกแพ็กเกจ)
+  planCodes     String[]             @default([]) @map("plan_codes")
+  /// active | disabled (CHECK)
+  status        String               @default("active") @db.VarChar(10)
+  disabledAt    DateTime?            @map("disabled_at") @db.Timestamptz(6)
+  disabledBy    String?              @map("disabled_by") @db.Uuid
+  disableReason String?              @map("disable_reason")
+  version       Int                  @default(1)
+  createdBy     String?              @map("created_by") @db.Uuid
+  createdAt     DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  uses          SubscriptionCoupon[]
+
+  @@map("coupon")
+}
+
+/// P1-ST4-T04 คูปองที่ใช้กับ subscription (PLT-111: 1 ใบต่อ subscription ที่รอ/มีผลอยู่) — tenant_id + RLS (แอปอ่านของตัวเอง)
+/// billing (sales) ให้ส่วนลด ≤ 20% มีผลทันที · เกิน 20% หรือคูปองจำนวนเงิน → pending รอ owner อนุมัติ (spec/01 §10.5 สิทธิ์)
+/// fromPeriod..toPeriod (YYYY-MM เวลาไทย) ตั้งตอนมีผล = เดือนแรกที่ยังไม่ปิดยอด + cycles − 1 · ค่า kind/value คัดลอกจากคูปอง ณ ตอนใช้
+/// pending → active | rejected | withdrawn (ผู้ขอถอน) · active → cancelled (เริ่มเดือนที่ยังไม่ปิดยอด) | ended (มีผลครบ/ตัดก่อนเดือนที่ยังไม่ปิดยอด) · ไม่มีลบ
+model SubscriptionCoupon {
+  id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String       @map("tenant_id") @db.Uuid
+  subscriptionId String       @map("subscription_id") @db.Uuid
+  couponId       String       @map("coupon_id") @db.Uuid
+  kind           String       @db.VarChar(8)
+  value          Decimal      @db.Decimal(14, 2)
+  cycles         Int
+  fromPeriod     String?      @map("from_period") @db.Char(7)
+  toPeriod       String?      @map("to_period") @db.Char(7)
+  /// pending | active | rejected | withdrawn | cancelled | ended (CHECK)
+  status         String       @db.VarChar(10)
+  reason         String
+  requestedBy    String       @map("requested_by") @db.Uuid
+  decidedBy      String?      @map("decided_by") @db.Uuid
+  decidedAt      DateTime?    @map("decided_at") @db.Timestamptz(6)
+  decisionReason String?      @map("decision_reason")
+  endedAt        DateTime?    @map("ended_at") @db.Timestamptz(6)
+  endedBy        String?      @map("ended_by") @db.Uuid
+  endReason      String?      @map("end_reason")
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant         Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  subscription   Subscription @relation(fields: [subscriptionId], references: [id], onDelete: Cascade)
+  coupon         Coupon       @relation(fields: [couponId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId, status])
+  @@index([couponId])
+  @@map("subscription_coupon")
 }

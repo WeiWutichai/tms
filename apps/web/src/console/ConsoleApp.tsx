@@ -14,6 +14,7 @@ import { ConsoleShell } from './ConsoleShell';
 import { consoleLogin, consoleMfa, consoleSession } from './session';
 import { ConnectorsPage } from './Connectors';
 import { PackagesPage } from './Packages';
+import { AddOnsPage } from './AddOns';
 import { FinancePage } from './Finance';
 import { SettingsPage } from './Settings';
 import { TenantsPage } from './Tenants';
@@ -41,6 +42,7 @@ export function ConsoleApp() {
                 <Route path="tenants" element={<TenantsPage />} />
                 <Route path="tenants/:id" element={<TenantsPage />} />
                 <Route path="packages" element={<PackagesPage />} />
+                <Route path="add-ons" element={<AddOnsPage />} />
                 <Route path="queue" element={<QueuePage />} />
                 <Route path="queue/:id" element={<QueuePage />} />
                 <Route path="api-usage" element={<ApiUsagePage />} />
