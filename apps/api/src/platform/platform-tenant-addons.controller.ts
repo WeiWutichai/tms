@@ -53,7 +53,12 @@ export class SubscriptionAddOnDto {
       'รายเดือน: ยังมีผล · ครั้งเดียว: ยังไม่ยกเลิกและเดือนที่ซื้อยังไม่ปิดยอด (หลังจากนั้น = เรียกเก็บแล้ว ไม่แสดงในรายการที่ใช้อยู่)',
   })
   active!: boolean;
-  @ApiProperty({ example: '2026-11', description: 'เดือนที่ซื้อ (เวลาไทย)' }) period!: string;
+  @ApiProperty({
+    example: '2026-11',
+    description:
+      'เดือนแรกที่คิดเงิน (เวลาไทย) = เดือนแรกที่ยังไม่ปิดยอด ณ ตอนซื้อ — ครั้งเดียว = เดือนที่เรียกเก็บ',
+  })
+  period!: string;
   @ApiProperty({
     description:
       'ยกเลิกได้ — รายเดือน: ยังมีผล · ครั้งเดียว: เฉพาะในเดือนที่ซื้อที่ยังไม่ปิดยอด (แก้ใส่ผิด)',
@@ -144,7 +149,7 @@ export class PlatformTenantAddOnsController {
     const now = this.clock.now();
     const open = await this.firstOpenPeriod(this.prisma.platform, t.id);
     return rows.map((r) => {
-      const period = bangkokPeriod(r.startAt);
+      const period = r.period;
       const live =
         r.billing === 'one_time' ? !r.endAt && period >= open : !r.endAt || r.endAt > now;
       return {
@@ -197,13 +202,13 @@ export class PlatformTenantAddOnsController {
       rowId = await db.$transaction(async (tx) => {
         await bumpTenantVersion(tx, t.id, tenantIfMatch(req));
         // [DECISION — lead 29 พ.ย. 2569, ย้อนได้] ครั้งเดียว (เช่น setup): ซื้อซ้ำในเดือนเดียวกัน = 409 (ต้องการหลายครั้ง → ใส่จำนวน)
+        // เดือนแรกที่คิดเงิน = เดือนแรกที่ยังไม่ปิดยอด (ซื้อหลังปิดยอด → เดือนถัดไป ไม่ตกในเดือนที่ปิดแล้ว)
+        const period = await this.firstOpenPeriod(tx, t.id);
         if (a.billing === 'one_time') {
-          const p = bangkokPeriod(now);
           const dup = await tx.subscriptionAddOn.findFirst({
-            where: { tenantId: t.id, addOnId: a.id, endAt: null, billing: 'one_time' },
-            orderBy: { startAt: 'desc' },
+            where: { tenantId: t.id, addOnId: a.id, endAt: null, billing: 'one_time', period },
           });
-          if (dup && bangkokPeriod(dup.startAt) === p) throw new ProblemException('duplicate');
+          if (dup) throw new ProblemException('duplicate');
         }
         const r = await tx.subscriptionAddOn.create({
           data: {
@@ -214,6 +219,7 @@ export class PlatformTenantAddOnsController {
             priceSnapshot: a.price,
             billing: a.billing,
             startAt: now,
+            period,
             reason: body.reason,
             createdBy: staff,
           },
@@ -262,10 +268,7 @@ export class PlatformTenantAddOnsController {
     const staff = requestContext.require().platformUser!.id;
     await db.$transaction(async (tx) => {
       // ครั้งเดียว: ยกเลิกได้เฉพาะในเดือนที่ซื้อที่ยังไม่ปิดยอด (แก้ใส่ผิด — ไม่คิดเงิน) · หลังจากนั้นเรียกเก็บแล้ว = 409
-      if (
-        r.billing === 'one_time' &&
-        bangkokPeriod(r.startAt) < (await this.firstOpenPeriod(tx, t.id))
-      )
+      if (r.billing === 'one_time' && r.period < (await this.firstOpenPeriod(tx, t.id)))
         throw new ProblemException('invalid_state_transition');
       await bumpTenantVersion(tx, t.id, tenantIfMatch(req));
       const n = await tx.subscriptionAddOn.updateMany({
@@ -546,8 +549,19 @@ export class PlatformTenantAddOnsController {
       await bumpTenantVersion(tx, t.id, tenantIfMatch(req));
       const from = await this.firstOpenPeriod(tx, t.id);
       // มีผลครบรอบแล้ว → ปิดเป็น ended (ไม่ตัดอะไรเพิ่ม)
+      // มีผลครบรอบแล้ว → ปิดเป็น ended (ไม่ตัดเดือนใด) แต่จดผู้ยกเลิก/เหตุผล + audit เหมือนการยกเลิกปกติ
       if (r.toPeriod! < from) {
         await this.closeFinished(tx, r.subscriptionId, from);
+        await tx.subscriptionCoupon.updateMany({
+          where: { id: r.id, endReason: null },
+          data: { endedAt: now, endedBy: staff, endReason: body.reason },
+        });
+        await this.audit(tx, t.id, 'platform.coupon_cancelled', body.reason, {
+          couponId: encodeId('coupon', r.couponId),
+          fromPeriod: r.fromPeriod,
+          toPeriod: r.toPeriod,
+          finished: true,
+        });
         return;
       }
       const started = r.fromPeriod! < from;

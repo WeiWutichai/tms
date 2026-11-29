@@ -56,13 +56,14 @@ export async function addOnChargesFor(
     where: {
       tenantId: { in: tenantIds },
       OR: [
+        // รายเดือน: ตั้งแต่เดือนแรกที่คิดเงิน (period) ทุกเดือนที่ยังมีผลอย่างน้อยหนึ่งช่วง
         {
           billing: 'monthly',
-          startAt: { lt: end },
+          period: { lte: period },
           OR: [{ endAt: null }, { endAt: { gt: start } }],
         },
-        // ครั้งเดียว: เดือนที่ซื้อ · ยกเลิก (ใส่ผิด) = ไม่คิด
-        { billing: 'one_time', startAt: { gte: start, lt: end }, endAt: null },
+        // ครั้งเดียว: เดือนที่เรียกเก็บ (period) · ยกเลิก (ใส่ผิด) = ไม่คิด
+        { billing: 'one_time', period, endAt: null },
       ],
     },
     select: { tenantId: true, quantity: true, priceSnapshot: true },

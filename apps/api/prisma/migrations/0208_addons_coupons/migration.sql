@@ -39,6 +39,7 @@ CREATE TABLE "subscription_add_on" (
     "price_snapshot" DECIMAL(14,2) NOT NULL,
     "billing" VARCHAR(10) NOT NULL,
     "start_at" TIMESTAMPTZ(6) NOT NULL,
+    "period" CHAR(7) NOT NULL,
     "end_at" TIMESTAMPTZ(6),
     "reason" TEXT NOT NULL,
     "created_by" UUID NOT NULL,

@@ -27,6 +27,12 @@ type PlanCode = 'start' | 'std' | 'biz' | 'ent';
 const ORDER: PlanCode[] = ['start', 'std', 'biz', 'ent'];
 const PLAN_OPTS = ['', ...ORDER];
 const plansFrom = (p: string): PlanCode[] => (p ? ORDER.slice(ORDER.indexOf(p as PlanCode)) : []);
+/** ชุดแพ็กเกจเท่ากันไหม — ว่าง = ทุกแพ็กเกจ = ระบุครบทุกแพ็กเกจ */
+const samePlans = (a: readonly string[], b: readonly string[]) => {
+  const n = (x: readonly string[]) =>
+    (x.length ? ORDER.filter((p) => x.includes(p)) : ORDER).join();
+  return n(a) === n(b);
+};
 
 export function useAddOnCatalog() {
   return useQuery({
@@ -383,7 +389,7 @@ function AddOnDialog({
                 nameTh: v.nameTh!.trim(),
                 unit: v.unit!.trim(),
                 price: v.price!,
-                planCodes,
+                ...(samePlans(planCodes, a.planCodes) ? {} : { planCodes }),
                 status: v.status as 'active' | 'retired',
                 reason,
               },
@@ -540,8 +546,7 @@ function CouponDialog({
           } = { reason };
           if (expiresAt !== parseUntil(until)) body.expiresAt = expiresAt;
           if (maxUses !== c.maxUses) body.maxUses = maxUses;
-          if ([...planCodes].sort().join() !== [...c.planCodes].sort().join())
-            body.planCodes = planCodes;
+          if (!samePlans(planCodes, c.planCodes)) body.planCodes = planCodes;
           const off = v.disable === '1';
           if (Object.keys(body).length === 1 && !off)
             throw new UserFacingError(t('field.nothing_to_change'));

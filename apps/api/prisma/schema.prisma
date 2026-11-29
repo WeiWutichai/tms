@@ -4990,6 +4990,9 @@ model SubscriptionAddOn {
   /// monthly | one_time — ตาม add-on ณ ตอนซื้อ
   billing        String       @db.VarChar(10)
   startAt        DateTime     @map("start_at") @db.Timestamptz(6)
+  /// เดือนแรกที่คิดเงิน YYYY-MM (เวลาไทย) = เดือนแรกที่ยังไม่ปิดยอด ณ ตอนซื้อ — ครั้งเดียว = เดือนที่เรียกเก็บ · รายเดือน = เริ่มคิดเดือนนี้
+  /// (ซื้อหลังปิดยอดเดือนนี้ → เดือนถัดไป: ไม่เปลี่ยนยอดเดือนที่ปิดแล้ว) · สิทธิ์ (entitlement) มีผลตั้งแต่ startAt
+  period         String       @db.Char(7)
   endAt          DateTime?    @map("end_at") @db.Timestamptz(6)
   reason         String
   createdBy      String       @map("created_by") @db.Uuid

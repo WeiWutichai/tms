@@ -8,6 +8,7 @@ import { Clock } from '../src/common/clock';
 import { encodeId, tryDecodeId } from '../src/common/ids';
 import { EntitlementService } from '../src/modules/entitlements/entitlement.service';
 import { ensureSubscription } from '../src/modules/entitlements/subscription';
+import { ACTIVE_VEHICLES_METRIC } from '../src/modules/usage/active-vehicles';
 import { billingEstimates } from '../src/platform/platform-billing.controller';
 import { bootApp, platform, truncateAll } from './helpers';
 
@@ -438,6 +439,7 @@ describe('Add-on และคูปอง (P1-ST4-T04)', () => {
             priceSnapshot: '0',
             billing: 'monthly',
             startAt: NOW,
+            period: PERIOD,
             reason: R,
             createdBy: staffId.SUPER_ADMIN!,
           },
@@ -646,5 +648,98 @@ describe('Add-on และคูปอง (P1-ST4-T04)', () => {
     await as('SUPER_ADMIN', cpRow.version + 5)
       .patch(`/v1/platform/coupons/${encodeId('coupon', cpRow.id)}`, { maxUses: 9, reason: R })
       .expect(412);
+  });
+
+  it('ซื้อ add-on หลังปิดยอดเดือนนี้ → เริ่มคิดเดือนถัดไป (ยอดเดือนที่ปิดไม่เปลี่ยน) · ครั้งเดียวยังยกเลิกได้', async () => {
+    const t = await tenant('บริษัท ปิดยอดแล้ว จำกัด', 'std');
+    await owner.usageRecord.create({
+      data: {
+        tenantId: t.id,
+        metric: ACTIVE_VEHICLES_METRIC,
+        period: PERIOD,
+        status: 'finalized',
+        value: '0',
+        finalizedAt: NOW,
+      },
+    });
+    const s1 = await as('BILLING')
+      .post(`/v1/platform/tenants/${t.key}/add-ons`, { addOnId: setupAddOn, reason: R })
+      .expect(201);
+    expect(s1.body).toMatchObject({ period: '2026-12', active: true, endable: true });
+    const m1 = await as('BILLING')
+      .post(`/v1/platform/tenants/${t.key}/add-ons`, { addOnId: connAddOn, reason: R })
+      .expect(201);
+    expect(m1.body).toMatchObject({ period: '2026-12', active: true, endable: true });
+    expect((await estimate(t.id)).addons).toBe('0.00');
+    const dec = (await billingEstimates(db, '2026-12', t.id))[0]!;
+    expect(Number(dec.addons)).toBe(5000 + Number(m1.body.amount));
+    // สิทธิ์จาก add-on รายเดือนมีผลทันที
+    expect((await ent().resolve(t.id)).conn!.limit).toBe(2);
+    await as('BILLING')
+      .post(`/v1/platform/tenants/${t.key}/add-ons/${s1.body.id}/end`, { reason: R })
+      .expect(200);
+    expect((await billingEstimates(db, '2026-12', t.id))[0]!.addons).toBe(m1.body.amount);
+  });
+
+  it('คูปองหมดอายุ / ปิดใช้ / ใช้ครบ ระหว่างรออนุมัติ → อนุมัติ 422 · usedCount ไม่เปลี่ยน', async () => {
+    const mk = async (code: string, extra: object = {}) =>
+      as('SUPER_ADMIN')
+        .post('/v1/platform/coupons', {
+          code,
+          kind: 'percent',
+          value: '30',
+          cycles: 1,
+          reason: R,
+          ...extra,
+        })
+        .expect(201);
+    await mk('PEXP30', { expiresAt: '2026-11-22T00:00:00+07:00' });
+    const dis = await mk('PDIS30');
+    await mk('PMAX30', { maxUses: 1 });
+    const req = async (code: string) => {
+      const t = await tenant(`บริษัท รอ ${code} จำกัด`, 'std');
+      const p = await as('BILLING')
+        .post(`/v1/platform/tenants/${t.key}/coupons`, { code, reason: R })
+        .expect(201);
+      return { t, id: p.body.id as string };
+    };
+    const e = await req('PEXP30');
+    const d = await req('PDIS30');
+    const m = await req('PMAX30');
+    // ใช้ครบ: owner ใช้ใบสุดท้ายกับบริษัทอื่น
+    const other = await tenant('บริษัท ใช้ใบสุดท้าย จำกัด', 'std');
+    await as('SUPER_ADMIN')
+      .post(`/v1/platform/tenants/${other.key}/coupons`, { code: 'PMAX30', reason: R })
+      .expect(201);
+    await as('SUPER_ADMIN')
+      .post(`/v1/platform/coupons/${dis.body.id}/disable`, { reason: R })
+      .expect(200);
+    const check = async (x: { t: { key: string }; id: string }, code: string, err: string) => {
+      const r = await as('SUPER_ADMIN')
+        .post(`/v1/platform/tenants/${x.t.key}/coupons/${x.id}/approve`, { reason: R })
+        .expect(422);
+      expect(r.body.errors[0].code).toBe(err);
+      return (await db.coupon.findUniqueOrThrow({ where: { code } })).usedCount;
+    };
+    expect(await check(d, 'PDIS30', 'coupon_invalid')).toBe(0);
+    expect(await check(m, 'PMAX30', 'coupon_exhausted')).toBe(1);
+    app.get(Clock).set(new Date('2026-11-23T10:00:00+07:00'));
+    try {
+      expect(await check(e, 'PEXP30', 'coupon_expired')).toBe(0);
+    } finally {
+      app.get(Clock).set(NOW);
+    }
+  });
+
+  it('ยกเลิกคูปองที่ครบรอบ: จดผู้ยกเลิก/เหตุผล + audit', async () => {
+    const r = await db.auditLog.findFirst({
+      where: { action: 'platform.coupon_cancelled', after: { path: ['finished'], equals: true } },
+    });
+    expect(r).toMatchObject({ reason: R });
+    const row = await db.subscriptionCoupon.findFirstOrThrow({
+      where: { coupon: { code: 'ONEMONTH' } },
+    });
+    expect(row).toMatchObject({ status: 'ended', endReason: R });
+    expect(row.endedBy).toBe(staffId.SUPER_ADMIN);
   });
 });
