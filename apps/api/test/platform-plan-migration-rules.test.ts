@@ -7,6 +7,7 @@ import { signPlatformToken } from '../src/auth/tokens';
 import { ensureSystemRoles } from '../src/auth/system-roles';
 import { encodeId } from '../src/common/ids';
 import { resetPublicRateLimit } from '../src/http/public-rate-limit.middleware';
+import { PlanChangeService } from '../src/modules/billing-account/plan-change.service';
 import { PlanMigrationService } from '../src/platform/plan-migration.service';
 import { api, bootApp, createTenant, platform, truncateAll } from './helpers';
 
@@ -37,6 +38,10 @@ describe('ย้ายลูกค้าเดิม — กติกาหล�
     ).map((p) => p.code);
     if (!codes.length) return;
     await owner.planMigration.deleteMany({ where: { planCode: { in: codes } } });
+    const tids = (
+      await owner.tenant.findMany({ where: { planCode: { in: codes } }, select: { id: true } })
+    ).map((x) => x.id);
+    await owner.subscriptionChange.deleteMany({ where: { tenantId: { in: tids } } });
     await owner.tenant.deleteMany({ where: { planCode: { in: codes } } });
     await owner.subscription.deleteMany({ where: { planVersion: { planCode: { in: codes } } } });
     await owner.planVersion.deleteMany({ where: { planCode: { in: codes } } });
@@ -279,7 +284,11 @@ describe('ย้ายลูกค้าเดิม — กติกาหล�
         currentPeriodEnd: new Date(Date.now() - 1000),
       },
     });
-    expect(await svc().applyDueNext()).toBe(1);
+    // P1-ST3-T05: worker ตัวเดียวของ nextPlanVersionId ที่ถึงสิ้นรอบ = PlanChangeService.applyDue
+    // (ลูกค้ารายปีจริงอยู่ในรอบบิล = active — fixture สร้างเป็นทดลองใช้)
+    await db.tenant.update({ where: { id: annual.id }, data: { status: 'ACTIVE' } });
+    await db.subscription.update({ where: { tenantId: annual.id }, data: { status: 'active' } });
+    await app.get(PlanChangeService).applyDue(new Date());
     expect(await subOf(annual.id)).toMatchObject({ planVersionId: toId, nextPlanVersionId: null });
     expect(await subOf(remap.id)).toMatchObject({ planVersionId: v1Id, nextPlanVersionId: toId });
     // trigger: from/to ต้องเป็นแพ็กเกจเดียวกับ plan_code
@@ -362,7 +371,9 @@ describe('ย้ายลูกค้าเดิม — กติกาหล�
       },
       { timeout: 10_000 },
     );
-    expect(await run).toMatchObject({ executed: 1, moved: 3 });
+    // P1-ST3-T05: ลูกค้ารายปีที่ worker (PlanChangeService.applyDue) ใช้ next แล้ว ต่อรอบสัญญาใหม่ (+12 เดือน) → ย้ายตอนสิ้นรอบใหม่ (deferred)
+    // แทนการย้ายทันทีด้วยรอบที่หมดไปแล้ว (applyDueNext เดิมไม่เลื่อนรอบ)
+    expect(await run).toMatchObject({ executed: 1, moved: 2, deferred: 2 });
     expect((await subOf(e1.id)).planVersionId).toBe(other.id);
     expect((await subOf(d1.id)).planVersionId).not.toBe(v4);
   });

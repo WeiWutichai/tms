@@ -18,6 +18,7 @@ import { EmailService } from '../modules/email/email.service';
 import { EntitlementService } from '../modules/entitlements/entitlement.service';
 import { currentPlanVersions, planMetaOf } from '../modules/entitlements/plan-catalog';
 import type { MigrationCheckDto } from './plan-migration.dto';
+import { moveSubscriptionPlan } from '../modules/entitlements/subscription';
 import { platformAudit } from './platform-audit';
 import { readPlatformSetting } from './platform-settings.service';
 
@@ -423,9 +424,9 @@ export class PlanMigrationService {
   /** worker ทุก 10 นาที (รันซ้ำได้ ไม่ทำซ้ำ) */
   async tick(now = new Date()) {
     const r = await this.executeDue(now);
-    const next = await this.applyDueNext(now);
+    // P1-ST3-T05: nextPlanVersionId ที่ถึงสิ้นรอบ (การย้ายเวอร์ชันราคา + เปลี่ยนแพ็กเกจรอบถัดไป) = PlanChangeService.applyDue ตัวเดียว
     const meta = await this.syncPlanMeta();
-    return { ...r, nextApplied: next, metaSynced: meta };
+    return { ...r, metaSynced: meta };
   }
 
   /**
@@ -528,45 +529,6 @@ export class PlanMigrationService {
     }
     if (executed) this.entitlements.invalidate();
     return { executed, moved, deferred };
-  }
-
-  /**
-   * ถึงสิ้นรอบ (currentPeriodEnd ≤ now) → ใช้ nextPlanVersionId ที่เป็นเวอร์ชันของแพ็กเกจเดิม (การย้ายเวอร์ชันราคา)
-   * การเปลี่ยนข้ามแพ็กเกจตอนสิ้นรอบเป็นงานของรอบบิล (P1-ST3) — ไม่แตะ
-   */
-  async applyDueNext(now = new Date()): Promise<number> {
-    const db = this.prisma.platform;
-    const rows = await db.subscription.findMany({
-      where: { nextPlanVersionId: { not: null }, currentPeriodEnd: { lte: now } },
-      include: { planVersion: true, nextPlanVersion: true },
-    });
-    let n = 0;
-    for (const s of rows) {
-      if (!s.nextPlanVersion || s.nextPlanVersion.planCode !== s.planVersion.planCode) continue;
-      await db.$transaction(async (tx) => {
-        const r = await tx.subscription.updateMany({
-          where: { id: s.id, nextPlanVersionId: s.nextPlanVersionId, version: s.version },
-          data: {
-            planVersionId: s.nextPlanVersionId!,
-            nextPlanVersionId: null,
-            version: { increment: 1 },
-          },
-        });
-        if (!r.count) return;
-        n++;
-        await platformAudit(tx, {
-          action: 'platform.subscription_next_version_applied',
-          entityType: 'tenant',
-          entityId: encodeId('tenant', s.tenantId),
-          platformUserId: null,
-          reason: 'ถึงสิ้นรอบสัญญา — ย้ายไปเวอร์ชันราคาที่ตั้งไว้',
-          before: { version: s.planVersion.version },
-          after: { actor: 'system', version: s.nextPlanVersion!.version },
-        });
-      });
-    }
-    if (n) this.entitlements.invalidate();
-    return n;
   }
 
   /** ชื่อ/badge/แสดงบนเว็บ ของเวอร์ชันที่เพิ่งถึงวันมีผล → เขียนลง `plan` (หน้าราคาอ่านจากเวอร์ชันอยู่แล้ว — ส่วนนี้ให้ Console/แอปตรง) */

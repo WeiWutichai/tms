@@ -16,6 +16,7 @@ import {
 import { can, consoleApi, cunwrap, useStaff } from './session';
 import { TENANT_STATUS, TenantDrawer } from './Tenants';
 import { months } from './TenantUsage';
+import './overview.css';
 
 /**
  * หน้า "การเงิน" (pg === 'fin' ในต้นแบบ Platform Console) — แท็บ `?tab=` (ไม่ระบุ = ใบแจ้งหนี้/ใบกำกับ แท็บแรกของต้นแบบ)

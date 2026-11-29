@@ -297,7 +297,12 @@ export class PlatformAuditController {
     if (tenant !== null) {
       // id ผิดรูป = ไม่มีแถวตรง (ไม่ cast ค่าที่ไม่ใช่ uuid)
       a.push(tenant === false ? Prisma.sql`FALSE` : Prisma.sql`a.tenant_id = ${tenant}::uuid`);
-      p.push(Prisma.sql`FALSE`); // แถวระดับแพลตฟอร์มไม่ผูกลูกค้า
+      // แถวระดับแพลตฟอร์มที่เป็นการกระทำต่อลูกค้ารายนี้ (entity tenant — เช่น สิทธิ์พิเศษ/ข้อมูลภายใน P1-ST4-T02) · id เก็บได้ทั้ง uuid และ ten_…
+      p.push(
+        tenant === false
+          ? Prisma.sql`FALSE`
+          : Prisma.sql`(p.entity_type = 'tenant' AND p.entity_id IN (${tenant}, ${encodeId('tenant', tenant)}))`,
+      );
     }
     if (staff) {
       const k = `platform:${staff}`;
@@ -318,7 +323,10 @@ export class PlatformAuditController {
                a.actor_id, a.act_as, a.action, a.entity_type, a.entity_id, a.before, a.after, a.reason, a.ip
           FROM audit_log a WHERE ${Prisma.join(a, ' AND ')}
         UNION ALL
-        SELECT 'p'::text, p.id::text, p.at, p.seq, NULL::text,
+        SELECT 'p'::text, p.id::text, p.at, p.seq,
+               CASE WHEN p.entity_type <> 'tenant' THEN NULL
+                    WHEN p.entity_id ~ '^ten_[0-9a-f]{32}$' THEN substr(p.entity_id, 5)::uuid::text
+                    WHEN p.entity_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN p.entity_id END,
                CASE WHEN p.platform_user_id IS NULL THEN NULL ELSE 'platform:' || p.platform_user_id::text END, NULL::text,
                p.action, p.entity_type, p.entity_id, p.before, p.after, p.reason, p.ip
           FROM platform_audit_log p WHERE ${Prisma.join(p, ' AND ')}

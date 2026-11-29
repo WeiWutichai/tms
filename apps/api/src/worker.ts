@@ -43,6 +43,10 @@ import { DunningService } from './modules/platform-invoices/dunning.service';
 import { PlanChangeService } from './modules/billing-account/plan-change.service';
 import { PlanMigrationService } from './platform/plan-migration.service';
 import {
+  KPI_SNAPSHOT_CHECK_EVERY_MS,
+  PlatformOverviewService,
+} from './platform/platform-overview.service';
+import {
   USAGE_FINALIZE_EVERY_MS,
   UsageFinalizeService,
 } from './modules/usage/usage-finalize.service';
@@ -186,12 +190,19 @@ async function main() {
     planMigrations
       .tick()
       .then(
-        (r) =>
-          (r.executed || r.nextApplied || r.metaSynced) &&
-          log.info({ planMigrations: r }, 'plan migrations'),
+        (r) => (r.executed || r.metaSynced) && log.info({ planMigrations: r }, 'plan migrations'),
       );
   void runPlanMigrations();
   const planMigrationTimer = setInterval(runPlanMigrations, 10 * 60 * 1000);
+  // P1-ST4-T01 KPI ภาพรวม Console (PLT-100): snapshot รายชั่วโมง — ตรวจทุก 10 นาที สร้างเมื่อชั่วโมงใหม่เริ่ม (ล้ม = รอบถัดไป)
+  const overview = ctx.get(PlatformOverviewService);
+  const snapshotKpis = () =>
+    overview
+      .scheduleDue()
+      .then((r) => r && log.info({ kpiSnapshot: r.hour.toISOString() }, 'platform KPI snapshot'))
+      .catch((e) => log.error(e));
+  void snapshotKpis();
+  const kpiTimer = setInterval(snapshotKpis, KPI_SNAPSHOT_CHECK_EVERY_MS);
   // ST2-T18 เตือนต่ออายุ: ตรวจทุก 10 นาที — ตั้งแต่ 08:00 เวลาไทย (docs/04 I) สร้าง job ของวันนี้ให้ tenant ที่ยังไม่มี (ซ้ำได้ ไม่เตือนซ้ำ)
   const reminders = ctx.get(ExpiryReminderService);
   const schedule = () =>
@@ -347,6 +358,7 @@ async function main() {
   clearInterval(dunningTimer);
   clearInterval(planMigrationTimer);
   clearInterval(planChangeTimer);
+  clearInterval(kpiTimer);
   clearInterval(digestTimer);
   clearInterval(overdueTimer);
   clearInterval(paymentDueTimer);

@@ -37,6 +37,7 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { AuthService } from '../auth/auth.service';
+import { trialEndsRange } from './platform-overview.service';
 import { assertStepUp } from '../auth/step-up';
 import { MfaService } from '../auth/mfa.service';
 import { cleanupSecondFactor, resetSecondFactor } from '../auth/two-factor-reset';
@@ -56,7 +57,16 @@ import { currentPlanVersion } from '../modules/entitlements/plan-catalog';
 import { moveSubscriptionPlan } from '../modules/entitlements/subscription';
 import { bootstrapTenant } from '../modules/tenants/bootstrap';
 import { platformAudit } from './platform-audit';
-import { firstPaymentPending } from '../modules/billing-account/plan-change.service';
+import {
+  bangkokMonthStart,
+  firstPaymentPending,
+  periodEndFor,
+  recordPlanChange,
+} from '../modules/billing-account/plan-change.service';
+import { billingEstimates } from './platform-billing.controller';
+import { bumpTenantVersion, TENANT_IF_MATCH, tenantIfMatch } from './tenant-lock';
+import { decimalFromSatang, satangFromDecimal } from '@tms/domain';
+import { bangkokPeriod } from '../modules/usage/active-vehicles';
 import { TenantLifecycleService } from '../modules/tenants/tenant-lifecycle.service';
 import {
   TENANT_STATUS_ENUM_DOC,
@@ -73,7 +83,7 @@ async function sellablePlan(db: PrismaService['platform'], code: string): Promis
 
 /** spec/01 §10 กติการ่วม: ทุกการเปลี่ยนข้อมูลลูกค้าต้องมีเหตุผล ≥ 10 ตัว + audit (PLT-004) */
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
-class ReasonBody {
+export class ReasonBody {
   @ApiProperty({ example: 'ลูกค้าขอระงับชั่วคราวระหว่างย้ายระบบ', minLength: 10 })
   @Transform(trim)
   @IsString()
@@ -116,6 +126,7 @@ export class CreatePlatformTenantDto extends ReasonBody {
   @Max(100000)
   vehicleQuota?: number | null;
 }
+export const PLAN_EFFECTIVE = ['now', 'next_period'] as const;
 export class UpdatePlanDto extends ReasonBody {
   @ApiPropertyOptional({ example: 'ent' })
   @IsOptional()
@@ -130,6 +141,14 @@ export class UpdatePlanDto extends ReasonBody {
   @Min(1)
   @Max(100000)
   vehicleQuota?: number | null;
+  @ApiPropertyOptional({
+    enum: PLAN_EFFECTIVE,
+    description:
+      'P1-ST4-T02 (PLT-102) ไม่ส่ง = `now` · มีผลทันที (`now`) หรือรอบบิลถัดไป (`next_period` — ตั้ง nextPlanVersionId · ต้องมีรอบบิล · ไม่เปลี่ยน vehicleQuota)',
+  })
+  @IsOptional()
+  @IsIn([...PLAN_EFFECTIVE])
+  effective?: (typeof PLAN_EFFECTIVE)[number];
 }
 export class TenantReasonDto extends ReasonBody {}
 export class PlatformUserTwoFactorResetDto {
@@ -162,6 +181,14 @@ export class PlatformTenantListQuery {
   @Min(1)
   @Max(200)
   limit?: number;
+  @ApiPropertyOptional({
+    enum: ['7d', 'tomorrow'],
+    description:
+      'P1-ST4-T01 เฉพาะ trialing ที่ trial หมด: `7d` = ภายใน 7 วันนับจากตอนนี้ · `tomorrow` = วันพรุ่งนี้ (เวลาไทย) — ชุดเดียวกับ KPI ภาพรวม',
+  })
+  @IsOptional()
+  @IsIn(['7d', 'tomorrow'])
+  trialEnds?: '7d' | 'tomorrow';
 }
 
 export class PlatformTenantDto {
@@ -176,6 +203,13 @@ export class PlatformTenantDto {
   @ApiProperty({ nullable: true, type: Number }) vehicleQuota!: number | null;
   @ApiProperty() users!: number;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
+  @ApiProperty({
+    description:
+      'P1-ST4-T02 version สำหรับ optimistic lock — ส่งเป็น `If-Match: "<version>"` กับการกระทำต่อลูกค้า (ไม่ตรง → 412 + changedBy)',
+  })
+  version!: number;
+  @ApiProperty({ description: 'tenant ทดสอบ/demo ของ Innovera (ไม่คิดเงิน — spec/01 §2)' })
+  isInternal!: boolean;
   @ApiPropertyOptional({
     description:
       'P1-ST3-T05 ลูกค้าเลือกแพ็กเกจจากทดลองใช้ ครบทดลองใช้แล้ว (สถานะ active / past_due / read_only / suspended — ไม่รวม trialing, cancelled) และยังไม่เคยชำระค่าบริการ — ฝ่ายการเงินออกใบงวดแรก · มีในรายการ/รายละเอียดลูกค้า',
@@ -190,6 +224,45 @@ export class PlatformTenantUserDto {
   @ApiProperty({ type: [String] }) roles!: string[];
   @ApiProperty({ description: 'ตั้ง 2FA แล้ว (#81 — รีเซ็ตได้เมื่อ true)' })
   twoFactorEnabled!: boolean;
+  @ApiProperty({ nullable: true, type: String, format: 'date-time', description: 'เข้าใช้ล่าสุด' })
+  lastLoginAt!: string | null;
+}
+/** P1-ST4-T02 ทีมงานที่อ้างถึง (sales ผู้ดูแล ฯลฯ) */
+export class PlatformStaffRefDto {
+  @ApiProperty({ example: 'stf_…' }) id!: string;
+  @ApiProperty() name!: string;
+}
+/** P1-ST4-T02 ส่วนลดที่ใช้อยู่ (ต้นแบบ `disc`) */
+export class TenantDiscountDto {
+  @ApiProperty({ example: '10.00', description: 'ร้อยละของค่าบริการรายเดือนก่อน VAT' })
+  percent!: string;
+  @ApiProperty({ example: 3 }) months!: number;
+  @ApiProperty({ example: '2026-11' }) fromPeriod!: string;
+  @ApiProperty({ example: '2027-01' }) toPeriod!: string;
+  @ApiProperty() reason!: string;
+  @ApiProperty({ type: PlatformStaffRefDto, nullable: true })
+  createdBy!: PlatformStaffRefDto | null;
+  @ApiProperty({ format: 'date-time' }) createdAt!: string;
+}
+/** P1-ST4-T02 แท็บ Subscription (spec/01 §10.2) */
+export class PlatformTenantSubscriptionDto {
+  @ApiProperty({ example: 'std' }) planCode!: string;
+  @ApiProperty({ example: 1 }) planVersion!: number;
+  @ApiProperty({ format: 'date-time', description: 'วันมีผลของเวอร์ชันแพ็กเกจ' })
+  planVersionEffectiveFrom!: string;
+  @ApiProperty({ type: String, nullable: true, example: '590.00' })
+  pricePerVehicleMonthly!: string | null;
+  @ApiProperty({ enum: ['monthly', 'annual'] }) billingCycle!: string;
+  @ApiProperty({ enum: ['trialing', 'active', 'past_due', 'cancelled'] }) status!: string;
+  @ApiProperty({ type: Number, nullable: true }) committedVehicles!: number | null;
+  @ApiProperty() cancelAtPeriodEnd!: boolean;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'แพ็กเกจที่จะมีผลรอบบิลถัดไป (nextPlanVersionId)',
+  })
+  nextPlanCode!: string | null;
+  @ApiProperty({ type: Number, nullable: true }) nextPlanVersion!: number | null;
 }
 /**
  * ข้อความใน audit_log ของ tenant (ลูกค้าเห็น) เมื่อทีมงานตั้ง/ลบ override — เหตุผลจริงเป็นข้อมูลภายใน (PLT-066) อยู่ใน platform_audit_log
@@ -236,10 +309,67 @@ export class EntitlementOverrideDto {
   @ApiProperty({ enum: OVERRIDE_MODES }) mode!: string;
   @ApiProperty({ type: Number, nullable: true }) limit!: number | null;
   @ApiProperty({ description: 'เหตุผลภายใน (ไม่แสดงลูกค้า — PLT-066)' }) reason!: string;
-  @ApiProperty({ type: String, nullable: true, description: 'ทีมงานที่อนุมัติ (platform user)' })
+  @ApiProperty({ type: String, nullable: true, description: 'ทีมงานที่อนุมัติ (stf_…)' })
   approvedBy!: string | null;
+  @ApiProperty({ type: String, nullable: true, description: 'ชื่อทีมงานที่อนุมัติ (P1-ST4-T02)' })
+  approvedByName!: string | null;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) expiresAt!: string | null;
   @ApiProperty({ description: 'หมดอายุแล้ว (ไม่มีผล)' }) expired!: boolean;
+  @ApiProperty({ format: 'date-time' }) createdAt!: string;
+}
+
+/** P1-ST4-T02 คำขอตั้ง/ลบสิทธิ์พิเศษ (support/billing → owner อนุมัติ — spec/01 §11.4) */
+export const OVERRIDE_REQUEST_ACTIONS = ['set', 'remove'] as const;
+export class OverrideRequestInputDto extends ReasonBody {
+  @ApiProperty({ example: 'report' })
+  @IsString()
+  @MaxLength(60)
+  featureKey!: string;
+  @ApiProperty({ enum: OVERRIDE_REQUEST_ACTIONS, description: 'set = ตั้ง/แทนที่ · remove = ลบ' })
+  @IsIn([...OVERRIDE_REQUEST_ACTIONS])
+  action!: (typeof OVERRIDE_REQUEST_ACTIONS)[number];
+  @ApiPropertyOptional({ enum: OVERRIDE_MODES, description: 'ต้องส่งเมื่อ action = set' })
+  @IsOptional()
+  @IsIn([...OVERRIDE_MODES])
+  mode?: (typeof OVERRIDE_MODES)[number];
+  @ApiPropertyOptional({ type: Number, nullable: true })
+  @IsOptional()
+  @ValidateIf((_o, v) => v !== null)
+  @Type(() => Number)
+  @IsInt()
+  @Min(0)
+  @Max(1_000_000)
+  limit?: number | null;
+  @ApiPropertyOptional({ type: String, format: 'date-time', nullable: true })
+  @IsOptional()
+  @ValidateIf((_o, v) => v !== null)
+  @IsDateString()
+  expiresAt?: string | null;
+  @ApiProperty({ example: 'stf_…', description: 'owner (SUPER_ADMIN) ที่ขอให้อนุมัติ' })
+  @IsString()
+  @MaxLength(60)
+  approverId!: string;
+}
+export class OverrideRequestStaffDto {
+  @ApiProperty() id!: string;
+  @ApiProperty() name!: string;
+}
+export class OverrideRequestDto {
+  @ApiProperty({ example: 'ovq_…' }) id!: string;
+  @ApiProperty() featureKey!: string;
+  @ApiProperty() featureName!: string;
+  @ApiProperty({ enum: OVERRIDE_REQUEST_ACTIONS }) action!: string;
+  @ApiProperty({ enum: OVERRIDE_MODES, nullable: true, type: String }) mode!: string | null;
+  @ApiProperty({ type: Number, nullable: true }) limit!: number | null;
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) expiresAt!: string | null;
+  @ApiProperty({ description: 'เหตุผลของผู้ขอ (ภายใน)' }) reason!: string;
+  @ApiProperty({ enum: ['pending', 'approved', 'rejected'] }) status!: string;
+  @ApiProperty({ type: OverrideRequestStaffDto }) requestedBy!: OverrideRequestStaffDto;
+  @ApiProperty({ type: OverrideRequestStaffDto }) approver!: OverrideRequestStaffDto;
+  @ApiProperty({ type: OverrideRequestStaffDto, nullable: true })
+  decidedBy!: OverrideRequestStaffDto | null;
+  @ApiProperty({ type: String, format: 'date-time', nullable: true }) decidedAt!: string | null;
+  @ApiProperty({ type: String, nullable: true }) decisionReason!: string | null;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
 }
 
@@ -300,6 +430,46 @@ export class PlatformTenantDetailDto extends PlatformTenantDto {
   dataPurgeAt!: string | null;
   @ApiProperty({ type: [PlatformTenantStatusHistoryDto] })
   statusHistory!: PlatformTenantStatusHistoryDto[];
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'เลขผู้เสียภาษี (นิติบุคคลแรกของบริษัท)',
+  })
+  taxId!: string | null;
+  @ApiProperty({ type: PlatformStaffRefDto, nullable: true, description: 'sales ผู้ดูแล' })
+  salesOwner!: PlatformStaffRefDto | null;
+  @ApiProperty({
+    example: '0.00',
+    description:
+      'ยอดค้างชำระ = Σ (total − paidAmount) ของใบแจ้งค่าบริการที่ยังเปิดอยู่ (P1-ST3-T02)',
+  })
+  outstanding!: string;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: '17700.00',
+    description:
+      'MRR ประมาณการเดือนนี้ (ยอดก่อน VAT ตามประมาณการค่าบริการ P1-ST3-T01) · null = ไม่คิดเงิน/ทดลองใช้/ราคาตามสัญญา',
+  })
+  mrr!: string | null;
+  @ApiProperty({ type: PlatformTenantSubscriptionDto, nullable: true })
+  subscription!: PlatformTenantSubscriptionDto | null;
+  @ApiProperty({
+    type: TenantDiscountDto,
+    nullable: true,
+    description: 'ส่วนลดที่มีผลเดือนนี้ (เวลาไทย)',
+  })
+  discount!: TenantDiscountDto | null;
+  @ApiProperty({ description: 'Open API ถูกทีมงานปิดอยู่ (PLT-115)' }) apiDisabled!: boolean;
+  @ApiProperty({ description: 'รถ active เดือนนี้ (เวลาไทย — active_vehicle_usage ที่ไม่ถูกตัด)' })
+  activeVehicles!: number;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    enum: ['standard', 'high'],
+    description: 'โปรไฟล์ rate limit ที่ทับเฉพาะบริษัทนี้ (null = ตามแพ็กเกจ — PLT-116)',
+  })
+  rateLimitProfile!: string | null;
 }
 export class ImpersonationStartDto {
   @ApiProperty() sessionId!: string;
@@ -340,6 +510,12 @@ export class PlatformTenantsController {
       where: {
         mode: 'live',
         ...(q.q ? { name: { contains: q.q, mode: 'insensitive' as const } } : {}),
+        ...(q.trialEnds
+          ? {
+              status: 'TRIALING' as const,
+              subscription: { trialEndsAt: trialEndsRange(q.trialEnds, this.clock.now()) },
+            }
+          : {}),
       },
       orderBy: { createdAt: 'desc' },
       take: q.limit ?? 50,
@@ -380,8 +556,9 @@ export class PlatformTenantsController {
     const code = new Map(roles.map((r) => [r.id, r.code]));
     const sub = await this.prisma.platform.subscription.findUnique({
       where: { tenantId: t.id },
-      select: { trialEndsAt: true, currentPeriodEnd: true, planSelectedAt: true },
+      include: { planVersion: true, nextPlanVersion: true },
     });
+    const extra = await this.drawerExtras(t);
     const unpaid = await firstPaymentPending(this.prisma.platform, [t.id]);
     const hist = await this.lifecycle.history(t.id);
     const staffIds = [
@@ -407,6 +584,21 @@ export class PlatformTenantsController {
       statusReason: t.statusReason,
       pastDueSince: t.pastDueSince?.toISOString().slice(0, 10) ?? null,
       dataPurgeAt: t.dataPurgeAt?.toISOString() ?? null,
+      ...extra,
+      subscription: sub
+        ? {
+            planCode: sub.planVersion.planCode,
+            planVersion: sub.planVersion.version,
+            planVersionEffectiveFrom: sub.planVersion.effectiveFrom.toISOString(),
+            pricePerVehicleMonthly: sub.planVersion.pricePerVehicleMonthly?.toFixed(2) ?? null,
+            billingCycle: sub.billingCycle,
+            status: sub.status,
+            committedVehicles: sub.committedVehicles,
+            cancelAtPeriodEnd: sub.cancelAtPeriodEnd,
+            nextPlanCode: sub.nextPlanVersion?.planCode ?? null,
+            nextPlanVersion: sub.nextPlanVersion?.version ?? null,
+          }
+        : null,
       statusHistory: hist.map((h) => ({
         from: h.fromStatus ? tenantStatusOut(h.fromStatus) : null,
         to: tenantStatusOut(h.toStatus),
@@ -427,7 +619,76 @@ export class PlatformTenantsController {
         status: u.status.toLowerCase(),
         roles: links.filter((l) => l.userId === u.id).map((l) => code.get(l.roleId) ?? ''),
         twoFactorEnabled: !!u.totpEnabledAt,
+        lastLoginAt: u.lastLoginAt?.toISOString() ?? null,
       })),
+    };
+  }
+
+  /** P1-ST4-T02 ข้อมูลเพิ่มของ drawer: เลขผู้เสียภาษี, sales ผู้ดูแล, ยอดค้าง, MRR, ส่วนลด, API/rate limit */
+  private async drawerExtras(t: Tenant) {
+    const db = this.prisma.platform;
+    const [company, sales, open, discount] = await Promise.all([
+      db.company.findFirst({
+        where: { tenantId: t.id },
+        orderBy: { createdAt: 'asc' },
+        select: { taxId: true },
+      }),
+      t.salesOwnerId
+        ? db.platformUser.findUnique({
+            where: { id: t.salesOwnerId },
+            select: { id: true, name: true },
+          })
+        : null,
+      db.platformInvoice.findMany({
+        where: { tenantId: t.id, status: { in: ['open', 'partially_paid'] } },
+        select: { total: true, paidAmount: true },
+      }),
+      db.tenantDiscount.findFirst({
+        where: {
+          tenantId: t.id,
+          cancelledAt: null,
+          // ส่วนลดที่มีผลเดือนนี้ (อันที่เริ่มเดือนหน้าไม่ใช่ "ปัจจุบัน")
+          fromPeriod: { lte: bangkokPeriod(this.clock.now()) },
+          toPeriod: { gte: bangkokPeriod(this.clock.now()) },
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
+    ]);
+    const outstanding = open.reduce(
+      (a, r) =>
+        a + satangFromDecimal(r.total.toFixed(2)) - satangFromDecimal(r.paidAmount.toFixed(2)),
+      0n,
+    );
+    const period = bangkokPeriod(this.clock.now());
+    const [est] = await billingEstimates(db, period, t.id);
+    const activeVehicles = await db.activeVehicleUsage.count({
+      where: { tenantId: t.id, period, excludedAt: null },
+    });
+    const by = discount
+      ? await db.platformUser.findUnique({
+          where: { id: discount.createdBy },
+          select: { id: true, name: true },
+        })
+      : null;
+    return {
+      taxId: company?.taxId ?? null,
+      salesOwner: sales ? { id: encodeId('platformUser', sales.id), name: sales.name } : null,
+      outstanding: decimalFromSatang(outstanding),
+      mrr: est?.subtotal ?? null,
+      discount: discount
+        ? {
+            percent: discount.percent.toFixed(2),
+            months: discount.months,
+            fromPeriod: discount.fromPeriod,
+            toPeriod: discount.toPeriod,
+            reason: discount.reason,
+            createdBy: by ? { id: encodeId('platformUser', by.id), name: by.name } : null,
+            createdAt: discount.createdAt.toISOString(),
+          }
+        : null,
+      apiDisabled: !!t.apiDisabledAt,
+      activeVehicles,
+      rateLimitProfile: t.rateLimitProfile,
     };
   }
 
@@ -492,15 +753,13 @@ export class PlatformTenantsController {
   @HttpCode(200)
   @PlatformAuth('SUPER_ADMIN')
   @ApiOkResponse({ type: PlatformTenantDto })
-  async suspend(@Param('id') id: string, @Body() body: TenantReasonDto) {
+  @ApiHeader(TENANT_IF_MATCH)
+  async suspend(@Param('id') id: string, @Body() body: TenantReasonDto, @Req() req: Request) {
     const t = await this.tenant(id);
     if (t.status === 'SUSPENDED' || t.status === 'CANCELLED')
       throw new ProblemException('invalid_state_transition');
-    const next = await this.lifecycle.suspend(
-      t.id,
-      body.reason,
-      this.staffActor(),
-      'platform.tenant_suspended',
+    const next = await this.locked(t.id, req, (tx) =>
+      this.lifecycle.suspend(t.id, body.reason, this.staffActor(), 'platform.tenant_suspended', tx),
     );
     return this.toDto(next!, await this.countUsers(t.id));
   }
@@ -510,14 +769,20 @@ export class PlatformTenantsController {
   @HttpCode(200)
   @PlatformAuth('SUPER_ADMIN')
   @ApiOkResponse({ type: PlatformTenantDto })
-  async reactivate(@Param('id') id: string, @Body() body: TenantReasonDto) {
+  @ApiHeader(TENANT_IF_MATCH)
+  async reactivate(@Param('id') id: string, @Body() body: TenantReasonDto, @Req() req: Request) {
     const t = await this.tenant(id);
     if (t.status !== 'SUSPENDED') throw new ProblemException('invalid_state_transition');
-    const next = await this.lifecycle.unsuspend(
-      t.id,
-      body.reason,
-      this.staffActor(),
-      'platform.tenant_reactivated',
+    if (!(await this.lifecycle.manuallySuspended(t.id)))
+      throw new ProblemException('invalid_state_transition');
+    const next = await this.locked(t.id, req, (tx) =>
+      this.lifecycle.unsuspend(
+        t.id,
+        body.reason,
+        this.staffActor(),
+        'platform.tenant_reactivated',
+        tx,
+      ),
     );
     return this.toDto(next, await this.countUsers(t.id));
   }
@@ -532,63 +797,239 @@ export class PlatformTenantsController {
   @HttpCode(200)
   @PlatformAuth('SUPER_ADMIN', 'BILLING')
   @ApiOkResponse({ type: PlatformTenantDto })
-  async activate(@Param('id') id: string, @Body() body: TenantReasonDto) {
+  @ApiHeader(TENANT_IF_MATCH)
+  async activate(@Param('id') id: string, @Body() body: TenantReasonDto, @Req() req: Request) {
     const t = await this.tenant(id);
     if (t.status === 'ACTIVE' || t.status === 'PENDING_VERIFICATION')
       throw new ProblemException('invalid_state_transition');
-    const next = await this.lifecycle.markPaid(
-      t.id,
-      body.reason,
-      this.staffActor(),
-      'platform.tenant_activated',
+    const next = await this.locked(t.id, req, (tx) =>
+      this.lifecycle.markPaid(
+        t.id,
+        body.reason,
+        this.staffActor(),
+        'platform.tenant_activated',
+        tx,
+      ),
     );
     return this.toDto(next!, await this.countUsers(t.id));
+  }
+
+  /** optimistic lock + บริการสถานะในธุรกรรมเดียว (บริการล้มเหลว = version ไม่ขยับ) — P1-ST4-T02 */
+  private async locked<T>(
+    tenantId: string,
+    req: Request,
+    fn: (tx: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<T> {
+    const out = await this.prisma.platform.$transaction(
+      async (tx) => {
+        await bumpTenantVersion(tx, tenantId, tenantIfMatch(req));
+        return fn(tx);
+      },
+      { timeout: 30_000 },
+    );
+    this.entitlements.invalidate(tenantId);
+    return out;
   }
 
   private staffActor() {
     return { type: 'platform_user' as const, id: requestContext.require().platformUser!.id };
   }
 
-  /** เปลี่ยนแพ็กเกจ / quota รถ (จำนวนรถตามสัญญา — บังคับใช้ในโมดูลรถ ST2) */
+  /**
+   * เปลี่ยนแพ็กเกจ / quota รถ (จำนวนรถตามสัญญา — บังคับใช้ในโมดูลรถ ST2)
+   * P1-ST4-T02: `effective` = มีผลทันที / รอบบิลถัดไป (PLT-102 — ตั้ง nextPlanVersionId; worker ใช้เมื่อถึงสิ้นรอบ) ·
+   * If-Match (optimistic lock) · อีเมลแจ้ง owner เมื่อแพ็กเกจเปลี่ยน (PLT-103) · SUPPORT ไม่มีสิทธิ์ (403 — §11.4)
+   */
   @Patch(':id/plan')
   @PlatformAuth('SUPER_ADMIN', 'BILLING')
+  @ApiHeader(TENANT_IF_MATCH)
   @ApiOkResponse({ type: PlatformTenantDto })
-  async plan(@Param('id') id: string, @Body() body: UpdatePlanDto): Promise<PlatformTenantDto> {
+  async plan(
+    @Param('id') id: string,
+    @Body() body: UpdatePlanDto,
+    @Req() req: Request,
+  ): Promise<PlatformTenantDto> {
     const db = this.prisma.platform;
     const t = await this.tenant(id);
+    const bad = (field: string, code: string, message: string) =>
+      new ProblemException('validation_failed', undefined, [{ field, code, message }]);
     if (body.planCode === undefined && body.vehicleQuota === undefined)
-      throw new ProblemException('validation_failed', undefined, [
-        { field: 'planCode', code: 'nothing_to_change', message: 'send planCode or vehicleQuota' },
-      ]);
+      throw bad('planCode', 'nothing_to_change', 'send planCode or vehicleQuota');
     // P1-ST1-T01: แพ็กเกจต้องรับลูกค้าใหม่ (ไม่ archived) และมีเวอร์ชันที่มีผล — subscription ผูกเวอร์ชันนั้น (trigger 0175)
     if (body.planCode && !(await sellablePlan(db, body.planCode)))
-      throw new ProblemException('validation_failed', undefined, [
-        { field: 'planCode', code: 'unknown_plan', message: 'plan not found' },
-      ]);
-    const next = await db.$transaction(async (tx) => {
-      const u = await tx.tenant.update({
-        where: { id: t.id },
-        data: {
-          ...(body.planCode ? { planCode: body.planCode } : {}),
-          ...(body.vehicleQuota !== undefined ? { vehicleQuota: body.vehicleQuota } : {}),
-        },
+      throw bad('planCode', 'unknown_plan', 'plan not found');
+    const next = body.effective === 'next_period';
+    const sub = await db.subscription.findUnique({
+      where: { tenantId: t.id },
+      include: { nextPlanVersion: true },
+    });
+    if (next) {
+      if (!body.planCode || body.planCode === t.planCode)
+        throw bad('planCode', 'nothing_to_change', 'next_period needs a different planCode');
+      if (body.vehicleQuota !== undefined)
+        throw bad('vehicleQuota', 'not_allowed', 'vehicleQuota changes apply immediately');
+      // รอบถัดไป = สิ้นรอบบิลปัจจุบัน — ทดลองใช้/ยังไม่มีรอบบิล ใช้ไม่ได้ (เปลี่ยนทันทีแทน)
+      if (!sub?.currentPeriodEnd || !['active', 'past_due'].includes(sub.status))
+        throw bad('effective', 'no_billing_period', 'tenant has no current billing period');
+      // P1-ST3-T05: ลูกค้าขอยกเลิกเมื่อครบรอบอยู่ — รอบถัดไปไม่มี (ลูกค้ายกเลิกการยกเลิกก่อน)
+      if (sub.cancelAtPeriodEnd) throw new ProblemException('subscription_cancel_pending');
+    }
+    // P1-ST3-T05 สิ้นรอบเดียวกับฝั่งลูกค้า (รายเดือน = ต้นเดือนถัดไปเวลาไทย · รายปี = สิ้นสัญญา) — worker PlanChangeService.applyDue ใช้เวลานี้
+    const periodEnd = next ? periodEndFor(t.status, sub, this.clock.now()) : null;
+    const planChanged = !!body.planCode && body.planCode !== t.planCode;
+    // มีการเปลี่ยนที่รอมีผลรอบถัดไปอยู่ (ตั้งจาก Console หรือการย้ายเวอร์ชันราคา P1-ST4-T03 ของลูกค้ารายปี) — ทับได้เฉพาะ owner
+    const role = requestContext.require().platformUser!.role;
+    if (planChanged && sub?.nextPlanVersionId && role !== 'SUPER_ADMIN')
+      throw new ProblemException('next_plan_pending', undefined, undefined, {
+        nextPlanCode: sub.nextPlanVersion?.planCode ?? null,
       });
-      // P1-ST1-T01: เปลี่ยนแพ็กเกจ → subscription ไปเวอร์ชันที่มีผลของแพ็กเกจใหม่ (ลูกค้าเดิมของแพ็กเกจเดิมไม่ถูกย้าย — PLT-060)
-      if (body.planCode && body.planCode !== t.planCode)
-        await moveSubscriptionPlan(tx, t.id, body.planCode);
-      await this.audit(
-        tx,
-        t.id,
-        'platform.plan_changed',
-        body.reason,
-        { planCode: u.planCode, vehicleQuota: u.vehicleQuota },
-        { planCode: t.planCode, vehicleQuota: t.vehicleQuota },
-      );
-      return u;
+    const prevNext = sub?.nextPlanVersion
+      ? { nextPlanCode: sub.nextPlanVersion.planCode, nextPlanVersion: sub.nextPlanVersion.version }
+      : {};
+    const u = await db.$transaction(async (tx) => {
+      await bumpTenantVersion(tx, t.id, tenantIfMatch(req));
+      if (next) {
+        const v = await currentPlanVersion(tx, body.planCode!);
+        // เงื่อนไข version ในคำสั่งเดียว — worker/การย้ายเวอร์ชันเขียน subscription พร้อมกัน = 409 ลองใหม่
+        const monthly = sub!.billingCycle !== 'annual';
+        const n = await tx.subscription.updateMany({
+          where: { id: sub!.id, version: sub!.version },
+          data: {
+            nextPlanVersionId: v!.id,
+            ...(monthly
+              ? {
+                  currentPeriodStart: bangkokMonthStart(this.clock.now()),
+                  currentPeriodEnd: periodEnd,
+                }
+              : {}),
+            version: { increment: 1 },
+          },
+        });
+        if (!n.count) throw new ProblemException('concurrent_update');
+        const [from, to] = await Promise.all([
+          tx.plan.findUniqueOrThrow({ where: { code: t.planCode } }),
+          tx.plan.findUniqueOrThrow({ where: { code: body.planCode! } }),
+        ]);
+        // ประวัติเดียวกับฝั่งลูกค้า (audit `platform.plan_changed` + version +1 ทำด้านล่าง/ด้านบนแล้ว)
+        await recordPlanChange(tx, {
+          tenantId: t.id,
+          kind: to.sortOrder > from.sortOrder ? 'upgrade' : 'downgrade',
+          fromPlanCode: t.planCode,
+          toPlanCode: body.planCode!,
+          fromPlanVersionId: sub!.planVersionId,
+          toPlanVersionId: v!.id,
+          effectiveAt: periodEnd!,
+          reason: body.reason,
+          actorType: 'platform_user',
+          actorId: requestContext.require().platformUser!.id,
+          audit: false,
+          bump: false,
+        });
+        await this.audit(
+          tx,
+          t.id,
+          'platform.plan_changed',
+          body.reason,
+          {
+            planCode: t.planCode,
+            nextPlanCode: body.planCode,
+            nextPlanVersion: v!.version,
+            effective: 'next_period',
+          },
+          { planCode: t.planCode, vehicleQuota: t.vehicleQuota, ...prevNext },
+        );
+      } else {
+        const r = await tx.tenant.update({
+          where: { id: t.id },
+          data: {
+            ...(body.planCode ? { planCode: body.planCode } : {}),
+            ...(body.vehicleQuota !== undefined ? { vehicleQuota: body.vehicleQuota } : {}),
+          },
+        });
+        // P1-ST1-T01: เปลี่ยนแพ็กเกจ → subscription ไปเวอร์ชันที่มีผลของแพ็กเกจใหม่ (ลูกค้าเดิมของแพ็กเกจเดิมไม่ถูกย้าย — PLT-060)
+        if (planChanged) await moveSubscriptionPlan(tx, t.id, body.planCode!);
+        await this.audit(
+          tx,
+          t.id,
+          'platform.plan_changed',
+          body.reason,
+          { planCode: r.planCode, vehicleQuota: r.vehicleQuota },
+          { planCode: t.planCode, vehicleQuota: t.vehicleQuota, ...(planChanged ? prevNext : {}) },
+        );
+      }
+      if (planChanged)
+        await this.notifyPlanChanged(
+          tx,
+          t,
+          body.planCode!,
+          next,
+          next ? { currentPeriodEnd: periodEnd } : sub,
+          body.reason,
+        );
+      return tx.tenant.findUniqueOrThrow({ where: { id: t.id } });
     });
     // แคช entitlement ของ instance นี้ล้างทันที; instance อื่นหมดอายุเองใน 60 วิ (ตาม TTL)
     this.entitlements.invalidate(t.id);
-    return this.toDto(next, await this.countUsers(t.id));
+    return this.toDto(u, await this.countUsers(t.id));
+  }
+
+  /** PLT-103 อีเมลแจ้ง owner ที่ใช้งานอยู่เมื่อทีมงานเปลี่ยนแพ็กเกจ (outbox ธุรกรรมเดียวกัน) */
+  private async notifyPlanChanged(
+    tx: Prisma.TransactionClient,
+    t: Tenant,
+    toCode: string,
+    nextPeriod: boolean,
+    sub: { currentPeriodEnd: Date | null } | null,
+    reason: string,
+  ) {
+    const owners = await this.ownersIn(tx, t.id);
+    if (!owners.length) return;
+    const plans = new Map(
+      (
+        await tx.plan.findMany({
+          where: { code: { in: [t.planCode, toCode] } },
+          select: { code: true, nameTh: true, nameEn: true },
+        })
+      ).map((p) => [p.code, p]),
+    );
+    const name = (code: string, th: boolean) =>
+      safeName((th ? plans.get(code)?.nameTh : plans.get(code)?.nameEn) ?? code);
+    const when = nextPeriod ? sub!.currentPeriodEnd! : this.clock.now();
+    await this.email.enqueueMany(
+      tx,
+      owners.map((o) => {
+        const th = o.locale === 'th';
+        return {
+          tenantId: t.id,
+          to: o.email,
+          template: 'plan_changed_by_platform' as const,
+          locale: o.locale,
+          vars: {
+            tenantName: safeName(t.name),
+            fromPlan: name(t.planCode, th),
+            toPlan: name(toCode, th),
+            nextPeriod,
+            effective: new Intl.DateTimeFormat(th ? 'th-TH' : 'en-GB', {
+              dateStyle: 'medium',
+              ...(nextPeriod ? {} : { timeStyle: 'short' as const }),
+              timeZone: 'Asia/Bangkok',
+            }).format(when),
+            reason: safeName(reason, 300),
+          },
+        };
+      }),
+    );
+  }
+
+  /** owner ที่ใช้งานอยู่ของ tenant (อ่านใน transaction เดียวกับการเปลี่ยน) */
+  private async ownersIn(tx: Prisma.TransactionClient, tenantId: string) {
+    const role = await tx.role.findFirst({ where: { tenantId, code: 'owner' } });
+    if (!role) return [];
+    const links = await tx.userRole.findMany({ where: { tenantId, roleId: role.id } });
+    return tx.appUser.findMany({
+      where: { tenantId, id: { in: links.map((l) => l.userId) }, status: 'ACTIVE' },
+      orderBy: { createdAt: 'asc' },
+    });
   }
 
   /**
@@ -789,21 +1230,266 @@ export class PlatformTenantsController {
 
   /**
    * ตั้ง override (P1-ST1-T02; spec/01 PLT-062, PLT-066) — 1 แถวต่อฟีเจอร์ (ตั้งซ้ำ = แทนที่) · เหตุผล ≥ 10 + audit (before/after)
-   * owner (SUPER_ADMIN) เท่านั้น → ผู้อนุมัติ = ผู้ตั้งเอง · คำขอจาก sales/support ที่ต้องให้ owner อนุมัติ = P1-ST4-T02
+   * owner (SUPER_ADMIN) เท่านั้น → ผู้อนุมัติ = ผู้ตั้งเอง · support/billing ส่งคำขอให้ owner อนุมัติ (`entitlement-override-requests` — P1-ST4-T02)
    * ฟีเจอร์พื้นฐาน (isBasic) ตั้งไม่ได้ (422 `basic_feature_locked` — PLT-077: ข้อจำกัดเดียวของพื้นฐาน = สถานะ tenant)
-   * cache ของ instance นี้ล้างทันที · instance อื่น/worker ภายใน 60 วิ
+   * cache ของ instance นี้ล้างทันที · instance อื่น/worker ภายใน 60 วิ · If-Match (P1-ST4-T02)
    */
   @Put(':id/entitlement-overrides/:featureKey')
   @PlatformAuth('SUPER_ADMIN')
+  @ApiHeader(TENANT_IF_MATCH)
   @ApiOkResponse({ type: EntitlementOverrideDto })
   async setOverride(
     @Param('id') id: string,
     @Param('featureKey') featureKey: string,
     @Body() body: SetEntitlementOverrideDto,
+    @Req() req: Request,
   ): Promise<EntitlementOverrideDto> {
-    const db = this.prisma.platform;
     const t = await this.tenant(id);
     const f = await this.overrideFeature(featureKey);
+    this.checkOverride(f, body);
+    const staff = requestContext.require().platformUser!.id;
+    const row = await this.prisma.platform.$transaction(async (tx) => {
+      await bumpTenantVersion(tx, t.id, tenantIfMatch(req));
+      return this.applyOverride(tx, t.id, f.key, body, staff);
+    });
+    this.entitlements.invalidate(t.id);
+    return (await this.overrideDtos([row]))[0]!;
+  }
+
+  /** ลบ override (P1-ST1-T02) — ฟีเจอร์กลับตามแพ็กเกจ/add-on · เหตุผล + audit · ไม่มีแถว = 404 · If-Match (P1-ST4-T02) */
+  @Post(':id/entitlement-overrides/:featureKey/remove')
+  @HttpCode(204)
+  @PlatformAuth('SUPER_ADMIN')
+  @ApiHeader(TENANT_IF_MATCH)
+  async removeOverride(
+    @Param('id') id: string,
+    @Param('featureKey') featureKey: string,
+    @Body() body: TenantReasonDto,
+    @Req() req: Request,
+  ): Promise<void> {
+    const t = await this.tenant(id);
+    const f = await this.overrideFeature(featureKey);
+    const has = await this.prisma.platform.tenantEntitlementOverride.findUnique({
+      where: { tenantId_featureKey: { tenantId: t.id, featureKey: f.key } },
+    });
+    if (!has) throw new ProblemException('not_found');
+    await this.prisma.platform.$transaction(async (tx) => {
+      await bumpTenantVersion(tx, t.id, tenantIfMatch(req));
+      await this.applyRemove(tx, t.id, f.key, body.reason);
+    });
+    this.entitlements.invalidate(t.id);
+  }
+
+  /** P1-ST4-T02 คำขอสิทธิ์พิเศษของลูกค้ารายนี้ (ทุกสถานะ ใหม่ก่อน) — ทุก role ดูได้ */
+  @Get(':id/entitlement-override-requests')
+  @PlatformAuth()
+  @ApiOkResponse({ type: [OverrideRequestDto] })
+  async overrideRequests(@Param('id') id: string): Promise<OverrideRequestDto[]> {
+    const t = await this.tenant(id);
+    const rows = await this.prisma.platform.entitlementOverrideRequest.findMany({
+      where: { tenantId: t.id },
+      orderBy: { createdAt: 'desc' },
+      take: 50,
+    });
+    return this.requestDtos(rows);
+  }
+
+  /**
+   * P1-ST4-T02 ขอตั้ง/ลบสิทธิ์พิเศษ (spec/01 §11.4 "ตั้ง override: sales/support ขอ (owner อนุมัติ)" · PLT-101 ผู้อนุมัติ)
+   * billing (BILLING — docs/04 A6 "แพ็กเกจ/quota") · SUPPORT อ่านอย่างเดียว · owner ตั้งเองได้เลย (PUT ด้านบน)
+   * ผู้อนุมัติต้องเป็น owner (SUPER_ADMIN) ที่ใช้งานอยู่ · ฟีเจอร์ละ 1 คำขอที่รออยู่ (ซ้ำ = 409 `duplicate`) · ไม่เปลี่ยนสิทธิ์จนกว่าจะอนุมัติ
+   */
+  @Post(':id/entitlement-override-requests')
+  @PlatformAuth('BILLING')
+  @ApiCreatedResponse({ type: OverrideRequestDto })
+  async requestOverride(
+    @Param('id') id: string,
+    @Body() body: OverrideRequestInputDto,
+  ): Promise<OverrideRequestDto> {
+    const db = this.prisma.platform;
+    const t = await this.tenant(id);
+    const f = await this.overrideFeature(body.featureKey);
+    const bad = (field: string, code: string, message: string) =>
+      new ProblemException('validation_failed', undefined, [{ field, code, message }]);
+    if (body.action === 'set') {
+      if (!body.mode) throw bad('mode', 'required', 'set requires mode');
+      this.checkOverride(f, { mode: body.mode, limit: body.limit, expiresAt: body.expiresAt });
+    } else {
+      if (body.mode || body.limit != null || body.expiresAt)
+        throw bad('mode', 'not_allowed', 'remove takes no mode/limit/expiresAt');
+      const has = await db.tenantEntitlementOverride.findUnique({
+        where: { tenantId_featureKey: { tenantId: t.id, featureKey: f.key } },
+      });
+      if (!has) throw new ProblemException('not_found');
+    }
+    const approverId = tryDecodeId('platformUser', body.approverId);
+    const approver = approverId
+      ? await db.platformUser.findFirst({
+          where: { id: approverId, role: 'SUPER_ADMIN', status: 'ACTIVE' },
+        })
+      : null;
+    if (!approver) throw bad('approverId', 'invalid_approver', 'approver must be an active owner');
+    const staff = requestContext.require().platformUser!.id;
+    try {
+      const row = await db.$transaction(async (tx) => {
+        const r = await tx.entitlementOverrideRequest.create({
+          data: {
+            tenantId: t.id,
+            featureKey: f.key,
+            action: body.action,
+            mode: body.action === 'set' ? body.mode! : null,
+            limit: body.action === 'set' && body.mode !== 'revoke' ? (body.limit ?? null) : null,
+            expiresAt: body.expiresAt ? new Date(body.expiresAt) : null,
+            reason: body.reason,
+            requestedBy: staff,
+            approverId: approver.id,
+          },
+        });
+        // เหตุผลเป็นข้อมูลภายใน (PLT-066) → platform_audit_log เท่านั้น (ลูกค้ายังไม่ถูกเปลี่ยนอะไร)
+        await platformAudit(tx, {
+          action: 'platform.entitlement_override_requested',
+          entityType: 'tenant',
+          entityId: encodeId('tenant', t.id),
+          reason: body.reason,
+          after: {
+            requestId: r.id,
+            featureKey: f.key,
+            action: r.action,
+            mode: r.mode,
+            limit: r.limit,
+            expiresAt: r.expiresAt,
+            approver: encodeId('platformUser', approver.id),
+          },
+        });
+        return r;
+      });
+      return (await this.requestDtos([row]))[0]!;
+    } catch (e) {
+      if ((e as { code?: string }).code === 'P2002') throw new ProblemException('duplicate');
+      throw e;
+    }
+  }
+
+  /**
+   * P1-ST4-T02 owner อนุมัติคำขอ → ตั้ง/ลบ override จริง (approvedBy = owner ที่อนุมัติ) + audit ทั้งสองแหล่ง + ล้าง cache ·
+   * ตัดสินแล้ว = 409 · If-Match
+   */
+  @Post(':id/entitlement-override-requests/:requestId/approve')
+  @HttpCode(200)
+  @PlatformAuth('SUPER_ADMIN')
+  @ApiHeader(TENANT_IF_MATCH)
+  @ApiOkResponse({ type: OverrideRequestDto })
+  async approveOverride(
+    @Param('id') id: string,
+    @Param('requestId') requestId: string,
+    @Body() body: TenantReasonDto,
+    @Req() req: Request,
+  ): Promise<OverrideRequestDto> {
+    const t = await this.tenant(id);
+    const r = await this.pendingRequest(t.id, requestId);
+    const f = await this.overrideFeature(r.featureKey);
+    const staff = requestContext.require().platformUser!.id;
+    // ผู้ขออนุมัติคำขอของตัวเองไม่ได้ (ไม่ว่าบทบาทใด)
+    if (staff === r.requestedBy)
+      throw new ProblemException('forbidden', 'cannot approve own request');
+    if (r.action === 'remove') {
+      const has = await this.prisma.platform.tenantEntitlementOverride.findUnique({
+        where: { tenantId_featureKey: { tenantId: t.id, featureKey: f.key } },
+      });
+      if (!has) throw new ProblemException('invalid_state_transition');
+    } else if (r.expiresAt && r.expiresAt.getTime() <= this.clock.now().getTime())
+      throw new ProblemException('validation_failed', undefined, [
+        { field: 'expiresAt', code: 'must_be_future', message: 'requested expiry has passed' },
+      ]);
+    const row = await this.prisma.platform.$transaction(async (tx) => {
+      const done = await this.decide(tx, r.id, 'approved', staff, body.reason);
+      await bumpTenantVersion(tx, t.id, tenantIfMatch(req));
+      if (r.action === 'set')
+        await this.applyOverride(
+          tx,
+          t.id,
+          f.key,
+          {
+            mode: r.mode as (typeof OVERRIDE_MODES)[number],
+            limit: r.limit,
+            expiresAt: r.expiresAt?.toISOString() ?? null,
+            reason: r.reason,
+          },
+          staff,
+        );
+      else await this.applyRemove(tx, t.id, f.key, r.reason);
+      await platformAudit(tx, {
+        action: 'platform.entitlement_override_approved',
+        entityType: 'tenant',
+        entityId: encodeId('tenant', t.id),
+        reason: body.reason,
+        after: { requestId: r.id, featureKey: f.key, action: r.action },
+      });
+      return done;
+    });
+    this.entitlements.invalidate(t.id);
+    return (await this.requestDtos([row]))[0]!;
+  }
+
+  /** P1-ST4-T02 owner ปฏิเสธคำขอ (เหตุผล ≥ 10) — สิทธิ์ของลูกค้าไม่เปลี่ยน · ตัดสินแล้ว = 409 */
+  @Post(':id/entitlement-override-requests/:requestId/reject')
+  @HttpCode(200)
+  @PlatformAuth('SUPER_ADMIN')
+  @ApiOkResponse({ type: OverrideRequestDto })
+  async rejectOverride(
+    @Param('id') id: string,
+    @Param('requestId') requestId: string,
+    @Body() body: TenantReasonDto,
+  ): Promise<OverrideRequestDto> {
+    const t = await this.tenant(id);
+    const r = await this.pendingRequest(t.id, requestId);
+    const staff = requestContext.require().platformUser!.id;
+    const row = await this.prisma.platform.$transaction(async (tx) => {
+      const done = await this.decide(tx, r.id, 'rejected', staff, body.reason);
+      await platformAudit(tx, {
+        action: 'platform.entitlement_override_rejected',
+        entityType: 'tenant',
+        entityId: encodeId('tenant', t.id),
+        reason: body.reason,
+        after: { requestId: r.id, featureKey: r.featureKey, action: r.action },
+      });
+      return done;
+    });
+    return (await this.requestDtos([row]))[0]!;
+  }
+
+  private async pendingRequest(tenantId: string, requestId: string) {
+    const rid = tryDecodeId('overrideRequest', requestId);
+    const r = rid
+      ? await this.prisma.platform.entitlementOverrideRequest.findFirst({
+          where: { id: rid, tenantId },
+        })
+      : null;
+    if (!r) throw new ProblemException('not_found');
+    if (r.status !== 'pending') throw new ProblemException('invalid_state_transition');
+    return r;
+  }
+
+  /** ตัดสินคำขอแบบมีเงื่อนไขในคำสั่งเดียว (สอง owner กดพร้อมกัน → คนที่สองได้ 409) */
+  private async decide(
+    tx: Prisma.TransactionClient,
+    id: string,
+    status: 'approved' | 'rejected',
+    staff: string,
+    reason: string,
+  ) {
+    const n = await tx.entitlementOverrideRequest.updateMany({
+      where: { id, status: 'pending' },
+      data: { status, decidedBy: staff, decidedAt: this.clock.now(), decisionReason: reason },
+    });
+    if (n.count !== 1) throw new ProblemException('invalid_state_transition');
+    return tx.entitlementOverrideRequest.findUniqueOrThrow({ where: { id } });
+  }
+
+  private checkOverride(
+    f: { type: string },
+    body: Pick<SetEntitlementOverrideDto, 'mode' | 'limit' | 'expiresAt'>,
+  ) {
     const bad = (field: string, code: string, message: string) =>
       new ProblemException('validation_failed', undefined, [{ field, code, message }]);
     if (body.mode === 'set_limit' && (body.limit === undefined || body.limit === null))
@@ -819,92 +1505,125 @@ export class PlatformTenantsController {
     const expiresAt = body.expiresAt ? new Date(body.expiresAt) : null;
     if (expiresAt && expiresAt.getTime() <= this.clock.now().getTime())
       throw bad('expiresAt', 'must_be_future', 'expiresAt must be in the future');
-    const staff = requestContext.require().platformUser!.id;
+  }
+
+  /** ตั้ง override + audit (platform: เหตุผลภายใน · tenant: ก่อน/หลัง + ข้อความกลาง — PLT-066) */
+  private async applyOverride(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    featureKey: string,
+    body: Pick<SetEntitlementOverrideDto, 'mode' | 'limit' | 'expiresAt' | 'reason'>,
+    approvedBy: string,
+  ) {
     const data = {
       mode: body.mode,
       limit: body.mode === 'revoke' ? null : (body.limit ?? null),
       reason: body.reason,
-      approvedBy: staff,
-      expiresAt,
+      approvedBy,
+      expiresAt: body.expiresAt ? new Date(body.expiresAt) : null,
     };
-    const row = await db.$transaction(async (tx) => {
-      const before = await tx.tenantEntitlementOverride.findUnique({
-        where: { tenantId_featureKey: { tenantId: t.id, featureKey: f.key } },
-      });
-      const r = await tx.tenantEntitlementOverride.upsert({
-        where: { tenantId_featureKey: { tenantId: t.id, featureKey: f.key } },
-        create: { tenantId: t.id, featureKey: f.key, ...data },
-        update: { ...data, createdAt: this.clock.now() },
-      });
-      const after = { featureKey: f.key, mode: r.mode, limit: r.limit, expiresAt: r.expiresAt };
-      const prev = before
-        ? { featureKey: f.key, mode: before.mode, limit: before.limit, expiresAt: before.expiresAt }
-        : undefined;
-      // PLT-066: เหตุผลเป็นข้อมูลภายใน → platform_audit_log · audit ของ tenant (ลูกค้าเห็น) มีแค่ก่อน/หลัง + ข้อความกลาง
-      await platformAudit(tx, {
-        action: 'platform.entitlement_override_set',
-        entityType: 'tenant',
-        entityId: t.id,
-        reason: body.reason,
-        after,
-        before: prev,
-      });
-      await this.audit(
-        tx,
-        t.id,
-        'platform.entitlement_override_set',
-        OVERRIDE_AUDIT_TEXT,
-        after,
-        prev,
-      );
-      return r;
+    const before = await tx.tenantEntitlementOverride.findUnique({
+      where: { tenantId_featureKey: { tenantId, featureKey } },
     });
-    this.entitlements.invalidate(t.id);
-    return (await this.overrideDtos([row]))[0]!;
+    const r = await tx.tenantEntitlementOverride.upsert({
+      where: { tenantId_featureKey: { tenantId, featureKey } },
+      create: { tenantId, featureKey, ...data },
+      update: { ...data, createdAt: this.clock.now() },
+    });
+    const after = { featureKey, mode: r.mode, limit: r.limit, expiresAt: r.expiresAt };
+    const prev = before
+      ? { featureKey, mode: before.mode, limit: before.limit, expiresAt: before.expiresAt }
+      : undefined;
+    await platformAudit(tx, {
+      action: 'platform.entitlement_override_set',
+      entityType: 'tenant',
+      entityId: encodeId('tenant', tenantId),
+      reason: body.reason,
+      after,
+      before: prev,
+    });
+    await this.audit(
+      tx,
+      tenantId,
+      'platform.entitlement_override_set',
+      OVERRIDE_AUDIT_TEXT,
+      after,
+      prev,
+    );
+    return r;
   }
 
-  /** ลบ override (P1-ST1-T02) — ฟีเจอร์กลับตามแพ็กเกจ/add-on · เหตุผล + audit · ไม่มีแถว = 404 */
-  @Post(':id/entitlement-overrides/:featureKey/remove')
-  @HttpCode(204)
-  @PlatformAuth('SUPER_ADMIN')
-  async removeOverride(
-    @Param('id') id: string,
-    @Param('featureKey') featureKey: string,
-    @Body() body: TenantReasonDto,
-  ): Promise<void> {
-    const t = await this.tenant(id);
-    const f = await this.overrideFeature(featureKey);
-    await this.prisma.platform.$transaction(async (tx) => {
-      const before = await tx.tenantEntitlementOverride.findUnique({
-        where: { tenantId_featureKey: { tenantId: t.id, featureKey: f.key } },
-      });
-      if (!before) throw new ProblemException('not_found');
-      await tx.tenantEntitlementOverride.delete({ where: { id: before.id } });
-      const after = { featureKey: f.key, removed: true };
-      const prev = {
-        featureKey: f.key,
-        mode: before.mode,
-        limit: before.limit,
-        expiresAt: before.expiresAt,
-      };
-      await platformAudit(tx, {
-        action: 'platform.entitlement_override_removed',
-        entityType: 'tenant',
-        entityId: t.id,
-        reason: body.reason,
-        after,
-        before: prev,
-      });
-      await this.audit(
-        tx,
-        t.id,
-        'platform.entitlement_override_removed',
-        OVERRIDE_AUDIT_TEXT,
-        after,
-        prev,
-      );
+  private async applyRemove(
+    tx: Prisma.TransactionClient,
+    tenantId: string,
+    featureKey: string,
+    reason: string,
+  ) {
+    const before = await tx.tenantEntitlementOverride.findUnique({
+      where: { tenantId_featureKey: { tenantId, featureKey } },
     });
-    this.entitlements.invalidate(t.id);
+    if (!before) throw new ProblemException('not_found');
+    await tx.tenantEntitlementOverride.delete({ where: { id: before.id } });
+    const after = { featureKey, removed: true };
+    const prev = {
+      featureKey,
+      mode: before.mode,
+      limit: before.limit,
+      expiresAt: before.expiresAt,
+    };
+    await platformAudit(tx, {
+      action: 'platform.entitlement_override_removed',
+      entityType: 'tenant',
+      entityId: encodeId('tenant', tenantId),
+      reason,
+      after,
+      before: prev,
+    });
+    await this.audit(
+      tx,
+      tenantId,
+      'platform.entitlement_override_removed',
+      OVERRIDE_AUDIT_TEXT,
+      after,
+      prev,
+    );
+  }
+
+  private async requestDtos(
+    rows: Prisma.EntitlementOverrideRequestGetPayload<object>[],
+  ): Promise<OverrideRequestDto[]> {
+    const db = this.prisma.platform;
+    const ids = [
+      ...new Set(rows.flatMap((r) => [r.requestedBy, r.approverId, r.decidedBy ?? r.approverId])),
+    ];
+    const [staff, features] = await Promise.all([
+      db.platformUser.findMany({ where: { id: { in: ids } }, select: { id: true, name: true } }),
+      db.feature.findMany({
+        where: { key: { in: rows.map((r) => r.featureKey) } },
+        select: { key: true, nameTh: true },
+      }),
+    ]);
+    const nm = new Map(staff.map((u) => [u.id, u.name]));
+    const fn = new Map(features.map((f) => [f.key, f.nameTh]));
+    const ref = (id: string | null) =>
+      id ? { id: encodeId('platformUser', id), name: nm.get(id) ?? '—' } : null;
+    return rows.map((r) => ({
+      id: encodeId('overrideRequest', r.id),
+      featureKey: r.featureKey,
+      featureName: fn.get(r.featureKey) ?? r.featureKey,
+      action: r.action,
+      mode: r.mode,
+      limit: r.limit,
+      expiresAt: r.expiresAt?.toISOString() ?? null,
+      reason: r.reason,
+      status: r.status,
+      requestedBy: ref(r.requestedBy)!,
+      approver: ref(r.approverId)!,
+      decidedBy: ref(r.decidedBy),
+      decidedAt: r.decidedAt?.toISOString() ?? null,
+      decisionReason: r.decisionReason,
+      createdAt: r.createdAt.toISOString(),
+    }));
   }
 
   private async overrideFeature(featureKey: string) {
@@ -931,6 +1650,20 @@ export class PlatformTenantsController {
         })
       ).map((f) => [f.key, f.nameTh]),
     );
+    const approvers = new Map(
+      (
+        await this.prisma.platform.platformUser.findMany({
+          where: {
+            id: {
+              in: rows
+                .map((r) => r.approvedBy)
+                .filter((x): x is string => !!x && /^[0-9a-f-]{36}$/.test(x)),
+            },
+          },
+          select: { id: true, name: true },
+        })
+      ).map((u) => [u.id, u.name]),
+    );
     const now = this.clock.now().getTime();
     return rows.map((r) => ({
       featureKey: r.featureKey,
@@ -938,7 +1671,12 @@ export class PlatformTenantsController {
       mode: r.mode,
       limit: r.limit,
       reason: r.reason,
-      approvedBy: r.approvedBy,
+      // id ทีมงานแบบ stf_ (แถวเก่าที่ไม่ใช่ uuid คงค่าเดิม)
+      approvedBy:
+        r.approvedBy && /^[0-9a-f-]{36}$/.test(r.approvedBy)
+          ? encodeId('platformUser', r.approvedBy)
+          : r.approvedBy,
+      approvedByName: r.approvedBy ? (approvers.get(r.approvedBy) ?? null) : null,
       expiresAt: r.expiresAt?.toISOString() ?? null,
       expired: !!r.expiresAt && r.expiresAt.getTime() <= now,
       createdAt: r.createdAt.toISOString(),
@@ -999,14 +1737,20 @@ export class PlatformTenantsController {
   }
 
   private toDto(t: Tenant, users: number): PlatformTenantDto {
-    return {
-      id: encodeId('tenant', t.id),
-      name: t.name,
-      status: tenantStatusOut(t.status),
-      planCode: t.planCode,
-      vehicleQuota: t.vehicleQuota,
-      users,
-      createdAt: t.createdAt.toISOString(),
-    };
+    return platformTenantDto(t, users);
   }
+}
+
+export function platformTenantDto(t: Tenant, users: number): PlatformTenantDto {
+  return {
+    id: encodeId('tenant', t.id),
+    name: t.name,
+    status: tenantStatusOut(t.status),
+    planCode: t.planCode,
+    vehicleQuota: t.vehicleQuota,
+    users,
+    createdAt: t.createdAt.toISOString(),
+    version: t.version,
+    isInternal: t.isInternal,
+  };
 }

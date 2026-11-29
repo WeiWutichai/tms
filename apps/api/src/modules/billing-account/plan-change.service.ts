@@ -141,7 +141,7 @@ export class PlanChangeService {
     });
     const trial = TRIAL_STATUSES.includes(t.status);
     const cycle = sub?.billingCycle === 'annual' ? 'annual' : 'monthly';
-    const blockedReason = this.blocked(t, sub);
+    const blockedReason = this.blocked(t, sub, await platformPending(db, t, sub));
     const ctx = await this.usageContext(db, tenantId, now);
     const plans = await db.plan.findMany({ orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }] });
     const curPlan = plans.find((p) => p.code === t.planCode);
@@ -274,9 +274,12 @@ export class PlanChangeService {
   private blocked(
     t: Pick<Tenant, 'status'>,
     sub: Pick<Subscription, 'billingCycle' | 'cancelAtPeriodEnd'> | null,
+    platformPending = false,
   ): string | null {
     if (!sub || ![...TRIAL_STATUSES, 'ACTIVE'].includes(t.status)) return 'status';
     if (sub.cancelAtPeriodEnd) return 'cancel_pending';
+    // ทีมผู้ให้บริการตั้งเปลี่ยนแพ็กเกจรอบถัดไปไว้ (Console PLT-102) — ลูกค้าไม่ทับ/ยกเลิกเอง [DECISION — lead 29 พ.ย. 2569, ย้อนได้]
+    if (platformPending) return 'platform_change_pending';
     // [DECISION — lead 29 พ.ย. 2569, ย้อนได้] สัญญารายปี (PLT-091 จ่ายล่วงหน้าตาม committedVehicles) เปลี่ยนเองไม่ได้ —
     // ติดต่อผู้ให้บริการ (Console เปลี่ยนให้ — PLT-102) · docs/spec ไม่ระบุการคิดเงินแบ่งตามวันของสัญญารายปี
     if (!TRIAL_STATUSES.includes(t.status) && sub.billingCycle === 'annual') return 'annual';
@@ -444,7 +447,7 @@ export class PlanChangeService {
           throw new ProblemException('plan_change_unavailable', undefined, undefined, {
             reason: 'status',
           });
-        const blocked = this.blocked(t, sub);
+        const blocked = this.blocked(t, sub, await platformPending(tx, t, sub));
         if (blocked === 'cancel_pending') throw new ProblemException('subscription_cancel_pending');
         if (blocked)
           throw new ProblemException('plan_change_unavailable', undefined, undefined, {
@@ -842,7 +845,9 @@ export class PlanChangeService {
         reason,
         actorType: 'system',
         actorId: null,
-        audit: false, // lifecycle.transition ลง audit_log `subscription.cancelled` แล้ว
+        // lifecycle.transition ลง audit_log `subscription.cancelled` + version +1 แล้ว
+        audit: false,
+        bump: false,
       });
       return true;
     }
@@ -926,6 +931,7 @@ export class PlanChangeService {
         actorType: 'system',
         actorId: null,
         audit: false,
+        bump: false,
       });
       return true;
     }
@@ -949,6 +955,7 @@ export class PlanChangeService {
         reason: 'ถึงต้นรอบบิล — เปลี่ยนเป็นแพ็กเกจที่ตั้งไว้ให้มีผลรอบถัดไป',
         actorType: 'system',
         actorId: null,
+        toVersion: v.version,
       });
     }
     // เลื่อนรอบ
@@ -968,6 +975,8 @@ export class PlanChangeService {
       where: { tenantId },
       data: { currentPeriodStart: start, currentPeriodEnd: nextEnd, version: { increment: 1 } },
     });
+    // เลื่อนรอบอย่างเดียว (ไม่มี recordPlanChange) — ข้อมูลที่ Console เปิดค้างไว้ล้าสมัย → version +1 ครั้งเดียว
+    if (!next) await bumpVersion(tx, tenantId, null);
     return true;
   }
 }
@@ -977,9 +986,32 @@ type LockedSub = Subscription & { planVersion: PlanVersion; nextPlanVersion: Pla
 const cancelLabel = (sub: Pick<Subscription, 'cancelReasonCode' | 'cancelReason'>) =>
   `${CANCEL_REASON_TH[(sub.cancelReasonCode ?? 'other') as CancelReasonCode]}${sub.cancelReason ? `: ${sub.cancelReason}` : ''}`;
 
+/** ดาวน์เกรด/เปลี่ยนแพ็กเกจรอบถัดไปที่รออยู่ ตั้งโดยทีมผู้ให้บริการ (ประวัติล่าสุดที่ชี้เวอร์ชันนั้น = platform_user) */
+export async function platformPending(
+  db: Db,
+  t: Pick<Tenant, 'id' | 'planCode'>,
+  sub: { nextPlanVersionId: string | null; nextPlanVersion?: { planCode: string } | null } | null,
+): Promise<boolean> {
+  if (!sub?.nextPlanVersionId || sub.nextPlanVersion?.planCode === t.planCode) return false;
+  const last = await db.subscriptionChange.findFirst({
+    where: { tenantId: t.id, toPlanVersionId: sub.nextPlanVersionId },
+    orderBy: { createdAt: 'desc' },
+    select: { actorType: true },
+  });
+  return last?.actorType === 'platform_user';
+}
+
+/** tenant.version +1 (optimistic lock ของ Console — P1-ST4-T02) · versionBy = ทีมงานที่ทำ หรือ null (ลูกค้า/ระบบ) */
+async function bumpVersion(tx: Tx, tenantId: string, platformUserId: string | null) {
+  await tx.tenant.update({
+    where: { id: tenantId },
+    data: { version: { increment: 1 }, versionBy: platformUserId },
+  });
+}
+
 /**
  * จุดเดียวที่บันทึกการเปลี่ยนแพ็กเกจ/ยกเลิก (ลูกค้า + worker): `subscription_change` + audit_log ของ tenant ในธุรกรรมเดียวกัน
- * (ตอน merge กับ P1-ST4-T02: เพิ่ม `tenant.version++` ที่นี่ที่เดียว — optimistic lock ของ Console)
+ * + `tenant.version++` (optimistic lock ของ Console — P1-ST4-T02) + platform_audit_log เมื่อระบบทำ — ลูกค้า/Console/worker ผ่านที่นี่
  */
 export async function recordPlanChange(
   tx: Tx,
@@ -996,30 +1028,54 @@ export async function recordPlanChange(
     proration?: unknown;
     actorType: string;
     actorId: string | null;
-    /** false = ผู้เรียกลง audit_log เองแล้ว (เช่น lifecycle.transition) */
+    /** เลขเวอร์ชันราคาปลายทาง (ลง audit) */
+    toVersion?: number;
+    /** false = ผู้เรียกลง audit_log เองแล้ว (เช่น lifecycle.transition / Console `platform.plan_changed`) */
     audit?: boolean;
+    /** false = ผู้เรียกเพิ่ม tenant.version แล้ว (lifecycle.transition / Console `bumpTenantVersion`) */
+    bump?: boolean;
   },
 ): Promise<void> {
-  const { audit = true, ...row } = c;
+  const { audit = true, bump = true, toVersion, ...row } = c;
   await tx.subscriptionChange.create({
     data: { ...row, proration: (c.proration ?? undefined) as Prisma.InputJsonValue | undefined },
   });
+  // P1-ST4-T02 optimistic lock ของ drawer ลูกค้าใน Console — ทุกการเปลี่ยนแพ็กเกจ/ยกเลิกทำให้ข้อมูลที่เปิดค้างไว้ล้าสมัย
+  if (bump) await bumpVersion(tx, c.tenantId, c.actorType === 'platform_user' ? c.actorId : null);
   if (!audit) return;
+  const after = {
+    planCode: c.toPlanCode ?? c.fromPlanCode ?? null,
+    ...(toVersion !== undefined ? { version: toVersion } : {}),
+    effectiveAt: c.effectiveAt.toISOString(),
+    ...(c.reasonCode ? { reasonCode: c.reasonCode } : {}),
+  };
+  // ระบบ (worker) → ทีมงานค้นได้จากหน้า Audit ของ Console ด้วย (แทน `platform.subscription_next_*_applied` เดิมของ T02)
+  if (c.actorType === 'system')
+    await platformAudit(tx, {
+      action: `subscription.${c.kind}`,
+      entityType: 'tenant',
+      entityId: encodeId('tenant', c.tenantId),
+      platformUserId: null,
+      reason: c.reason ?? null,
+      before: { planCode: c.fromPlanCode ?? null },
+      after: { actor: 'system', ...after },
+    });
   const ctx = requestContext.get();
   await tx.auditLog.create({
     data: {
       tenantId: c.tenantId,
-      actorId: c.actorType === 'system' ? 'system' : (c.actorId ?? 'unknown'),
+      actorId:
+        c.actorType === 'system'
+          ? 'system'
+          : c.actorType === 'platform_user'
+            ? `platform:${c.actorId}`
+            : (c.actorId ?? 'unknown'),
       actAs: ctx?.actAs ?? null,
       action: `subscription.${c.kind}`,
       entityType: 'subscription',
       entityId: c.tenantId,
       before: { planCode: c.fromPlanCode ?? null },
-      after: {
-        planCode: c.toPlanCode ?? c.fromPlanCode ?? null,
-        effectiveAt: c.effectiveAt.toISOString(),
-        ...(c.reasonCode ? { reasonCode: c.reasonCode } : {}),
-      },
+      after,
       reason: c.reason ?? null,
       requestId: ctx?.requestId ?? null,
       ip: ctx?.ip ?? null,

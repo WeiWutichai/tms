@@ -11,6 +11,7 @@ import {
 import {
   decimalFromSatang,
   estimateMonthlyBill,
+  mulRateHalfUp,
   satangFromDecimal,
   sumSatang,
   type VolumeTier,
@@ -215,86 +216,116 @@ export class PlatformBillingController {
     return new StreamableFile(Buffer.from('﻿' + lines.join('\r\n') + '\r\n', 'utf8'));
   }
 
-  /** ประมาณการของทุก tenant ที่คิดเงิน (live, ไม่ใช่ isInternal, มี subscription) เรียงตามชื่อ */
-  async estimates(period: string): Promise<BillingEstimateRowDto[]> {
-    const db = this.prisma.platform;
-    const tenants = await db.tenant.findMany({
-      where: {
-        mode: 'live',
-        isInternal: false,
-        // docs/02 §2 + D-43: ทดลองใช้ไม่คิดเงิน · spec/01 §10.1 คิดเฉพาะ active/past_due ·
-        // cancelled นับเฉพาะเมื่อรอบที่จ่ายแล้วยังคร่อมเดือนนี้ (PLT-093 มีผลสิ้นรอบ)
-        subscription: {
-          OR: [
-            { status: { in: ['active', 'past_due'] } },
-            { status: 'cancelled', currentPeriodEnd: { gt: periodRange(period as Month).start } },
-          ],
-        },
+  /**
+   * ประมาณการของทุก tenant ที่คิดเงิน (live, ไม่ใช่ isInternal, มี subscription) เรียงตามชื่อ
+   * `tenantId` = เฉพาะรายเดียว (MRR ใน drawer ลูกค้า — P1-ST4-T02)
+   */
+  estimates(period: string, tenantId?: string): Promise<BillingEstimateRowDto[]> {
+    return billingEstimates(this.prisma.platform, period, tenantId);
+  }
+}
+
+/** ประมาณการค่าบริการ (ดู `PlatformBillingController.estimates`) — ใช้ร่วมกับ drawer ลูกค้า (MRR — P1-ST4-T02) */
+export async function billingEstimates(
+  db: PrismaService['platform'],
+  period: string,
+  tenantId?: string,
+): Promise<BillingEstimateRowDto[]> {
+  const tenants = await db.tenant.findMany({
+    where: {
+      ...(tenantId ? { id: tenantId } : {}),
+      mode: 'live',
+      isInternal: false,
+      // docs/02 §2 + D-43: ทดลองใช้ไม่คิดเงิน · spec/01 §10.1 คิดเฉพาะ active/past_due ·
+      // cancelled นับเฉพาะเมื่อรอบที่จ่ายแล้วยังคร่อมเดือนนี้ (PLT-093 มีผลสิ้นรอบ)
+      subscription: {
+        OR: [
+          { status: { in: ['active', 'past_due'] } },
+          { status: 'cancelled', currentPeriodEnd: { gt: periodRange(period as Month).start } },
+        ],
       },
-      include: { subscription: { include: { planVersion: { include: { plan: true } } } } },
-      orderBy: [{ name: 'asc' }, { id: 'asc' }],
-    });
-    const counts = await db.$queryRaw<{ tenant_id: string; own: number; sub: number }[]>`
+    },
+    include: { subscription: { include: { planVersion: { include: { plan: true } } } } },
+    orderBy: [{ name: 'asc' }, { id: 'asc' }],
+  });
+  const counts = await db.$queryRaw<{ tenant_id: string; own: number; sub: number }[]>`
       SELECT tenant_id, count(*) FILTER (WHERE NOT subcontract)::int AS own,
              count(*) FILTER (WHERE subcontract)::int AS sub
         FROM active_vehicle_usage
        WHERE period = ${period} AND excluded_at IS NULL
        GROUP BY tenant_id`;
-    const byTenant = new Map(counts.map((c) => [c.tenant_id, c]));
-    const records = await db.usageRecord.findMany({
-      where: { metric: ACTIVE_VEHICLES_METRIC, period },
-      select: { tenantId: true, status: true, detail: true },
-    });
-    const recs = new Map(records.map((r) => [r.tenantId, r]));
-    const liveWeight = await readPlatformSetting<string>(db, 'usage.subconWeight');
-    return tenants.map((t) => {
-      const s = t.subscription!;
-      const v = s.planVersion;
-      const rec = recs.get(t.id);
-      const detailWeight = (rec?.detail as { subconWeight?: unknown } | undefined)?.subconWeight;
-      const subconWeight =
-        rec && rec.status !== 'open' && typeof detailWeight === 'string'
-          ? detailWeight
-          : liveWeight;
-      const c = byTenant.get(t.id);
-      const own = c?.own ?? 0;
-      const sub = c?.sub ?? 0;
-      const e = estimateMonthlyBill({
-        cycle: s.billingCycle === 'annual' ? 'annual' : 'monthly',
-        pricePerVehicleMonthly: v.pricePerVehicleMonthly?.toFixed(2) ?? null,
-        minimumMonthly: v.minimumMonthly?.toFixed(2) ?? null,
-        annualDiscountPct: v.annualDiscountPct.toFixed(2),
-        volumeTiers: (Array.isArray(v.volumeTiers) ? v.volumeTiers : []) as unknown as VolumeTier[],
-        committedVehicles: s.committedVehicles,
-        ownVehicles: own,
-        subcontractVehicles: sub,
-        subconWeight,
-      });
-      return {
-        tenantId: encodeId('tenant', t.id),
-        tenantName: t.name,
-        subscriptionStatus: s.status,
-        planCode: v.planCode,
-        planName: v.plan.nameTh,
-        planVersion: v.version,
-        billingCycle: s.billingCycle,
-        committedVehicles: s.committedVehicles,
-        usageStatus: rec?.status ?? 'open',
-        ownVehicles: own,
-        subcontractVehicles: sub,
-        subconWeight,
-        billableVehicles: e.billableVehicles,
-        pricePerVehicleMonthly: v.pricePerVehicleMonthly?.toFixed(2) ?? null,
-        minimumMonthly: e.minimumMonthly,
-        minimumApplied: e.minimumApplied,
-        vehicleCharge: e.vehicleCharge,
-        annualPrepaid: e.annualPrepaid,
-        addons: e.addons,
-        discounts: e.discounts,
-        subtotal: e.subtotal,
-        vatEstimate: e.vatEstimate,
-        totalEstimate: e.totalEstimate,
-      };
-    });
-  }
+  const byTenant = new Map(counts.map((c) => [c.tenant_id, c]));
+  const records = await db.usageRecord.findMany({
+    where: { metric: ACTIVE_VEHICLES_METRIC, period },
+    select: { tenantId: true, status: true, detail: true },
+  });
+  const recs = new Map(records.map((r) => [r.tenantId, r]));
+  const liveWeight = await readPlatformSetting<string>(db, 'usage.subconWeight');
+  // P1-ST4-T02 ส่วนลดที่ทีมงานให้ (tenant_discount) — ร้อยละของค่าบริการรายเดือน (baseCharge) ก่อน VAT ในเดือนที่อยู่ในช่วง
+  const discounts = new Map(
+    (
+      await db.tenantDiscount.findMany({
+        where: {
+          tenantId: { in: tenants.map((t) => t.id) },
+          cancelledAt: null,
+          fromPeriod: { lte: period },
+          toPeriod: { gte: period },
+        },
+        select: { tenantId: true, percent: true },
+      })
+    ).map((d) => [d.tenantId, d.percent.div(100).toFixed(4)]),
+  );
+  return tenants.map((t) => {
+    const s = t.subscription!;
+    const v = s.planVersion;
+    const rec = recs.get(t.id);
+    const detailWeight = (rec?.detail as { subconWeight?: unknown } | undefined)?.subconWeight;
+    const subconWeight =
+      rec && rec.status !== 'open' && typeof detailWeight === 'string' ? detailWeight : liveWeight;
+    const c = byTenant.get(t.id);
+    const own = c?.own ?? 0;
+    const sub = c?.sub ?? 0;
+    const input: Parameters<typeof estimateMonthlyBill>[0] = {
+      cycle: s.billingCycle === 'annual' ? 'annual' : 'monthly',
+      pricePerVehicleMonthly: v.pricePerVehicleMonthly?.toFixed(2) ?? null,
+      minimumMonthly: v.minimumMonthly?.toFixed(2) ?? null,
+      annualDiscountPct: v.annualDiscountPct.toFixed(2),
+      volumeTiers: (Array.isArray(v.volumeTiers) ? v.volumeTiers : []) as unknown as VolumeTier[],
+      committedVehicles: s.committedVehicles,
+      ownVehicles: own,
+      subcontractVehicles: sub,
+      subconWeight,
+    };
+    let e = estimateMonthlyBill(input);
+    const rate = discounts.get(t.id);
+    if (rate && e.baseCharge !== null) {
+      const off = mulRateHalfUp(satangFromDecimal(e.baseCharge), rate);
+      if (off > 0n) e = estimateMonthlyBill({ ...input, discounts: [decimalFromSatang(off)] });
+    }
+    return {
+      tenantId: encodeId('tenant', t.id),
+      tenantName: t.name,
+      subscriptionStatus: s.status,
+      planCode: v.planCode,
+      planName: v.plan.nameTh,
+      planVersion: v.version,
+      billingCycle: s.billingCycle,
+      committedVehicles: s.committedVehicles,
+      usageStatus: rec?.status ?? 'open',
+      ownVehicles: own,
+      subcontractVehicles: sub,
+      subconWeight,
+      billableVehicles: e.billableVehicles,
+      pricePerVehicleMonthly: v.pricePerVehicleMonthly?.toFixed(2) ?? null,
+      minimumMonthly: e.minimumMonthly,
+      minimumApplied: e.minimumApplied,
+      vehicleCharge: e.vehicleCharge,
+      annualPrepaid: e.annualPrepaid,
+      addons: e.addons,
+      discounts: e.discounts,
+      subtotal: e.subtotal,
+      vatEstimate: e.vatEstimate,
+      totalEstimate: e.totalEstimate,
+    };
+  });
 }
