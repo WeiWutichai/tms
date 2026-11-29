@@ -77,6 +77,13 @@ describe('แถบสถานะบัญชี (P1-ST1-T05 · PLT-050)', () =
     );
     expect(pickBanner(base({ status: 'trialing', acc: { trialDaysLeft: 8 } }))).toBe('trial');
     expect(pickBanner(base({ acc: { cancelAtPeriodEnd: true } }))).toBe('cancel');
+    // P1-ST3-T05 เลือกแพ็กเกจแล้ว → ไม่มีแถบทดลองใช้ "เลือกแพ็กเกจ"
+    expect(
+      pickBanner(base({ status: 'trialing', acc: { trialDaysLeft: 3, planSelected: true } })),
+    ).toBeNull();
+    expect(
+      pickBanner(base({ status: 'trialing', acc: { trialDaysLeft: 12, planSelected: true } })),
+    ).toBeNull();
     expect(pickBanner(base())).toBeNull();
     // quota < 90% ไม่ขึ้น · ไม่จำกัด (null) ไม่ขึ้น
     expect(pickBanner(base({ acc: { vehicles: { active: 17, limit: 20 } } }))).toBeNull();

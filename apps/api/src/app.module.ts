@@ -87,6 +87,7 @@ import { PlatformTenantAddOnsController } from './platform/platform-tenant-addon
 import { UsageController } from './modules/usage/usage.controller';
 import { BillingAccountController } from './modules/billing-account/billing-account.controller';
 import { BillingAccountService } from './modules/billing-account/billing-account.service';
+import { PlanChangeService } from './modules/billing-account/plan-change.service';
 import { UsageFinalizeService } from './modules/usage/usage-finalize.service';
 import { QuotaAlertService } from './modules/usage/quota-alert.service';
 import { apiUsageMiddleware } from './modules/usage/api-usage-meter';
@@ -478,6 +479,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
   ],
   providers: [
     BillingAccountService,
+    PlanChangeService,
     PrismaService,
     AuthService,
     MfaService,

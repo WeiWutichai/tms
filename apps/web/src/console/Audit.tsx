@@ -13,7 +13,7 @@ type Filter = { from: string; to: string; staffId: string; tenantId: string; act
 const EMPTY: Filter = { from: '', to: '', staffId: '', tenantId: '', action: '' };
 
 /** กลุ่มการกระทำในตัวกรอง → prefix ของรหัส action (API `action` = ขึ้นต้นด้วย) */
-const GROUPS: [string, MessageKey][] = [
+export const GROUPS: [string, MessageKey][] = [
   ['impersonation.', 'con.aud.g.impersonation'],
   ['platform.tenant_', 'con.aud.g.tenant'],
   ['connector.', 'con.aud.g.connector'],
@@ -21,6 +21,8 @@ const GROUPS: [string, MessageKey][] = [
   ['platform.staff_', 'con.aud.g.staff'],
   ['platform.plan_version', 'con.aud.g.plan'],
   ['platform.setting', 'con.aud.g.setting'],
+  // P1-ST3-T05 เปลี่ยนแพ็กเกจ/ยกเลิก/ครบทดลองใช้ (ลูกค้า + worker)
+  ['subscription.', 'con.aud.g.subscription'],
 ];
 
 const query = (f: Filter) => ({

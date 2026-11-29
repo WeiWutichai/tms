@@ -122,6 +122,11 @@ export class MeAccountDto {
   readOnlyInDays!: number | null;
   @ApiProperty({ description: 'ขอยกเลิกเมื่อครบรอบแล้ว' }) cancelAtPeriodEnd!: boolean;
   @ApiProperty({
+    description:
+      'P1-ST3-T05 ทดลองใช้และเลือกแพ็กเกจแล้ว (ครบทดลองใช้ = เริ่มรอบบิล) — แถบ "ทดลองใช้/เลือกแพ็กเกจ" ไม่แสดง',
+  })
+  planSelected!: boolean;
+  @ApiProperty({
     type: String,
     format: 'date-time',
     nullable: true,
@@ -529,7 +534,12 @@ export class MeController {
     const [sub, active, accountingSoftware, dunning] = await Promise.all([
       this.db.tx.subscription.findUnique({
         where: { tenantId: t.id },
-        select: { trialEndsAt: true, cancelAtPeriodEnd: true, currentPeriodEnd: true },
+        select: {
+          trialEndsAt: true,
+          cancelAtPeriodEnd: true,
+          currentPeriodEnd: true,
+          planSelectedAt: true,
+        },
       }),
       this.vehicles.activeThisMonth(),
       this.accountingSoftware(t.id),
@@ -551,6 +561,7 @@ export class MeController {
       pastDueSince: pastDue ? since : null,
       readOnlyInDays,
       cancelAtPeriodEnd: sub?.cancelAtPeriodEnd ?? false,
+      planSelected: !!sub?.planSelectedAt,
       dataPurgeAt: cancelled ? purgeAt!.toISOString() : null,
       // เวลาจริงแบบเดียวกับด่านของ API (`assertExportWindow`: เลย dataPurgeAt = ปิด) — ปัดขึ้น: เหลือ 1 ชม. = "อีก 1 วัน"
       retentionDaysLeft: cancelled

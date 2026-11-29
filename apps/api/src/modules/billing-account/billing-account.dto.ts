@@ -1,6 +1,7 @@
 import { ApiProperty } from '@nestjs/swagger';
 import { Transform } from 'class-transformer';
 import { ArrayMaxSize, ArrayMinSize, IsArray, IsString, MaxLength } from 'class-validator';
+import { PendingPlanDto } from './plan-change.dto';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 
@@ -142,6 +143,17 @@ export class BillingSummaryDto {
   })
   currentPeriodEnd!: string | null;
   @ApiProperty({ description: 'ขอยกเลิกเมื่อครบรอบแล้ว' }) cancelAtPeriodEnd!: boolean;
+  @ApiProperty({
+    type: PendingPlanDto,
+    nullable: true,
+    description: 'P1-ST3-T05 ดาวน์เกรดที่รอมีผลต้นรอบบิลถัดไป',
+  })
+  pendingPlan!: PendingPlanDto | null;
+  @ApiProperty({
+    description:
+      'P1-ST3-T05 ทดลองใช้และเลือกแพ็กเกจแล้ว — ครบทดลองใช้แล้วเริ่มรอบบิล (รอชำระงวดแรก)',
+  })
+  planSelected!: boolean;
   @ApiProperty({ type: BillingUsageDto }) usage!: BillingUsageDto;
   @ApiProperty({ type: BillingEstimateDto, description: 'ประมาณการบิลเดือนนี้ (ยอดก่อน VAT)' })
   estimate!: BillingEstimateDto;

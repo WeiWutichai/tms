@@ -16,6 +16,8 @@ export interface BannerInput {
     pastDueSince: string | null;
     readOnlyInDays: number | null;
     cancelAtPeriodEnd: boolean;
+    /** P1-ST3-T05 ทดลองใช้และเลือกแพ็กเกจแล้ว → ไม่ชวน "เลือกแพ็กเกจ" อีก [DECISION — lead 29 พ.ย. 2569, ย้อนได้] */
+    planSelected?: boolean;
     currentPeriodEnd: string | null;
     /** P1-ST3-T07 cancelled: วันครบระยะเก็บข้อมูล + เหลือกี่วัน */
     dataPurgeAt?: string | null;
@@ -60,9 +62,18 @@ export function pickBanner(
     ['read_only', m.status === 'read_only'],
     ['past_due', m.status === 'past_due'],
     ['pending', m.status === 'pending_verification'],
-    ['trial_soon', m.status === 'trialing' && a.trialDaysLeft !== null && a.trialDaysLeft <= 7],
+    [
+      'trial_soon',
+      m.status === 'trialing' &&
+        !a.planSelected &&
+        a.trialDaysLeft !== null &&
+        a.trialDaysLeft <= 7,
+    ],
     ['quota', !!q],
-    ['trial', m.status === 'trialing' && a.trialDaysLeft !== null && a.trialDaysLeft > 7],
+    [
+      'trial',
+      m.status === 'trialing' && !a.planSelected && a.trialDaysLeft !== null && a.trialDaysLeft > 7,
+    ],
     ['cancel', a.cancelAtPeriodEnd],
   ];
   const hit = cand.find(([k, on]) => on && !(DISMISSIBLE.includes(k) && dismissed.includes(k)));

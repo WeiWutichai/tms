@@ -130,6 +130,8 @@ export class DunningService {
     const schedule = all['dunning.reminderDays'] as DunningSchedule;
     const tenants = await this.db.tenant.findMany({
       where: {
+        // P1-ST3-T05 [DECISION — lead 29 พ.ย. 2569, ย้อนได้] cancelled (รวมลูกค้าที่ขอยกเลิกเองขณะมีใบค้าง) ไม่ได้เตือนอัตโนมัติ —
+        // ใบค้างยังอยู่ใน Console "ค้างชำระ (aging)" ให้ฝ่ายการเงินติดตาม/ส่งเตือนด้วยมือ
         status: { in: ['PAST_DUE', 'READ_ONLY', 'SUSPENDED'] },
         mode: 'live',
         dunningKind: 'invoice',

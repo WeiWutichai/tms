@@ -913,6 +913,21 @@ export const PROBLEMS = {
     th: 'แพ็กเกจและค่าบริการ TMS ดูได้เฉพาะบริษัทจริง ไม่ใช่ Sandbox — ใช้ key tk_live_ หรือสลับกลับเป็นโหมดใช้งานจริง',
     en: 'Plan and TMS billing are available for the live company only, not in sandbox',
   },
+  /**
+   * P1-ST3-T05: เปลี่ยนแพ็กเกจเองไม่ได้ — `reason`: status (สถานะบริษัท) · annual (สัญญารายปี — ติดต่อผู้ให้บริการ) ·
+   * contact_sales (แพ็กเกจตกลงราคา) · price_migration_pending (มีการย้ายเวอร์ชันราคาที่รอมีผล)
+   */
+  plan_change_unavailable: {
+    status: 409,
+    th: 'เปลี่ยนแพ็กเกจเองไม่ได้ในขณะนี้ — ติดต่อผู้ให้บริการระบบ',
+    en: 'Plan cannot be changed self-service right now — please contact the provider',
+  },
+  /** P1-ST3-T05: ขอยกเลิกเมื่อครบรอบอยู่ — ยกเลิกการยกเลิกก่อนจึงเปลี่ยนแพ็กเกจ/ขอยกเลิกซ้ำได้ */
+  subscription_cancel_pending: {
+    status: 409,
+    th: 'บริษัทขอยกเลิกเมื่อครบรอบไว้แล้ว — ยกเลิกการยกเลิกก่อน',
+    en: 'Cancellation at period end is already requested — undo it first',
+  },
   sandbox_unsupported: {
     status: 403,
     th: 'ใช้ใน Sandbox ไม่ได้ (เชื่อมระบบภายนอกจริง)',

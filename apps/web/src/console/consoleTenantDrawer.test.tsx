@@ -223,6 +223,18 @@ describe('Console drawer ลูกค้า 8 แท็บ (P1-ST4-T02)', () => 
       expect(screen.getAllByRole('button', { name: b }).length).toBeGreaterThan(0);
   });
 
+  it('P1-ST3-T05 ป้าย "รอชำระงวดแรก" เมื่อ firstPaymentPending · ไม่มีเมื่อ false', async () => {
+    detail = { ...base(), firstPaymentPending: true, planSelectedAt: '2026-11-10T03:00:00.000Z' };
+    const v = mount();
+    await screen.findByRole('dialog', { name: 'ขนส่งดี' });
+    expect(await screen.findByTestId('con-first-payment')).toHaveTextContent('รอชำระงวดแรก');
+    v.unmount();
+    detail = base();
+    mount();
+    await screen.findByRole('dialog', { name: 'ขนส่งดี' });
+    expect(screen.queryByTestId('con-first-payment')).toBeNull();
+  });
+
   it('support อ่านอย่างเดียว (docs/04 A6): ไม่มีปุ่มการกระทำ · owner ขยายทดลองใช้ +7/+14/+30', async () => {
     role = 'SUPPORT';
     detail = { ...base(), status: 'trialing', trialEndsAt: '2026-11-25T00:00:00+07:00' };

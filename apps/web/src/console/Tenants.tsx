@@ -394,6 +394,17 @@ export function TenantDrawer({
               <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
                 <span className="con-drawer__t">{x?.name ?? '…'}</span>
                 {x && <StatusBadge s={x.status} />}
+                {/* P1-ST3-T05 เลือกแพ็กเกจจากทดลองใช้แล้ว ยังไม่เคยชำระ — ฝ่ายการเงินออกใบงวดแรก (โทน warn ของ soft() ต้นแบบ) [DECISION spec/12 §3] */}
+                {x?.firstPaymentPending && (
+                  <span
+                    className="con-badge"
+                    data-testid="con-first-payment"
+                    style={{ background: '#FCF0DC', color: '#8F5500' }}
+                  >
+                    <Icon n="receipt" s={12} strokeWidth={1.8} />
+                    {t('con.ten.firstPayment')}
+                  </span>
+                )}
               </div>
               {x && (
                 <span style={{ color: '#3B424C' }}>

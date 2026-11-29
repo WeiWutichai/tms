@@ -40,6 +40,7 @@ import { DailyDigestService } from './modules/notifications/daily-digest.service
 import { DepreciationService } from './modules/depreciation/depreciation.service';
 import { TenantLifecycleService } from './modules/tenants/tenant-lifecycle.service';
 import { DunningService } from './modules/platform-invoices/dunning.service';
+import { PlanChangeService } from './modules/billing-account/plan-change.service';
 import { PlanMigrationService } from './platform/plan-migration.service';
 import {
   KPI_SNAPSHOT_CHECK_EVERY_MS,
@@ -172,15 +173,24 @@ async function main() {
       .catch((e) => log.error(e));
   void scheduleDunning();
   const dunningTimer = setInterval(scheduleDunning, 10 * 60 * 1000);
+  // P1-ST3-T05 ถึงสิ้นรอบ: ยกเลิกที่ขอไว้ → cancelled · ดาวน์เกรดที่รอ → มีผล · เลื่อนรอบบิล · ทดลองใช้ที่เลือกแพ็กเกจแล้วครบ → active — ทุก 10 นาที
+  const planChanges = ctx.get(PlanChangeService);
+  const runPlanChanges = () =>
+    planChanges
+      .applyDue()
+      .then(
+        (r) => (r.applied || r.failed) && log.info({ planChanges: r }, 'subscription period end'),
+      )
+      .catch((e) => log.error(e));
+  void runPlanChanges();
+  const planChangeTimer = setInterval(runPlanChanges, 10 * 60 * 1000);
   // P1-ST4-T03 ย้ายลูกค้าเดิมเมื่อถึงวันมีผล + ใช้ nextPlanVersionId ที่ถึงสิ้นรอบ + ชื่อ/badge ของเวอร์ชันที่เพิ่งมีผล — ทุก 10 นาที
   const planMigrations = ctx.get(PlanMigrationService);
   const runPlanMigrations = () =>
     planMigrations
       .tick()
       .then(
-        (r) =>
-          (r.executed || r.nextApplied || r.metaSynced) &&
-          log.info({ planMigrations: r }, 'plan migrations'),
+        (r) => (r.executed || r.metaSynced) && log.info({ planMigrations: r }, 'plan migrations'),
       );
   void runPlanMigrations();
   const planMigrationTimer = setInterval(runPlanMigrations, 10 * 60 * 1000);
@@ -347,6 +357,7 @@ async function main() {
   clearInterval(lifecycleTimer);
   clearInterval(dunningTimer);
   clearInterval(planMigrationTimer);
+  clearInterval(planChangeTimer);
   clearInterval(kpiTimer);
   clearInterval(digestTimer);
   clearInterval(overdueTimer);

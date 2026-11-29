@@ -2,7 +2,7 @@ import type { components } from '@tms/contracts';
 import { Drawer, DrawerFooterButtons, EmptyState, Field, Icon, TextInput } from '@tms/ui';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useSearchParams } from 'react-router-dom';
 import { api, queryClient, unwrap } from '../../api';
 import { formatDate, formatMoney, formatMonth, useI18n } from '../../i18n';
 import type { MessageKey } from '../../i18n/th';
@@ -10,7 +10,9 @@ import { NAV } from '../../nav';
 import { PageHeader } from '../../shell/Header';
 import { TENANT_BADGE } from '../../shell/tenantBadge';
 import { fieldErrors, isStale, problemText } from '../master/problems';
+import { useMe } from '../../shell/AppShell';
 import { ActiveVehiclesDrawer, useActiveVehicles } from '../vehicles/ActiveVehiclesBar';
+import { CancelDialog, lastDay, PlanChangeDialog } from './PlanDialogs';
 
 type Summary = components['schemas']['BillingSummaryDto'];
 type Doc = components['schemas']['BillingDocumentDto'];
@@ -107,7 +109,7 @@ function Section({ children, style }: { children: ReactNode; style?: CSSProperti
   return <section style={{ ...CARD, ...style }}>{children}</section>;
 }
 
-/** ปุ่มของงานที่อยู่นอกขอบเขต task นี้ (เปลี่ยนแพ็กเกจ/Add-on/ชำระเงิน/ยกเลิก — P1-ST3-T04/T05, P1-ST4-T04) */
+/** ปุ่มของงานที่อยู่นอกขอบเขต task นี้ (Add-on/ชำระเงิน — P1-ST3-T04, P1-ST4-T04) */
 function SoonButton({ style, children }: { style: CSSProperties; children: ReactNode }) {
   const { t } = useI18n();
   return (
@@ -239,16 +241,26 @@ function PlanCard({ s }: { s: Summary }) {
         : t('bla.cycle.annual')
       : t('bla.cycle.monthly');
   // ทดลองใช้ / รอยืนยันตัวตน (ยังไม่คิดเงิน) = "เริ่มคิดเงิน {วันหมดทดลอง}" · วันสุดท้าย = "หมดวันนี้" (แบบแถบสถานะ acctBn.trialToday)
+  const trialing = s.status === 'trialing' || s.status === 'pending_verification';
+  // P1-ST3-T05: ยกเลิก = วันสุดท้ายที่ใช้งานได้ (ต้นแบบ "ยกเลิกเมื่อครบรอบ 30 พ.ย." / "ต่ออายุ 1 ธ.ค.") · ดาวน์เกรดที่รอ = ต่อท้ายชื่อแพ็กเกจใหม่
   const renew =
-    s.status === 'trialing' || s.status === 'pending_verification'
-      ? s.trialDaysLeft === 0
-        ? t('bla.renew.trialToday', { d: d(s.trialEndsAt) })
-        : s.trialDaysLeft
-          ? t('bla.renew.trialLeft', { d: d(s.trialEndsAt), n: s.trialDaysLeft })
-          : t('bla.renew.trial', { d: d(s.trialEndsAt) })
-      : s.cancelAtPeriodEnd
-        ? t('bla.renew.cancel', { d: d(s.currentPeriodEnd) })
-        : t('bla.renew.on', { d: d(s.currentPeriodEnd) });
+    trialing && s.cancelAtPeriodEnd
+      ? t('bla.renew.cancel', { d: d(s.trialEndsAt) })
+      : trialing
+        ? s.planSelected
+          ? t('bla.renew.selected', { d: d(s.trialEndsAt) })
+          : s.trialDaysLeft === 0
+            ? t('bla.renew.trialToday', { d: d(s.trialEndsAt) })
+            : s.trialDaysLeft
+              ? t('bla.renew.trialLeft', { d: d(s.trialEndsAt), n: s.trialDaysLeft })
+              : t('bla.renew.trial', { d: d(s.trialEndsAt) })
+        : s.cancelAtPeriodEnd
+          ? t('bla.renew.cancel', {
+              d: s.currentPeriodEnd ? formatDate(lastDay(s.currentPeriodEnd), lang) : '—',
+            })
+          : s.pendingPlan
+            ? t('bla.renew.next', { d: d(s.currentPeriodEnd), p: s.pendingPlan.name })
+            : t('bla.renew.on', { d: d(s.currentPeriodEnd) });
   const e = s.estimate;
   const estL = !e.priced
     ? t('bla.estL.contract')
@@ -263,6 +275,30 @@ function PlanCard({ s }: { s: Summary }) {
   const est =
     e.priced && e.subtotal ? t('bla.baht', { n: formatMoney(e.subtotal) }) : t('bla.est.contract');
   const canPay = s.status === 'past_due' || s.status === 'read_only';
+  // PLT-015: ยกเลิกเองได้เฉพาะ active/trialing (ค้างชำระเดินตาม dunning) · ขอยกเลิกไว้แล้ว = ปุ่ม "ไม่ยกเลิกแล้ว"
+  const cancellable = s.cancelAtPeriodEnd || s.status === 'active' || s.status === 'trialing';
+  const me = useMe();
+  // หน้าโมดูลที่ล็อก → "อัปเกรด" (`?plan=`) เปิด dialog พร้อมเลือกแพ็กเกจนั้น (ต้นแบบ lkp.up → bl m=plan sel) — ครั้งเดียวตอนเปิดหน้า
+  const [params] = useSearchParams();
+  const [dlg, setDlg] = useState<{ m: 'plan' | 'cancel'; pre?: string | null } | null>(() => {
+    const pre = params.get('plan');
+    return pre && s.canManage ? { m: 'plan', pre } : null;
+  });
+  const [toast, setToast] = useState('');
+  useEffect(() => {
+    if (!toast) return;
+    const h = setTimeout(() => setToast(''), 3000);
+    return () => clearTimeout(h);
+  }, [toast]);
+  const close = () => setDlg(null);
+  const undo = useMutation({
+    mutationFn: () => unwrap(api.POST('/v1/billing/cancel/undo', { body: {} })),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['billing'] });
+      void queryClient.invalidateQueries({ queryKey: ['me'] });
+      setToast(t('bla.cx.undone'));
+    },
+  });
   return (
     <Section
       style={{
@@ -312,19 +348,65 @@ function PlanCard({ s }: { s: Summary }) {
           style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 'auto', paddingTop: 6 }}
           data-testid="bla-actions"
         >
-          <SoonButton style={BTN_PRI}>{t('bla.chg')}</SoonButton>
+          <button
+            type="button"
+            style={BTN_PRI}
+            data-testid="bla-chg"
+            onClick={() => setDlg({ m: 'plan' })}
+          >
+            {t('bla.chg')}
+          </button>
           <SoonButton style={BTN_SEC}>{t('bla.addon')}</SoonButton>
           {canPay && <SoonButton style={BTN_SEC}>{t('bla.pay')}</SoonButton>}
-          <SoonButton
-            style={{
-              ...LINK,
-              color: s.cancelAtPeriodEnd ? '#2257C4' : '#3B424C',
-              fontWeight: s.cancelAtPeriodEnd ? 600 : 500,
-              marginLeft: 'auto',
-            }}
-          >
-            {s.cancelAtPeriodEnd ? t('bla.undoCancel') : t('bla.cancel')}
-          </SoonButton>
+          {cancellable && (
+            <button
+              type="button"
+              data-testid={s.cancelAtPeriodEnd ? 'bla-undo-cancel' : 'bla-cancel'}
+              disabled={undo.isPending}
+              onClick={() => (s.cancelAtPeriodEnd ? undo.mutate() : setDlg({ m: 'cancel' }))}
+              style={{
+                ...LINK,
+                color: s.cancelAtPeriodEnd ? '#2257C4' : '#3B424C',
+                fontWeight: s.cancelAtPeriodEnd ? 600 : 500,
+                marginLeft: 'auto',
+              }}
+            >
+              {s.cancelAtPeriodEnd ? t('bla.undoCancel') : t('bla.cancel')}
+            </button>
+          )}
+        </div>
+      )}
+      {undo.error && (
+        <span role="alert" style={{ color: '#B3322A', fontSize: 13 }}>
+          {problemText(undo.error, t)}
+        </span>
+      )}
+      {dlg?.m === 'plan' && (
+        <PlanChangeDialog
+          preselect={dlg.pre}
+          onClose={close}
+          onDone={(msg) => {
+            close();
+            setToast(msg);
+          }}
+        />
+      )}
+      {dlg?.m === 'cancel' && (
+        <CancelDialog
+          canExport={!!me.data?.account.canExportTenant}
+          onClose={close}
+          onDone={(msg) => {
+            close();
+            setToast(msg);
+          }}
+        />
+      )}
+      {toast && (
+        <div role="status" className="set-toast">
+          <span className="set-toast__ic">
+            <Icon n="check" s={14} />
+          </span>
+          <span>{toast}</span>
         </div>
       )}
     </Section>

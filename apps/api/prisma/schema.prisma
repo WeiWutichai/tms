@@ -2813,6 +2813,12 @@ model Subscription {
   committedVehicles  Int?         @map("committed_vehicles")
   /// downgrade/ย้ายเวอร์ชันที่รอมีผลสิ้นรอบ
   nextPlanVersionId  String?      @map("next_plan_version_id") @db.Uuid
+  /// P1-ST3-T05 ลูกค้าเลือกแพ็กเกจระหว่างทดลองใช้ ("active-pending-payment") — ครบทดลองใช้แล้วเริ่มรอบบิล (active) แทน read_only
+  planSelectedAt     DateTime?    @map("plan_selected_at") @db.Timestamptz(6)
+  /// P1-ST3-T05 (PLT-093) เวลาที่ลูกค้าขอยกเลิกเมื่อครบรอบ + เหตุผล (ตัวเลือก + ข้อความ) — ล้างเมื่อยกเลิกการยกเลิก/มีผลแล้ว
+  cancelRequestedAt  DateTime?    @map("cancel_requested_at") @db.Timestamptz(6)
+  cancelReasonCode   String?      @map("cancel_reason_code") @db.VarChar(20) /// price | features | other_system | closing | other (CHECK)
+  cancelReason       String?      @map("cancel_reason")
   version            Int          @default(1)
   createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
@@ -2824,6 +2830,30 @@ model Subscription {
 
   @@index([planVersionId])
   @@map("subscription")
+}
+
+/// P1-ST3-T05 ประวัติการเปลี่ยนแพ็กเกจ/ยกเลิกของ subscription (spec/01 PLT-092/093) — append-only · เขียนผ่าน role platform
+/// (แอปอ่านได้ของ tenant ตัวเอง — RLS) · `proration` = ประมาณการแบ่งตามวันตอนอัปเกรด (ฝ่ายการเงินใช้ออกบิลมือ — R-03)
+model SubscriptionChange {
+  id                String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId          String   @map("tenant_id") @db.Uuid
+  /// upgrade | downgrade | downgrade_cancelled | plan_selected | cancel_requested | cancel_undone | cancelled | next_plan_applied (CHECK)
+  kind              String   @db.VarChar(24)
+  fromPlanCode      String?  @map("from_plan_code")
+  toPlanCode        String?  @map("to_plan_code")
+  fromPlanVersionId String?  @map("from_plan_version_id") @db.Uuid
+  toPlanVersionId   String?  @map("to_plan_version_id") @db.Uuid
+  /// เวลาที่มีผล (ทันที = เวลาที่ทำ · รอบถัดไป = ต้นเดือนถัดไปเวลาไทย / สิ้นรอบสัญญา)
+  effectiveAt       DateTime @map("effective_at") @db.Timestamptz(6)
+  reasonCode        String?  @map("reason_code") @db.VarChar(20)
+  reason            String?
+  proration         Json?
+  actorType         String   @map("actor_type") @db.VarChar(16) /// tenant_user | platform_user | system (CHECK)
+  actorId           String?  @map("actor_id")
+  createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([tenantId, createdAt])
+  @@map("subscription_change")
 }
 
 /// P1-ST1-T06 รถ active ต่อเดือน (spec/01 §7 `ActiveVehicleUsage`, PLT-070–075 · plan/13 R-05 / D-41) — 1 แถว/ทะเบียน/เดือน (เวลาไทย)
