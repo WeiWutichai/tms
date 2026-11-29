@@ -16,7 +16,15 @@ import {
 } from '../src/modules/tenants/service-until';
 import { ServiceUntilService } from '../src/modules/tenants/service-until.service';
 import { TenantLifecycleService } from '../src/modules/tenants/tenant-lifecycle.service';
-import { bootApp, createTenant, platform, platformInvoiceWithPdf, truncateAll } from './helpers';
+import {
+  api,
+  bootApp,
+  createTenant,
+  platform,
+  platformInvoiceWithPdf,
+  tokenFor,
+  truncateAll,
+} from './helpers';
 
 const NO_2FA: string[] = PERMISSIONS.filter(
   (p) => !(TWO_FACTOR_SCOPES as readonly string[]).includes(p),
@@ -590,6 +598,51 @@ describe('วันใช้งานได้ถึง (P1-ST3-T09)', () => {
       });
       await svc.expireDue(bkk('2026-12-11 00:05'));
       expect((await db.tenant.findUniqueOrThrow({ where: { id: cx.id } })).status).toBe('TRIALING');
+    });
+
+    it('ข้อ 13: API key / client credentials ของบริษัทหมดอายุ → 403 tenant_service_expired · ต่อวันแล้วใช้ได้', async () => {
+      clock.set(bkk('2026-11-29 10:00'));
+      // แพ็กเกจเริ่มต้นของ createTenantWithDefaults มี Open API (แบบ api-keys.test.ts)
+      const tn = await createTenantWithDefaults(db, {
+        name: `บริษัท API ${randomUUID().slice(0, 6)} จำกัด`,
+      });
+      const key = encodeId('tenant', tn.id);
+      const u = await db.appUser.create({
+        data: {
+          tenantId: tn.id,
+          email: `api-${randomUUID().slice(0, 6)}@svc.test`,
+          name: 'ผู้ดูแล',
+          status: 'ACTIVE',
+        },
+      });
+      const admin = await tokenFor(tn.id, '*', u.id);
+      const k = await api(app, admin)
+        .post('/v1/api-keys')
+        .send({ name: 'ERP sync', scopes: ['orders:read'] });
+      expect(k.status, JSON.stringify(k.body)).toBe(201);
+      const { secret, clientId } = k.body as { secret: string; clientId: string };
+      const viaKey = () =>
+        request(srv()).get('/v1/orders').set('Authorization', `Bearer ${secret}`);
+      const cc = () =>
+        request(srv())
+          .post('/v1/oauth/token')
+          .send({ grantType: 'client_credentials', clientId, clientSecret: secret });
+      await viaKey().expect(200);
+      const jwt = (await cc().expect(200)).body.accessToken as string;
+      const viaJwt = () => request(srv()).get('/v1/orders').set('Authorization', `Bearer ${jwt}`);
+      await viaJwt().expect(200);
+
+      await put(tn.id, key, '2026-11-01');
+      for (const r of [await viaKey(), await viaJwt(), await cc()]) {
+        expect(r.status, JSON.stringify(r.body)).toBe(403);
+        expect(r.body.code).toBe('tenant_service_expired');
+      }
+
+      const renew = await put(tn.id, key, '2027-01-31');
+      expect(renew.body.effect).toBe('renewed');
+      await viaKey().expect(200);
+      await viaJwt().expect(200);
+      await cc().expect(200);
     });
   });
 });
