@@ -1332,7 +1332,7 @@ describe('tenant isolation harness', () => {
     );
     const priv = await plat.$queryRaw<{ table: string; ins: boolean; upd: boolean }[]>`
       SELECT t AS table, has_table_privilege('tms_app', t, 'INSERT') AS ins, has_table_privilege('tms_app', t, 'UPDATE') AS upd
-        FROM unnest(ARRAY['plan_version', 'plan_entitlement', 'feature', 'platform_audit_log', 'platform_setting', 'subscription', 'tenant_status_history', 'plan_migration', 'tenant_signup', 'tenant_verification']) AS t`;
+        FROM unnest(ARRAY['plan_version', 'plan_entitlement', 'feature', 'platform_audit_log', 'platform_setting', 'subscription', 'tenant_status_history', 'plan_migration', 'tenant_signup', 'tenant_verification', 'subscription_change']) AS t`;
     expect(priv.filter((p) => p.ins || p.upd).map((p) => p.table)).toEqual([]);
   });
 

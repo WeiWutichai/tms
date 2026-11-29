@@ -56,6 +56,7 @@ import { currentPlanVersion } from '../modules/entitlements/plan-catalog';
 import { moveSubscriptionPlan } from '../modules/entitlements/subscription';
 import { bootstrapTenant } from '../modules/tenants/bootstrap';
 import { platformAudit } from './platform-audit';
+import { firstPaymentPending } from '../modules/billing-account/plan-change.service';
 import { TenantLifecycleService } from '../modules/tenants/tenant-lifecycle.service';
 import {
   TENANT_STATUS_ENUM_DOC,
@@ -175,6 +176,11 @@ export class PlatformTenantDto {
   @ApiProperty({ nullable: true, type: Number }) vehicleQuota!: number | null;
   @ApiProperty() users!: number;
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
+  @ApiPropertyOptional({
+    description:
+      'P1-ST3-T05 ลูกค้าเลือกแพ็กเกจจากทดลองใช้แล้ว (active ตั้งแต่ครบทดลองใช้) และยังไม่เคยชำระค่าบริการ — ฝ่ายการเงินออกใบงวดแรก · มีในรายการ/รายละเอียดลูกค้า',
+  })
+  firstPaymentPending?: boolean;
 }
 export class PlatformTenantUserDto {
   @ApiProperty() id!: string;
@@ -250,6 +256,13 @@ export class PlatformTenantStatusHistoryDto {
 }
 export class PlatformTenantDetailDto extends PlatformTenantDto {
   @ApiProperty({ type: [PlatformTenantUserDto] }) members!: PlatformTenantUserDto[];
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    format: 'date-time',
+    description: 'P1-ST3-T05 เวลาที่ลูกค้าเลือกแพ็กเกจระหว่างทดลองใช้ (active-pending-payment)',
+  })
+  planSelectedAt!: string | null;
   @ApiProperty({
     nullable: true,
     type: String,
@@ -337,7 +350,14 @@ export class PlatformTenantsController {
       _count: { _all: true },
     });
     const n = new Map(counts.map((c) => [c.tenantId, c._count._all]));
-    return rows.map((t) => this.toDto(t, n.get(t.id) ?? 0));
+    const unpaid = await firstPaymentPending(
+      this.prisma.platform,
+      rows.map((t) => t.id),
+    );
+    return rows.map((t) => ({
+      ...this.toDto(t, n.get(t.id) ?? 0),
+      firstPaymentPending: unpaid.has(t.id),
+    }));
   }
 
   @Get(':id')
@@ -360,8 +380,9 @@ export class PlatformTenantsController {
     const code = new Map(roles.map((r) => [r.id, r.code]));
     const sub = await this.prisma.platform.subscription.findUnique({
       where: { tenantId: t.id },
-      select: { trialEndsAt: true, currentPeriodEnd: true },
+      select: { trialEndsAt: true, currentPeriodEnd: true, planSelectedAt: true },
     });
+    const unpaid = await firstPaymentPending(this.prisma.platform, [t.id]);
     const hist = await this.lifecycle.history(t.id);
     const staffIds = [
       ...new Set(hist.filter((h) => h.actorType === 'platform_user').map((h) => h.actorId!)),
@@ -377,6 +398,8 @@ export class PlatformTenantsController {
     const userNames = new Map(users.map((u) => [u.id, u.name]));
     return {
       ...this.toDto(t, users.length),
+      firstPaymentPending: unpaid.has(t.id),
+      planSelectedAt: sub?.planSelectedAt?.toISOString() ?? null,
       trialEndsAt: sub?.trialEndsAt?.toISOString() ?? null,
       currentPeriodEnd: sub?.currentPeriodEnd?.toISOString() ?? null,
       manualSuspension: await this.lifecycle.manuallySuspended(t.id),

@@ -501,6 +501,27 @@ describe('Dunning: เตือนค้างชำระตามตารา�
     expect((await db.tenant.findUniqueOrThrow({ where: { id: t.id } })).status).toBe('CANCELLED');
   });
 
+  it('P1-ST3-T05: ลูกค้ายกเลิกแล้วแต่มีใบค้าง → ยังอยู่ใน aging (สถานะ cancelled) · ไม่เตือนอัตโนมัติ', async () => {
+    const today = addDays(D0, 80);
+    const c = await tenant();
+    await invoice(c.ref, addDays(today, -5), '1234.00');
+    await db.tenant.update({
+      where: { id: c.id },
+      data: {
+        status: 'CANCELLED',
+        cancelledAt: bkk(today, '00:00'),
+        dataPurgeAt: bkk(addDays(today, 90), '00:00'),
+      },
+    });
+    clock.set(bkk(today));
+    await dunning.sweep(bkk(today));
+    expect(await inApp(c.id)).toHaveLength(0);
+    expect(await emails(c.id)).toBe(0);
+    const ag = await fin().get('/v1/platform/dunning/aging').expect(200);
+    const row = ag.body.data.find((x: { tenantId: string }) => x.tenantId === c.ref);
+    expect(row).toMatchObject({ status: 'cancelled', outstanding: '1234.00', invoiceCount: 1 });
+  });
+
   it('แยก tenant (RLS): role แอปเห็นเฉพาะแถวของตัวเองและเขียนไม่ได้ · append-only', async () => {
     const mine = await db.dunningReminder.findFirstOrThrow({});
     const other = await tenant();

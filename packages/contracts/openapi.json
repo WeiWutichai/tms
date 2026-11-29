@@ -82570,6 +82570,10 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "firstPaymentPending": {
+            "type": "boolean",
+            "description": "P1-ST3-T05 ลูกค้าเลือกแพ็กเกจจากทดลองใช้แล้ว (active ตั้งแต่ครบทดลองใช้) และยังไม่เคยชำระค่าบริการ — ฝ่ายการเงินออกใบงวดแรก · มีในรายการ/รายละเอียดลูกค้า"
           }
         },
         "required": [
@@ -82712,11 +82716,21 @@
             "type": "string",
             "format": "date-time"
           },
+          "firstPaymentPending": {
+            "type": "boolean",
+            "description": "P1-ST3-T05 ลูกค้าเลือกแพ็กเกจจากทดลองใช้แล้ว (active ตั้งแต่ครบทดลองใช้) และยังไม่เคยชำระค่าบริการ — ฝ่ายการเงินออกใบงวดแรก · มีในรายการ/รายละเอียดลูกค้า"
+          },
           "members": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/PlatformTenantUserDto"
             }
+          },
+          "planSelectedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "description": "P1-ST3-T05 เวลาที่ลูกค้าเลือกแพ็กเกจระหว่างทดลองใช้ (active-pending-payment)"
           },
           "trialEndsAt": {
             "type": "string",
@@ -82771,6 +82785,7 @@
           "users",
           "createdAt",
           "members",
+          "planSelectedAt",
           "trialEndsAt",
           "currentPeriodEnd",
           "manualSuspension",
@@ -88677,6 +88692,10 @@
             "type": "boolean",
             "description": "ขอยกเลิกเมื่อครบรอบแล้ว"
           },
+          "planSelected": {
+            "type": "boolean",
+            "description": "P1-ST3-T05 ทดลองใช้และเลือกแพ็กเกจแล้ว (ครบทดลองใช้ = เริ่มรอบบิล) — แถบ \"ทดลองใช้/เลือกแพ็กเกจ\" ไม่แสดง"
+          },
           "dataPurgeAt": {
             "type": "string",
             "format": "date-time",
@@ -88721,6 +88740,7 @@
           "pastDueSince",
           "readOnlyInDays",
           "cancelAtPeriodEnd",
+          "planSelected",
           "dataPurgeAt",
           "retentionDaysLeft",
           "dataExportOpen",
