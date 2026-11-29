@@ -210,5 +210,23 @@ describe('แถบสถานะบัญชี (P1-ST1-T05 · PLT-050)', () =
         ),
       ).toBeNull();
     });
+    it('ไม่ได้ตั้งวัน แต่เลือกแพ็กเกจระหว่างทดลอง → เตือนที่วันหมดทดลอง (lead 29 พ.ย. 2569)', () => {
+      const x = base({
+        status: 'trialing',
+        acc: {
+          trialDaysLeft: 3,
+          planSelected: true,
+          serviceUntil: '2026-12-02',
+          serviceUntilSet: false,
+          serviceDaysLeft: 3,
+          serviceWarnDays: 7,
+        },
+      });
+      expect(pickBanner(x)).toBe('service_soon');
+      // ยังไม่เลือกแพ็กเกจ = แถบทดลองใช้เดิม
+      expect(pickBanner({ ...x, account: { ...x.account, planSelected: false } })).toBe(
+        'trial_soon',
+      );
+    });
   });
 });

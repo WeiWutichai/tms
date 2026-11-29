@@ -57,15 +57,7 @@ export class ServiceUntilService {
         status: { not: 'CANCELLED' },
         OR: [
           { subscription: { serviceUntil: { lt: new Date(`${today}T00:00:00Z`) } } },
-          {
-            status: 'TRIALING',
-            subscription: {
-              serviceUntil: null,
-              trialEndsAt: { lt: dayStart },
-              planSelectedAt: null,
-              cancelAtPeriodEnd: false,
-            },
-          },
+          { subscription: { serviceUntil: null, trialEndsAt: { lt: dayStart } } },
         ],
       },
       select: { id: true },

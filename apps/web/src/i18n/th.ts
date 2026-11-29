@@ -610,7 +610,7 @@ export const th = {
   'bla.undoCancel': 'ไม่ยกเลิกแล้ว',
   'bla.soon': 'ยังไม่เปิดใช้ในเฟสนี้',
   'bla.renew.next': 'ต่ออายุ {d} · เปลี่ยนเป็นแพ็กเกจ{p}',
-  'bla.renew.selected': 'เริ่มคิดเงิน {d} · เลือกแพ็กเกจแล้ว',
+  'bla.renew.selected': 'ใช้งานได้ถึง {d} · เลือกแพ็กเกจแล้ว',
   'bla.pl.sub': 'คิดตามรถ active {n} คันในเดือนนี้',
   'bla.pl.current': 'ปัจจุบัน',
   'bla.pl.unit': '/ รถ / เดือน',

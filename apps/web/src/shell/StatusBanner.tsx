@@ -79,7 +79,9 @@ export function pickBanner(
     // [DECISION — lead 29 พ.ย. 2569, ย้อนได้]
     [
       'service_soon',
-      !!a.serviceUntilSet &&
+      // วันที่ทีมงานตั้ง หรือวันหมดทดลองของลูกค้าที่เลือกแพ็กเกจแล้ว/พ้นทดลองแล้ว (แถบทดลองใช้ไม่แสดงให้กรณีนี้)
+      !!a.serviceUntil &&
+        (!!a.serviceUntilSet || m.status !== 'trialing' || !!a.planSelected) &&
         !a.cancelAtPeriodEnd &&
         typeof a.serviceDaysLeft === 'number' &&
         a.serviceDaysLeft >= 0 &&

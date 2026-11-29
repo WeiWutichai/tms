@@ -156,13 +156,19 @@ describe('วันใช้งานได้ถึง (P1-ST3-T09)', () => {
           sub: sub({ trialEndsAt: new Date('2026-12-01T20:00:00Z') }),
         }),
       ).toEqual({ day: '2026-12-02', source: 'trial' });
-      // เลือกแพ็กเกจแล้ว / ขอยกเลิก → PlanChangeService เปลี่ยนสถานะเอง (ไม่หมดอายุทางนี้)
-      expect(
-        effectiveServiceUntil({
-          status: 'TRIALING',
-          sub: sub({ trialEndsAt: new Date(), planSelectedAt: new Date() }),
-        }),
-      ).toBeNull();
+      // lead 29 พ.ย. 2569: เลือกแพ็กเกจ/ขอยกเลิกระหว่างทดลองใช้ หรือ active แล้ว — ไม่ได้ตั้งวัน = ยังหมดที่วันหมดทดลอง
+      for (const [status, o] of [
+        ['TRIALING', { planSelectedAt: new Date() }],
+        ['TRIALING', { cancelAtPeriodEnd: true }],
+        ['ACTIVE', { planSelectedAt: new Date() }],
+      ] as const)
+        expect(
+          effectiveServiceUntil({
+            status,
+            sub: sub({ trialEndsAt: new Date('2026-12-01T20:00:00Z'), ...o }),
+          }),
+        ).toEqual({ day: '2026-12-02', source: 'trial' });
+      // ไม่มีทั้งวันที่ตั้งและวันหมดทดลอง (tenant เดิม/seed) = ไม่จำกัด
       expect(effectiveServiceUntil({ status: 'ACTIVE', sub: sub({}) })).toBeNull();
     });
     it('ขอบเที่ยงคืนเวลาไทย: วันนั้นใช้ได้ทั้งวัน · 00:00 วันถัดไป = หมด', () => {
@@ -342,16 +348,20 @@ describe('วันใช้งานได้ถึง (P1-ST3-T09)', () => {
     });
   });
 
-  it('ทดลองใช้ไม่ได้ตั้งวัน: หมดทดลอง (หลังสิ้นวัน) → suspended · เลือกแพ็กเกจแล้วไม่หมดอายุทางนี้', async () => {
+  it('ไม่ได้ตั้งวัน: หมดทดลอง (หลังสิ้นวัน) → suspended — รวมเลือกแพ็กเกจระหว่างทดลอง (active แล้ว) · ไม่มีวันหมดทดลอง = ไม่จำกัด', async () => {
     const t = await tenant('TRIALING', { trialEndsAt: bkk('2026-12-10 15:00') });
-    const sel = await tenant('TRIALING', {
+    const sel = await tenant('ACTIVE', {
       trialEndsAt: bkk('2026-12-10 15:00'),
-      planSelectedAt: new Date(),
+      planSelectedAt: bkk('2026-12-01 10:00'),
     });
     expect((await svc.expireDue(bkk('2026-12-10 23:50'))).expired).toBe(0);
     await svc.expireDue(bkk('2026-12-11 00:05'));
     expect((await db.tenant.findUniqueOrThrow({ where: { id: t.id } })).status).toBe('SUSPENDED');
-    expect((await db.tenant.findUniqueOrThrow({ where: { id: sel.id } })).status).toBe('TRIALING');
+    // เลือกแพ็กเกจระหว่างทดลอง + PlanChangeService เปลี่ยนเป็น active เมื่อครบทดลองแล้ว — ทีมงานไม่ได้ตั้งวัน = ยังหมดอายุ
+    expect((await db.tenant.findUniqueOrThrow({ where: { id: sel.id } })).status).toBe('SUSPENDED');
+    const legacy = await tenant('ACTIVE', { trialEndsAt: null });
+    await svc.expireDue(bkk('2027-06-01 00:05'));
+    expect((await db.tenant.findUniqueOrThrow({ where: { id: legacy.id } })).status).toBe('ACTIVE');
     // วงจรเดิมไม่ดึงไป read_only (ไม่ใช่ trialing แล้ว) และ dunning ไม่ปลด/เดินต่อ
     const lc = app.get(TenantLifecycleService);
     await lc.sweep(bkk('2026-12-11 00:40'));

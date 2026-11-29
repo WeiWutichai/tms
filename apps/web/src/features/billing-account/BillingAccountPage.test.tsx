@@ -243,6 +243,9 @@ describe('หน้าแพ็กเกจและการเรียกเ�
     summary = {
       ...SUMMARY,
       status: 'active',
+      // ไม่มีวันใช้งานได้ถึง (tenant เดิม — ไม่จำกัด) → ช่องต่ออายุตามรอบบิล
+      serviceUntil: null,
+      serviceDaysLeft: null,
       plan: {
         ...SUMMARY.plan,
         keptPrice: true,

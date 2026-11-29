@@ -7,9 +7,9 @@ import { bangkokToday } from '../vehicle-documents/expiry';
  *
  * วันที่มีผล (effective) [DECISION — lead 29 พ.ย. 2569, ย้อนได้]:
  * 1. ทีมงานตั้ง `subscription.serviceUntil` ไว้ → ใช้ค่านั้น (ทุกสถานะ)
- * 2. ไม่ได้ตั้ง + ทดลองใช้ (trialing) ที่ยังไม่เลือกแพ็กเกจและไม่ได้ขอยกเลิก → วันหมดทดลองใช้ (วันที่ไทยของ `trialEndsAt`)
- *    (เลือกแพ็กเกจแล้ว/ขอยกเลิก = PlanChangeService.applyDue เป็นผู้เปลี่ยนสถานะเมื่อครบทดลองใช้ตามเดิม — P1-ST3-T05)
- * 3. นอกนั้น = ไม่จำกัด (null)
+ * 2. ไม่ได้ตั้ง + มีวันหมดทดลองใช้ → วันหมดทดลองใช้ (วันที่ไทยของ `trialEndsAt`) **ทุกสถานะ** — รวมลูกค้าที่เลือกแพ็กเกจ/ขอยกเลิก
+ *    ระหว่างทดลองใช้ (lead 29 พ.ย. 2569 ตามคำสั่ง PO "ถ้าสิ้นสุดให้เข้าระบบไม่ได้": ไม่มีการใช้ไม่จำกัดโดยทีมงานไม่ได้ตั้งวัน)
+ * 3. ไม่มีทั้งสองอย่าง (tenant เดิม/seed ที่สร้างก่อนงานนี้) = ไม่จำกัด (null) — ทีมงานต้องตั้งวันให้ (OPEN ใน PROGRESS)
  */
 export interface ServiceUntilInput {
   status: TenantStatus | string;
@@ -32,8 +32,7 @@ export function effectiveServiceUntil(
   const s = x.sub;
   if (!s) return null;
   if (s.serviceUntil) return { day: dateOnly(s.serviceUntil), source: 'set' };
-  if (x.status === 'TRIALING' && s.trialEndsAt && !s.planSelectedAt && !s.cancelAtPeriodEnd)
-    return { day: bangkokToday(s.trialEndsAt), source: 'trial' };
+  if (s.trialEndsAt) return { day: bangkokToday(s.trialEndsAt), source: 'trial' };
   return null;
 }
 

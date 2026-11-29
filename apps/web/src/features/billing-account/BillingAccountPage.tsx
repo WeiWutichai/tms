@@ -249,7 +249,8 @@ function PlanCard({ s }: { s: Summary }) {
     ? formatDate(new Date(`${s.serviceUntil}T00:00:00+07:00`), lang)
     : '';
   const renew =
-    s.serviceUntilSet && !s.cancelAtPeriodEnd
+    // ไม่ได้ตั้งวันแต่พ้นทดลองแล้ว (เลือกแพ็กเกจ) = ใช้งานได้ถึงวันหมดทดลอง (lead 29 พ.ย. 2569)
+    s.serviceUntil && (s.serviceUntilSet || !trialing) && !s.cancelAtPeriodEnd
       ? s.serviceDaysLeft !== null && s.serviceDaysLeft <= 7
         ? t('bla.renew.untilLeft', { d: svcDate, n: s.serviceDaysLeft })
         : t('bla.renew.until', { d: svcDate })
