@@ -2754,10 +2754,14 @@ model PlanVersion {
   publishedBy            String?           @map("published_by") @db.Uuid
   createdBy              String?           @map("created_by") @db.Uuid
   createdAt              DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  /// P1-ST4-T03 ค่าของแพ็กเกจ (ชื่อ/badge/แสดงบนเว็บ) ที่ร่างนี้ตั้งไว้ — preview อ่านค่านี้ · publish แล้วเขียนลง `plan` (null = แถวก่อน 0199)
+  planMeta               Json?             @map("plan_meta")
   plan                   Plan              @relation(fields: [planCode], references: [code], onUpdate: Cascade, onDelete: Restrict)
   entitlements           PlanEntitlement[]
   subscriptions          Subscription[]    @relation("SubscriptionPlanVersion")
   nextSubscriptions      Subscription[]    @relation("SubscriptionNextPlanVersion")
+  migrationsFrom         PlanMigration[]   @relation("PlanMigrationFrom")
+  migrationsTo           PlanMigration[]   @relation("PlanMigrationTo")
 
   @@unique([planCode, version])
   @@map("plan_version")
@@ -4703,6 +4707,40 @@ model TenantStatusHistory {
 
   @@index([tenantId, seq])
   @@map("tenant_status_history")
+}
+
+/// P1-ST4-T03 ย้ายลูกค้าเดิมไปเวอร์ชันราคาใหม่ (spec/01 §10.4 PLT-060/109) — ตั้งวันมีผล ≥ วันแจ้ง + planMigration.noticeDays เมื่อขึ้นราคา
+/// ตารางของแพลตฟอร์ม (ไม่มี tenant_id — tenantIds = ลูกค้าที่ได้รับแจ้ง ณ ตอนตั้ง) · worker ย้ายเมื่อถึงวันมีผล · ไม่ลบ (ยกเลิก = status cancelled + เหตุผล)
+model PlanMigration {
+  id                String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  planCode          String      @map("plan_code")
+  fromPlanVersionId String      @map("from_plan_version_id") @db.Uuid
+  toPlanVersionId   String      @map("to_plan_version_id") @db.Uuid
+  effectiveFrom     DateTime    @map("effective_from") @db.Timestamptz(6)
+  notifiedAt        DateTime    @map("notified_at") @db.Timestamptz(6)
+  priceIncrease     Boolean     @map("price_increase")
+  /// สิทธิ์บางฟีเจอร์ลดลง (โหมดลด / limit ลด) — ต้องแจ้งล่วงหน้าเหมือนขึ้นราคา (review P1-ST4-T03)
+  entitlementReduction Boolean  @default(false) @map("entitlement_reduction")
+  /// ค่า planMigration.noticeDays ณ ตอนตั้ง
+  noticeDays        Int         @map("notice_days")
+  message           String?
+  reason            String
+  tenantIds         String[]    @default([]) @map("tenant_ids") @db.Uuid
+  status            String      @default("scheduled") @db.VarChar(10) /// scheduled | executed | cancelled (CHECK)
+  movedCount        Int?        @map("moved_count")
+  /// ลูกค้ารายปีที่ยังไม่สิ้นรอบสัญญา — ตั้ง nextPlanVersionId ให้ย้ายตอนสิ้นรอบ [DECISION — lead 28 พ.ย. 2569]
+  deferredCount     Int?        @map("deferred_count")
+  executedAt        DateTime?   @map("executed_at") @db.Timestamptz(6)
+  cancelledAt       DateTime?   @map("cancelled_at") @db.Timestamptz(6)
+  cancelReason      String?     @map("cancel_reason")
+  createdBy         String?     @map("created_by") @db.Uuid
+  createdAt         DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  fromPlanVersion   PlanVersion @relation("PlanMigrationFrom", fields: [fromPlanVersionId], references: [id], onDelete: Restrict)
+  toPlanVersion     PlanVersion @relation("PlanMigrationTo", fields: [toPlanVersionId], references: [id], onDelete: Restrict)
+
+  @@index([status, effectiveFrom])
+  @@index([fromPlanVersionId])
+  @@map("plan_migration")
 }
 
 /// P1-ST2-T05 การสมัครใช้งานเองของ tenant (spec/01 §2 PLT-022/025) — 1 แถวต่อ tenant ที่มาจากหน้าสมัคร

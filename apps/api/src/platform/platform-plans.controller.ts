@@ -8,6 +8,7 @@ import {
   ApiProperty,
   ApiPropertyOptional,
   ApiTags,
+  OmitType,
 } from '@nestjs/swagger';
 import type { Feature, Plan, PlanEntitlement, PlanVersion, Prisma } from '@prisma/client';
 import {
@@ -43,7 +44,10 @@ import { ProblemException, type FieldError } from '../common/problem';
 import { requestContext } from '../common/request-context';
 import { PrismaService } from '../db/prisma.service';
 import { EntitlementService } from '../modules/entitlements/entitlement.service';
+import { planMetaOf, type PlanMeta } from '../modules/entitlements/plan-catalog';
 import { platformAudit } from './platform-audit';
+import { MigrationCheckDto, PlanMigrationDto, toMigrationDtos } from './plan-migration.dto';
+import { PlanMigrationService } from './plan-migration.service';
 
 const trim = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim() : value);
 /** เงิน numeric(14,2): ทศนิยม ≤ 2 (ตรวจละเอียดด้วย planPricingErrors ของ @tms/domain) */
@@ -86,6 +90,48 @@ export class PlanEntitlementInputDto {
   @Min(0)
   @Max(1_000_000_000)
   limit?: number | null;
+}
+
+/** P1-ST4-T03 ค่าของแพ็กเกจในร่าง (ชื่อ/badge/แสดงบนเว็บ) — ไม่ส่ง = คงค่าเดิม · publish แล้วเขียนลงแพ็กเกจ */
+export class PlanMetaInputDto {
+  @ApiPropertyOptional({ example: 'Growth', maxLength: 60 })
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MinLength(1)
+  @MaxLength(60)
+  nameTh?: string;
+  @ApiPropertyOptional({ example: 'Growth', nullable: true, type: String, maxLength: 60 })
+  @IsOptional()
+  @ValidateIf((_o, v) => v !== null)
+  @Transform(trim)
+  @IsString()
+  @MaxLength(60)
+  nameEn?: string | null;
+  @ApiPropertyOptional({
+    example: 'นิยม',
+    nullable: true,
+    type: String,
+    maxLength: 20,
+    description: 'ป้ายบนการ์ดหน้าราคา — null = ไม่มี',
+  })
+  @IsOptional()
+  @ValidateIf((_o, v) => v !== null)
+  @Transform(trim)
+  @IsString()
+  @MaxLength(20)
+  badge?: string | null;
+  @ApiPropertyOptional({ description: 'แสดงบนหน้าราคาสาธารณะ' })
+  @IsOptional()
+  @IsBoolean()
+  showOnWeb?: boolean;
+}
+
+export class PlanMetaDto {
+  @ApiProperty({ example: 'Growth' }) nameTh!: string;
+  @ApiProperty({ nullable: true, type: String }) nameEn!: string | null;
+  @ApiProperty({ nullable: true, type: String }) badge!: string | null;
+  @ApiProperty() showOnWeb!: boolean;
 }
 
 /** ช่องที่แก้ได้ของเวอร์ชัน draft — ไม่ส่ง = คงค่าเดิม (สร้างใหม่ = คัดจากเวอร์ชันที่มีผล) */
@@ -161,12 +207,39 @@ export class PlanVersionInputDto {
   @ValidateNested({ each: true })
   @Type(() => PlanEntitlementInputDto)
   entitlements?: PlanEntitlementInputDto[];
+  @ApiPropertyOptional({
+    type: PlanMetaInputDto,
+    description:
+      'P1-ST4-T03 ชื่อ/badge/แสดงบนเว็บ ของแพ็กเกจในร่างนี้ (preview อ่านค่านี้ · publish แล้วมีผลกับแพ็กเกจ)',
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => PlanMetaInputDto)
+  planMeta?: PlanMetaInputDto;
   @ApiProperty({ example: 'ปรับราคาตามมติ PO รอบ D-40', minLength: 10 })
   @Transform(trim)
   @IsString()
   @MinLength(10)
   @MaxLength(500)
   reason!: string;
+}
+
+/** P1-ST4-T03 ย้ายลูกค้าเดิมพร้อมเผยแพร่ (ธุรกรรมเดียว — ตั้งย้ายไม่ผ่าน = ไม่เผยแพร่) */
+export class PublishMigrationDto {
+  @ApiPropertyOptional({
+    format: 'date-time',
+    description:
+      'วันมีผลของการย้าย (ไม่ส่ง = วันมีผลของเวอร์ชัน) — ขึ้นราคา/ลดสิทธิ์ต้อง ≥ ตอนนี้ + planMigration.noticeDays (422 plan_migration_notice_too_short)',
+  })
+  @IsOptional()
+  @IsDateString()
+  effectiveFrom?: string;
+  @ApiPropertyOptional({ description: 'ข้อความแจ้งลูกค้า (ใส่ในอีเมล)', maxLength: 500 })
+  @IsOptional()
+  @Transform(trim)
+  @IsString()
+  @MaxLength(500)
+  message?: string;
 }
 
 export class PublishPlanVersionDto {
@@ -178,6 +251,15 @@ export class PublishPlanVersionDto {
   @IsOptional()
   @IsDateString()
   effectiveFrom?: string;
+  @ApiPropertyOptional({
+    type: PublishMigrationDto,
+    description:
+      'ย้ายลูกค้าเดิม (ทุกเวอร์ชันก่อนหน้าที่มีลูกค้า) มาเวอร์ชันนี้ในธุรกรรมเดียวกับการเผยแพร่ — ไม่ส่ง = คงราคาเดิม',
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => PublishMigrationDto)
+  migrateExisting?: PublishMigrationDto;
   @ApiProperty({ example: 'เผยแพร่ราคาใหม่ตามมติ PO', minLength: 10 })
   @Transform(trim)
   @IsString()
@@ -210,8 +292,40 @@ export class PlanVersionDto {
   @ApiProperty({ description: 'ราคาตั้งต้น — ยังไม่ประกาศ' }) provisional!: boolean;
   @ApiProperty({ format: 'date-time' }) effectiveFrom!: string;
   @ApiProperty({ format: 'date-time', nullable: true, type: String }) publishedAt!: string | null;
+  @ApiProperty({
+    type: PlanMetaDto,
+    nullable: true,
+    description:
+      'ค่าแพ็กเกจที่ร่างนี้ตั้ง/ที่ใช้ตอนเผยแพร่ (P1-ST4-T03) — null = เวอร์ชันก่อนมีช่องนี้ (ใช้ค่าปัจจุบันของแพ็กเกจ)',
+  })
+  planMeta!: PlanMetaDto | null;
   @ApiProperty({ description: 'จำนวน tenant ที่อยู่บนเวอร์ชันนี้' }) subscribers!: number;
   @ApiProperty({ type: [PlanEntitlementDto] }) entitlements!: PlanEntitlementDto[];
+}
+
+export class PublishPlanVersionResultDto extends PlanVersionDto {
+  @ApiProperty({ type: [PlanMigrationDto], description: 'การย้ายลูกค้าเดิมที่ตั้งพร้อมการเผยแพร่' })
+  migrations!: PlanMigrationDto[];
+}
+
+/** pre-check การย้าย: ค่าบนจอ (ทับเวอร์ชันล่าสุด) หรือ versionId ของเวอร์ชันในฐาน */
+export class MigrationCheckInputDto extends OmitType(PlanVersionInputDto, [
+  'reason',
+  'planMeta',
+] as const) {
+  @ApiPropertyOptional({ example: 'plv_…', description: 'ประเมินเวอร์ชันนี้ (ไม่สนช่องอื่น)' })
+  @IsOptional()
+  @IsString()
+  versionId?: string;
+  @ApiPropertyOptional({
+    type: [String],
+    description: 'เวอร์ชันต้นทาง — ไม่ส่ง = ทุกเวอร์ชันที่เผยแพร่แล้วที่มีลูกค้า',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(50)
+  @IsString({ each: true })
+  fromVersionIds?: string[];
 }
 
 export class PlatformPlanDto {
@@ -263,7 +377,63 @@ export class PlatformPlansController {
   constructor(
     private readonly prisma: PrismaService,
     private readonly entitlements: EntitlementService,
+    private readonly migrations: PlanMigrationService,
   ) {}
+
+  /**
+   * P1-ST4-T03 pre-check ก่อนเผยแพร่/ย้าย (ตัวตัดสินเดียวกับตอนตั้งย้ายจริง): ต่อเวอร์ชันต้นทางที่มีลูกค้า — ขึ้นราคา,
+   * ฟีเจอร์ที่สิทธิ์ลด, ต้องแจ้งล่วงหน้าไหม, มีการย้ายรอมีผลอยู่ไหม · Console ใช้เลือกตัวเลือก "ทันที" และกันเผยแพร่ครึ่งทาง
+   */
+  @Post('plans/:code/migration-check')
+  @HttpCode(200)
+  @PlatformAuth()
+  @ApiOkResponse({ type: MigrationCheckDto })
+  async migrationCheck(
+    @Param('code') code: string,
+    @Body() body: MigrationCheckInputDto,
+  ): Promise<MigrationCheckDto> {
+    const db = this.prisma.platform;
+    const plan = await db.plan.findUnique({
+      where: { code },
+      include: { versions: { include: { entitlements: true }, orderBy: { version: 'desc' } } },
+    });
+    if (!plan) throw new ProblemException('not_found');
+    const fromIds = body.fromVersionIds?.map((f) => {
+      try {
+        return decodeIdOr404('planVersion', f);
+      } catch {
+        throw new ProblemException('validation_failed', undefined, [
+          { field: 'fromVersionIds', code: 'invalid_from_version', message: f },
+        ]);
+      }
+    });
+    if (body.versionId) {
+      const t = await this.migrations.targetOf(db, decodeIdOr404('planVersion', body.versionId));
+      if (t.planCode !== code) throw new ProblemException('not_found');
+      return this.migrations.check(t, fromIds);
+    }
+    const base = plan.versions.find((v) => v.status !== 'draft') ?? null;
+    const next = await this.merge(
+      base,
+      { ...body, reason: 'migration pre-check' },
+      planMetaOf(plan),
+    );
+    return this.migrations.check(
+      {
+        id: null,
+        planCode: code,
+        version: null,
+        pricing: {
+          pricePerVehicleMonthly: next.fields.pricePerVehicleMonthly,
+          minimumMonthly: next.fields.minimumMonthly,
+          annualDiscountPct: next.fields.annualDiscountPct,
+          volumeTiers: next.fields.volumeTiers as unknown as VolumeTier[],
+        },
+        cells: next.cells,
+      },
+      fromIds,
+    );
+  }
 
   @Get('features')
   @PlatformAuth()
@@ -354,7 +524,8 @@ export class PlatformPlansController {
         [{ field: 'code', code: 'draft_exists', message: 'a draft version already exists' }],
       );
     const base = plan.versions[0];
-    const next = await this.merge(base ?? null, body);
+    // ค่าแพ็กเกจ: เริ่มจากค่าปัจจุบันของแพ็กเกจ (ไม่ใช่ของเวอร์ชันฐาน — ฐานอาจเป็นประวัติ)
+    const next = await this.merge(base ?? null, body, planMetaOf(plan));
     const created = await this.write(db, async (tx) => {
       const v = await tx.planVersion.create({
         data: {
@@ -362,6 +533,7 @@ export class PlatformPlansController {
           version: (plan.versions[0]?.version ?? 0) + 1,
           status: 'draft',
           ...next.fields,
+          planMeta: next.meta as unknown as Prisma.InputJsonValue,
           effectiveFrom: new Date(),
           createdBy: this.staffId(),
         },
@@ -375,7 +547,7 @@ export class PlatformPlansController {
         entityType: 'plan_version',
         entityId: encodeId('planVersion', v.id),
         reason: body.reason,
-        after: { planCode: code, version: v.version, ...this.snapshot(next) },
+        after: { planCode: code, version: v.version, ...this.snapshot(next), planMeta: next.meta },
         before: base ? { version: base.version } : undefined,
       });
       return v.id;
@@ -399,9 +571,15 @@ export class PlatformPlansController {
     const want = expectedVersion(req);
     if (want !== undefined && want !== cur.rowVersion)
       throw new ProblemException('precondition_failed');
-    const next = await this.merge(cur, body);
+    const plan = await this.prisma.platform.plan.findUniqueOrThrow({
+      where: { code: cur.planCode },
+    });
+    const next = await this.merge(cur, body, planMetaOf(plan, cur));
     await this.write(this.prisma.platform, async (tx) => {
-      await this.bump(tx, cur, next.fields);
+      await this.bump(tx, cur, {
+        ...next.fields,
+        planMeta: next.meta as unknown as Prisma.InputJsonValue,
+      });
       await tx.planEntitlement.deleteMany({ where: { planVersionId: cur.id } });
       if (next.cells.length)
         await tx.planEntitlement.createMany({
@@ -412,8 +590,11 @@ export class PlatformPlansController {
         entityType: 'plan_version',
         entityId: id,
         reason: body.reason,
-        before: this.snapshot({ fields: this.fieldsOf(cur), cells: cur.entitlements }),
-        after: this.snapshot(next),
+        before: {
+          ...this.snapshot({ fields: this.fieldsOf(cur), cells: cur.entitlements }),
+          planMeta: planMetaOf(plan, cur),
+        },
+        after: { ...this.snapshot(next), planMeta: next.meta },
       });
     });
     return this.version(id, res);
@@ -427,13 +608,13 @@ export class PlatformPlansController {
   @HttpCode(200)
   @PlatformAuth('SUPER_ADMIN')
   @ApiHeader(IF_MATCH)
-  @ApiOkResponse({ type: PlanVersionDto })
+  @ApiOkResponse({ type: PublishPlanVersionResultDto })
   async publish(
     @Param('id') id: string,
     @Body() body: PublishPlanVersionDto,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<PlanVersionDto> {
+  ): Promise<PublishPlanVersionResultDto> {
     const cur = await this.load(id);
     if (cur.status !== 'draft') throw new ProblemException('plan_version_immutable');
     const want = expectedVersion(req);
@@ -469,25 +650,69 @@ export class PlatformPlansController {
         ],
       );
     // ตรวจซ้ำก่อนล็อก (ข้อมูลร่างอาจมาจากก่อนเพิ่มฟีเจอร์พื้นฐาน — trigger 0177 ตรวจอีกชั้น)
-    await this.merge(cur, { reason: body.reason });
-    await this.write(this.prisma.platform, async (tx) => {
+    const plan = await this.prisma.platform.plan.findUniqueOrThrow({
+      where: { code: cur.planCode },
+    });
+    const meta = planMetaOf(plan, cur);
+    await this.merge(cur, { reason: body.reason }, meta);
+    const created = await this.write(this.prisma.platform, async (tx) => {
       await this.bump(tx, cur, {
         status: 'published',
         effectiveFrom,
         publishedAt: now,
         publishedBy: this.staffId(),
+        planMeta: meta as unknown as Prisma.InputJsonValue,
       });
+      // P1-ST4-T03 ชื่อ/badge/แสดงบนเว็บ: หน้าราคาอ่านจากเวอร์ชันที่มีผล (planMeta) · plan ตามเมื่อถึงวันมีผล
+      // (มีผลทันที = เขียนตอนนี้ · วันมีผลอนาคต = worker syncPlanMeta เขียนเมื่อถึงวัน — review S1)
+      if (effectiveFrom.getTime() <= now.getTime())
+        await tx.plan.update({ where: { code: cur.planCode }, data: meta });
       await platformAudit(tx, {
         action: 'platform.plan_version_published',
         entityType: 'plan_version',
         entityId: id,
         reason: body.reason,
-        after: { planCode: cur.planCode, version: cur.version, effectiveFrom: at.toISOString() },
+        after: {
+          planCode: cur.planCode,
+          version: cur.version,
+          effectiveFrom: at.toISOString(),
+          planMeta: meta,
+          ...(body.migrateExisting ? { migrateExisting: true } : {}),
+        },
       });
+      // P1-ST4-T03 ย้ายลูกค้าเดิมในธุรกรรมเดียวกัน — ตั้งย้ายไม่ผ่าน (แจ้งล่วงหน้าไม่พอ/มีรออยู่) = ไม่เผยแพร่
+      return body.migrateExisting
+        ? this.migrations.schedule(
+            {
+              toVersionId: cur.id,
+              // ไม่ส่ง = วันมีผลของเวอร์ชัน (review)
+              effectiveFrom: body.migrateExisting.effectiveFrom
+                ? new Date(body.migrateExisting.effectiveFrom)
+                : effectiveFrom,
+              message: body.migrateExisting.message,
+              reason: body.reason,
+            },
+            now,
+            tx,
+          )
+        : [];
     });
+    const due = created.filter((m) => m.effectiveFrom.getTime() <= now.getTime());
+    if (due.length)
+      await this.migrations.executeDue(
+        now,
+        due.map((m) => m.id),
+      );
     // ลูกค้าเดิมไม่เปลี่ยน แต่ "limit สูงสุดของ grant" และ lockedIn อ่านเวอร์ชันที่มีผล → ล้าง cache ทั้งหมด
     this.entitlements.invalidate();
-    return this.version(id, res);
+    const rows = await this.prisma.platform.planMigration.findMany({
+      where: { id: { in: created.map((m) => m.id) } },
+      orderBy: { createdAt: 'asc' },
+    });
+    return {
+      ...(await this.version(id, res)),
+      migrations: await toMigrationDtos(this.prisma.platform, rows),
+    };
   }
 
   // ───────────────────────── helpers ─────────────────────────
@@ -539,6 +764,9 @@ export class PlatformPlansController {
       vatMode: v.vatMode,
       effectiveFrom: v.effectiveFrom.toISOString(),
       publishedAt: v.publishedAt?.toISOString() ?? null,
+      planMeta: v.planMeta
+        ? planMetaOf({ nameTh: '', nameEn: null, badge: null, showOnWeb: true }, v)
+        : null,
       subscribers,
       entitlements: [...v.entitlements]
         .sort((a, z) => a.featureKey.localeCompare(z.featureKey))
@@ -567,7 +795,7 @@ export class PlatformPlansController {
    * ค่าเดิม (เวอร์ชันฐาน) ทับด้วยค่าที่ส่ง → ตรวจราคา (@tms/domain) + ฟีเจอร์ในแคตตาล็อก + ฟีเจอร์พื้นฐานต้อง included (PLT-061)
    * ฟีเจอร์ในแคตตาล็อกที่เวอร์ชันฐานไม่มี → พื้นฐาน = included · อื่น ๆ = not_available
    */
-  private async merge(base: VersionRow | null, body: PlanVersionInputDto) {
+  private async merge(base: VersionRow | null, body: PlanVersionInputDto, metaBase: PlanMeta) {
     const features = await this.prisma.platform.feature.findMany();
     const known = new Set(features.map((f) => f.key));
     const basic = new Set(features.filter((f) => f.isBasic).map((f) => f.key));
@@ -640,7 +868,15 @@ export class PlatformPlansController {
         locked.map((k) => ({ field: 'entitlements', code: 'basic_feature_locked', message: k })),
         { featureKeys: locked },
       );
+    const m = body.planMeta;
+    const meta: PlanMeta = {
+      nameTh: m?.nameTh ?? metaBase.nameTh,
+      nameEn: m?.nameEn !== undefined ? m.nameEn || null : metaBase.nameEn,
+      badge: m?.badge !== undefined ? m.badge || null : metaBase.badge,
+      showOnWeb: m?.showOnWeb ?? metaBase.showOnWeb,
+    };
     return {
+      meta,
       fields: {
         ...pricing,
         volumeTiers: pricing.volumeTiers as unknown as Prisma.InputJsonValue,

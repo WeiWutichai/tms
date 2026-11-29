@@ -71,7 +71,7 @@ export function LandingPage({
   const worksWith = WORKS_WITH_ORDER.filter((n) => enabled.has(n));
   const accounting = ACCOUNTING_ORDER.filter((n) => enabled.has(n));
   /** `pricing.publicVisible` (ไม่ใช่ 404) — กำลังโหลด/โหลดไม่สำเร็จ = ซ่อน */
-  const pub = data && data !== 'error' ? data : null;
+  const pub = data && data !== 'error' && data !== 'expired' ? data : null;
   const showPrice = !!pub;
   const entry = pub ? entryPlan(pub) : undefined;
   const fromPrice = entry?.pricePerVehicleMonthly ? fmtPrice(entry.pricePerVehicleMonthly) : '';

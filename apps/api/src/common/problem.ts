@@ -105,6 +105,15 @@ export const PROBLEMS = {
     en: 'Published plan versions are immutable — create a new version',
   },
   /**
+   * P1-ST4-T03 (PLT-060/109): ย้ายลูกค้าเดิมไปเวอร์ชันที่ราคาสูงขึ้นหรือสิทธิ์ลดลงต้องตั้งวันมีผล ≥ วันแจ้ง + `planMigration.noticeDays`
+   * (extra: noticeDays, earliestEffectiveFrom, priceIncrease, entitlementsReduced)
+   */
+  plan_migration_notice_too_short: {
+    status: 422,
+    th: 'เวอร์ชันใหม่ราคาสูงขึ้นหรือสิทธิ์ลดลง ต้องแจ้งลูกค้าล่วงหน้าตามจำนวนวันที่กำหนดก่อนย้าย',
+    en: 'This migration raises prices or reduces entitlements — the effective date must allow the required notice period',
+  },
+  /**
    * P1-ST1-T03 (spec/01 ตาราง 1.6, §1.8): บัญชีบริษัทเป็นอ่านอย่างเดียว (trial หมด / ค้างชำระเกินระยะผ่อนผัน)
    * — ดู/ค้นหา/export ได้ · สร้าง/แก้ข้อมูลไม่ได้จนกว่าจะชำระ
    */

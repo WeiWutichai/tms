@@ -39,6 +39,7 @@ import { InvoiceStatusService } from './modules/invoices/invoice-status.service'
 import { DailyDigestService } from './modules/notifications/daily-digest.service';
 import { DepreciationService } from './modules/depreciation/depreciation.service';
 import { TenantLifecycleService } from './modules/tenants/tenant-lifecycle.service';
+import { PlanMigrationService } from './platform/plan-migration.service';
 import {
   USAGE_FINALIZE_EVERY_MS,
   UsageFinalizeService,
@@ -157,6 +158,19 @@ async function main() {
       .catch((e) => log.error(e));
   void scheduleLifecycle();
   const lifecycleTimer = setInterval(scheduleLifecycle, 10 * 60 * 1000);
+  // P1-ST4-T03 ย้ายลูกค้าเดิมเมื่อถึงวันมีผล + ใช้ nextPlanVersionId ที่ถึงสิ้นรอบ + ชื่อ/badge ของเวอร์ชันที่เพิ่งมีผล — ทุก 10 นาที
+  const planMigrations = ctx.get(PlanMigrationService);
+  const runPlanMigrations = () =>
+    planMigrations
+      .tick()
+      .then(
+        (r) =>
+          (r.executed || r.nextApplied || r.metaSynced) &&
+          log.info({ planMigrations: r }, 'plan migrations'),
+      )
+      .catch((e) => log.error(e));
+  void runPlanMigrations();
+  const planMigrationTimer = setInterval(runPlanMigrations, 10 * 60 * 1000);
   // ST2-T18 เตือนต่ออายุ: ตรวจทุก 10 นาที — ตั้งแต่ 08:00 เวลาไทย (docs/04 I) สร้าง job ของวันนี้ให้ tenant ที่ยังไม่มี (ซ้ำได้ ไม่เตือนซ้ำ)
   const reminders = ctx.get(ExpiryReminderService);
   const schedule = () =>
@@ -309,6 +323,7 @@ async function main() {
   clearInterval(timer);
   clearInterval(reminderTimer);
   clearInterval(lifecycleTimer);
+  clearInterval(planMigrationTimer);
   clearInterval(digestTimer);
   clearInterval(overdueTimer);
   clearInterval(paymentDueTimer);
