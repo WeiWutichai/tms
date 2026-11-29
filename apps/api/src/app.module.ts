@@ -83,6 +83,8 @@ import { PlatformInvoiceService } from './modules/platform-invoices/platform-inv
 import { PlatformBillingController } from './platform/platform-billing.controller';
 import { PlatformApiUsageController } from './platform/platform-api-usage.controller';
 import { PlatformTenantActionsController } from './platform/platform-tenant-actions.controller';
+import { PlatformAddOnsController } from './platform/platform-addons.controller';
+import { PlatformTenantAddOnsController } from './platform/platform-tenant-addons.controller';
 import { UsageController } from './modules/usage/usage.controller';
 import { BillingAccountController } from './modules/billing-account/billing-account.controller';
 import { BillingAccountService } from './modules/billing-account/billing-account.service';
@@ -371,6 +373,8 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     PlatformBillingController,
     PlatformApiUsageController,
     PlatformTenantActionsController,
+    PlatformAddOnsController,
+    PlatformTenantAddOnsController,
     PlatformPlansController,
     PlatformPlanMigrationsController,
     PublicPlansController,

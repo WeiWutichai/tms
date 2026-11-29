@@ -17,6 +17,8 @@ const REFERENCE_TABLES = [
   'plan_entitlement',
   'plan_version',
   'feature',
+  // P1-ST4-T04 แคตตาล็อก add-on (seed ใน migration 0208 ตาม docs/02 §3.1)
+  'add_on',
 ];
 
 /** ลบข้อมูลทุกตาราง business (ใช้ role owner เพื่อ TRUNCATE ได้) */

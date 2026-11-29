@@ -103,6 +103,14 @@ export const ID_PREFIX = {
   joinRequest: 'jrq',
   /** P1-ST4-T02 คำขอตั้ง/ลบสิทธิ์พิเศษจาก support/billing ที่ owner ต้องอนุมัติ (entitlement_override_request) */
   overrideRequest: 'ovq',
+  /** P1-ST4-T04 แคตตาล็อก add-on (add_on — Platform Console) */
+  addOn: 'adn',
+  /** P1-ST4-T04 คูปอง (coupon — Platform Console) */
+  coupon: 'cpn',
+  /** P1-ST4-T04 add-on ที่ลูกค้าซื้อ (subscription_add_on) */
+  subscriptionAddOn: 'sadn',
+  /** P1-ST4-T04 คูปองที่ใช้กับ subscription (subscription_coupon) */
+  subscriptionCoupon: 'scpn',
 } as const;
 export type IdKind = keyof typeof ID_PREFIX;
 

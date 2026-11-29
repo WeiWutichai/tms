@@ -157,6 +157,12 @@ vi.mock('./session', async (orig) => {
         effect: 'none',
         version: 9,
       });
+    // P1-ST4-T04 แท็บ Subscription: add-on / คูปองของลูกค้า
+    if (
+      method === 'GET' &&
+      (path === '/v1/platform/tenants/{id}/add-ons' || path === '/v1/platform/tenants/{id}/coupons')
+    )
+      return ok([]);
     if (conflict && method !== 'GET')
       return Promise.resolve({
         error: {
