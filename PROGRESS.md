@@ -529,6 +529,12 @@
 
 ## บันทึกรายวัน
 
+### 29 พ.ย. 2569 (แก้ระบบ: interceptor กับ body ดิบ · `fix/raw-body-interceptors`)
+
+- **ทำ:** `findPriceFields` (`apps/api/src/common/price-fields.ts`) ไม่วน Buffer/typed array · `IdempotencyInterceptor` hash body ดิบด้วย sha256 ตรง ๆ (JSON เดิม hash เท่าเดิม) — เดิมอัปโหลดไฟล์หลาย MB (เช่น PUT PDF ใบแจ้งหนี้ใน Console) ทำ event loop ค้าง (ไฟล์ 10 MB > 2 นาที) · พบระหว่าง QA ของ P1-ST3-T04 ที่พักไว้ (D-84) จึงแยกออกมาเป็นงานแก้เดี่ยว
+- **test:** `apps/api/test/raw-body-interceptors.test.ts` (Buffer 10 MB < 50 ms) + price-fields / price-fields-guard / api-plumbing ผ่าน
+- **ค้าง:** ไม่มี
+
 ### 29 พ.ย. 2569 (เฟส 1 lane p1c11: P1-ST3-T05 เปลี่ยนแพ็กเกจ/ยกเลิก · `p1/st3-t05-plan-change-cancel` (ซ้อนบน P1-ST3-T03 + T06) · migration **0209**)
 
 - **ทำอะไร:** ปุ่ม "เปลี่ยนแพ็กเกจ" / "ยกเลิกเมื่อครบรอบ" / "ไม่ยกเลิกแล้ว" ในหน้าแพ็กเกจใช้ได้จริง + dialog ตามต้นแบบ v4 `vBl` (m=plan / m=cancel) · อัปเกรดมีผลทันที (ฟีเจอร์ใหม่ใช้ได้ทันที — `EntitlementService.invalidate`) + ประมาณการแบ่งตามวันต่อแพ็กเกจ (`planChangeProration` ใหม่ใน @tms/domain) · ดาวน์เกรดตั้ง `nextPlanVersion` มีผล 00:00 วันที่ 1 (เวลาไทย) + dialog ฟีเจอร์/โควตาที่จะเสีย + รายการเกินโควตา · ยกเลิกเมื่อครบรอบ (เหตุผลตัวเลือก + ข้อความ, 90 วัน, ลิงก์ส่งออก) / ยกเลิกการยกเลิก · ทดลองใช้ "เลือกแพ็กเกจ" = มีผลทันที + `plan_selected_at` → ครบทดลองใช้เป็น active (รอชำระงวดแรก) · `?plan=` จากหน้าโมดูลที่ล็อกเปิด dialog พร้อมเลือกแพ็กเกจ
