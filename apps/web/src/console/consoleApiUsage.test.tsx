@@ -112,7 +112,7 @@ function mount() {
 describe('Console: การใช้งาน API', () => {
   beforeEach(() => {
     calls.length = 0;
-    role = 'SUPPORT';
+    role = 'SUPER_ADMIN';
   });
 
   it('ตาราง: คอลัมน์ตาม spec/01 §10.7 ไม่มี AI/MCP · ตัวเลข · ไม่มีในแพ็กเกจ', async () => {
@@ -191,14 +191,14 @@ describe('Console: การใช้งาน API', () => {
     );
   });
 
-  it('BILLING: สวิตช์จาง กดแล้วแจ้ง "เฉพาะ owner / support" ไม่เปิด dialog · คลิกแถว → ลูกค้า', async () => {
-    role = 'BILLING';
+  it('SUPPORT/BILLING: สวิตช์จาง กดแล้วแจ้ง "เฉพาะ owner" ไม่เปิด dialog · คลิกแถว → ลูกค้า (docs/04 A6)', async () => {
+    role = 'SUPPORT';
     mount();
     const r1 = (await screen.findByText('บริษัท หนึ่ง จำกัด')).closest('tr')!;
     const sw = within(r1).getByRole('switch') as HTMLButtonElement;
     expect(sw.style.opacity).toBe('0.5');
     fireEvent.click(sw);
-    expect(await screen.findByText('เฉพาะ owner / support')).toBeTruthy();
+    expect(await screen.findByText('เฉพาะ owner')).toBeTruthy();
     expect(screen.queryByRole('dialog')).toBeNull();
     fireEvent.click(r1);
     expect(await screen.findByText('drawer ลูกค้า')).toBeTruthy();

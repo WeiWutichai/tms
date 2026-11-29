@@ -35,6 +35,12 @@ export const PROBLEMS = {
     th: 'คำขอเดียวกันกำลังประมวลผลอยู่',
     en: 'Request with this Idempotency-Key is in progress',
   },
+  /** P1-ST4-T02 มีการเปลี่ยนแพ็กเกจ/เวอร์ชันที่รอมีผลรอบบิลถัดไปอยู่แล้ว — ทับได้เฉพาะ owner (SUPER_ADMIN) */
+  next_plan_pending: {
+    status: 409,
+    th: 'ลูกค้ารายนี้มีการเปลี่ยนแพ็กเกจที่รอมีผลรอบบิลถัดไปอยู่แล้ว — ให้ owner เป็นผู้เปลี่ยน',
+    en: 'A plan change is already scheduled for the next billing period — only an owner can override it',
+  },
   precondition_failed: {
     status: 412,
     th: 'ข้อมูลถูกแก้ไขโดยผู้อื่นแล้ว กรุณาโหลดใหม่',
