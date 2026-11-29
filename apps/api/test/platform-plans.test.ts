@@ -28,6 +28,10 @@ describe('แพ็กเกจ + เวอร์ชันราคา + subscri
       (p) => p.code,
     );
     if (!codes.length) return;
+    const tids = (
+      await owner.tenant.findMany({ where: { planCode: { in: codes } }, select: { id: true } })
+    ).map((x) => x.id);
+    await owner.subscriptionChange.deleteMany({ where: { tenantId: { in: tids } } });
     await owner.tenant.deleteMany({ where: { planCode: { in: codes } } });
     await owner.subscription.deleteMany({ where: { planVersion: { planCode: { in: codes } } } });
     await owner.planVersion.deleteMany({ where: { planCode: { in: codes } } });

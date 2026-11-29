@@ -58,9 +58,9 @@ import { moveSubscriptionPlan } from '../modules/entitlements/subscription';
 import { bootstrapTenant } from '../modules/tenants/bootstrap';
 import { platformAudit } from './platform-audit';
 import {
-  bangkokMonthStart,
   firstPaymentPending,
   periodEndFor,
+  PlanChangeService,
   recordPlanChange,
 } from '../modules/billing-account/plan-change.service';
 import { billingEstimates } from './platform-billing.controller';
@@ -499,6 +499,7 @@ export class PlatformTenantsController {
     private readonly settings: PlatformSettingsService,
     private readonly clock: Clock,
     private readonly lifecycle: TenantLifecycleService,
+    private readonly planChanges: PlanChangeService,
   ) {}
 
   @Get()
@@ -859,69 +860,76 @@ export class PlatformTenantsController {
     if (body.planCode && !(await sellablePlan(db, body.planCode)))
       throw bad('planCode', 'unknown_plan', 'plan not found');
     const next = body.effective === 'next_period';
-    const sub = await db.subscription.findUnique({
-      where: { tenantId: t.id },
-      include: { nextPlanVersion: true },
-    });
     if (next) {
       if (!body.planCode || body.planCode === t.planCode)
         throw bad('planCode', 'nothing_to_change', 'next_period needs a different planCode');
       if (body.vehicleQuota !== undefined)
         throw bad('vehicleQuota', 'not_allowed', 'vehicleQuota changes apply immediately');
-      // รอบถัดไป = สิ้นรอบบิลปัจจุบัน — ทดลองใช้/ยังไม่มีรอบบิล ใช้ไม่ได้ (เปลี่ยนทันทีแทน)
-      if (!sub?.currentPeriodEnd || !['active', 'past_due'].includes(sub.status))
-        throw bad('effective', 'no_billing_period', 'tenant has no current billing period');
-      // P1-ST3-T05: ลูกค้าขอยกเลิกเมื่อครบรอบอยู่ — รอบถัดไปไม่มี (ลูกค้ายกเลิกการยกเลิกก่อน)
-      if (sub.cancelAtPeriodEnd) throw new ProblemException('subscription_cancel_pending');
     }
-    // P1-ST3-T05 สิ้นรอบเดียวกับฝั่งลูกค้า (รายเดือน = ต้นเดือนถัดไปเวลาไทย · รายปี = สิ้นสัญญา) — worker PlanChangeService.applyDue ใช้เวลานี้
-    const periodEnd = next ? periodEndFor(t.status, sub, this.clock.now()) : null;
-    const planChanged = !!body.planCode && body.planCode !== t.planCode;
-    // มีการเปลี่ยนที่รอมีผลรอบถัดไปอยู่ (ตั้งจาก Console หรือการย้ายเวอร์ชันราคา P1-ST4-T03 ของลูกค้ารายปี) — ทับได้เฉพาะ owner
     const role = requestContext.require().platformUser!.role;
-    if (planChanged && sub?.nextPlanVersionId && role !== 'SUPER_ADMIN')
-      throw new ProblemException('next_plan_pending', undefined, undefined, {
-        nextPlanCode: sub.nextPlanVersion?.planCode ?? null,
-      });
-    const prevNext = sub?.nextPlanVersion
-      ? { nextPlanCode: sub.nextPlanVersion.planCode, nextPlanVersion: sub.nextPlanVersion.version }
-      : {};
+    const staff = requestContext.require().platformUser!.id;
+    const now = this.clock.now();
+    let periodEnd: Date | null = null;
+    let notify: { cur: Tenant; sub: { currentPeriodEnd: Date | null } | null } | null = null;
     const u = await db.$transaction(async (tx) => {
       await bumpTenantVersion(tx, t.id, tenantIfMatch(req));
+      // P1-ST3-T05: lock + ปิดทดลองใช้/รอบบิลที่ครบแล้วก่อน (เหมือนฝั่งลูกค้า) — การเปลี่ยนที่ถึงกำหนดไม่ถูกทับ · อ่าน subscription ในธุรกรรม
+      const { t: cur, sub } = await this.planChanges.lockAndRoll(tx, t.id, now);
+      const planChanged = !!body.planCode && body.planCode !== cur.planCode;
       if (next) {
+        if (body.planCode === cur.planCode)
+          throw bad('planCode', 'nothing_to_change', 'next_period needs a different planCode');
+        // รอบถัดไป = สิ้นรอบบิลปัจจุบัน — ทดลองใช้/ยังไม่มีรอบบิล ใช้ไม่ได้ (เปลี่ยนทันทีแทน)
+        if (!sub?.currentPeriodEnd || !['active', 'past_due'].includes(sub.status))
+          throw bad('effective', 'no_billing_period', 'tenant has no current billing period');
+        // ลูกค้าขอยกเลิกเมื่อครบรอบอยู่ — รอบถัดไปไม่มี (ลูกค้ายกเลิกการยกเลิกก่อน)
+        if (sub.cancelAtPeriodEnd) throw new ProblemException('subscription_cancel_pending');
+      }
+      // มีการเปลี่ยนที่รอมีผลรอบถัดไปอยู่ (ตั้งจาก Console/ลูกค้า หรือการย้ายเวอร์ชันราคา P1-ST4-T03 ของลูกค้ารายปี) — ทับได้เฉพาะ owner
+      if (planChanged && sub?.nextPlanVersionId && role !== 'SUPER_ADMIN')
+        throw new ProblemException('next_plan_pending', undefined, undefined, {
+          nextPlanCode: sub.nextPlanVersion?.planCode ?? null,
+        });
+      const prevNext = sub?.nextPlanVersion
+        ? {
+            nextPlanCode: sub.nextPlanVersion.planCode,
+            nextPlanVersion: sub.nextPlanVersion.version,
+          }
+        : {};
+      const kindOf = async (to: string) => {
+        const [a, b] = await Promise.all([
+          tx.plan.findUniqueOrThrow({ where: { code: cur.planCode } }),
+          tx.plan.findUniqueOrThrow({ where: { code: to } }),
+        ]);
+        return b.sortOrder > a.sortOrder ? 'upgrade' : 'downgrade';
+      };
+      if (next) {
+        // สิ้นรอบจาก subscription หลังปิดรอบแล้ว (รายเดือน = ต้นเดือนถัดไปเวลาไทย · รายปี = สิ้นสัญญา) — worker ใช้เวลานี้
+        periodEnd = periodEndFor(cur.status, sub, now)!;
         const v = await currentPlanVersion(tx, body.planCode!);
         // เงื่อนไข version ในคำสั่งเดียว — worker/การย้ายเวอร์ชันเขียน subscription พร้อมกัน = 409 ลองใหม่
-        const monthly = sub!.billingCycle !== 'annual';
         const n = await tx.subscription.updateMany({
           where: { id: sub!.id, version: sub!.version },
           data: {
             nextPlanVersionId: v!.id,
-            ...(monthly
-              ? {
-                  currentPeriodStart: bangkokMonthStart(this.clock.now()),
-                  currentPeriodEnd: periodEnd,
-                }
-              : {}),
+            // คงต้นรอบเดิม · รายเดือนตั้งสิ้นรอบให้ตรงวันที่แจ้งลูกค้า
+            ...(sub!.billingCycle !== 'annual' ? { currentPeriodEnd: periodEnd } : {}),
             version: { increment: 1 },
           },
         });
         if (!n.count) throw new ProblemException('concurrent_update');
-        const [from, to] = await Promise.all([
-          tx.plan.findUniqueOrThrow({ where: { code: t.planCode } }),
-          tx.plan.findUniqueOrThrow({ where: { code: body.planCode! } }),
-        ]);
-        // ประวัติเดียวกับฝั่งลูกค้า (audit `platform.plan_changed` + version +1 ทำด้านล่าง/ด้านบนแล้ว)
+        // ประวัติเดียวกับฝั่งลูกค้า (audit `platform.plan_changed` ด้านล่าง + version จาก bumpTenantVersion แล้ว)
         await recordPlanChange(tx, {
           tenantId: t.id,
-          kind: to.sortOrder > from.sortOrder ? 'upgrade' : 'downgrade',
-          fromPlanCode: t.planCode,
+          kind: await kindOf(body.planCode!),
+          fromPlanCode: cur.planCode,
           toPlanCode: body.planCode!,
           fromPlanVersionId: sub!.planVersionId,
           toPlanVersionId: v!.id,
-          effectiveAt: periodEnd!,
+          effectiveAt: periodEnd,
           reason: body.reason,
           actorType: 'platform_user',
-          actorId: requestContext.require().platformUser!.id,
+          actorId: staff,
           audit: false,
           bump: false,
         });
@@ -931,12 +939,12 @@ export class PlatformTenantsController {
           'platform.plan_changed',
           body.reason,
           {
-            planCode: t.planCode,
+            planCode: cur.planCode,
             nextPlanCode: body.planCode,
             nextPlanVersion: v!.version,
             effective: 'next_period',
           },
-          { planCode: t.planCode, vehicleQuota: t.vehicleQuota, ...prevNext },
+          { planCode: cur.planCode, vehicleQuota: cur.vehicleQuota, ...prevNext },
         );
       } else {
         const r = await tx.tenant.update({
@@ -947,25 +955,41 @@ export class PlatformTenantsController {
           },
         });
         // P1-ST1-T01: เปลี่ยนแพ็กเกจ → subscription ไปเวอร์ชันที่มีผลของแพ็กเกจใหม่ (ลูกค้าเดิมของแพ็กเกจเดิมไม่ถูกย้าย — PLT-060)
-        if (planChanged) await moveSubscriptionPlan(tx, t.id, body.planCode!);
+        if (planChanged) {
+          await moveSubscriptionPlan(tx, t.id, body.planCode!);
+          const s2 = await tx.subscription.findUniqueOrThrow({ where: { tenantId: t.id } });
+          await recordPlanChange(tx, {
+            tenantId: t.id,
+            kind: await kindOf(body.planCode!),
+            fromPlanCode: cur.planCode,
+            toPlanCode: body.planCode!,
+            fromPlanVersionId: sub?.planVersionId ?? null,
+            toPlanVersionId: s2.planVersionId,
+            effectiveAt: now,
+            reason: body.reason,
+            actorType: 'platform_user',
+            actorId: staff,
+            audit: false,
+            bump: false,
+          });
+        }
         await this.audit(
           tx,
           t.id,
           'platform.plan_changed',
           body.reason,
           { planCode: r.planCode, vehicleQuota: r.vehicleQuota },
-          { planCode: t.planCode, vehicleQuota: t.vehicleQuota, ...(planChanged ? prevNext : {}) },
+          {
+            planCode: cur.planCode,
+            vehicleQuota: cur.vehicleQuota,
+            ...(planChanged ? prevNext : {}),
+          },
         );
       }
       if (planChanged)
-        await this.notifyPlanChanged(
-          tx,
-          t,
-          body.planCode!,
-          next,
-          next ? { currentPeriodEnd: periodEnd } : sub,
-          body.reason,
-        );
+        notify = { cur, sub: next ? { currentPeriodEnd: periodEnd } : (sub ?? null) };
+      if (notify)
+        await this.notifyPlanChanged(tx, notify.cur, body.planCode!, next, notify.sub, body.reason);
       return tx.tenant.findUniqueOrThrow({ where: { id: t.id } });
     });
     // แคช entitlement ของ instance นี้ล้างทันที; instance อื่นหมดอายุเองใน 60 วิ (ตาม TTL)

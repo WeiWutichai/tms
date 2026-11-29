@@ -427,6 +427,11 @@ export class PlanChangeService {
    * คำขอของลูกค้า: lock แล้วปิดรอบที่ครบแล้วก่อน (เช่น 1 ธ.ค. 00:03 ก่อน worker รอบ 10 นาที — ดาวน์เกรด/ยกเลิกของเดือนก่อนมีผลก่อน)
    * แล้วอ่านใหม่ · ผู้เรียกล้าง cache สิทธิ์หลัง commit
    */
+  /** Console (P1-ST4-T02) ใช้ก่อนเปลี่ยนแพ็กเกจ: lock tenant + ปิดทดลองใช้/รอบที่ครบแล้ว แล้วอ่านใหม่ (เหมือนคำขอของลูกค้า) */
+  lockAndRoll(tx: Tx, tenantId: string, now: Date) {
+    return this.locked(tx, tenantId, now);
+  }
+
   private async locked(tx: Tx, tenantId: string, now: Date) {
     const first = await this.lockedRaw(tx, tenantId);
     // ทดลองใช้ที่ครบแล้ว (เลือกแพ็กเกจ/ขอยกเลิกไว้) ปิดก่อนเหมือน worker — ไม่ตอบวันมีผลที่ผ่านไปแล้ว
@@ -592,7 +597,7 @@ export class PlanChangeService {
           data: {
             nextPlanVersionId: target.id,
             // รอบบิลรายเดือน = เดือนปฏิทินเวลาไทย (periodEndFor) — ให้ worker ใช้เวลาเดียวกับที่ dialog แสดง
-            currentPeriodStart: bangkokMonthStart(now),
+            // ปิดรอบที่ครบแล้วใน locked() แล้ว — คงต้นรอบเดิม (รอบแรกหลังทดลองใช้เริ่มกลางเดือน) ตั้งแค่สิ้นรอบตามที่ dialog แสดง
             currentPeriodEnd: periodEnd,
             version: { increment: 1 },
           },
@@ -670,7 +675,7 @@ export class PlanChangeService {
           cancelReason: text ?? null,
           // ยกเลิกแล้วดาวน์เกรดที่รอไม่มีผล (worker ปิดบัญชีก่อน) — ล้างไว้ ยกเลิกการยกเลิกแล้วต่อด้วยแพ็กเกจปัจจุบัน
           nextPlanVersionId: null,
-          ...(monthly ? { currentPeriodStart: bangkokMonthStart(now), currentPeriodEnd: end } : {}),
+          ...(monthly ? { currentPeriodEnd: end } : {}),
           version: { increment: 1 },
         },
       });
@@ -866,8 +871,13 @@ export class PlanChangeService {
       tx,
     );
     if (!r) return false;
+    // รายเดือน = ถึงต้นเดือนถัดไป · รายปี (PLT-091 สัญญา 12 เดือน) = +12 เดือนจากวันหมดทดลอง
     const end =
-      nextBangkokMonthStart(at) > now ? nextBangkokMonthStart(at) : nextBangkokMonthStart(now);
+      sub.billingCycle === 'annual'
+        ? addMonthsAt(at, 12)
+        : nextBangkokMonthStart(at) > now
+          ? nextBangkokMonthStart(at)
+          : nextBangkokMonthStart(now);
     await tx.subscription.update({
       where: { tenantId },
       data: { currentPeriodStart: at, currentPeriodEnd: end, version: { increment: 1 } },
@@ -986,19 +996,30 @@ type LockedSub = Subscription & { planVersion: PlanVersion; nextPlanVersion: Pla
 const cancelLabel = (sub: Pick<Subscription, 'cancelReasonCode' | 'cancelReason'>) =>
   `${CANCEL_REASON_TH[(sub.cancelReasonCode ?? 'other') as CancelReasonCode]}${sub.cancelReason ? `: ${sub.cancelReason}` : ''}`;
 
-/** ดาวน์เกรด/เปลี่ยนแพ็กเกจรอบถัดไปที่รออยู่ ตั้งโดยทีมผู้ให้บริการ (ประวัติล่าสุดที่ชี้เวอร์ชันนั้น = platform_user) */
+/**
+ * เปลี่ยนแพ็กเกจรอบถัดไปที่รออยู่ ตั้งโดยทีมผู้ให้บริการ — ดูประวัติล่าสุดที่ตั้ง/ล้างการรอ: ทีมงานตั้งไว้ (มีผลภายหลัง) ไปแพ็กเกจเดียวกับ next
+ * (เทียบรหัสแพ็กเกจ ไม่ใช่ id เวอร์ชัน — การย้ายเวอร์ชันราคา P1-ST4-T03 remap next ไปเวอร์ชันอื่นของแพ็กเกจเดียวกันได้)
+ */
 export async function platformPending(
   db: Db,
   t: Pick<Tenant, 'id' | 'planCode'>,
   sub: { nextPlanVersionId: string | null; nextPlanVersion?: { planCode: string } | null } | null,
 ): Promise<boolean> {
-  if (!sub?.nextPlanVersionId || sub.nextPlanVersion?.planCode === t.planCode) return false;
+  const code = sub?.nextPlanVersion?.planCode;
+  if (!sub?.nextPlanVersionId || !code || code === t.planCode) return false;
   const last = await db.subscriptionChange.findFirst({
-    where: { tenantId: t.id, toPlanVersionId: sub.nextPlanVersionId },
+    where: {
+      tenantId: t.id,
+      kind: { in: ['upgrade', 'downgrade', 'downgrade_cancelled', 'next_plan_applied'] },
+    },
     orderBy: { createdAt: 'desc' },
-    select: { actorType: true },
+    select: { actorType: true, toPlanCode: true, effectiveAt: true, createdAt: true },
   });
-  return last?.actorType === 'platform_user';
+  return (
+    last?.actorType === 'platform_user' &&
+    last.toPlanCode === code &&
+    last.effectiveAt > last.createdAt
+  );
 }
 
 /** tenant.version +1 (optimistic lock ของ Console — P1-ST4-T02) · versionBy = ทีมงานที่ทำ หรือ null (ลูกค้า/ระบบ) */
