@@ -1,5 +1,6 @@
 import type { ErpContext } from '../../modules/erp/erp-adapter';
 import {
+  CONTACT_ADDRESS_MAX,
   CONTACT_NAME_MAX,
   CONTACT_TYPE,
   FINANCE_TYPE_UNVERIFIED,
@@ -149,7 +150,7 @@ export function newContactBody(p: PeakParty): PeakContact {
     ...(tax
       ? { taxNumber: tax, branchCode: normalizeBranch(p.branchCode) ?? HEAD_OFFICE_CODE }
       : {}),
-    ...(p.address?.trim() ? { address: p.address.trim().slice(0, 500) } : {}),
+    ...(p.address?.trim() ? { address: p.address.trim().slice(0, CONTACT_ADDRESS_MAX) } : {}),
     ...(p.zipCode?.trim() ? { postCode: p.zipCode.trim() } : {}),
     contactFinanceType: neededFinance(p.role),
   };
@@ -168,9 +169,14 @@ export function contactPatch(c: PeakContact, p: PeakParty): PeakContact | null {
   return {
     ...rest,
     contactFinanceType: finance,
-    ...(addAddress ? { address: p.address!.trim().slice(0, 500) } : {}),
+    ...(addAddress ? { address: p.address!.trim().slice(0, CONTACT_ADDRESS_MAX) } : {}),
     ...(addZip ? { postCode: p.zipCode!.trim() } : {}),
   };
+}
+
+/** ช่องที่ `contactPatch` เปลี่ยนจากรายการเดิม — sync log ของ edit บันทึกแค่ชื่อช่อง + id (ไม่มีบัญชีธนาคาร/โทร/อีเมล/ที่อยู่) */
+export function changedKeys(before: PeakContact, after: PeakContact): string[] {
+  return Object.keys(after).filter((k) => JSON.stringify(after[k]) !== JSON.stringify(before[k]));
 }
 
 /** body สำหรับ sync log — ไม่มีเลขผู้เสียภาษี/เลขบัตร */
@@ -359,20 +365,39 @@ export class PeakContacts {
           .slice(0, 5)
           .join(', ')}) — set the contact code manually`,
       );
-    const cur = f.matches[0];
-    if (cur) {
-      const id = idOf(cur)!;
+    const match = f.matches[0];
+    if (match) {
+      const id = idOf(match)!;
+      if (!contactPatch(match, p))
+        return { ok: true, contactId: id, created: false, updated: false };
+      // ต้องแก้: อ่านรายการเต็มก่อน (ผลค้น/รายการ list อาจมีไม่ครบทุกช่อง — edit อาจแทนทั้งรายการ [UNVERIFIED])
+      const g = await this.http.call(ctx, 'GET', PEAK_CONTACTS_PATH, {
+        envelope: 'PeakContacts',
+        query: { id },
+        logResponse: logContacts,
+      });
+      if (!g.ok) return g;
+      const cur = listIn<PeakContact>(g.envelope, 'contacts').find((x) => idOf(x) === id);
+      if (!cur)
+        return fail(
+          'TRANSIENT',
+          'invalid_response',
+          `PEAK GET /Contacts?id= did not return contact ${id} — try again`,
+        );
       const patch = contactPatch(cur, p);
       if (!patch) return { ok: true, contactId: id, created: false, updated: false };
       const u = await this.http.call(ctx, 'POST', PEAK_CONTACTS_EDIT_PATH, {
         envelope: 'PeakContacts',
         body: { PeakContacts: { id, contacts: patch } },
-        logBody: { PeakContacts: { id, contacts: redacted(patch) } },
+        logBody: { PeakContacts: { id, changed: changedKeys(cur, patch) } },
         logResponse: logContacts,
       });
       if (!u.ok) return u;
       const item = listIn<PeakContact>(u.envelope, 'contacts')[0];
-      const code = item ? resCodeOf(item) : '200';
+      // ซอง "200" แต่ไม่มีรายการ = ไม่รู้ผล (edit ซ้ำได้ — ค่าเดิมเขียนทับค่าเดิม)
+      if (!item)
+        return fail('TRANSIENT', 'invalid_response', 'PEAK /Contacts/edit returned no contact');
+      const code = resCodeOf(item);
       if (code !== '200') return resCodeFail(code, resDescOf(item), 'POST /Contacts/edit');
       return { ok: true, contactId: id, created: false, updated: true };
     }

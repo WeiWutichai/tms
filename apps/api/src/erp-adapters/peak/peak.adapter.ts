@@ -180,7 +180,13 @@ export class PeakAdapter implements ErpAdapter {
         const list = listIn<PeakItem>(r.envelope, s.list);
         let fresh = 0;
         for (const it of list) {
-          const key = typeof it.id === 'string' && it.id ? it.id : `${it.code ?? ''}`;
+          // ไม่มี id/code = ใช้ทั้งรายการเป็น key (กันไม่ให้รายการไม่มี key ทำให้ "ไม่มีรายการใหม่" หยุดก่อนเวลา)
+          const key =
+            typeof it.id === 'string' && it.id
+              ? `id:${it.id}`
+              : typeof it.code === 'string' && it.code
+                ? `code:${it.code}`
+                : `raw:${JSON.stringify(it)}`;
           if (!ids.has(key)) {
             ids.add(key);
             fresh++;

@@ -84,6 +84,8 @@ export interface MockPeakOptions {
   rejectTaxIdQuery?: boolean;
   /** จำลอง PEAK ที่ไม่รับ `searchText` ใน GET /Contacts/list (resCode 400) */
   rejectSearchText?: boolean;
+  /** จำลอง `/Contacts/edit` ที่ตอบซอง "200" แต่ไม่มีรายการ (ผลไม่ชัด) */
+  editReturnsNoItem?: boolean;
   /** เปิด rate limit ของ ClientToken (ต่อ mock — เอกสาร: 10 คำขอ/นาที ต่อ IP) · ไม่ระบุ = ไม่จำกัด */
   clientTokenRateLimitPerMinute?: number;
 }
@@ -152,6 +154,7 @@ export class MockPeak {
   rejectTaxIdQuery: boolean;
   rejectSearchText: boolean;
   clientTokenRateLimitPerMinute: number | null;
+  editReturnsNoItem: boolean;
   private tokenCalls: number[] = [];
   private failQueue: (number | 'reset')[] = [];
   private failRules: { method: string; route: string; f: number | 'reset' | 'resetAfter' }[] = [];
@@ -165,6 +168,7 @@ export class MockPeak {
     this.rejectTaxIdQuery = opts.rejectTaxIdQuery ?? false;
     this.rejectSearchText = opts.rejectSearchText ?? false;
     this.clientTokenRateLimitPerMinute = opts.clientTokenRateLimitPerMinute ?? null;
+    this.editReturnsNoItem = opts.editReturnsNoItem ?? false;
     this.envs = {
       uat: this.makeEnv('uat', opts.uat),
       production: this.makeEnv('production', opts.production),
@@ -555,7 +559,7 @@ export class MockPeak {
       return done([{ resCode: '400', resDesc: 'Bad Json Request' }]);
     const next: MockContact = { ...cur, ...(patch as Partial<MockContact>), id: cur.id };
     env.contacts.set(cur.id, next);
-    return done([this.contactOut(next)]);
+    return done(this.editReturnsNoItem ? [] : [this.contactOut(next)]);
   }
 
   private items(envelope: string, key: string, totalKey: string, all: MockItem[], u: URL) {

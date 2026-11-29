@@ -99,8 +99,19 @@ export function fail(errorClass: ErrorClass, code: string, message: string): Pea
     ok: false,
     errorClass,
     retryable: errorClass === 'TRANSIENT' || errorClass === 'AMBIGUOUS',
-    problem: { code, message: message.trim().slice(0, 300) },
+    problem: { code, message: maskTaxIds(message).trim().slice(0, 300) },
   };
+}
+
+/** ตัวเลข 13 หลักติดกัน (เลขผู้เสียภาษี/เลขบัตรประชาชน ที่ PEAK อาจสะท้อนใน `resDesc`) → ปิดไว้ก่อนใส่ข้อความ error */
+export function maskTaxIds(s: string): string {
+  return s.replace(/(?<!\d)\d{13}(?!\d)/g, '[13-digit]');
+}
+
+/** [RATE] `retryAfterSeconds` ในคำตอบ 429 — เป็นข้อมูลในข้อความเท่านั้น: core ยังไม่มีช่องรับ retry-after (ใช้ backoff ของตัวเอง 1, 2, 5, 15 … นาที) */
+export function retryAfterOf(j: unknown): number | null {
+  const n = Number(pick(j, 'retryAfterSeconds'));
+  return pick(j, 'retryAfterSeconds') == null || !Number.isFinite(n) || n < 0 ? null : n;
 }
 
 /** ค่าของ key แบบไม่สนตัวพิมพ์ — ตัวอย่างในเอกสารใช้ `PeakContacts` แต่ schema ใช้ `peakContacts` */
@@ -296,14 +307,21 @@ export class PeakHttp {
   }
 
   /** HTTP ที่ไม่ใช่ 2xx → ErrorClass (ใช้ทั้ง ClientToken และ endpoint อื่น) */
-  private httpFail(status: number, text: string, what: string): PeakFail {
+  private httpFail(status: number, text: string, what: string, json?: unknown): PeakFail {
     if (status === 401 || status === 403)
       return isPlanUnsupported(text)
         ? fail('AUTH', 'plan_unsupported', `${PLAN_MESSAGE} (HTTP ${status}) ${text}`)
         : fail('AUTH', 'unauthorized', `PEAK rejected the request (HTTP ${status}) ${text}`);
     // [RATE] HTTP 429 `{error: "RATE_LIMITED", retryAfterSeconds}` — รอแล้วลองใหม่ (core backoff)
-    if (status === 429 || status >= 500)
-      return fail('TRANSIENT', `http_${status}`, `PEAK ${what} answered HTTP ${status} ${text}`);
+    // [UNVERIFIED] header `Retry-After` — safeHttpRequest ไม่คืน header ให้ adapter จึงอ่านจาก body เท่านั้น
+    if (status === 429 || status >= 500) {
+      const ra = status === 429 ? retryAfterOf(json) : null;
+      return fail(
+        'TRANSIENT',
+        `http_${status}`,
+        `PEAK ${what} answered HTTP ${status}${ra !== null ? ` (retry after ${ra} s)` : ''} ${text}`,
+      );
+    }
     if (status === 404) return fail('NOT_FOUND', 'not_found', `PEAK ${what}: not found`);
     return fail(
       'VALIDATION',
@@ -355,7 +373,7 @@ export class PeakHttp {
     const t = pick(j, 'PeakClientToken');
     const code = resCodeOf(t);
     const desc = resDescOf(t) || resDescOf(j) || String(pick(j, 'message') ?? '').slice(0, 200);
-    if (r.status < 200 || r.status >= 300) return this.httpFail(r.status, desc, 'ClientToken');
+    if (r.status < 200 || r.status >= 300) return this.httpFail(r.status, desc, 'ClientToken', j);
     const token = pick(t, 'token');
     // [CT-GUIDE §วิธีตรวจสอบ] สำเร็จ = HTTP 200 + มี token + resCode "200"
     if (code === RES_OK && typeof token === 'string' && token.trim())
@@ -506,7 +524,7 @@ export class PeakHttp {
         stale = t.token;
         continue;
       }
-      if (r.status < 200 || r.status >= 300) return this.httpFail(r.status, desc, what);
+      if (r.status < 200 || r.status >= 300) return this.httpFail(r.status, desc, what, j);
       if (!parsed || !j || typeof j !== 'object')
         return fail('TRANSIENT', 'invalid_response', `PEAK ${what} returned a non-JSON response`);
       if (code !== RES_OK) return resCodeFail(code, desc, what);

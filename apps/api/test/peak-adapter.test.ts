@@ -105,6 +105,8 @@ beforeEach(() => {
   m.rejectSearchText = false;
   m.authFailure = 'resCode600';
   m.signatureEncoding = 'hex';
+  m.editReturnsNoItem = false;
+  m.clientTokenRateLimitPerMinute = null;
   m.envs.uat.contacts.clear();
   m.setPlanSupportsApi('uat', true);
   m.setUserTokenEnabled('uat', true);
@@ -348,6 +350,19 @@ describe('healthCheck + แปลง error (docs/01 §6.3)', () => {
     }
   });
 
+  it('429 (rate limit ของ ClientToken) → TRANSIENT พร้อม retryAfterSeconds ในข้อความ', async () => {
+    m.clientTokenRateLimitPerMinute = 0;
+    const h = await make().healthCheck(ctx());
+    expect(h).toMatchObject({ ok: false, errorClass: 'TRANSIENT', problem: { code: 'http_429' } });
+    expect(h.ok ? '' : h.problem.message).toContain('retry after 60 s');
+  });
+
+  it('เลข 13 หลักใน resDesc ของ PEAK ถูกปิดในข้อความ error', () => {
+    const f = resCodeFail('400', `duplicate taxNumber ${TAX} branch 00000`, 'x');
+    expect(f.problem.message).not.toContain(TAX);
+    expect(f.problem.message).toContain('[13-digit]');
+  });
+
   it('resCode → ErrorClass (ตารางจากตัวอย่างในเอกสาร)', () => {
     expect(resCodeFail('500', 'PEAK internal server error', 'x')).toMatchObject({
       errorClass: 'TRANSIENT',
@@ -501,6 +516,59 @@ describe('upsert ผู้ติดต่อ (เลขผู้เสียภ�
     });
   });
 
+  it('ก่อนแก้อ่านรายการเต็ม GET /Contacts?id= แล้วส่งรายการเต็ม (ช่องที่ไม่แก้ไม่หาย) · sync log ของ edit มีแค่ id + ชื่อช่องที่เปลี่ยน', async () => {
+    const pre = m.addContact('uat', {
+      name: 'บริษัท ลูกค้าหนึ่ง จำกัด',
+      type: 2,
+      taxNumber: TAX,
+      branchCode: '00000',
+      contactFinanceType: 1,
+      address: 'ที่อยู่เดิม',
+      postCode: '10110',
+      contactPhoneNumber: '0812345678',
+      contactEmail: 'acc@example.test',
+      bankAccount: { bankId: 2, bankAccountNo: '1234567890' },
+    });
+    const calls: ErpHttpCall[] = [];
+    const r = await make().upsertContact(ctx({}, calls), customer({ role: 'vendor' }));
+    expect(r).toMatchObject({ ok: true, updated: true });
+    const routes = m.requests.filter((x) => x.route !== '/ClientToken');
+    const byId = routes.findIndex((x) => x.method === 'GET' && x.query.id === pre.id);
+    const edit = routes.findIndex((x) => x.route === '/Contacts/edit');
+    expect(byId).toBeGreaterThanOrEqual(0);
+    expect(edit).toBeGreaterThan(byId);
+    const sent = JSON.parse(routes[edit]!.body).PeakContacts.contacts;
+    expect(sent).toMatchObject({
+      contactPhoneNumber: '0812345678',
+      contactEmail: 'acc@example.test',
+      bankAccount: { bankId: 2, bankAccountNo: '1234567890' },
+      address: 'ที่อยู่เดิม',
+      contactFinanceType: 0,
+    });
+    const log = calls.find((c) => c.url.endsWith('/Contacts/edit'))!;
+    expect(log.requestBody).toEqual({
+      PeakContacts: { id: pre.id, changed: ['contactFinanceType'] },
+    });
+    for (const s of ['0812345678', 'acc@example.test', '1234567890', 'ที่อยู่เดิม', TAX])
+      expect(JSON.stringify(calls), s).not.toContain(s);
+  });
+
+  it('edit ได้ซอง "200" แต่ไม่มีรายการ → TRANSIENT invalid_response', async () => {
+    m.addContact('uat', {
+      name: 'x',
+      type: 2,
+      taxNumber: TAX,
+      branchCode: '00000',
+      contactFinanceType: 1,
+    });
+    m.editReturnsNoItem = true;
+    expect(await make().upsertContact(ctx(), customer({ role: 'vendor' }))).toMatchObject({
+      ok: false,
+      errorClass: 'TRANSIENT',
+      problem: { code: 'invalid_response' },
+    });
+  });
+
   it('ลูกค้า + รถร่วมรายเดียวกันพร้อมกัน → ผู้ติดต่อรายเดียว (คิวต่อคู่ค้า ไม่แยกบทบาท)', async () => {
     const a = make();
     const [x, y] = await Promise.all([
@@ -642,6 +710,8 @@ describe('upsert ผู้ติดต่อ (เลขผู้เสียภ�
     expect(mergedFinanceType(1, 'vendor')).toBe(0);
     expect(mergedFinanceType(2, 'customer')).toBe(0);
     expect(mergedFinanceType(0, 'vendor')).toBe(0);
+    expect(newContactBody(customer({ address: 'ก'.repeat(300) })).address).toHaveLength(250);
+    expect(newContactBody(customer({ legalName: 'ข'.repeat(300) })).name).toHaveLength(256);
     expect(newContactBody(customer({ address: null, zipCode: null }))).toEqual({
       name: 'บริษัท ลูกค้าหนึ่ง จำกัด',
       type: 2,
@@ -680,6 +750,26 @@ describe('ผังรหัสสินค้า/บริการ (ITEM) ส�
     expect(m.requests.filter((r) => r.route === '/Services/list').map((r) => r.query.page)).toEqual(
       ['1', '2', '3'],
     );
+  });
+
+  it('รายการที่ไม่มี id/code ไม่ทำให้หยุดอ่านก่อนเวลา (ข้ามรายการนั้น อ่านหน้าถัดไปต่อ)', async () => {
+    m.pageSizeCap = 10;
+    const saved = m.envs.uat.products;
+    m.envs.uat.products = [
+      ...Array.from({ length: 10 }, (_, i) => ({
+        id: '',
+        code: '',
+        name: `ไม่มีรหัส ${i}`,
+        type: 1,
+      })),
+      { id: 'p-x', code: 'P09999', name: 'หน้าที่สอง', type: 1 },
+    ];
+    try {
+      const codes = await make().fetchMasterCodes(ctx(), 'ITEM');
+      expect(codes.map((c) => c.code)).toContain('P09999');
+    } finally {
+      m.envs.uat.products = saved;
+    }
   });
 
   it('ชนิดอื่น → CAPABILITY · ปลายทางล่ม → ErpAdapterError(TRANSIENT)', async () => {

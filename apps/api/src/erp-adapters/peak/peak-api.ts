@@ -77,7 +77,11 @@ export const TIME_SIGNATURE_ENCODING_UNVERIFIED: 'hex' | 'base64' = 'hex';
 export const PEAK_CLIENT_TOKEN_PATH = '/ClientToken';
 /** [CT-GUIDE §Client Token คืออะไร] "มีอายุ 24 ชั่วโมง" · [GO-LIVE §Technical Essentials] "ระบบควร Cache และ Reuse Token" */
 export const PEAK_CLIENT_TOKEN_LIFETIME_S = 24 * 3600;
-/** ต่ออายุก่อนหมด 30 นาที (DECISION ของเรา — คำตอบไม่มี `expires_in`) */
+/**
+ * ต่ออายุก่อนหมด 30 นาที (DECISION ของเรา — คำตอบไม่มี `expires_in`)
+ * [UNVERIFIED — รอ X-03] ขอ Client Token ใหม่แล้ว token เดิมยังใช้ได้ไหม — หลาย worker/process ถือ cache ของตัวเอง ถ้าตัวใหม่ทำให้ตัวเก่า
+ * ใช้ไม่ได้ จะเกิด "ถูกปฏิเสธ → ขอใหม่" สลับกันระหว่าง worker (ทุกคำขอยังสำเร็จเพราะลองซ้ำครั้งเดียว แต่เปลือง rate limit 10/นาที)
+ */
 export const PEAK_CLIENT_TOKEN_EARLY_REFRESH_S = 30 * 60;
 
 /** [USER] `GET /api/v1/User` → `PeakUser.userMerchant` `{user, merchant{name, package, expiredDateTime}, isUserTokenEnable}` — healthCheck (อ่านอย่างเดียว) */
@@ -87,6 +91,11 @@ export const PEAK_USER_PATH = '/User';
 export const PEAK_CONTACTS_PATH = '/Contacts';
 export const PEAK_CONTACTS_LIST_PATH = '/Contacts/list';
 export const PEAK_CONTACTS_EDIT_PATH = '/Contacts/edit';
+/**
+ * [UNVERIFIED — รอ X-03] `/Contacts/edit` แทนทั้งรายการหรือแก้เฉพาะช่องที่ส่ง — เอกสารไม่ระบุ · adapter อ่านรายการเต็มด้วย
+ * `GET /Contacts?id=` ก่อนแก้ทุกครั้ง แล้วส่งรายการเต็มนั้น + ช่องที่เปลี่ยน (ปลอดภัยทั้งสองแบบ ถ้า GET คืนครบทุกช่อง —
+ * [UNVERIFIED] ว่า GET คืนทุกช่องที่ edit รับ เช่น bankAccount)
+ */
 /** [P-LIST] / [S-LIST] */
 export const PEAK_PRODUCTS_LIST_PATH = '/Products/list';
 export const PEAK_SERVICES_LIST_PATH = '/Services/list';
@@ -132,8 +141,9 @@ export const FINANCE_TYPE_UNVERIFIED = Object.freeze({ both: 0, revenue: 1, expe
 
 /** [C-POST] `branchCode` "The 5-digit number that identifies the branch" · ตัวอย่างสำนักงานใหญ่ = "00000" */
 export const HEAD_OFFICE_CODE = '00000';
-/** [C-POST] schema `name` maxLength (ใช้ตัดชื่อ) — [UNVERIFIED] ไม่ได้ระบุในหน้าเอกสาร ใช้ 250 */
-export const CONTACT_NAME_MAX = 250;
+/** [C-POST] schema `name` minLength 1 / maxLength 256 · `address` maxLength 250 */
+export const CONTACT_NAME_MAX = 256;
+export const CONTACT_ADDRESS_MAX = 250;
 
 /**
  * รหัสผล `resCode` (สตริง) ในซองคำตอบ — HTTP 200 ทุกกรณีในตัวอย่างของเอกสาร:
