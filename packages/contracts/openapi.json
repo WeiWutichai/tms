@@ -6745,6 +6745,967 @@
         ]
       }
     },
+    "/v1/platform/add-ons": {
+      "get": {
+        "operationId": "PlatformAddOns_listAddOns",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/AddOnDto"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "แคตตาล็อก add-on + จำนวนบริษัทที่ใช้อยู่",
+        "tags": [
+          "platform-console"
+        ]
+      },
+      "post": {
+        "operationId": "PlatformAddOns_createAddOn",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateAddOnDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddOnDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "เพิ่ม add-on (owner)",
+        "tags": [
+          "platform-console"
+        ]
+      }
+    },
+    "/v1/platform/add-ons/{id}": {
+      "patch": {
+        "operationId": "PlatformAddOns_updateAddOn",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag = `version` ของ add-on",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateAddOnDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AddOnDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "แก้ add-on (owner) — ราคาใหม่มีผลกับการซื้อใหม่เท่านั้น",
+        "tags": [
+          "platform-console"
+        ]
+      }
+    },
+    "/v1/platform/coupons": {
+      "get": {
+        "operationId": "PlatformAddOns_listCoupons",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/CouponDto"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "คูปองทั้งหมด (ใหม่ก่อน)",
+        "tags": [
+          "platform-console"
+        ]
+      },
+      "post": {
+        "operationId": "PlatformAddOns_createCoupon",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCouponDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CouponDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "สร้างคูปอง (owner)",
+        "tags": [
+          "platform-console"
+        ]
+      }
+    },
+    "/v1/platform/coupons/{id}": {
+      "patch": {
+        "operationId": "PlatformAddOns_updateCoupon",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag = `version` ของคูปอง",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateCouponDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CouponDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "platform-console"
+        ]
+      }
+    },
+    "/v1/platform/coupons/{id}/disable": {
+      "post": {
+        "operationId": "PlatformAddOns_disableCoupon",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CouponReasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CouponDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "platform-console"
+        ]
+      }
+    },
+    "/v1/platform/tenants/{id}/add-ons": {
+      "get": {
+        "operationId": "PlatformTenantAddOns_addOns",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SubscriptionAddOnDto"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "add-on ของลูกค้า (ที่มีผล + ที่สิ้นสุดแล้วล่าสุด)",
+        "tags": [
+          "platform-console"
+        ]
+      },
+      "post": {
+        "operationId": "PlatformTenantAddOns_addAddOn",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag = `version` ของลูกค้า (GET /v1/platform/tenants/{id}) — ไม่ตรง → 412 `precondition_failed` + `changedBy` (P1-ST4-T02)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AddTenantAddOnDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionAddOnDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "platform-console"
+        ]
+      }
+    },
+    "/v1/platform/tenants/{id}/add-ons/{addOnRowId}/end": {
+      "post": {
+        "operationId": "PlatformTenantAddOns_endAddOn",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "addOnRowId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag = `version` ของลูกค้า (GET /v1/platform/tenants/{id}) — ไม่ตรง → 412 `precondition_failed` + `changedBy` (P1-ST4-T02)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TenantAddOnReasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionAddOnDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "platform-console"
+        ]
+      }
+    },
+    "/v1/platform/tenants/{id}/coupons": {
+      "get": {
+        "operationId": "PlatformTenantAddOns_coupons",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/SubscriptionCouponDto"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "คูปองของลูกค้า (ทุกสถานะ ใหม่ก่อน)",
+        "tags": [
+          "platform-console"
+        ]
+      },
+      "post": {
+        "operationId": "PlatformTenantAddOns_applyCoupon",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag = `version` ของลูกค้า (GET /v1/platform/tenants/{id}) — ไม่ตรง → 412 `precondition_failed` + `changedBy` (P1-ST4-T02)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ApplyCouponDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionCouponDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "platform-console"
+        ]
+      }
+    },
+    "/v1/platform/tenants/{id}/coupons/{couponRowId}/approve": {
+      "post": {
+        "operationId": "PlatformTenantAddOns_approveCoupon",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "couponRowId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag = `version` ของลูกค้า (GET /v1/platform/tenants/{id}) — ไม่ตรง → 412 `precondition_failed` + `changedBy` (P1-ST4-T02)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CouponDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionCouponDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "platform-console"
+        ]
+      }
+    },
+    "/v1/platform/tenants/{id}/coupons/{couponRowId}/reject": {
+      "post": {
+        "operationId": "PlatformTenantAddOns_rejectCoupon",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "couponRowId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CouponDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionCouponDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "platform-console"
+        ]
+      }
+    },
+    "/v1/platform/tenants/{id}/coupons/{couponRowId}/cancel": {
+      "post": {
+        "operationId": "PlatformTenantAddOns_cancelCoupon",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "couponRowId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag = `version` ของลูกค้า (GET /v1/platform/tenants/{id}) — ไม่ตรง → 412 `precondition_failed` + `changedBy` (P1-ST4-T02)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CouponDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionCouponDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "platform-console"
+        ]
+      }
+    },
     "/v1/platform/plans/{code}/migration-check": {
       "post": {
         "operationId": "PlatformPlans_migrationCheck",
@@ -84416,6 +85377,663 @@
             "nullable": true,
             "example": "stf_…",
             "description": "sales ผู้ดูแล (ทีมงานที่ใช้งานอยู่) · null = ล้าง"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "AddOnDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "adn_…"
+          },
+          "code": {
+            "type": "string",
+            "example": "accounting_connector"
+          },
+          "nameTh": {
+            "type": "string",
+            "example": "Connector บัญชีเพิ่ม"
+          },
+          "nameEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "unit": {
+            "type": "string",
+            "example": "ต่อตัว / เดือน"
+          },
+          "billing": {
+            "type": "string",
+            "enum": [
+              "monthly",
+              "one_time"
+            ]
+          },
+          "price": {
+            "type": "string",
+            "example": "2000.00",
+            "description": "บาทต่อหน่วย ก่อน VAT"
+          },
+          "featureKey": {
+            "type": "string",
+            "nullable": true,
+            "example": "conn"
+          },
+          "featureName": {
+            "type": "string",
+            "nullable": true
+          },
+          "featureQuantity": {
+            "type": "number",
+            "example": 1
+          },
+          "planCodes": {
+            "description": "แพ็กเกจที่ซื้อได้ (ว่าง = ทุกแพ็กเกจ)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "retired"
+            ]
+          },
+          "tenantsUsing": {
+            "type": "number",
+            "description": "จำนวนบริษัทที่ใช้อยู่"
+          },
+          "version": {
+            "type": "number"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "nameTh",
+          "nameEn",
+          "unit",
+          "billing",
+          "price",
+          "featureKey",
+          "featureName",
+          "featureQuantity",
+          "planCodes",
+          "status",
+          "tenantsUsing",
+          "version",
+          "updatedAt"
+        ]
+      },
+      "CreateAddOnDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "ลูกค้าขอระงับชั่วคราวระหว่างย้ายระบบ",
+            "minLength": 10
+          },
+          "code": {
+            "type": "string",
+            "example": "accounting_connector",
+            "description": "a–z 0–9 _ (2–40 ตัว)"
+          },
+          "nameTh": {
+            "type": "string",
+            "example": "Connector บัญชีเพิ่ม"
+          },
+          "nameEn": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string",
+            "example": "ต่อตัว / เดือน"
+          },
+          "billing": {
+            "type": "string",
+            "enum": [
+              "monthly",
+              "one_time"
+            ]
+          },
+          "price": {
+            "type": "string",
+            "example": "2000.00"
+          },
+          "featureKey": {
+            "type": "string",
+            "example": "conn",
+            "description": "ฟีเจอร์ที่เปิด/เพิ่ม limit (แก้ไม่ได้หลังสร้าง)"
+          },
+          "featureQuantity": {
+            "type": "number",
+            "example": 1,
+            "minimum": 1,
+            "maximum": 1000
+          },
+          "planCodes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "start",
+                "std",
+                "biz",
+                "ent"
+              ]
+            }
+          }
+        },
+        "required": [
+          "reason",
+          "code",
+          "nameTh",
+          "unit",
+          "billing",
+          "price"
+        ]
+      },
+      "UpdateAddOnDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "ลูกค้าขอระงับชั่วคราวระหว่างย้ายระบบ",
+            "minLength": 10
+          },
+          "nameTh": {
+            "type": "string"
+          },
+          "nameEn": {
+            "type": "string",
+            "nullable": true
+          },
+          "unit": {
+            "type": "string"
+          },
+          "price": {
+            "type": "string",
+            "example": "2000.00",
+            "description": "มีผลกับการซื้อใหม่เท่านั้น (PLT-111)"
+          },
+          "planCodes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "start",
+                "std",
+                "biz",
+                "ent"
+              ]
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "retired"
+            ]
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "CouponDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "cpn_…"
+          },
+          "code": {
+            "type": "string",
+            "example": "FLEET20"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "percent",
+              "amount"
+            ]
+          },
+          "value": {
+            "type": "string",
+            "example": "20.00",
+            "description": "percent = ร้อยละ · amount = บาทต่อรอบบิล ก่อน VAT"
+          },
+          "cycles": {
+            "type": "number",
+            "example": 3,
+            "description": "จำนวนรอบบิลที่มีผล"
+          },
+          "expiresAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "maxUses": {
+            "type": "number",
+            "nullable": true
+          },
+          "usedCount": {
+            "type": "number"
+          },
+          "planCodes": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "disabled"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "active",
+              "disabled",
+              "expired",
+              "exhausted"
+            ],
+            "description": "สถานะที่แสดง — หมดอายุ/ใช้ครบคำนวณจากเวลาปัจจุบัน"
+          },
+          "disableReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "version": {
+            "type": "number"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "kind",
+          "value",
+          "cycles",
+          "expiresAt",
+          "maxUses",
+          "usedCount",
+          "planCodes",
+          "status",
+          "state",
+          "disableReason",
+          "version",
+          "createdAt"
+        ]
+      },
+      "CreateCouponDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "ลูกค้าขอระงับชั่วคราวระหว่างย้ายระบบ",
+            "minLength": 10
+          },
+          "code": {
+            "type": "string",
+            "example": "FLEET20",
+            "description": "A–Z 0–9 - _ (3–32 ตัว — แปลงเป็นตัวพิมพ์ใหญ่)"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "percent",
+              "amount"
+            ]
+          },
+          "value": {
+            "type": "string",
+            "example": "20",
+            "description": "percent: > 0 ถึง 100 · amount: บาท > 0"
+          },
+          "cycles": {
+            "type": "number",
+            "example": 3,
+            "minimum": 1,
+            "maximum": 36
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ใช้คูปองได้ถึงเวลานี้ (ไม่ส่ง = ไม่หมดอายุ)"
+          },
+          "maxUses": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 100000
+          },
+          "planCodes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "start",
+                "std",
+                "biz",
+                "ent"
+              ]
+            }
+          }
+        },
+        "required": [
+          "reason",
+          "code",
+          "kind",
+          "value",
+          "cycles"
+        ]
+      },
+      "UpdateCouponDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "ลูกค้าขอระงับชั่วคราวระหว่างย้ายระบบ",
+            "minLength": 10
+          },
+          "expiresAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "maxUses": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 1
+          },
+          "planCodes": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "start",
+                "std",
+                "biz",
+                "ent"
+              ]
+            }
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "CouponReasonDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "ลูกค้าขอระงับชั่วคราวระหว่างย้ายระบบ",
+            "minLength": 10
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "SubscriptionAddOnDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "sadn_…"
+          },
+          "addOnId": {
+            "type": "string",
+            "example": "adn_…"
+          },
+          "code": {
+            "type": "string",
+            "example": "accounting_connector"
+          },
+          "nameTh": {
+            "type": "string"
+          },
+          "unit": {
+            "type": "string"
+          },
+          "billing": {
+            "type": "string",
+            "enum": [
+              "monthly",
+              "one_time"
+            ]
+          },
+          "quantity": {
+            "type": "number"
+          },
+          "priceSnapshot": {
+            "type": "string",
+            "example": "2000.00",
+            "description": "ราคาต่อหน่วย ณ ตอนซื้อ (PLT-111)"
+          },
+          "amount": {
+            "type": "string",
+            "example": "2000.00",
+            "description": "priceSnapshot × quantity"
+          },
+          "startAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "endAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "active": {
+            "type": "boolean"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "createdBy": {
+            "type": "object",
+            "nullable": true
+          },
+          "endReason": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "addOnId",
+          "code",
+          "nameTh",
+          "unit",
+          "billing",
+          "quantity",
+          "priceSnapshot",
+          "amount",
+          "startAt",
+          "endAt",
+          "active",
+          "reason",
+          "createdBy",
+          "endReason"
+        ]
+      },
+      "AddTenantAddOnDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "ลูกค้าขอระงับชั่วคราวระหว่างย้ายระบบ",
+            "minLength": 10
+          },
+          "addOnId": {
+            "type": "string",
+            "example": "adn_…"
+          },
+          "quantity": {
+            "type": "number",
+            "example": 1,
+            "minimum": 1,
+            "maximum": 1000
+          }
+        },
+        "required": [
+          "reason",
+          "addOnId"
+        ]
+      },
+      "TenantAddOnReasonDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "ลูกค้าขอระงับชั่วคราวระหว่างย้ายระบบ",
+            "minLength": 10
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "SubscriptionCouponDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "scpn_…"
+          },
+          "couponId": {
+            "type": "string",
+            "example": "cpn_…"
+          },
+          "code": {
+            "type": "string",
+            "example": "FLEET20"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "percent",
+              "amount"
+            ]
+          },
+          "value": {
+            "type": "string",
+            "example": "20.00"
+          },
+          "cycles": {
+            "type": "number"
+          },
+          "fromPeriod": {
+            "type": "string",
+            "nullable": true,
+            "example": "2026-12"
+          },
+          "toPeriod": {
+            "type": "string",
+            "nullable": true,
+            "example": "2027-02"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "active",
+              "rejected",
+              "cancelled",
+              "ended"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "requestedBy": {
+            "type": "object",
+            "nullable": true
+          },
+          "decidedBy": {
+            "type": "object",
+            "nullable": true
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "decisionReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "endReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "couponId",
+          "code",
+          "kind",
+          "value",
+          "cycles",
+          "fromPeriod",
+          "toPeriod",
+          "status",
+          "reason",
+          "requestedBy",
+          "decidedBy",
+          "decidedAt",
+          "decisionReason",
+          "endReason",
+          "createdAt"
+        ]
+      },
+      "ApplyCouponDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "ลูกค้าขอระงับชั่วคราวระหว่างย้ายระบบ",
+            "minLength": 10
+          },
+          "code": {
+            "type": "string",
+            "example": "FLEET20"
+          }
+        },
+        "required": [
+          "reason",
+          "code"
+        ]
+      },
+      "CouponDecisionDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "ลูกค้าขอระงับชั่วคราวระหว่างย้ายระบบ",
+            "minLength": 10
           }
         },
         "required": [

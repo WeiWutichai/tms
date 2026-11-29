@@ -114,8 +114,12 @@ const PLAN_CODES = ['start', 'std', 'biz', 'ent'];
 export const planLabel = (t: (k: MessageKey) => string, code: string) =>
   PLAN_CODES.includes(code) ? t(`con.plan.${code}` as MessageKey) : code;
 
-/** แท็บ Subscription (ต้นแบบ `sub`: kv แพ็กเกจ/ราคา/รอบบิล/ส่วนลด/สถานะ/วิธีชำระ + rows Add-on) */
-export function SubscriptionTab({ x }: { x: TenantDetail }) {
+/**
+ * แท็บ Subscription (ต้นแบบ `sub`: kv แพ็กเกจ/ราคา/รอบบิล/ส่วนลด/สถานะ/วิธีชำระ + rows Add-on)
+ * P1-ST4-T04 rows Add-on = add-on ที่ซื้อ (ชื่อ · หน่วย/จำนวน · ฿ราคา snapshot) · ส่วนคูปอง + ปุ่ม "ใส่ Add-on" / "ใช้คูปอง"
+ * ต่อท้ายแบบ rows/btns ของต้นแบบ [DECISION — lead 29 พ.ย. 2569, ย้อนได้ — spec/12 §3: ต้นแบบไม่มีที่ใส่ add-on/คูปองให้ลูกค้า]
+ */
+export function SubscriptionTab({ x, onToast }: { x: TenantDetail; onToast: (m: string) => void }) {
   const { t, lang } = useI18n();
   const s = x.subscription;
   const rows: [string, string, string?][] = [];
@@ -170,10 +174,293 @@ export function SubscriptionTab({ x }: { x: TenantDetail }) {
   return (
     <>
       <Kv title={t('drawer.info')} rows={rows} />
+      <AddOnSection x={x} onToast={onToast} />
+    </>
+  );
+}
+
+type SubAddOn = components['schemas']['SubscriptionAddOnDto'];
+type SubCoupon = components['schemas']['SubscriptionCouponDto'];
+
+/** rows "Add-on" + คูปองของลูกค้า + การกระทำ (owner/billing ใส่ · owner อนุมัติคูปองเกิน 20%) — P1-ST4-T04 */
+function AddOnSection({ x, onToast }: { x: TenantDetail; onToast: (m: string) => void }) {
+  const { t, lang } = useI18n();
+  const role = useStaff().data?.role as StaffRole | undefined;
+  const [dlg, setDlg] = useState<
+    | { k: 'add' }
+    | { k: 'end'; a: SubAddOn }
+    | { k: 'cp' }
+    | { k: 'decide'; c: SubCoupon; ok: boolean }
+    | { k: 'cancel'; c: SubCoupon }
+    | null
+  >(null);
+  const addOns = useQuery({
+    queryKey: ['console', 'tenant', x.id, 'add-ons'],
+    queryFn: () =>
+      cunwrap(
+        consoleApi.GET('/v1/platform/tenants/{id}/add-ons', { params: { path: { id: x.id } } }),
+      ),
+  });
+  const coupons = useQuery({
+    queryKey: ['console', 'tenant', x.id, 'coupons'],
+    queryFn: () =>
+      cunwrap(
+        consoleApi.GET('/v1/platform/tenants/{id}/coupons', { params: { path: { id: x.id } } }),
+      ),
+  });
+  const catalog = useQuery({
+    queryKey: ['console', 'add-ons'],
+    queryFn: () => cunwrap(consoleApi.GET('/v1/platform/add-ons')),
+    enabled: dlg?.k === 'add',
+  });
+  const active = (addOns.data ?? []).filter((a) => a.active);
+  const open = (coupons.data ?? []).filter((c) => c.status === 'pending' || c.status === 'active');
+  const manage = can.addOn(role);
+  const done = (m: string) => {
+    setDlg(null);
+    refreshTenant(x.id);
+    void queryClient.invalidateQueries({ queryKey: ['console', 'add-ons'] });
+    void queryClient.invalidateQueries({ queryKey: ['console', 'coupons'] });
+    onToast(m);
+  };
+  const benefit = (c: SubCoupon) =>
+    c.kind === 'percent'
+      ? t('con.cp.benefitPct', { v: Number(c.value).toString(), n: c.cycles })
+      : t('con.cp.benefitAmt', { v: formatMoney(c.value), n: c.cycles });
+  return (
+    <>
       <section className="con-sec">
         <span className="con-sec__t">{t('con.sec.addon')}</span>
-        <span style={{ color: '#59606B' }}>{t('con.addon.empty')}</span>
+        <div style={{ display: 'flex', flexDirection: 'column' }}>
+          {active.map((a) => (
+            <Row
+              key={a.id}
+              a={a.nameTh}
+              s={a.quantity > 1 ? t('con.addon.qty', { u: a.unit, n: a.quantity }) : a.unit}
+              b={t('con.fin.baht', { n: formatMoney(a.amount) })}
+              end={
+                manage ? (
+                  <button
+                    type="button"
+                    className="con-rowbtn con-rowbtn--danger"
+                    onClick={() => setDlg({ k: 'end', a })}
+                  >
+                    {t('con.addon.end')}
+                  </button>
+                ) : undefined
+              }
+            />
+          ))}
+          {addOns.isSuccess && !active.length && (
+            <span style={{ color: '#59606B' }}>{t('con.addon.empty')}</span>
+          )}
+          {addOns.isError && <span style={{ color: '#59606B' }}>{t('con.loadFailed')}</span>}
+        </div>
       </section>
+      <section className="con-sec">
+        <span className="con-sec__t">{t('con.sec.coupon')}</span>
+        <div style={{ display: 'flex', flexDirection: 'column' }}>
+          {open.map((c) => (
+            <Row
+              key={c.id}
+              a={`${c.code} · ${benefit(c)}`}
+              s={
+                c.status === 'pending'
+                  ? t('con.cp.pendingS', { n: c.requestedBy?.name ?? '—', why: c.reason })
+                  : t('con.cp.activeS', {
+                      from: ym(c.fromPeriod!, lang),
+                      to: ym(c.toPeriod!, lang),
+                    })
+              }
+              b={t(`con.scp.st.${c.status}` as MessageKey)}
+              end={
+                can.couponApprove(role) ? (
+                  c.status === 'pending' ? (
+                    <span style={{ display: 'inline-flex', gap: 6 }}>
+                      <button
+                        type="button"
+                        className="con-rowbtn"
+                        onClick={() => setDlg({ k: 'decide', c, ok: true })}
+                      >
+                        {t('con.act.approve')}
+                      </button>
+                      <button
+                        type="button"
+                        className="con-rowbtn con-rowbtn--danger"
+                        onClick={() => setDlg({ k: 'decide', c, ok: false })}
+                      >
+                        {t('con.act.reject')}
+                      </button>
+                    </span>
+                  ) : (
+                    <button
+                      type="button"
+                      className="con-rowbtn con-rowbtn--danger"
+                      onClick={() => setDlg({ k: 'cancel', c })}
+                    >
+                      {t('con.cp.cancel')}
+                    </button>
+                  )
+                ) : undefined
+              }
+            />
+          ))}
+          {coupons.isSuccess && !open.length && (
+            <span style={{ color: '#59606B' }}>{t('con.cp.none')}</span>
+          )}
+        </div>
+      </section>
+      <Btns
+        items={
+          manage
+            ? [
+                { l: t('con.addon.add'), i: 'plus', fn: () => setDlg({ k: 'add' }) },
+                { l: t('con.cp.apply'), i: 'ticket-percent', fn: () => setDlg({ k: 'cp' }) },
+              ]
+            : []
+        }
+      />
+      {dlg?.k === 'add' &&
+        (catalog.isLoading ? (
+          <Loading />
+        ) : (
+          <ActionDialog
+            title={t('con.addon.addT', { n: x.name })}
+            desc={t('con.addon.addD')}
+            fields={[
+              {
+                k: 'addOn',
+                l: 'con.addon.f.addOn',
+                type: 'sel',
+                opts: (catalog.data ?? [])
+                  .filter((a) => a.status === 'active')
+                  .map((a) => ({
+                    v: a.id,
+                    l: `${a.nameTh} · ${t('con.fin.baht', { n: formatMoney(a.price) })} ${a.unit}`,
+                  })),
+              },
+              { k: 'qty', l: 'con.addon.f.qty', type: 'in', im: 'numeric' },
+            ]}
+            init={{
+              addOn: (catalog.data ?? []).find((a) => a.status === 'active')?.id ?? '',
+              qty: '1',
+            }}
+            okL={t('con.addon.add')}
+            check={(v) =>
+              !v.addOn
+                ? t('con.addon.f.pick')
+                : !/^\d{1,4}$/.test(v.qty ?? '') || Number(v.qty) < 1
+                  ? t('con.addon.f.qtyBad')
+                  : ''
+            }
+            onClose={() => setDlg(null)}
+            onOk={async (v, reason) => {
+              await cunwrap(
+                consoleApi.POST('/v1/platform/tenants/{id}/add-ons', {
+                  params: { path: { id: x.id } },
+                  headers: ifMatch(x),
+                  body: { addOnId: v.addOn!, quantity: Number(v.qty), reason },
+                }),
+              );
+              const n = catalog.data?.find((a) => a.id === v.addOn)?.nameTh ?? '';
+              done(t('con.toast.addonAdded', { n }));
+            }}
+          />
+        ))}
+      {dlg?.k === 'end' && (
+        <ActionDialog
+          title={t('con.addon.endT', { n: dlg.a.nameTh })}
+          desc={t('con.addon.endD')}
+          okL={t('con.addon.end')}
+          danger
+          onClose={() => setDlg(null)}
+          onOk={async (_v, reason) => {
+            await cunwrap(
+              consoleApi.POST('/v1/platform/tenants/{id}/add-ons/{addOnRowId}/end', {
+                params: { path: { id: x.id, addOnRowId: dlg.a.id } },
+                headers: ifMatch(x),
+                body: { reason },
+              }),
+            );
+            done(t('con.toast.addonEnded', { n: dlg.a.nameTh }));
+          }}
+        />
+      )}
+      {dlg?.k === 'cp' && (
+        <ActionDialog
+          title={t('con.cp.applyT', { n: x.name })}
+          desc={t(can.couponApprove(role) ? 'con.cp.applyDOwner' : 'con.cp.applyD', { p: 20 })}
+          fields={[{ k: 'code', l: 'con.cp.f.code', type: 'in' }]}
+          init={{ code: '' }}
+          okL={t('con.cp.apply')}
+          check={(v) =>
+            /^[A-Za-z0-9_-]{3,32}$/.test(v.code?.trim() ?? '') ? '' : t('con.cp.f.codeBad')
+          }
+          onClose={() => setDlg(null)}
+          onOk={async (v, reason) => {
+            const r = await cunwrap(
+              consoleApi.POST('/v1/platform/tenants/{id}/coupons', {
+                params: { path: { id: x.id } },
+                headers: ifMatch(x),
+                body: { code: v.code!.trim().toUpperCase(), reason },
+              }),
+            );
+            done(
+              t(r.status === 'pending' ? 'con.toast.cpPending' : 'con.toast.cpApplied', {
+                c: r.code,
+              }),
+            );
+          }}
+        />
+      )}
+      {dlg?.k === 'decide' && (
+        <ActionDialog
+          title={t(dlg.ok ? 'con.cp.apT' : 'con.cp.rjT', { c: dlg.c.code })}
+          desc={
+            dlg.ok
+              ? t('con.cp.apD', { n: dlg.c.requestedBy?.name ?? '—', v: benefit(dlg.c) })
+              : t('con.cp.rjD')
+          }
+          okL={t(dlg.ok ? 'con.act.approve' : 'con.act.reject')}
+          danger={!dlg.ok}
+          onClose={() => setDlg(null)}
+          onOk={async (_v, reason) => {
+            const path = { id: x.id, couponRowId: dlg.c.id };
+            await cunwrap(
+              dlg.ok
+                ? consoleApi.POST('/v1/platform/tenants/{id}/coupons/{couponRowId}/approve', {
+                    params: { path },
+                    headers: ifMatch(x),
+                    body: { reason },
+                  })
+                : consoleApi.POST('/v1/platform/tenants/{id}/coupons/{couponRowId}/reject', {
+                    params: { path },
+                    body: { reason },
+                  }),
+            );
+            done(t(dlg.ok ? 'con.toast.cpApplied' : 'con.toast.cpRejected', { c: dlg.c.code }));
+          }}
+        />
+      )}
+      {dlg?.k === 'cancel' && (
+        <ActionDialog
+          title={t('con.cp.cancelT', { c: dlg.c.code })}
+          desc={t('con.cp.cancelD')}
+          okL={t('con.cp.cancel')}
+          danger
+          onClose={() => setDlg(null)}
+          onOk={async (_v, reason) => {
+            await cunwrap(
+              consoleApi.POST('/v1/platform/tenants/{id}/coupons/{couponRowId}/cancel', {
+                params: { path: { id: x.id, couponRowId: dlg.c.id } },
+                headers: ifMatch(x),
+                body: { reason },
+              }),
+            );
+            done(t('con.toast.cpCancelled', { c: dlg.c.code }));
+          }}
+        />
+      )}
     </>
   );
 }

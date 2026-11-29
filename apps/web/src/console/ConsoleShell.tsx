@@ -16,7 +16,7 @@ import {
 import './console.css';
 
 /**
- * เมนูตามต้นแบบ (NAV ใน TMS Platform Console) — เฟสนี้ใช้ได้ "ลูกค้า" (ST1-T24), "แพ็กเกจ" (P1-ST4-T03), "การใช้งาน API" (P1-ST4-T05), "Connector ระบบบัญชี" (ST7-T20), "ทีมงาน" + "Audit log" (P1-ST4-T06), "การเงิน" (P1-ST3-T01 + T02)
+ * เมนูตามต้นแบบ (NAV ใน TMS Platform Console) — เฟสนี้ใช้ได้ "ลูกค้า" (ST1-T24), "แพ็กเกจ" (P1-ST4-T03), "Add-on และคูปอง" (P1-ST4-T04), "การใช้งาน API" (P1-ST4-T05), "Connector ระบบบัญชี" (ST7-T20), "ทีมงาน" + "Audit log" (P1-ST4-T06), "การเงิน" (P1-ST3-T01 + T02)
  * ต้นแบบไม่มีเมนู Connectors (docs/02 §5 มี) [DECISION spec/12 §3]: วางต่อจาก "การใช้งาน API และ AI" ไอคอน plug
  */
 const NAV: ({ k: string; i: string; path?: string } | 'sep')[] = [
@@ -27,7 +27,8 @@ const NAV: ({ k: string; i: string; path?: string } | 'sep')[] = [
   'sep',
   // P1-ST4-T03 แพ็กเกจ (feature matrix + เวอร์ชันราคา)
   { k: 'pkg', i: 'package', path: '/console/packages' },
-  { k: 'add', i: 'ticket-percent' },
+  // P1-ST4-T04 Add-on และคูปอง
+  { k: 'add', i: 'ticket-percent', path: '/console/add-ons' },
   { k: 'fin', i: 'wallet', path: '/console/finance' },
   // P1-ST4-T05 ต้นแบบ "การใช้งาน API และ AI" — ส่วน AI/MCP ไม่ทำ (D-48) จึงตัด "และ AI" ออกจากชื่อ [DECISION spec/12 §3]
   { k: 'use', i: 'activity', path: '/console/api-usage' },

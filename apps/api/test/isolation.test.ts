@@ -1315,6 +1315,10 @@ describe('tenant isolation harness', () => {
     rate_limit_bucket: 'ถัง rate limit (key เป็น hash ของ tenant/key/user)',
     tenant: 'ตาราง tenant เอง — RLS ด้วยคอลัมน์ id (ตรวจใน (1))',
     worker_heartbeat: 'สถานะ worker — ไม่มีข้อมูลลูกค้า',
+    // P1-ST4-T04 (แถวที่ลูกค้าซื้อ/ใช้ = subscription_add_on / subscription_coupon มี tenant_id + RLS)
+    add_on:
+      'P1-ST4-T04 แคตตาล็อก add-on (ราคาเป็นข้อมูล) — แก้จาก /v1/platform/* เท่านั้น (แอปอ่านอย่างเดียว)',
+    coupon: 'P1-ST4-T04 แคตตาล็อกคูปอง (ข้อมูลภายใน Innovera) — role แอปเข้าไม่ได้',
   };
   it('(1b) ตารางที่ไม่มี tenant_id อยู่ในรายการยกเว้นพร้อมเหตุผล · role แอปเขียนตารางระดับแพลตฟอร์มใหม่ไม่ได้', async () => {
     const rows = await plat.$queryRaw<{ table: string }[]>`
@@ -1328,7 +1332,7 @@ describe('tenant isolation harness', () => {
     );
     const priv = await plat.$queryRaw<{ table: string; ins: boolean; upd: boolean }[]>`
       SELECT t AS table, has_table_privilege('tms_app', t, 'INSERT') AS ins, has_table_privilege('tms_app', t, 'UPDATE') AS upd
-        FROM unnest(ARRAY['plan_version', 'plan_entitlement', 'feature', 'platform_audit_log', 'platform_setting', 'subscription', 'tenant_status_history', 'plan_migration', 'tenant_signup', 'tenant_verification']) AS t`;
+        FROM unnest(ARRAY['plan_version', 'plan_entitlement', 'feature', 'platform_audit_log', 'platform_setting', 'subscription', 'tenant_status_history', 'plan_migration', 'tenant_signup', 'tenant_verification', 'add_on', 'coupon', 'subscription_add_on', 'subscription_coupon']) AS t`;
     expect(priv.filter((p) => p.ins || p.upd).map((p) => p.table)).toEqual([]);
   });
 
@@ -1512,6 +1516,7 @@ describe('tenant isolation harness', () => {
       'P1-ST2-T04 cache ผลค้นข้อมูลบริษัทจากกรมสรรพากร — ข้อมูลสาธารณะของนิติบุคคล ใช้ร่วมทุกการสมัคร (ก่อนมีบริษัท); key = (taxId, branchCode)',
     company_lookup_log:
       'P1-ST2-T04 log การส่งเลขผู้เสียภาษีออกไปหน่วยงานภายนอก (PDPA) + ตัวนับ circuit breaker — ระดับแพลตฟอร์ม ไม่ผูกบริษัท; append-only',
+    coupon: 'P1-ST4-T04 แคตตาล็อกคูปอง — รหัสคูปองเป็นข้อมูลภายใน Innovera (Console เท่านั้น)',
   };
   it('(5) ตาราง platform ที่ไม่มี tenant_id: tms_app ไม่มีสิทธิ์ใด ๆ', async () => {
     const rows = await plat.$queryRaw<{ table: string; priv: string }[]>`

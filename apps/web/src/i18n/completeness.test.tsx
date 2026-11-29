@@ -34,6 +34,10 @@ const ENUM_LABELS: Array<{ prefix: string; from: string; suffix?: string; except
   { prefix: 'ord.st.', from: 'OrderDto.status' },
   { prefix: 'con.team.st.', from: 'PlatformStaffDto.status' },
   { prefix: 'con.team.perm.', from: 'PlatformStaffDto.role' },
+  // P1-ST4-T04 Add-on และคูปอง
+  { prefix: 'con.cp.st.', from: 'CouponDto.state' },
+  { prefix: 'con.scp.st.', from: 'SubscriptionCouponDto.status' },
+  { prefix: 'con.add.billing.', from: 'AddOnDto.billing' },
   { prefix: 'do.st.', from: 'DeliveryOrderDto.status' },
   { prefix: 'trip.st.', from: 'TripDto.status' },
   { prefix: 'trk.st.', from: 'TrackingShipmentDto.status' },

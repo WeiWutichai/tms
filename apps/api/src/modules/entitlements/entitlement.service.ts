@@ -12,6 +12,7 @@ import {
   type Entitlements,
 } from './entitlement-layers';
 import { ProblemException } from '../../common/problem';
+import { SUBSCRIPTION_ADD_ONS } from './add-ons';
 import { currentPlanVersion, currentPlanVersions, PLANS } from './plan-catalog';
 import { assertHardLimit, resolveVehicleLimit, type VehicleLimit } from './quota';
 
@@ -21,7 +22,7 @@ const TIER_PLAN = { growth: 'std' } as const;
 /**
  * Feature flag ตามแพ็กเกจ (ST1-T18 → P1-ST1-T02 ฉบับเต็ม; docs/04 A5; spec/01 PLT-062, 076–078)
  * ที่มีผล = PlanEntitlement(เวอร์ชันของ subscription — P1-ST1-T01; ไม่มี subscription = เวอร์ชันที่มีผลของ plan_code)
- *   → add-on (`AddOnSource` — ตารางของ P1-ST4-T04; ตอนนี้ไม่มี = NO_ADD_ONS) → override ที่ยังไม่หมดอายุ (grant / revoke / set_limit)
+ *   → add-on (`AddOnSource` — P1-ST4-T04 `subscription_add_on` = SUBSCRIPTION_ADD_ONS) → override ที่ยังไม่หมดอายุ (grant / revoke / set_limit)
  *   → ตัดตามสถานะ tenant (ตาราง 1.6) — ลำดับและกฎของแต่ละชั้นอยู่ใน `entitlement-layers.ts`
  * cache 60 วินาทีต่อ tenant (หรือสั้นกว่า: ถึงเวลาที่ override/add-on หมดอายุ) · ล้างด้วย invalidate เมื่อเปลี่ยนจาก Console
  * instance อื่น (API ตัวอื่น / worker) หมดอายุเองภายใน 60 วิ → เปลี่ยนสิทธิ์แล้วมีผลทุก instance ภายใน 60 วิ (เกณฑ์ตรวจรับ P1-ST1-T02)
@@ -33,11 +34,11 @@ export const ENTITLEMENT_TTL_MS = 60_000;
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
-/** แหล่ง add-on ที่ซื้อแล้วของ tenant — P1-ST4-T04 (ตาราง `subscription_add_on`) ใส่ตัวจริงแทน NO_ADD_ONS */
+/** แหล่ง add-on ที่ซื้อแล้วของ tenant — ค่าเริ่ม = SUBSCRIPTION_ADD_ONS (ตาราง `subscription_add_on` — P1-ST4-T04) */
 export interface AddOnSource {
   active(db: Db, tenantId: string, now: Date): Promise<AddOnGrant[]>;
 }
-/** ยังไม่มีตาราง add-on (P1-ST4-T04) — ไม่มี add-on ใด */
+/** ไม่นับ add-on ใด (ใช้ใน test ชั้น entitlement) */
 export const NO_ADD_ONS: AddOnSource = { active: async () => [] };
 
 export interface EntitlementDetail {
@@ -65,7 +66,7 @@ export async function resolveEntitlementDetail(
   db: Db,
   tenantId: string,
   now: Date = new Date(),
-  addOns: AddOnSource = NO_ADD_ONS,
+  addOns: AddOnSource = SUBSCRIPTION_ADD_ONS,
 ): Promise<EntitlementDetail> {
   const tenant = await db.tenant.findUnique({
     where: { id: tenantId },
@@ -131,7 +132,7 @@ export async function resolveEntitlements(
 @Injectable()
 export class EntitlementService {
   private readonly cache = new Map<string, { until: number; value: EntitlementDetail }>();
-  private addOns: AddOnSource = NO_ADD_ONS;
+  private addOns: AddOnSource = SUBSCRIPTION_ADD_ONS;
   constructor(
     private readonly prisma: PrismaService,
     private readonly clock: Clock,
