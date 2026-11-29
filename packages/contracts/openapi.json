@@ -133223,8 +133223,8 @@
     },
     "tenant_service_expired": {
       "status": 403,
-      "title": "การใช้งานระบบของบริษัทนี้สิ้นสุดแล้ว (เลยวันใช้งานได้ถึง) กรุณาติดต่อ Innovera เพื่อต่ออายุการใช้งาน",
-      "titleEn": "This company's TMS service period has ended — please contact Innovera to renew"
+      "title": "การใช้งานระบบของบริษัทนี้สิ้นสุดแล้ว (เลยวันใช้งานได้ถึง) กรุณาติดต่อผู้ให้บริการ TMS เพื่อต่ออายุการใช้งาน",
+      "titleEn": "This company's TMS service period has ended — please contact your TMS provider to renew"
     },
     "tenant_suspended": {
       "status": 403,

@@ -9,7 +9,7 @@ import { peekLoginNotice, sessionStore } from './session';
 
 /**
  * P1-ST3-T09 (PO 29 พ.ย. 2569) บริษัทเลยวันใช้งานได้ถึง: API ตอบ 403 `tenant_service_expired` ทุกคำขอ
- * → ออกจากระบบ → หน้าเข้าสู่ระบบบอกให้ติดต่อ Innovera (ช่องข้อความ error เดิมของต้นแบบ `pub-err`)
+ * → ออกจากระบบ → หน้าเข้าสู่ระบบบอกให้ติดต่อผู้ให้บริการ TMS (ช่องข้อความ error เดิมของต้นแบบ `pub-err`)
  */
 describe('บริษัทหมดวันใช้งานได้ถึง (P1-ST3-T09)', () => {
   it('unwrap: 403 tenant_service_expired → ออกจากระบบ + ข้อความหน้าเข้าสู่ระบบ · error โยนต่อ', async () => {
@@ -24,7 +24,7 @@ describe('บริษัทหมดวันใช้งานได้ถึ�
     expect(peekLoginNotice()).toBe('tenant_service_expired');
   });
 
-  it('หน้าเข้าสู่ระบบแสดงข้อความ "ติดต่อ Innovera" ในช่อง error (role=alert)', () => {
+  it('หน้าเข้าสู่ระบบแสดงข้อความ "ติดต่อผู้ให้บริการ TMS" ในช่อง error (role=alert)', () => {
     render(
       <I18nProvider>
         <MemoryRouter>
@@ -35,7 +35,7 @@ describe('บริษัทหมดวันใช้งานได้ถึ�
     const alert = screen.getByRole('alert');
     expect(alert).toHaveTextContent(th['problem.tenant_service_expired']);
     expect(alert).toHaveClass('pub-err');
-    expect(alert.textContent).toContain('ติดต่อ Innovera');
+    expect(alert.textContent).toContain('ติดต่อผู้ให้บริการ TMS');
   });
 
   it('หน้าลิงก์สาธารณะ (/t/…) ได้ 403 tenant_service_expired → ไม่แตะ session ของแอป (ไม่ revoke)', async () => {
