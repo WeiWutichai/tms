@@ -6672,6 +6672,81 @@
         ]
       }
     },
+    "/v1/platform/tenants/{id}/service-until": {
+      "put": {
+        "operationId": "PlatformTenantActions_setServiceUntil",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag = `version` ของลูกค้า (GET /v1/platform/tenants/{id}) — ไม่ตรง → 412 `precondition_failed` + `changedBy` (P1-ST4-T02)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SetServiceUntilDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ServiceUntilResultDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ตั้งวันใช้งานได้ถึง (เลยวัน = เข้าระบบไม่ได้)",
+        "tags": [
+          "platform-console"
+        ]
+      }
+    },
     "/v1/platform/tenants/{id}/trial/extend": {
       "post": {
         "operationId": "PlatformTenantActions_extendTrial",
@@ -84346,6 +84421,16 @@
           "firstPaymentPending": {
             "type": "boolean",
             "description": "P1-ST3-T05 ลูกค้าเลือกแพ็กเกจจากทดลองใช้ ครบทดลองใช้แล้ว (สถานะ active / past_due / read_only / suspended — ไม่รวม trialing, cancelled) และยังไม่เคยชำระค่าบริการ — ฝ่ายการเงินออกใบงวดแรก · มีในรายการ/รายละเอียดลูกค้า"
+          },
+          "serviceUntil": {
+            "type": "string",
+            "nullable": true,
+            "format": "date",
+            "description": "P1-ST3-T09 วันใช้งานได้ถึงที่มีผล (วันที่ไทย — ทีมงานตั้ง หรือวันหมดทดลองใช้) · null = ไม่จำกัด · มีในรายการ/รายละเอียดลูกค้า"
+          },
+          "serviceExpired": {
+            "type": "boolean",
+            "description": "P1-ST3-T09 เลยวันใช้งานได้ถึงแล้ว — ผู้ใช้ของบริษัทเข้าระบบไม่ได้"
           }
         },
         "required": [
@@ -84639,6 +84724,16 @@
             "type": "boolean",
             "description": "P1-ST3-T05 ลูกค้าเลือกแพ็กเกจจากทดลองใช้ ครบทดลองใช้แล้ว (สถานะ active / past_due / read_only / suspended — ไม่รวม trialing, cancelled) และยังไม่เคยชำระค่าบริการ — ฝ่ายการเงินออกใบงวดแรก · มีในรายการ/รายละเอียดลูกค้า"
           },
+          "serviceUntil": {
+            "type": "string",
+            "nullable": true,
+            "format": "date",
+            "description": "P1-ST3-T09 วันใช้งานได้ถึงที่มีผล (วันที่ไทย — ทีมงานตั้ง หรือวันหมดทดลองใช้) · null = ไม่จำกัด · มีในรายการ/รายละเอียดลูกค้า"
+          },
+          "serviceExpired": {
+            "type": "boolean",
+            "description": "P1-ST3-T09 เลยวันใช้งานได้ถึงแล้ว — ผู้ใช้ของบริษัทเข้าระบบไม่ได้"
+          },
           "members": {
             "type": "array",
             "items": {
@@ -84650,6 +84745,12 @@
             "nullable": true,
             "format": "date-time",
             "description": "P1-ST3-T05 เวลาที่ลูกค้าเลือกแพ็กเกจระหว่างทดลองใช้ (active-pending-payment)"
+          },
+          "serviceUntilSet": {
+            "type": "string",
+            "nullable": true,
+            "format": "date",
+            "description": "P1-ST3-T09 วันใช้งานได้ถึงที่ทีมงานตั้ง (null = ไม่ได้ตั้ง — ทดลองใช้ใช้วันหมดทดลอง) · แก้ด้วย PUT …/service-until"
           },
           "trialEndsAt": {
             "type": "string",
@@ -84769,6 +84870,7 @@
           "isInternal",
           "members",
           "planSelectedAt",
+          "serviceUntilSet",
           "trialEndsAt",
           "currentPeriodEnd",
           "manualSuspension",
@@ -86526,6 +86628,77 @@
         "required": [
           "tenantId",
           "apiDisabled"
+        ]
+      },
+      "SetServiceUntilDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "ลูกค้าขอระงับชั่วคราวระหว่างย้ายระบบ",
+            "minLength": 10
+          },
+          "serviceUntil": {
+            "type": "string",
+            "nullable": true,
+            "format": "date",
+            "example": "2026-12-31",
+            "description": "วันสุดท้ายที่ใช้งานได้ (วันที่ตามเวลาไทย รวมวันนั้น — หมดเมื่อ 00:00 ของวันถัดไป) · null = ล้าง (ทดลองใช้ = ใช้วันหมดทดลอง · สถานะอื่นไม่จำกัด)"
+          }
+        },
+        "required": [
+          "reason",
+          "serviceUntil"
+        ]
+      },
+      "ServiceUntilResultDto": {
+        "type": "object",
+        "properties": {
+          "tenantId": {
+            "type": "string",
+            "example": "ten_…"
+          },
+          "serviceUntil": {
+            "type": "string",
+            "nullable": true,
+            "format": "date",
+            "description": "วันที่ทีมงานตั้ง"
+          },
+          "effectiveServiceUntil": {
+            "type": "string",
+            "nullable": true,
+            "format": "date",
+            "description": "วันใช้งานได้ถึงที่มีผล (ตั้งไว้ หรือวันหมดทดลองใช้) · null = ไม่จำกัด"
+          },
+          "serviceExpired": {
+            "type": "boolean",
+            "description": "เลยวันใช้งานได้ถึง — ผู้ใช้ของบริษัทเข้าระบบไม่ได้"
+          },
+          "status": {
+            "type": "string",
+            "example": "active"
+          },
+          "effect": {
+            "type": "string",
+            "enum": [
+              "renewed",
+              "expired",
+              "none"
+            ],
+            "description": "ผลต่อสถานะ: renewed = กลับมาใช้งานได้ · expired = หมดอายุทันที"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "tenantId",
+          "serviceUntil",
+          "effectiveServiceUntil",
+          "serviceExpired",
+          "status",
+          "effect",
+          "version"
         ]
       },
       "ExtendTrialDto": {
@@ -88567,6 +88740,7 @@
               "billing.paymentMethods",
               "invoice.dueDays",
               "planMigration.noticeDays",
+              "service.expiryWarnDays",
               "impersonation.maxMinutes"
             ]
           },
@@ -91933,6 +92107,25 @@
             "format": "date-time",
             "nullable": true
           },
+          "serviceUntil": {
+            "type": "string",
+            "format": "date",
+            "nullable": true,
+            "description": "P1-ST3-T09 ใช้งานได้ถึง (วันที่ไทย รวมวันนั้น — ทีมงานตั้ง หรือวันหมดทดลองใช้) · เลยวันนี้ = เข้าระบบไม่ได้ · null = ไม่จำกัด"
+          },
+          "serviceUntilSet": {
+            "type": "boolean",
+            "description": "P1-ST3-T09 วันใช้งานได้ถึงมาจากทีมงานตั้ง (แถบ \"ทดลองใช้\" ไม่แสดงเมื่อ true)"
+          },
+          "serviceDaysLeft": {
+            "type": "number",
+            "nullable": true,
+            "description": "P1-ST3-T09 เหลือกี่วันถึงวันใช้งานได้ถึง (วันนั้น = 0)"
+          },
+          "serviceWarnDays": {
+            "type": "number",
+            "description": "P1-ST3-T09 เตือนล่วงหน้ากี่วัน (ค่าตั้ง `service.expiryWarnDays` · 0 = ไม่เตือน) — แถบ \"ใช้งานได้ถึง\" เมื่อ serviceDaysLeft ≤ ค่านี้"
+          },
           "vehicles": {
             "$ref": "#/components/schemas/MeVehicleQuotaDto"
           },
@@ -91959,6 +92152,10 @@
           "dataExportOpen",
           "canExportTenant",
           "currentPeriodEnd",
+          "serviceUntil",
+          "serviceUntilSet",
+          "serviceDaysLeft",
+          "serviceWarnDays",
           "vehicles",
           "accountingSoftware",
           "canManageBilling"
@@ -93173,7 +93370,7 @@
           "reason": {
             "type": "string",
             "example": "invalid_credentials",
-            "description": "ok / password_ok / mfa_ok / mfa_backup_ok / mfa_enrolled / invalid_credentials / otp_failed / locked / tenant_selection_required"
+            "description": "ok / password_ok / mfa_ok / mfa_backup_ok / mfa_enrolled / invalid_credentials / otp_failed / locked / tenant_selection_required / tenant_service_expired"
           },
           "ip": {
             "type": "string"
@@ -123696,6 +123893,25 @@
             "type": "boolean",
             "description": "P1-ST3-T05 ทดลองใช้และเลือกแพ็กเกจแล้ว — ครบทดลองใช้แล้วเริ่มรอบบิล (รอชำระงวดแรก)"
           },
+          "serviceUntil": {
+            "type": "string",
+            "format": "date",
+            "nullable": true,
+            "description": "P1-ST3-T09 ใช้งานได้ถึง (วันที่ไทย รวมวันนั้น — ทีมงานตั้ง หรือวันหมดทดลองใช้) · เลยวันนี้ = เข้าระบบไม่ได้ · null = ไม่จำกัด"
+          },
+          "serviceUntilSet": {
+            "type": "boolean",
+            "description": "P1-ST3-T09 วันใช้งานได้ถึงมาจากทีมงานตั้ง (false = วันหมดทดลองใช้/ไม่จำกัด)"
+          },
+          "serviceDaysLeft": {
+            "type": "number",
+            "nullable": true,
+            "description": "P1-ST3-T09 เหลือกี่วันถึงวันใช้งานได้ถึง (วันนั้น = 0)"
+          },
+          "serviceWarnDays": {
+            "type": "number",
+            "description": "P1-ST3-T09 เตือนล่วงหน้ากี่วัน (ค่าตั้ง `service.expiryWarnDays` · 0 = ไม่เตือน)"
+          },
           "usage": {
             "$ref": "#/components/schemas/BillingUsageDto"
           },
@@ -123740,6 +123956,10 @@
           "cancelAtPeriodEnd",
           "pendingPlan",
           "planSelected",
+          "serviceUntil",
+          "serviceUntilSet",
+          "serviceDaysLeft",
+          "serviceWarnDays",
           "usage",
           "estimate",
           "modules",
@@ -132616,6 +132836,11 @@
       "title": "ลูกค้ารายนี้มีการเปลี่ยนแพ็กเกจที่รอมีผลรอบบิลถัดไปอยู่แล้ว — ให้ owner เป็นผู้เปลี่ยน",
       "titleEn": "A plan change is already scheduled for the next billing period — only an owner can override it"
     },
+    "no_subscription": {
+      "status": 409,
+      "title": "บริษัทนี้ยังไม่มีข้อมูลแพ็กเกจ (subscription) จึงตั้งวันใช้งานได้ถึงไม่ได้",
+      "titleEn": "This company has no subscription — the service-until date cannot be set"
+    },
     "not_found": {
       "status": 404,
       "title": "ไม่พบข้อมูล",
@@ -132995,6 +133220,11 @@
       "status": 409,
       "title": "อีเมลนี้เป็นสมาชิกหลายบริษัท เลือกบริษัทที่ต้องการเข้า",
       "titleEn": "This account belongs to several organisations; choose one"
+    },
+    "tenant_service_expired": {
+      "status": 403,
+      "title": "การใช้งานระบบของบริษัทนี้สิ้นสุดแล้ว (เลยวันใช้งานได้ถึง) กรุณาติดต่อผู้ให้บริการ TMS เพื่อต่ออายุการใช้งาน",
+      "titleEn": "This company's TMS service period has ended — please contact your TMS provider to renew"
     },
     "tenant_suspended": {
       "status": 403,

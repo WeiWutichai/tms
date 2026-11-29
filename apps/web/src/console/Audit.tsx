@@ -35,7 +35,15 @@ const query = (f: Filter) => ({
 
 /** ป้ายการกระทำ / ผู้ทำ / รายละเอียดย่อของแถว audit — ใช้ร่วมกับแท็บ log ใน drawer ลูกค้า (P1-ST4-T02) */
 export function useAuditText() {
-  const { t } = useI18n();
+  const { t, lang } = useI18n();
+  // P1-ST3-T09 review ข้อ 11: วันที่ YYYY-MM-DD → วันที่แบบไทย (พ.ศ.)
+  const day = (d: string) =>
+    new Intl.DateTimeFormat(lang === 'th' ? 'th-TH-u-ca-buddhist' : 'en-GB', {
+      day: 'numeric',
+      month: 'short',
+      year: 'numeric',
+      timeZone: 'UTC',
+    }).format(new Date(`${d}T00:00:00Z`));
   const label = (a: string) => {
     const k = `con.aud.a.${a}`;
     return k in th ? t(k as MessageKey) : a;
@@ -63,6 +71,15 @@ export function useAuditText() {
     if (e.entityType === 'platform_user' && typeof a.email === 'string') parts.push(a.email);
     if (e.entityType === 'platform_user' && typeof a.role === 'string')
       parts.push(t(ROLE_LABEL[a.role as StaffRole] ?? 'con.aud.system'));
+    // P1-ST3-T09 วันใช้งานได้ถึงที่ตั้ง (null = ไม่จำกัด)
+    if (e.action === 'platform.service_until_set')
+      parts.push(
+        typeof a.serviceUntil === 'string'
+          ? t('con.aud.svcV', { d: day(a.serviceUntil) })
+          : t('con.kv.svcNone'),
+      );
+    if (e.action === 'tenant.service_expired' && typeof a.serviceUntil === 'string')
+      parts.push(t('con.aud.svcV', { d: day(a.serviceUntil) }));
     if (e.action === 'platform.setting_changed' && e.entityId) parts.push(e.entityId);
     if (e.action === 'platform.audit_exported' && typeof a.rows === 'number')
       parts.push(t('con.aud.rows', { n: a.rows }));

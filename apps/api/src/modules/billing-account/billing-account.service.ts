@@ -1,3 +1,4 @@
+import { effectiveServiceUntil, serviceDaysLeft } from '../tenants/service-until';
 import { Injectable } from '@nestjs/common';
 import type { BillingContact, PlatformInvoice } from '@prisma/client';
 import {
@@ -156,6 +157,16 @@ export class BillingAccountService {
       cancelAtPeriodEnd: sub?.cancelAtPeriodEnd ?? false,
       pendingPlan: sub ? this.plans.pending(sub, t, periodEndFor(t.status, sub, now)) : null,
       planSelected: !!sub?.planSelectedAt,
+      ...(() => {
+        // P1-ST3-T09 (PO 29 พ.ย. 2569) วันใช้งานได้ถึงที่มีผล — การ์ดแพ็กเกจแสดง "ใช้งานได้ถึง {วันที่}"
+        const eff = effectiveServiceUntil({ status: t.status, sub });
+        return {
+          serviceUntil: eff?.day ?? null,
+          serviceUntilSet: eff?.source === 'set',
+          serviceDaysLeft: eff ? serviceDaysLeft(eff.day, now) : null,
+        };
+      })(),
+      serviceWarnDays: await readPlatformSetting<number>(platform, 'service.expiryWarnDays'),
       usage: {
         period,
         activeVehicles: usage.count,

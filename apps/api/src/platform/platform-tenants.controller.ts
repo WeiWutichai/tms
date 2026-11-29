@@ -67,6 +67,7 @@ import { billingEstimates } from './platform-billing.controller';
 import { bumpTenantVersion, TENANT_IF_MATCH, tenantIfMatch } from './tenant-lock';
 import { decimalFromSatang, satangFromDecimal } from '@tms/domain';
 import { bangkokPeriod } from '../modules/usage/active-vehicles';
+import { dateOnly, effectiveServiceUntil, expiredRow } from '../modules/tenants/service-until';
 import { TenantLifecycleService } from '../modules/tenants/tenant-lifecycle.service';
 import {
   TENANT_STATUS_ENUM_DOC,
@@ -215,6 +216,18 @@ export class PlatformTenantDto {
       'P1-ST3-T05 ลูกค้าเลือกแพ็กเกจจากทดลองใช้ ครบทดลองใช้แล้ว (สถานะ active / past_due / read_only / suspended — ไม่รวม trialing, cancelled) และยังไม่เคยชำระค่าบริการ — ฝ่ายการเงินออกใบงวดแรก · มีในรายการ/รายละเอียดลูกค้า',
   })
   firstPaymentPending?: boolean;
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    format: 'date',
+    description:
+      'P1-ST3-T09 วันใช้งานได้ถึงที่มีผล (วันที่ไทย — ทีมงานตั้ง หรือวันหมดทดลองใช้) · null = ไม่จำกัด · มีในรายการ/รายละเอียดลูกค้า',
+  })
+  serviceUntil?: string | null;
+  @ApiPropertyOptional({
+    description: 'P1-ST3-T09 เลยวันใช้งานได้ถึงแล้ว — ผู้ใช้ของบริษัทเข้าระบบไม่ได้',
+  })
+  serviceExpired?: boolean;
 }
 export class PlatformTenantUserDto {
   @ApiProperty() id!: string;
@@ -396,6 +409,14 @@ export class PlatformTenantDetailDto extends PlatformTenantDto {
   @ApiProperty({
     nullable: true,
     type: String,
+    format: 'date',
+    description:
+      'P1-ST3-T09 วันใช้งานได้ถึงที่ทีมงานตั้ง (null = ไม่ได้ตั้ง — ทดลองใช้ใช้วันหมดทดลอง) · แก้ด้วย PUT …/service-until',
+  })
+  serviceUntilSet!: string | null;
+  @ApiProperty({
+    nullable: true,
+    type: String,
     format: 'date-time',
     description: 'วันหมดทดลองใช้ (subscription)',
   })
@@ -531,9 +552,34 @@ export class PlatformTenantsController {
       this.prisma.platform,
       rows.map((t) => t.id),
     );
+    const subs = new Map(
+      (
+        await this.prisma.platform.subscription.findMany({
+          where: { tenantId: { in: rows.map((t) => t.id) } },
+          select: {
+            tenantId: true,
+            serviceUntil: true,
+            trialEndsAt: true,
+            planSelectedAt: true,
+            cancelAtPeriodEnd: true,
+          },
+        })
+      ).map((x) => [x.tenantId, x]),
+    );
     return rows.map((t) => ({
       ...this.toDto(t, n.get(t.id) ?? 0),
       firstPaymentPending: unpaid.has(t.id),
+      serviceUntil:
+        effectiveServiceUntil({ status: t.status, sub: subs.get(t.id) ?? null })?.day ?? null,
+      // re-review ข้อ 6: คำนวณสด (ไม่รอ worker)
+      serviceExpired: expiredRow(
+        {
+          status: t.status,
+          serviceExpiredAt: t.serviceExpiredAt,
+          subscription: subs.get(t.id) ?? null,
+        },
+        this.clock.now(),
+      ),
     }));
   }
 
@@ -577,6 +623,12 @@ export class PlatformTenantsController {
     return {
       ...this.toDto(t, users.length),
       firstPaymentPending: unpaid.has(t.id),
+      serviceUntil: effectiveServiceUntil({ status: t.status, sub })?.day ?? null,
+      serviceExpired: expiredRow(
+        { status: t.status, serviceExpiredAt: t.serviceExpiredAt, subscription: sub },
+        this.clock.now(),
+      ),
+      serviceUntilSet: sub?.serviceUntil ? dateOnly(sub.serviceUntil) : null,
       planSelectedAt: sub?.planSelectedAt?.toISOString() ?? null,
       trialEndsAt: sub?.trialEndsAt?.toISOString() ?? null,
       currentPeriodEnd: sub?.currentPeriodEnd?.toISOString() ?? null,

@@ -1,5 +1,5 @@
 import { Injectable, Logger } from '@nestjs/common';
-import type { Prisma, Tenant, TenantStatus } from '@prisma/client';
+import { Prisma, type Tenant, type TenantStatus } from '@prisma/client';
 import { Clock } from '../../common/clock';
 import { ProblemException } from '../../common/problem';
 import { requestContext } from '../../common/request-context';
@@ -47,6 +47,11 @@ export interface TransitionInput {
    * การชำระที่เกิดพร้อม cron ชนะ (spec/01 §1.8)
    */
   guard?: (tx: Tx) => Promise<boolean>;
+  /**
+   * P1-ST3-T09 วันใช้งานได้ถึง: `expire` = ระงับเพราะเลยวัน (ตั้ง `serviceExpiredAt`) · `renew` = ทีมงานต่อวันแล้ว (ล้าง)
+   * tenant ที่หมดอายุอยู่ เปลี่ยนไปสถานะที่ใช้งานได้ด้วยทางอื่นไม่ได้ (ชำระ/ปลดระงับ/ระบบ) — ต้องต่อวันใช้งานได้ถึงก่อน
+   */
+  serviceExpiry?: 'expire' | 'renew';
 }
 
 /** ผลของการกวาดรายวัน */
@@ -119,6 +124,20 @@ export class TenantLifecycleService {
     if (!cur || cur.mode !== 'live') throw new ProblemException('not_found');
     if (input.expectFrom && cur.status !== input.expectFrom) return null;
     if (input.guard && !(await input.guard(tx))) return null;
+    // P1-ST3-T09: หมดวันใช้งานได้ถึงอยู่ → กลับมาใช้งานได้เฉพาะเมื่อทีมงานต่อวัน (`renew`) — cron/การชำระ/ปลดระงับ ข้าม/ปฏิเสธ
+    if (
+      cur.serviceExpiredAt &&
+      input.serviceExpiry !== 'renew' &&
+      input.to !== 'SUSPENDED' &&
+      input.to !== 'CANCELLED'
+    ) {
+      if (input.expectFrom) return null;
+      throw new ProblemException('invalid_state_transition', undefined, undefined, {
+        from: tenantStatusOut(cur.status),
+        to: tenantStatusOut(input.to),
+        serviceExpired: true,
+      });
+    }
     // review N2: cron คำนวณขั้นจากแถวที่อ่านก่อน lock — วัน 0/ชนิดของ dunning เปลี่ยนไปแล้ว (ชำระแล้วค้างใหม่) = ข้าม
     if (
       input.expectFrom &&
@@ -160,6 +179,14 @@ export class TenantLifecycleService {
         ...(input.to === 'CANCELLED' ? { cancelledAt: now } : {}),
         ...(cur.status === 'CANCELLED' ? { cancelledAt: null } : {}),
         ...(dataPurgeAt !== undefined ? { dataPurgeAt } : {}),
+        // review R-M1: ยกเลิกแล้วใช้กติกาของ cancelled (ส่งออกได้ถึงวันครบระยะเก็บ) — ล้างธงหมดอายุ
+        ...(input.serviceExpiry === 'expire'
+          ? { serviceExpiredAt: now }
+          : input.serviceExpiry === 'renew'
+            ? { serviceExpiredAt: null, serviceRenewedAt: now }
+            : input.to === 'CANCELLED'
+              ? { serviceExpiredAt: null }
+              : {}),
         // P1-ST4-T02 optimistic lock ของ drawer ลูกค้า — ทุกการเปลี่ยนสถานะ (รวม cron) ทำให้ข้อมูลที่ Console เปิดค้างไว้ล้าสมัย
         version: { increment: 1 },
         versionBy: input.actor.type === 'platform_user' ? input.actor.id : null,
@@ -453,7 +480,8 @@ export class TenantLifecycleService {
   async overdueInvoices(day: string): Promise<{ tenantId: string; since: string }[]> {
     const rows = await this.db.$queryRaw<{ tenant_id: string; since: string }[]>`
       SELECT i.tenant_id::text AS tenant_id,
-             to_char(min(greatest(i.due_date, (i.created_at AT TIME ZONE 'Asia/Bangkok')::date)), 'YYYY-MM-DD') AS since
+             to_char(min(greatest(i.due_date, (i.created_at AT TIME ZONE 'Asia/Bangkok')::date,
+                                  ${RENEWED_DAY('t', 'i.due_date')})), 'YYYY-MM-DD') AS since
         FROM platform_invoice i JOIN tenant t ON t.id = i.tenant_id
        WHERE i.status IN ('open', 'partially_paid') AND i.due_date < ${day}::date
          AND t.status = 'ACTIVE' AND t.mode = 'live'
@@ -473,9 +501,10 @@ export class TenantLifecycleService {
     day: string,
   ): Promise<string | null> {
     const r = await tx.$queryRaw<{ since: string | null }[]>`
-      SELECT to_char(min(greatest(due_date, (created_at AT TIME ZONE 'Asia/Bangkok')::date)), 'YYYY-MM-DD') AS since
-        FROM platform_invoice
-       WHERE tenant_id = ${tenantId}::uuid AND status IN ('open', 'partially_paid') AND due_date < ${day}::date`;
+      SELECT to_char(min(greatest(i.due_date, (i.created_at AT TIME ZONE 'Asia/Bangkok')::date,
+                                  ${RENEWED_DAY('t', 'i.due_date')})), 'YYYY-MM-DD') AS since
+        FROM platform_invoice i JOIN tenant t ON t.id = i.tenant_id
+       WHERE i.tenant_id = ${tenantId}::uuid AND i.status IN ('open', 'partially_paid') AND i.due_date < ${day}::date`;
     return r[0]?.since ?? null;
   }
 
@@ -696,3 +725,10 @@ export class TenantLifecycleService {
 }
 
 const ymd = (d: Date) => d.toISOString().slice(0, 10);
+
+/**
+ * P1-ST3-T09 review ข้อ 2 [DECISION — lead 29 พ.ย. 2569, ย้อนได้]: เก็บเงินนอกระบบ (D-84) — ทีมงานต่อวันใช้งานได้ถึงแล้ว
+ * = วัน 0 ของ dunning เริ่มนับใหม่ไม่ก่อนวันที่ต่อ (ใบค้างเก่าไม่ดันบริษัทไป read_only/suspended ทันทีหลังต่ออายุ)
+ */
+const RENEWED_DAY = (t: string, fallback: string) =>
+  Prisma.raw(`coalesce((${t}.service_renewed_at AT TIME ZONE 'Asia/Bangkok')::date, ${fallback})`);

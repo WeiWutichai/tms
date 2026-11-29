@@ -154,6 +154,28 @@ export class BillingSummaryDto {
       'P1-ST3-T05 ทดลองใช้และเลือกแพ็กเกจแล้ว — ครบทดลองใช้แล้วเริ่มรอบบิล (รอชำระงวดแรก)',
   })
   planSelected!: boolean;
+  @ApiProperty({
+    type: String,
+    format: 'date',
+    nullable: true,
+    description:
+      'P1-ST3-T09 ใช้งานได้ถึง (วันที่ไทย รวมวันนั้น — ทีมงานตั้ง หรือวันหมดทดลองใช้) · เลยวันนี้ = เข้าระบบไม่ได้ · null = ไม่จำกัด',
+  })
+  serviceUntil!: string | null;
+  @ApiProperty({
+    description: 'P1-ST3-T09 วันใช้งานได้ถึงมาจากทีมงานตั้ง (false = วันหมดทดลองใช้/ไม่จำกัด)',
+  })
+  serviceUntilSet!: boolean;
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description: 'P1-ST3-T09 เหลือกี่วันถึงวันใช้งานได้ถึง (วันนั้น = 0)',
+  })
+  serviceDaysLeft!: number | null;
+  @ApiProperty({
+    description: 'P1-ST3-T09 เตือนล่วงหน้ากี่วัน (ค่าตั้ง `service.expiryWarnDays` · 0 = ไม่เตือน)',
+  })
+  serviceWarnDays!: number;
   @ApiProperty({ type: BillingUsageDto }) usage!: BillingUsageDto;
   @ApiProperty({ type: BillingEstimateDto, description: 'ประมาณการบิลเดือนนี้ (ยอดก่อน VAT)' })
   estimate!: BillingEstimateDto;

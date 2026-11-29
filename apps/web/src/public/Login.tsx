@@ -14,6 +14,7 @@ import type { MessageKey } from '../i18n/th';
 import { PublicLayout } from './PublicLayout';
 import { signupHandoff, signupToken } from './signup/signupApi';
 import { TENANT_BADGE } from '../shell/tenantBadge';
+import { helpConfig } from '../help/config';
 
 /** ตัวย่อ 2 ตัวจากชื่อบริษัท (ตัดคำนำหน้านิติบุคคล + "จำกัด" และสระ/วรรณยุกต์) — แทน c.ini ที่ต้นแบบใส่มือ */
 const PREFIX =
@@ -48,7 +49,10 @@ export function LoginPage() {
   const [pw, setPw] = useState('');
   // D-78: ถูกพาออกเพราะต้องตั้ง 2FA ก่อนใช้งาน → บอกเหตุในช่องข้อความเดิมของหน้า
   const [err, setErr] = useState(() => {
-    if (peekLoginNotice()) return t('login.enrolRequired');
+    const notice = peekLoginNotice();
+    // P1-ST3-T09 ถูกพาออกเพราะบริษัทเลยวันใช้งานได้ถึง
+    if (notice === 'tenant_service_expired') return t('problem.tenant_service_expired');
+    if (notice) return t('login.enrolRequired');
     // P1-ST2-T07 สลับบริษัทที่ต้องเข้าสู่ระบบด้วยรหัสผ่าน (รหัสต่างกัน / ต้องตั้ง 2FA)
     const reason = params.get('reason');
     return params.get('from') === 'switch' &&
@@ -57,6 +61,13 @@ export function LoginPage() {
       : '';
   });
   const [busy, setBusy] = useState(false);
+  // P1-ST3-T09 ช่องทางติดต่อ Innovera (ค่าตั้ง help — X-04 · ไม่ตั้ง = ไม่แสดง)
+  const contact = [
+    helpConfig.supportEmail,
+    helpConfig.supportLineOa && `LINE ${helpConfig.supportLineOa}`,
+  ]
+    .filter(Boolean)
+    .join(' · ');
   const [tenants, setTenants] = useState<TenantChoice[] | null>(null);
   const [mfa, setMfa] = useState<{ step: MfaStep; enroll: boolean } | null>(null);
 
@@ -227,6 +238,7 @@ export function LoginPage() {
         {err && (
           <span className="pub-err" role="alert">
             {err}
+            {err === t('problem.tenant_service_expired') && contact ? ` · ${contact}` : ''}
           </span>
         )}
         <button type="submit" className="pub-btn" disabled={busy}>

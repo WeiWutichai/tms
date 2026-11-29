@@ -197,6 +197,10 @@ const { data, error } = await tms.GET('/v1/billing/plan-options');
 | `cancelAtPeriodEnd` | ใช่ | `boolean` |   | ขอยกเลิกเมื่อครบรอบแล้ว |   |
 | `pendingPlan` | ใช่ | `PendingPlanDto` | null ได้ | P1- ดาวน์เกรดที่รอมีผลต้นรอบบิลถัดไป |   |
 | `planSelected` | ใช่ | `boolean` |   | P1- ทดลองใช้และเลือกแพ็กเกจแล้ว — ครบทดลองใช้แล้วเริ่มรอบบิล (รอชำระงวดแรก) |   |
+| `serviceUntil` | ใช่ | `string (date)` | null ได้ | P1- ใช้งานได้ถึง (วันที่ไทย รวมวันนั้น — ทีมงานตั้ง หรือวันหมดทดลองใช้) · เลยวันนี้ = เข้าระบบไม่ได้ · null = ไม่จำกัด |   |
+| `serviceUntilSet` | ใช่ | `boolean` |   | P1- วันใช้งานได้ถึงมาจากทีมงานตั้ง (false = วันหมดทดลองใช้/ไม่จำกัด) |   |
+| `serviceDaysLeft` | ใช่ | `number` | null ได้ | P1- เหลือกี่วันถึงวันใช้งานได้ถึง (วันนั้น = 0) |   |
+| `serviceWarnDays` | ใช่ | `number` |   | P1- เตือนล่วงหน้ากี่วัน (ค่าตั้ง `service.expiryWarnDays` · 0 = ไม่เตือน) |   |
 | `usage` | ใช่ | `BillingUsageDto` |   |   |   |
 | `estimate` | ใช่ | `BillingEstimateDto` |   | ประมาณการบิลเดือนนี้ (ยอดก่อน VAT) |   |
 | `modules` | ใช่ | `array<BillingModuleDto>` |   | ตารางโมดูล (ฟีเจอร์ที่ขายในเฟส 1 — ไม่รวมหมวดโควตา) |   |

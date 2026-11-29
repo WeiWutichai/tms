@@ -140,6 +140,21 @@ export const PROBLEMS = {
     th: 'บัญชีบริษัทถูกยกเลิก ขอส่งออกข้อมูลได้จนถึงวันครบระยะเก็บข้อมูล',
     en: 'This company account is cancelled — you can still request a data export until the retention date',
   },
+  /**
+   * P1-ST3-T09 (PO 29 พ.ย. 2569): เลยวัน "ใช้งานได้ถึง" ของบริษัท — เข้าระบบ/ต่ออายุ session/ทุกคำขอของบริษัทนี้ไม่ได้
+   * (สมาชิกบริษัทอื่นที่ยังใช้งานได้ยังเลือกบริษัทนั้นได้ · ทีมงานเข้าใช้งานแทนแบบอ่านอย่างเดียวได้)
+   */
+  /** P1-ST3-T09 ตั้งวันใช้งานได้ถึงไม่ได้ — บริษัทยังไม่มี subscription (tenant ไม่สมบูรณ์) */
+  no_subscription: {
+    status: 409,
+    th: 'บริษัทนี้ยังไม่มีข้อมูลแพ็กเกจ (subscription) จึงตั้งวันใช้งานได้ถึงไม่ได้',
+    en: 'This company has no subscription — the service-until date cannot be set',
+  },
+  tenant_service_expired: {
+    status: 403,
+    th: 'การใช้งานระบบของบริษัทนี้สิ้นสุดแล้ว (เลยวันใช้งานได้ถึง) กรุณาติดต่อผู้ให้บริการ TMS เพื่อต่ออายุการใช้งาน',
+    en: "This company's TMS service period has ended — please contact your TMS provider to renew",
+  },
   /** P1-ST3-T07 มีงานส่งออกข้อมูลทั้งบริษัทที่เจ้าของอีกคนสั่งไว้และยังไม่จบ — 1 งานต่อบริษัท */
   tenant_export_in_progress: {
     status: 409,

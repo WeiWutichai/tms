@@ -112,6 +112,8 @@ test.describe('Platform Console', () => {
     // P1-ST1-T03: บันทึกว่าชำระแล้ว → ใช้งานทันที (เหตุผล ≥ 10 ตัว + ประวัติ)
     await drawer.getByRole('button', { name: 'เปิดใช้งาน (ชำระแล้ว)' }).click();
     const act = page.getByRole('dialog', { name: `เปิดใช้งาน · ${name}` });
+    // P1-ST3-T09 (D-84): ทดลองใช้ที่ยังไม่ได้ตั้งวันใช้งานได้ถึง ต้องเลือกวันในกล่องเดียวกัน
+    await act.getByLabel('ใช้งานได้ถึงวันที่').fill('2099-12-31');
     await act.getByLabel('เหตุผล').fill('ลูกค้าโอนชำระงวดแรกแล้ว');
     await act.getByRole('button', { name: 'เปิดใช้งาน (ชำระแล้ว)' }).click();
     await expect(page.getByRole('status')).toContainText(`เปิดใช้งาน ${name} แล้ว`);

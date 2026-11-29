@@ -55,6 +55,11 @@ model Tenant {
   cancelledAt      DateTime?             @map("cancelled_at") @db.Timestamptz(6)
   /// = cancelledAt + retention.operationalDays (job purge ปิดอยู่ — R-12)
   dataPurgeAt      DateTime?             @map("data_purge_at") @db.Timestamptz(6)
+  /// P1-ST3-T09 (PO 29 พ.ย. 2569) เวลาที่ระบบปิดการใช้งานเพราะเลยวัน "ใช้งานได้ถึง" — มีค่า = เข้าระบบไม่ได้ (403 `tenant_service_expired`)
+  /// ล้างเมื่อทีมงานต่อวันใช้งานได้ถึง (กลับ active)
+  serviceExpiredAt DateTime?             @map("service_expired_at") @db.Timestamptz(6)
+  /// P1-ST3-T09 เวลาที่ทีมงานต่อวันใช้งานได้ถึงครั้งล่าสุด (ปลดการหมดอายุ) — dunning นับวัน 0 ไม่ก่อนวันนี้
+  serviceRenewedAt DateTime?             @map("service_renewed_at") @db.Timestamptz(6)
   statusHistory    TenantStatusHistory[]
   yearStyle        String                @default("BE") @map("year_style") /// BE = พ.ศ., CE = ค.ศ. (D-30)
   vehicleQuota     Int?                  @map("vehicle_quota") /// ST1-T24 จำนวนรถตามสัญญา (ตั้งจาก Console; null = ยังไม่กำหนด) — บังคับใช้ใน ST2
@@ -2819,6 +2824,9 @@ model Subscription {
   cancelRequestedAt  DateTime?    @map("cancel_requested_at") @db.Timestamptz(6)
   cancelReasonCode   String?      @map("cancel_reason_code") @db.VarChar(20) /// price | features | other_system | closing | other (CHECK)
   cancelReason       String?      @map("cancel_reason")
+  /// P1-ST3-T09 (PO 29 พ.ย. 2569 — เก็บเงินนอกระบบ) วันสุดท้ายที่ใช้งานได้ (วันที่ตามเวลาไทย รวมวันนั้น) — ทีมงาน Console ตั้ง ·
+  /// null = ทดลองใช้ใช้วันหมดทดลอง / สถานะอื่นไม่จำกัด · เลยสิ้นวัน (00:00 วันถัดไปเวลาไทย) → ระงับ + เข้าระบบไม่ได้
+  serviceUntil       DateTime?    @map("service_until") @db.Date
   version            Int          @default(1)
   createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt          DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)

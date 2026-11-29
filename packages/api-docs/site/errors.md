@@ -42,6 +42,7 @@
 | [`switch_password_required`](#switch_password_required) | 403 | บริษัทนี้ใช้รหัสผ่านต่างจากบริษัทปัจจุบัน เข้าสู่ระบบด้วยรหัสผ่านของบริษัทนั้น |
 | [`tenant_cancelled`](#tenant_cancelled) | 403 | บัญชีบริษัทถูกยกเลิก ขอส่งออกข้อมูลได้จนถึงวันครบระยะเก็บข้อมูล |
 | [`tenant_read_only`](#tenant_read_only) | 403 | บัญชีเป็นอ่านอย่างเดียว สร้างงานใหม่ไม่ได้ ดูและ export ได้ |
+| [`tenant_service_expired`](#tenant_service_expired) | 403 | การใช้งานระบบของบริษัทนี้สิ้นสุดแล้ว (เลยวันใช้งานได้ถึง) กรุณาติดต่อผู้ให้บริการ TMS เพื่อต่ออายุการใช้งาน |
 | [`tenant_suspended`](#tenant_suspended) | 403 | บัญชีบริษัทถูกระงับ ใช้ได้เฉพาะการชำระเงินและขอส่งออกข้อมูล |
 | [`two_factor_enrolment_required`](#two_factor_enrolment_required) | 403 | บัญชีนี้ต้องตั้งการยืนยันตัวตน 2 ชั้นก่อนใช้งาน |
 | [`not_found`](#not_found) | 404 | ไม่พบข้อมูล |
@@ -85,6 +86,7 @@
 | [`master_sync_failed`](#master_sync_failed) | 409 | ดึงผังรหัสจากระบบบัญชีไม่สำเร็จ ตรวจการเชื่อมต่อแล้วลองใหม่ |
 | [`master_sync_not_supported`](#master_sync_not_supported) | 409 | ระบบบัญชีนี้ดึงผังรหัสอัตโนมัติไม่ได้ นำเข้าจากไฟล์แทน |
 | [`next_plan_pending`](#next_plan_pending) | 409 | ลูกค้ารายนี้มีการเปลี่ยนแพ็กเกจที่รอมีผลรอบบิลถัดไปอยู่แล้ว — ให้ owner เป็นผู้เปลี่ยน |
+| [`no_subscription`](#no_subscription) | 409 | บริษัทนี้ยังไม่มีข้อมูลแพ็กเกจ (subscription) จึงตั้งวันใช้งานได้ถึงไม่ได้ |
 | [`not_ready_to_bill`](#not_ready_to_bill) | 409 | ใบส่งของนี้ยังไม่พร้อมวางบิล |
 | [`offer_closed`](#offer_closed) | 409 | ข้อเสนองานนี้ปิดแล้ว (ตอบไปแล้วหรือถูกยกเลิก) |
 | [`offer_not_timed_out`](#offer_not_timed_out) | 409 | รถร่วมรายนี้ยังอยู่ในเวลาตอบรับ — ส่งรายถัดไปได้เมื่อครบเวลา |
@@ -399,6 +401,12 @@ HTTP `403` · บัญชีเป็นอ่านอย่างเดีย
 
 อาจตอบได้จากหลาย endpoint
 
+## tenant_service_expired {#tenant_service_expired}
+
+HTTP `403` · การใช้งานระบบของบริษัทนี้สิ้นสุดแล้ว (เลยวันใช้งานได้ถึง) กรุณาติดต่อผู้ให้บริการ TMS เพื่อต่ออายุการใช้งาน
+
+อาจตอบได้จากหลาย endpoint
+
 ## tenant_suspended {#tenant_suspended}
 
 HTTP `403` · บัญชีบริษัทถูกระงับ ใช้ได้เฉพาะการชำระเงินและขอส่งออกข้อมูล
@@ -654,6 +662,12 @@ HTTP `409` · ระบบบัญชีนี้ดึงผังรหัส
 ## next_plan_pending {#next_plan_pending}
 
 HTTP `409` · ลูกค้ารายนี้มีการเปลี่ยนแพ็กเกจที่รอมีผลรอบบิลถัดไปอยู่แล้ว — ให้ owner เป็นผู้เปลี่ยน
+
+อาจตอบได้จากหลาย endpoint
+
+## no_subscription {#no_subscription}
+
+HTTP `409` · บริษัทนี้ยังไม่มีข้อมูลแพ็กเกจ (subscription) จึงตั้งวันใช้งานได้ถึงไม่ได้
 
 อาจตอบได้จากหลาย endpoint
 

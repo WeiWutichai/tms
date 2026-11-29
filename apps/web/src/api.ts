@@ -4,6 +4,7 @@ import {
   dropAccessToken,
   getRequestToken,
   onTenantChange,
+  requireServiceRenewal,
   requireTwoFactorEnrolment,
 } from './auth/session';
 import { getApiMode, isSandboxPath } from './features/api-keys/mode';
@@ -12,14 +13,15 @@ import { getApiMode, isSandboxPath } from './features/api-keys/mode';
  * client เดียวที่ UI ใช้ — generate จาก OpenAPI ของ /v1 (API-first, ST0-T09)
  * token มาจาก session (login → Auth Code + PKCE — ST1-T01/T04)
  */
+/** หน้าลิงก์สาธารณะ (/link/*, /t/*) — ไม่ใช้ session ของผู้ใช้ */
+const onPublicLinkPage = () =>
+  typeof location !== 'undefined' &&
+  (location.pathname.startsWith('/link/') || location.pathname.startsWith('/t/'));
+
 export const api = createTmsClient({
   baseUrl: '',
   // หน้าลิงก์สาธารณะ (/link/*) ไม่ใช้ session ของผู้ใช้ — ไม่ต่ออายุ token (QA ST4-T08 L5)
-  getToken: () =>
-    typeof location !== 'undefined' &&
-    (location.pathname.startsWith('/link/') || location.pathname.startsWith('/t/'))
-      ? null
-      : getRequestToken(),
+  getToken: () => (onPublicLinkPage() ? null : getRequestToken()),
   locale: () => (document.documentElement.lang === 'en' ? 'en' : 'th'),
 });
 
@@ -63,6 +65,14 @@ export async function unwrap<T>(
     // D-78: ต้องตั้ง 2FA ก่อนใช้งาน → ออกจากระบบแล้วพาไปหน้าเข้าสู่ระบบ (login ใหม่ = ขั้นตั้ง 2FA)
     if (r.response.status === 403 && problem.code === 'two_factor_enrolment_required')
       void requireTwoFactorEnrolment();
+    // P1-ST3-T09: บริษัทเลยวันใช้งานได้ถึง → ออกจากระบบ + หน้าเข้าสู่ระบบบอกให้ติดต่อ Innovera
+    // review ข้อ 3: หน้าลิงก์สาธารณะไม่ออกจากระบบ (ไม่ใช่ session ของผู้ใช้ในแอป)
+    if (
+      r.response.status === 403 &&
+      problem.code === 'tenant_service_expired' &&
+      !onPublicLinkPage()
+    )
+      void requireServiceRenewal();
     throw new ApiError(problem);
   }
   return r.data as T;

@@ -69,6 +69,7 @@ describe('ค่าตั้งแพลตฟอร์ม (P1-ST1-T04)', () => 
       'billing.paymentMethods': ['transfer'],
       'planMigration.noticeDays': 30,
       'impersonation.maxMinutes': 60,
+      'service.expiryWarnDays': 7,
     });
     expect(rows.map((r) => r.key).sort()).toEqual(Object.keys(PLATFORM_SETTINGS).sort());
     expect(rows.every((r) => r.isDefault && r.version === 0)).toBe(true);

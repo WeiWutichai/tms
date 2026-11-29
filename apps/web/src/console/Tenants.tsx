@@ -15,10 +15,12 @@ import {
   ApiTab,
   DiscountDialog,
   ifMatch,
+  refreshTenant,
   LogTab,
   OverridesTab,
   ProfileDialog,
   SubscriptionTab,
+  ServiceUntilDialog,
   TrialDialog,
 } from './TenantDrawerTabs';
 import {
@@ -118,6 +120,12 @@ export function useProblemText() {
     const by = (p as { changedBy?: unknown } | undefined)?.changedBy;
     if (p?.code === 'precondition_failed' && typeof by === 'string')
       return t('con.err.changedBy', { n: by });
+    // P1-ST3-T09 review ข้อ 4: บริษัทหมดวันใช้งานได้ถึง — ปลด/เปิดใช้งานไม่ได้ ต้องต่อวันใช้งานได้ถึง
+    if (
+      p?.code === 'invalid_state_transition' &&
+      (p as { serviceExpired?: unknown }).serviceExpired === true
+    )
+      return t('con.err.svcExpired');
     const f = p?.errors?.[0]?.code;
     if (f && `field.${f}` in th) return t(`field.${f}` as MessageKey);
     const c = p?.code ?? 'internal_error';
@@ -229,13 +237,15 @@ export function TenantsPage() {
               <th>{t('con.ten.col.plan')}</th>
               <th>{t('con.ten.col.status')}</th>
               <th>{t('con.ten.col.veh')}</th>
+              {/* P1-ST3-T09 ต้นแบบ `ten` คอลัมน์ "วันต่ออายุ" = วันใช้งานได้ถึงที่มีผล */}
+              <th>{t('con.ten.col.renew')}</th>
             </tr>
           </thead>
           <tbody>
             {list.isLoading
               ? Array.from({ length: 6 }, (_, i) => (
                   <tr key={i} aria-hidden="true">
-                    {[180, 80, 70, 90].map((w, j) => (
+                    {[180, 80, 70, 90, 80].map((w, j) => (
                       <td key={j}>
                         <span className="con-skel" style={{ width: w }} />
                       </td>
@@ -264,6 +274,16 @@ export function TenantsPage() {
                       {t('con.ten.vehOf', {
                         q: r.vehicleQuota ?? t('con.unlimited'),
                       })}
+                    </td>
+                    <td
+                      data-testid="con-ten-renew"
+                      style={{
+                        color: r.serviceExpired ? '#B3322A' : '#3B424C',
+                        whiteSpace: 'nowrap',
+                        fontVariantNumeric: 'tabular-nums',
+                      }}
+                    >
+                      {r.serviceUntil ? dayMonthYear(r.serviceUntil, lang) : '—'}
                     </td>
                   </tr>
                 ))}
@@ -303,6 +323,7 @@ export function TenantsPage() {
 type Dlg =
   | 'plan'
   | 'trial'
+  | 'svc'
   | 'disc'
   | 'apiRate'
   | 'profile'
@@ -371,10 +392,14 @@ export function TenantDrawer({
       fn: () => setDlg('apiRate'),
     });
   // P1-ST1-T03 บันทึกว่าชำระแล้ว → ใช้งาน (owner + finance) [DECISION — lead 27 พ.ย. 2569: ต้นแบบไม่มีปุ่มนี้ ประกอบจาก btns + vAct]
-  if (x && can.activate(role) && ACTIVATABLE.includes(x.status))
+  // P1-ST3-T09 ตั้งวันใช้งานได้ถึง (owner + finance — แบบ Console การเงิน) [DECISION — lead 29 พ.ย. 2569: ประกอบจาก btns + vAct]
+  if (x && can.finance(role) && x.status !== 'cancelled')
+    actions.push({ l: 'con.act.svc', i: 'calendar-clock', fn: () => setDlg('svc') });
+  // หมดวันใช้งานได้ถึง = ต่อวันเท่านั้น (บันทึกชำระแล้วไม่ปลด — API 409)
+  if (x && can.activate(role) && ACTIVATABLE.includes(x.status) && !x.serviceExpired)
     actions.push({ l: 'con.act.activate', i: 'circle-check', fn: () => setDlg('activate') });
   // review N4: ปลดระงับได้เฉพาะที่ระงับด้วยมือ (ระงับเพราะค้างชำระ = "เปิดใช้งาน (ชำระแล้ว)")
-  if (x && can.suspend(role) && x.status === 'suspended' && x.manualSuspension)
+  if (x && can.suspend(role) && x.status === 'suspended' && x.manualSuspension && !x.serviceExpired)
     actions.push({ l: 'con.act.reactivate', i: 'ban', fn: () => setDlg('reactivate') });
   if (x && can.suspend(role) && x.status !== 'suspended' && x.status !== 'cancelled')
     actions.push({ l: 'con.act.suspend', i: 'ban', fn: () => setDlg('suspend'), danger: true });
@@ -382,6 +407,9 @@ export function TenantDrawer({
   if (x && can.profile(role))
     actions.push({ l: 'con.act.profile', i: 'user-pen', fn: () => setDlg('profile') });
   const canImp = !!x && can.impersonate(role) && x.status !== 'cancelled';
+  // ตั้งวันในกล่อง "เปิดใช้งาน" สำเร็จแล้ว (version ใหม่) — null = ยังไม่ได้ตั้ง
+  const [svcVersion, setSvcVersion] = useState<number | null>(null);
+  const needSvc = !!x && x.status === 'trialing' && !x.serviceUntilSet && svcVersion === null;
 
   return (
     <>
@@ -496,6 +524,11 @@ export function TenantDrawer({
                       [
                         'con.kv.renew',
                         (() => {
+                          // P1-ST3-T09 (PO 29 พ.ย. 2569) วันใช้งานได้ถึงที่มีผลมาก่อน (ทีมงานตั้ง / วันหมดทดลองใช้)
+                          if (x.serviceUntil)
+                            return x.serviceExpired
+                              ? t('con.kv.svcExpiredV', { d: dayMonthYear(x.serviceUntil, lang) })
+                              : dayMonthYear(x.serviceUntil, lang);
                           const d =
                             x.status === 'trialing' || x.status === 'pending_verification'
                               ? x.trialEndsAt
@@ -605,6 +638,9 @@ export function TenantDrawer({
         />
       )}
       {x && dlg === 'trial' && <TrialDialog x={x} onClose={() => setDlg(null)} onDone={done} />}
+      {x && dlg === 'svc' && (
+        <ServiceUntilDialog x={x} onClose={() => setDlg(null)} onDone={done} />
+      )}
       {x && dlg === 'disc' && <DiscountDialog x={x} onClose={() => setDlg(null)} onDone={done} />}
       {x && dlg === 'apiRate' && <ApiRateDialog x={x} onClose={() => setDlg(null)} onDone={done} />}
       {x && dlg === 'profile' && <ProfileDialog x={x} onClose={() => setDlg(null)} onDone={done} />}
@@ -613,12 +649,43 @@ export function TenantDrawer({
           title={t('con.dlg.actT', { n: x.name })}
           desc={t('con.dlg.actD')}
           okL={t('con.act.activate')}
-          onClose={() => setDlg(null)}
-          onOk={async (_v, reason) => {
+          // P1-ST3-T09 review ข้อ 14: ทดลองใช้ที่ยังไม่ได้ตั้งวันใช้งานได้ถึง — ต้องตั้งวันในกล่องเดียวกัน (ไม่งั้นหมดที่วันหมดทดลอง)
+          fields={
+            needSvc
+              ? [
+                  {
+                    k: 'd',
+                    l: 'con.f.svcDate',
+                    type: 'date',
+                    hint: t('con.f.actSvcHint'),
+                  },
+                ]
+              : []
+          }
+          block={(v) => needSvc && !/^\d{4}-\d{2}-\d{2}$/.test(v.d ?? '')}
+          onClose={() => {
+            setSvcVersion(null);
+            setDlg(null);
+          }}
+          onOk={async (v, reason) => {
+            // re-review ข้อ 5: ตั้งวันสำเร็จแต่เปิดใช้งานล้ม → ลองใหม่ไม่ตั้งวันซ้ำ และใช้ version ใหม่
+            let version = svcVersion !== null ? Math.max(svcVersion, x.version) : x.version;
+            if (needSvc && svcVersion === null) {
+              const r = await cunwrap(
+                consoleApi.PUT('/v1/platform/tenants/{id}/service-until', {
+                  params: { path: { id: x.id } },
+                  headers: ifMatch(x),
+                  body: { serviceUntil: v.d!, reason },
+                }),
+              );
+              version = r.version;
+              setSvcVersion(r.version);
+              refreshTenant(x.id);
+            }
             const n = await cunwrap(
               consoleApi.POST('/v1/platform/tenants/{id}/activate', {
                 params: { path: { id: x.id } },
-                headers: ifMatch(x),
+                headers: ifMatch({ version }),
                 body: { reason },
               }),
             );
@@ -808,7 +875,8 @@ export interface Field {
   l: MessageKey;
   label?: string;
   /** `pw` = ช่องลับ (credential — ไม่แสดงค่า) ST7-T20 */
-  type: 'sel' | 'in' | 'pw';
+  /** `date` = เลือกวันที่ (YYYY-MM-DD — P1-ST3-T09 วันใช้งานได้ถึง) */
+  type: 'sel' | 'in' | 'pw' | 'date';
   opts?: { v: string; l: string }[];
   hint?: string;
   im?: 'numeric' | 'email' | 'text';
@@ -824,6 +892,7 @@ export function ActionDialog({
   okL,
   danger,
   check,
+  block,
   stepUpFirst,
   top,
   extra,
@@ -839,6 +908,8 @@ export function ActionDialog({
   okL: string;
   danger?: boolean;
   check?: (v: Record<string, string>) => string;
+  /** ปิดปุ่มยืนยันโดยไม่ขึ้นข้อความ (เช่น ยังไม่ได้เปลี่ยนค่า — P1-ST3-T09) */
+  block?: (v: Record<string, string>) => boolean;
   /** ST9-T13 R2-M02: ยืนยัน 2FA (StepUpBox) ก่อนส่งคำขอ เมื่อยังไม่มี step-up ของ Console ในหน่วยความจำ */
   stepUpFirst?: boolean;
   /** เนื้อหาเหนือช่องกรอก/ช่องเหตุผล (เช่น ปุ่มเลือกไฟล์ — P1-ST3-T02) */
@@ -859,7 +930,7 @@ export function ActionDialog({
   const [suBusy, setSuBusy] = useState(false);
   const r = reason.trim();
   const ce = check ? check(v) : '';
-  const ok = r.length >= 10 && !ce && !busy && !stepUp;
+  const ok = r.length >= 10 && !ce && !(block && block(v)) && !busy && !stepUp;
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => e.key === 'Escape' && onClose();
     window.addEventListener('keydown', onKey);
@@ -950,7 +1021,15 @@ export function ActionDialog({
                   aria-label={f.label ?? t(f.l)}
                   value={v[f.k] ?? ''}
                   inputMode={f.im === 'email' ? 'email' : f.im}
-                  type={f.type === 'pw' ? 'password' : f.im === 'email' ? 'email' : 'text'}
+                  type={
+                    f.type === 'pw'
+                      ? 'password'
+                      : f.type === 'date'
+                        ? 'date'
+                        : f.im === 'email'
+                          ? 'email'
+                          : 'text'
+                  }
                   autoComplete={f.type === 'pw' ? 'new-password' : undefined}
                   onChange={(e) => setV({ ...v, [f.k]: e.target.value })}
                 />

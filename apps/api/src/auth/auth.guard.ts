@@ -26,6 +26,8 @@ import { looksLikeApiKey } from '../modules/api-keys/key-material';
 import { MODE_HEADER, SandboxService } from '../modules/sandbox/sandbox.service';
 import { isRs256, verifyClientToken } from './signing-keys';
 import { canWrite, tenantStatusOut } from '../modules/tenants/tenant-status';
+import { expiredRow, serviceRowOf } from '../modules/tenants/service-until';
+import { Clock } from '../common/clock';
 import {
   signAccessToken,
   verifyAccessToken,
@@ -42,6 +44,8 @@ import {
  * ของ tenant เอง (ST5-T13) จึงไม่ยกเว้น** — read_only/ระงับ/ยกเลิก บันทึกรับชำระไม่ได้ตามตาราง 1.6 [DECISION — lead 29 พ.ย. 2569, ย้อนได้ — spec/12 §3]
  */
 const TENANT_STATUS_EXEMPT = /^\/v1\/(auth|oauth|me|exports|billing|plans?|subscriptions?)(\/|$)/;
+/** P1-ST3-T09 เส้นทางที่ใช้ได้แม้บริษัทหมดวันใช้งานได้ถึง: ออกจากระบบ / สลับบริษัท / token */
+const SERVICE_EXPIRY_EXEMPT = /^\/v1\/(auth|oauth)(\/|$)/;
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 /** principal ของ API key / client credentials (ST7-T01) — actor = `apikey:<uuid>` ใน audit */
@@ -76,6 +80,7 @@ export class AuthGuard implements CanActivate {
     private readonly prisma: PrismaService,
     private readonly apiKeys: ApiKeyAuthService,
     private readonly sandbox: SandboxService,
+    private readonly clock: Clock,
   ) {}
 
   /**
@@ -291,13 +296,20 @@ export class AuthGuard implements CanActivate {
     tenantId: string,
     principal: string | undefined,
   ): Promise<void> {
-    if (TENANT_STATUS_EXEMPT.test(req.path)) return;
     const safe = SAFE_METHODS.has(req.method.toUpperCase());
-    const t = await this.prisma.platform.tenant.findUnique({
-      where: { id: tenantId },
-      select: { status: true, liveTenant: { select: { status: true } } },
-    });
-    const status = t?.liveTenant?.status ?? t?.status;
+    // P1-ST3-T09 (PO 29 พ.ย. 2569): เลยวันใช้งานได้ถึง → ทุกคำขอของบริษัทนี้ 403 (รวม /me /billing /exports) — ยกเว้น /auth, /oauth
+    // (ออกจากระบบ / สลับไปบริษัทอื่น) · ทีมงานเข้าใช้งานแทนยังอ่านได้ (support) · session เดิมหยุดที่คำขอถัดไป (อ่านสดทุกคำขอ)
+    // review R-M2: คำนวณจากวันที่มีผลสดทุกคำขอ (ไม่รอ worker) · review Q-M1: ออกจากการเข้าใช้งานแทนได้เสมอ
+    const authPath = SERVICE_EXPIRY_EXEMPT.test(req.path) || req.path === END_IMPERSONATION_PATH;
+    const exempt = TENANT_STATUS_EXEMPT.test(req.path);
+    // re-review ข้อ 2: query เดียวสำหรับวันใช้งานได้ถึง + สถานะ
+    const row = await serviceRowOf(this.prisma.platform, tenantId);
+    if (!authPath && !(safe && principal === 'imp') && expiredRow(row, this.clock.now()))
+      throw new ProblemException('tenant_service_expired', undefined, undefined, {
+        tenantStatus: 'service_expired',
+      });
+    if (exempt) return;
+    const status = row?.status;
     if (!status || canWrite(status)) return;
     if (status === 'READ_ONLY') {
       if (safe || this.reflector.getAllAndOverride<boolean>(ALLOW_READ_ONLY_TENANT, targets))

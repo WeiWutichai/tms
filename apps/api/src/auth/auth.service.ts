@@ -20,6 +20,8 @@ import {
 import { iEquals } from '../common/ilike';
 import { resumeSignupByPassword, signupEnabled } from '../modules/signup/signup.service';
 import { LOGIN_TENANT_STATUSES } from '../modules/tenants/tenant-status';
+import { serviceExpiredNow } from '../modules/tenants/service-until';
+import { Clock } from '../common/clock';
 
 export const CODE_TTL_MS = 60 * 1000;
 export const REFRESH_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -44,6 +46,7 @@ export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly mfa: MfaService,
+    private readonly clock: Clock,
   ) {}
 
   private get db() {
@@ -112,7 +115,7 @@ export class AuthService {
       (u) => u.passwordHash && tenants.some((t) => t.id === u.tenantId),
     );
 
-    const matched = [];
+    const matched: typeof candidates = [];
     for (const u of candidates) {
       if (await verifyPassword(u.passwordHash!, input.password)) matched.push(u);
     }
@@ -129,7 +132,25 @@ export class AuthService {
       }
     }
 
-    const chosen = input.tenantId ? matched.filter((u) => u.tenantId === input.tenantId) : matched;
+    // P1-ST3-T09 (PO 29 พ.ย. 2569): บริษัทที่เลยวันใช้งานได้ถึง เข้าไม่ได้ — ไม่ระบุบริษัท = ตัดออกจากตัวเลือก (บริษัทอื่นที่ใช้งานได้ยังเข้าได้)
+    // รหัสผ่านถูกแล้วจึงบอกเหตุ (ไม่เปิดเผยข้อมูลให้คนที่ไม่รู้รหัส)
+    const now = this.clock.now();
+    const expired = new Set<string>();
+    for (const t of tenants)
+      if (matched.some((u) => u.tenantId === t.id) && (await serviceExpiredNow(db, t.id, now)))
+        expired.add(t.id);
+    const pickedExpired = input.tenantId ? expired.has(input.tenantId) : false;
+    const usable = matched.filter((u) => !expired.has(u.tenantId));
+    if (pickedExpired || (matched.length > 0 && usable.length === 0 && !input.tenantId)) {
+      const u = input.tenantId ? matched.find((m) => m.tenantId === input.tenantId) : matched[0];
+      await recordAttempt(db, email, client, {
+        success: false,
+        reason: 'tenant_service_expired',
+        ...(u ? { tenantId: u.tenantId, userId: u.id } : {}),
+      });
+      throw new ProblemException('tenant_service_expired');
+    }
+    const chosen = input.tenantId ? usable.filter((u) => u.tenantId === input.tenantId) : usable;
     if (chosen.length === 0) {
       // ประวัติ login (T11): ผูกกับผู้ใช้ที่อีเมลนี้มีอยู่ ให้ admin ของ tenant นั้นเห็นการลองรหัสผิด
       const owners = candidates.length ? candidates : [null];
@@ -194,6 +215,8 @@ export class AuthService {
     codeChallenge: string,
     opts: { switchedFromUserId?: string } = {},
   ): Promise<string> {
+    // P1-ST3-T09 ทุกทางที่ออก code (login · หลัง 2FA · สลับบริษัท) — บริษัทหมดวันใช้งานได้ถึง = 403
+    await this.assertServiceActive(user.tenantId);
     const now = Date.now();
     const { token: code, hash } = newOpaqueToken();
     await this.db.authCode.create({
@@ -223,6 +246,8 @@ export class AuthService {
       throw new ProblemException('invalid_grant');
     if ((await this.currentTokenVersion(row.tenantId, row.userId)) === null)
       throw new ProblemException('invalid_grant');
+    // review ข้อ 9: บริษัทปลายทางหมดวันใช้งานได้ถึง → 403 ก่อนใช้ code / เพิกถอน session เดิม
+    await this.assertServiceActive(row.tenantId);
     const claimed = await this.db.authCode.updateMany({
       where: { id: row.id, usedAt: null },
       data: { usedAt: now },
@@ -356,6 +381,8 @@ export class AuthService {
       await this.revokeFamily(familyId);
       throw new ProblemException('invalid_grant');
     }
+    // P1-ST3-T09 แลก code / ต่ออายุด้วย refresh token ของบริษัทที่หมดวันใช้งานได้ถึง → 403 (session เดิมต่ออายุไม่ได้)
+    await this.assertServiceActive(tenantId);
     const scope = await this.scopeOf(tenantId, userId);
     const accessToken = await signAccessToken({
       sub: userId,
@@ -386,6 +413,12 @@ export class AuthService {
       refreshToken: token,
       refreshExpiresAt: absoluteExpiry,
     };
+  }
+
+  /** P1-ST3-T09 บริษัท (หรือบริษัทจริงของ sandbox) เลยวันใช้งานได้ถึงแล้ว → 403 `tenant_service_expired` */
+  async assertServiceActive(tenantId: string): Promise<void> {
+    if (await serviceExpiredNow(this.db, tenantId, this.clock.now()))
+      throw new ProblemException('tenant_service_expired');
   }
 
   /** scope = permission ของทุก role ที่ผู้ใช้ถือ (ST1-T12 ขยายเป็นตาราง A3) */
