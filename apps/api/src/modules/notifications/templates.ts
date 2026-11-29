@@ -71,6 +71,20 @@ export interface NotificationVars {
    * metric = `vehicles.active` · level = ระดับสูงสุดที่เพิ่งถึง · ไม่อยู่ใน event ของศูนย์แจ้งเตือน (ปิดไม่ได้)
    */
   'quota.threshold': { metric: 'vehicles.active'; level: number; used: number; limit: number };
+  /**
+   * P1-ST3-T06 เตือนค้างชำระค่าบริการ TMS (dunning — spec/01 §9 `dunning.reminderDays`, §10.6) · ผู้มีสิทธิ์จัดการแพ็กเกจ (billing.manage)
+   * stage = สถานะบัญชีตอนส่ง · days = วันที่เลยกำหนด (นับจากวัน 0 ของ dunning) · outstanding = ยอดค้างรวมของใบที่เลยกำหนด (บาท "1,234.50") ·
+   * invoiceNos ไม่เกิน 5 · next = สถานะถัดไปถ้ายังไม่ชำระ + วันที่มีผล (YYYY-MM-DD) · ไม่อยู่ใน event ของศูนย์แจ้งเตือน (ปิดไม่ได้)
+   */
+  'dunning.reminder': {
+    stage: string;
+    days: number;
+    count: number;
+    outstanding: string;
+    invoiceNos: string[];
+    next: 'read_only' | 'suspended' | 'cancelled' | null;
+    nextDate: string | null;
+  };
   /** ST9-T08 ใบสั่งงานเข้าใบค้าง (docs/04 I "ใบค้างใหม่") · reason = ข้อความเหตุค้าง (reason code ภาษาไทย) */
   'order.held': { orderNo: string; customer: string; reasonCode: string; reason: string };
   /** ST9-T08 ใบค้างจากงานทีละมาก (นำเข้าไฟล์ / ดึงจาก connector) รวมฉบับเดียว · orderNos = ตัวอย่างไม่เกิน 5 · reasons = "รหัส จำนวน, …" */
@@ -504,6 +518,13 @@ const STATUS_TH: Record<string, string> = {
   active: 'ใช้งาน',
 };
 
+/** สถานะถัดไปของ dunning (P1-ST3-T06) — "บัญชีจะ…" */
+const DUNNING_NEXT_TH: Record<string, string> = {
+  read_only: 'เป็นแบบอ่านอย่างเดียว',
+  suspended: 'ถูกระงับการใช้งาน',
+  cancelled: 'ถูกยกเลิก',
+};
+
 const TEMPLATES: {
   [K in NotificationTemplate]: Record<NotificationLocale, Renderer<K>>;
 } = {
@@ -699,6 +720,38 @@ const TEMPLATES: {
           ? 'you can still dispatch new vehicles (with a warning). Contact us to raise the quota or upgrade.'
           : 'see counted vehicles under Vehicles.'
       }`,
+    }),
+  },
+  'dunning.reminder': {
+    th: (v) => ({
+      title:
+        v.stage === 'suspended'
+          ? 'บัญชีถูกระงับ — ค้างชำระค่าบริการ TMS'
+          : v.stage === 'read_only'
+            ? 'บัญชีอ่านอย่างเดียว — ค้างชำระค่าบริการ TMS'
+            : 'เตือนค้างชำระค่าบริการ TMS',
+      body: `ใบแจ้งหนี้ค่าบริการ ${n(v.count)} ใบ (${v.invoiceNos.join(', ')}${
+        v.count > v.invoiceNos.length ? ' …' : ''
+      }) เลยกำหนดชำระ ${n(v.days)} วัน ยอดค้าง ${v.outstanding} บาท${
+        v.next && v.nextDate
+          ? ` — หากยังไม่ชำระ บัญชีจะ${DUNNING_NEXT_TH[v.next]}ตั้งแต่วันที่ ${thDay(v.nextDate)}`
+          : ''
+      } · ดูใบแจ้งหนี้และวิธีชำระได้ที่ แพ็กเกจและการเรียกเก็บเงิน`,
+    }),
+    en: (v) => ({
+      title:
+        v.stage === 'suspended'
+          ? 'Account suspended — TMS subscription overdue'
+          : v.stage === 'read_only'
+            ? 'Account is read-only — TMS subscription overdue'
+            : 'TMS subscription payment overdue',
+      body: `${n(v.count)} invoice(s) (${v.invoiceNos.join(', ')}${
+        v.count > v.invoiceNos.length ? ' …' : ''
+      }) are ${n(v.days)} day(s) overdue, outstanding THB ${v.outstanding}${
+        v.next && v.nextDate
+          ? ` — if unpaid, the account becomes ${v.next.replace('_', '-')} from ${v.nextDate}`
+          : ''
+      }. See invoices and how to pay in Plan & billing.`,
     }),
   },
   'webhook.auto_disabled': {

@@ -4761,6 +4761,33 @@ model PlatformInvoice {
   @@map("platform_invoice")
 }
 
+/// P1-ST3-T06 การเตือนค้างชำระค่าบริการ (dunning — spec/01 §9 `dunning.reminderDays`, §10.6 · D-45) — append-only
+/// auto = ขั้นตามตาราง (ครั้งเดียวต่อช่วงค้างชำระ tenant × since × วัน — unique บางส่วนใน migration 0205) · manual = ปุ่ม "ส่งเตือน" (เหตุผล + ผู้ส่ง)
+/// เขียนผ่าน role platform เท่านั้น (แอปอ่านได้ของ tenant ตัวเอง — RLS)
+model DunningReminder {
+  id           String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId     String   @map("tenant_id") @db.Uuid
+  /// ใบค้างที่เก่าสุด (กำหนดวัน 0 ของช่วงค้างชำระนี้)
+  invoiceId    String   @map("invoice_id") @db.Uuid
+  /// วัน 0 ของ dunning = max(วันครบกำหนด, วันที่บันทึก) ของใบหลัก
+  since        DateTime @db.Date
+  /// auto | manual (CHECK)
+  kind         String   @db.VarChar(8)
+  /// สถานะ tenant ตอนส่ง (past_due / read_only / suspended …)
+  stage        String   @db.VarChar(24)
+  /// วันที่เลยกำหนด (นับจาก since) — auto = วันในตาราง
+  dayOffset    Int      @map("day_offset") @db.SmallInt
+  invoiceCount Int      @map("invoice_count")
+  outstanding  Decimal  @db.Decimal(14, 2)
+  recipients   Int
+  reason       String?
+  sentBy       String?  @map("sent_by") @db.Uuid
+  sentAt       DateTime @default(now()) @map("sent_at") @db.Timestamptz(6)
+
+  @@index([tenantId, since])
+  @@map("dunning_reminder")
+}
+
 /// P1-ST4-T01 KPI หน้า "ภาพรวม" ของ Console (spec/01 §10.1 PLT-100) — snapshot รายชั่วโมง (worker) · KPI ไม่ query สด
 /// ตารางของแพลตฟอร์ม (ไม่มี tenant_id) · role แอปเข้าไม่ได้ · append-only · snapshot ล้ม = แสดงแถวล่าสุด + "ข้อมูล ณ …"
 model PlatformKpiSnapshot {
