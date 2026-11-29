@@ -74,6 +74,11 @@ describe('อายุลูกหนี้ + เตือนครบกำห�
     reminders = app.get(PaymentDueReminderService);
     tenantId = (await createTenantWithDefaults(db, { name: 'บริษัท อายุหนี้' })).id;
     otherTenantId = (await createTenantWithDefaults(db, { name: 'บริษัท อื่น' })).id;
+    // P1-ST3-T09 (D-84): test เลื่อนนาฬิกาไปปี 2027 เกินวันหมดทดลองของ tenant ใหม่ → ตั้งวันใช้งานได้ถึงไว้ไกล ไม่ให้ถูกปิดการเข้าระบบ
+    await db.subscription.updateMany({
+      where: { tenantId: { in: [tenantId, otherTenantId] } },
+      data: { serviceUntil: new Date('2099-12-31') },
+    });
     ({ companyId, branchId } = await company(tenantId));
     custA = (
       await db.customer.create({
