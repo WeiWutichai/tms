@@ -69,7 +69,7 @@
 ## อ้างอิง
 
 - [Webhook events](webhook-events.md) — 31 event: connector.health_changed, credit_note.finalized, debit_note.finalized, delivery_order.status_changed, invoice.adjusted, invoice.finalized, invoice.paid, invoice.voided, …
-- [รหัส error](errors.md) — 166 code ของ problem+json
+- [รหัส error](errors.md) — 167 code ของ problem+json
 - [Changelog](changelog.md) — ประวัติเวอร์ชันของ API (added/changed/deprecated)
 
 ---
@@ -22090,6 +22090,9 @@ const { data, error } = await tms.GET('/v1/billing/plan-options');
 | `cancelAtPeriodEnd` | ใช่ | `boolean` |   | ขอยกเลิกเมื่อครบรอบแล้ว |   |
 | `pendingPlan` | ใช่ | `PendingPlanDto` | null ได้ | P1- ดาวน์เกรดที่รอมีผลต้นรอบบิลถัดไป |   |
 | `planSelected` | ใช่ | `boolean` |   | P1- ทดลองใช้และเลือกแพ็กเกจแล้ว — ครบทดลองใช้แล้วเริ่มรอบบิล (รอชำระงวดแรก) |   |
+| `serviceUntil` | ใช่ | `string (date)` | null ได้ | P1- ใช้งานได้ถึง (วันที่ไทย รวมวันนั้น — ทีมงานตั้ง หรือวันหมดทดลองใช้) · เลยวันนี้ = เข้าระบบไม่ได้ · null = ไม่จำกัด |   |
+| `serviceUntilSet` | ใช่ | `boolean` |   | P1- วันใช้งานได้ถึงมาจากทีมงานตั้ง (false = วันหมดทดลองใช้/ไม่จำกัด) |   |
+| `serviceDaysLeft` | ใช่ | `number` | null ได้ | P1- เหลือกี่วันถึงวันใช้งานได้ถึง (วันนั้น = 0) |   |
 | `usage` | ใช่ | `BillingUsageDto` |   |   |   |
 | `estimate` | ใช่ | `BillingEstimateDto` |   | ประมาณการบิลเดือนนี้ (ยอดก่อน VAT) |   |
 | `modules` | ใช่ | `array<BillingModuleDto>` |   | ตารางโมดูล (ฟีเจอร์ที่ขายในเฟส 1 — ไม่รวมหมวดโควตา) |   |
@@ -26217,6 +26220,7 @@ const { data, error } = await tms.GET('/v1/usage/active-vehicles');
 | [`switch_password_required`](#switch_password_required) | 403 | บริษัทนี้ใช้รหัสผ่านต่างจากบริษัทปัจจุบัน เข้าสู่ระบบด้วยรหัสผ่านของบริษัทนั้น |
 | [`tenant_cancelled`](#tenant_cancelled) | 403 | บัญชีบริษัทถูกยกเลิก ขอส่งออกข้อมูลได้จนถึงวันครบระยะเก็บข้อมูล |
 | [`tenant_read_only`](#tenant_read_only) | 403 | บัญชีเป็นอ่านอย่างเดียว สร้างงานใหม่ไม่ได้ ดูและ export ได้ |
+| [`tenant_service_expired`](#tenant_service_expired) | 403 | การใช้งานระบบของบริษัทนี้สิ้นสุดแล้ว (เลยวันใช้งานได้ถึง) กรุณาติดต่อ Innovera เพื่อต่ออายุการใช้งาน |
 | [`tenant_suspended`](#tenant_suspended) | 403 | บัญชีบริษัทถูกระงับ ใช้ได้เฉพาะการชำระเงินและขอส่งออกข้อมูล |
 | [`two_factor_enrolment_required`](#two_factor_enrolment_required) | 403 | บัญชีนี้ต้องตั้งการยืนยันตัวตน 2 ชั้นก่อนใช้งาน |
 | [`not_found`](#not_found) | 404 | ไม่พบข้อมูล |
@@ -26571,6 +26575,12 @@ HTTP `403` · บัญชีบริษัทถูกยกเลิก ข�
 ## tenant_read_only {#tenant_read_only}
 
 HTTP `403` · บัญชีเป็นอ่านอย่างเดียว สร้างงานใหม่ไม่ได้ ดูและ export ได้
+
+อาจตอบได้จากหลาย endpoint
+
+## tenant_service_expired {#tenant_service_expired}
+
+HTTP `403` · การใช้งานระบบของบริษัทนี้สิ้นสุดแล้ว (เลยวันใช้งานได้ถึง) กรุณาติดต่อ Innovera เพื่อต่ออายุการใช้งาน
 
 อาจตอบได้จากหลาย endpoint
 

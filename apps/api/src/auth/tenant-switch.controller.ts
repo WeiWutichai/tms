@@ -133,6 +133,8 @@ export class TenantSwitchController {
     ]);
     const user = candidates.find((u) => sameIdentity(u.email, me.email));
     if (!user || !tenant) throw new ProblemException('not_found');
+    // P1-ST3-T09 บริษัทปลายทางเลยวันใช้งานได้ถึง → 403 (ก่อนตรวจรหัส/2FA — สมาชิกยืนยันตัวแล้วใน session นี้)
+    await this.auth.assertServiceActive(tenant.id);
 
     const client = { ip: req.ip ?? 'unknown', userAgent: req.header('user-agent') ?? undefined };
     const email = me.email.trim().toLowerCase();

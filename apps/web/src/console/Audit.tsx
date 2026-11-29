@@ -63,6 +63,15 @@ export function useAuditText() {
     if (e.entityType === 'platform_user' && typeof a.email === 'string') parts.push(a.email);
     if (e.entityType === 'platform_user' && typeof a.role === 'string')
       parts.push(t(ROLE_LABEL[a.role as StaffRole] ?? 'con.aud.system'));
+    // P1-ST3-T09 วันใช้งานได้ถึงที่ตั้ง (null = ไม่จำกัด)
+    if (e.action === 'platform.service_until_set')
+      parts.push(
+        typeof a.serviceUntil === 'string'
+          ? t('con.aud.svcV', { d: a.serviceUntil })
+          : t('con.kv.svcNone'),
+      );
+    if (e.action === 'tenant.service_expired' && typeof a.serviceUntil === 'string')
+      parts.push(t('con.aud.svcV', { d: a.serviceUntil }));
     if (e.action === 'platform.setting_changed' && e.entityId) parts.push(e.entityId);
     if (e.action === 'platform.audit_exported' && typeof a.rows === 'number')
       parts.push(t('con.aud.rows', { n: a.rows }));

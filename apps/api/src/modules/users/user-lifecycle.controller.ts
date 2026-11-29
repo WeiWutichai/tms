@@ -66,7 +66,7 @@ export class LoginHistoryEntryDto {
   @ApiProperty({
     example: 'invalid_credentials',
     description:
-      'ok / password_ok / mfa_ok / mfa_backup_ok / mfa_enrolled / invalid_credentials / otp_failed / locked / tenant_selection_required',
+      'ok / password_ok / mfa_ok / mfa_backup_ok / mfa_enrolled / invalid_credentials / otp_failed / locked / tenant_selection_required / tenant_service_expired',
   })
   reason!: string;
   @ApiProperty() ip!: string;

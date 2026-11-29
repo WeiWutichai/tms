@@ -19,6 +19,11 @@ export interface BannerInput {
     /** P1-ST3-T05 ทดลองใช้และเลือกแพ็กเกจแล้ว → ไม่ชวน "เลือกแพ็กเกจ" อีก [DECISION — lead 29 พ.ย. 2569, ย้อนได้] */
     planSelected?: boolean;
     currentPeriodEnd: string | null;
+    /** P1-ST3-T09 (PO 29 พ.ย. 2569) ใช้งานได้ถึง (YYYY-MM-DD) · ทีมงานตั้งไหม · เหลือกี่วัน · เตือนล่วงหน้ากี่วัน (ค่าตั้ง) */
+    serviceUntil?: string | null;
+    serviceUntilSet?: boolean;
+    serviceDaysLeft?: number | null;
+    serviceWarnDays?: number;
     /** P1-ST3-T07 cancelled: วันครบระยะเก็บข้อมูล + เหลือกี่วัน */
     dataPurgeAt?: string | null;
     retentionDaysLeft?: number | null;
@@ -30,7 +35,15 @@ export interface BannerInput {
 }
 
 export type BannerKind =
-  'cancelled' | 'read_only' | 'past_due' | 'pending' | 'trial_soon' | 'quota' | 'trial' | 'cancel';
+  | 'cancelled'
+  | 'read_only'
+  | 'past_due'
+  | 'pending'
+  | 'service_soon'
+  | 'trial_soon'
+  | 'quota'
+  | 'trial'
+  | 'cancel';
 
 /** แถบที่ปิดได้ (spec/01 §5 คอลัมน์ "ปิดได้") — ปิดแล้วกลับมาวันถัดไป */
 export const DISMISSIBLE: readonly BannerKind[] = ['trial', 'quota', 'cancel'];
@@ -62,9 +75,21 @@ export function pickBanner(
     ['read_only', m.status === 'read_only'],
     ['past_due', m.status === 'past_due'],
     ['pending', m.status === 'pending_verification'],
+    // P1-ST3-T09 ใกล้วันใช้งานได้ถึงที่ทีมงานตั้ง (≤ `service.expiryWarnDays` วัน — ลำดับเดียวกับ trial ≤ 7 เพราะความหมายเดียวกัน)
+    // [DECISION — lead 29 พ.ย. 2569, ย้อนได้]
+    [
+      'service_soon',
+      !!a.serviceUntilSet &&
+        !a.cancelAtPeriodEnd &&
+        typeof a.serviceDaysLeft === 'number' &&
+        a.serviceDaysLeft >= 0 &&
+        !!a.serviceWarnDays &&
+        a.serviceDaysLeft <= a.serviceWarnDays,
+    ],
     [
       'trial_soon',
       m.status === 'trialing' &&
+        !a.serviceUntilSet &&
         !a.planSelected &&
         a.trialDaysLeft !== null &&
         a.trialDaysLeft <= 7,
@@ -72,7 +97,11 @@ export function pickBanner(
     ['quota', !!q],
     [
       'trial',
-      m.status === 'trialing' && !a.planSelected && a.trialDaysLeft !== null && a.trialDaysLeft > 7,
+      m.status === 'trialing' &&
+        !a.serviceUntilSet &&
+        !a.planSelected &&
+        a.trialDaysLeft !== null &&
+        a.trialDaysLeft > 7,
     ],
     ['cancel', a.cancelAtPeriodEnd],
   ];
@@ -106,14 +135,13 @@ const SPEC: Record<
     icon: 'eye',
     t: 'acctBn.readOnly.t',
     d: 'acctBn.readOnly.d',
-    btn: 'acctBn.btn.pay',
+    // P1-ST3-T09 (PO 29 พ.ย. 2569): ไม่ชำระผ่านระบบ — ไม่มีปุ่ม "ชำระเงิน"
   },
   past_due: {
     tone: 'warn',
     icon: 'circle-alert',
     t: 'acctBn.pastDue.t',
     d: 'acctBn.pastDue.d',
-    btn: 'acctBn.btn.pay',
   },
   // ปุ่ม "ดูสถานะ" → หน้าตั้งค่าบริษัท (ข้อมูลที่กำลังตรวจ) — ทุกคนกดได้ ไม่ขึ้นกับสิทธิ์ billing
   // [DECISION — lead 28 พ.ย. 2569, ย้อนได้] (D-83)
@@ -123,6 +151,13 @@ const SPEC: Record<
     t: 'acctBn.pending.t',
     d: 'acctBn.pending.d',
     btn: 'acctBn.btn.status',
+  },
+  // P1-ST3-T09 ต้นแบบไม่มีแถบนี้ — โทน warn + โครงเดียวกับ trial_soon · ไม่มีปุ่ม (ต่ออายุโดยโอนตรงถึง Innovera)
+  service_soon: {
+    tone: 'warn',
+    icon: 'calendar-clock',
+    t: 'acctBn.svcSoon.t',
+    d: 'acctBn.svcSoon.d',
   },
   trial_soon: {
     tone: 'warn',
@@ -220,17 +255,21 @@ export function StatusBanner({
         ? a.readOnlyInDays
         : kind === 'cancelled'
           ? a.retentionDaysLeft
-          : a.trialDaysLeft) ?? 0,
+          : kind === 'service_soon'
+            ? a.serviceDaysLeft
+            : a.trialDaysLeft) ?? 0,
     date:
-      kind === 'cancelled' && a.dataPurgeAt
-        ? date(bkkDate(a.dataPurgeAt))
-        : kind === 'past_due' && a.pastDueSince
-          ? date(ymdDate(a.pastDueSince))
-          : kind === 'cancel' && a.currentPeriodEnd
-            ? date(bkkDate(a.currentPeriodEnd))
-            : a.trialEndsAt
-              ? date(bkkDate(a.trialEndsAt))
-              : '',
+      kind === 'service_soon' && a.serviceUntil
+        ? date(ymdDate(a.serviceUntil))
+        : kind === 'cancelled' && a.dataPurgeAt
+          ? date(bkkDate(a.dataPurgeAt))
+          : kind === 'past_due' && a.pastDueSince
+            ? date(ymdDate(a.pastDueSince))
+            : kind === 'cancel' && a.currentPeriodEnd
+              ? date(bkkDate(a.currentPeriodEnd))
+              : a.trialEndsAt
+                ? date(bkkDate(a.trialEndsAt))
+                : '',
     x: a.vehicles.active,
     limit: a.vehicles.limit ?? 0,
   };
@@ -242,7 +281,9 @@ export function StatusBanner({
       ? 'acctBn.pastDue.t0'
       : kind === 'trial_soon' && a.trialDaysLeft === 0
         ? 'acctBn.trialToday.t'
-        : s.t;
+        : kind === 'service_soon' && a.serviceDaysLeft === 0
+          ? 'acctBn.svcToday.t'
+          : s.t;
   const title = t(titleKey, vars);
   // R-02: ผู้สมัครที่ไม่มีโปรแกรมบัญชี — บอกชัดว่าใบกำกับภาษี/ใบเสร็จออกจากโปรแกรมบัญชี (ข้อความเดียวกับการ์ด "ไม่เชื่อม")
   const r02 =

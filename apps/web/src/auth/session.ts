@@ -103,7 +103,10 @@ export async function getAccessToken(): Promise<string | null> {
       }
       return r;
     })
-    .then(({ data }) => {
+    .then(({ data, error }) => {
+      // P1-ST3-T09 ต่ออายุ session ไม่ได้เพราะบริษัทเลยวันใช้งานได้ถึง → หน้าเข้าสู่ระบบบอกเหตุ
+      if ((error as { code?: string } | undefined)?.code === 'tenant_service_expired')
+        loginNotice = 'tenant_service_expired';
       set(data?.accessToken ?? null, data?.expiresIn);
       return data?.accessToken ?? null;
     })
@@ -138,11 +141,22 @@ export function dropAccessToken() {
  * → ออกจากระบบ (เพิกถอน refresh token) แล้วพากลับหน้าเข้าสู่ระบบพร้อมข้อความ · login ใหม่ = ขั้นตั้ง 2FA เดิม (MfaEnroll)
  * ต้นแบบไม่มีหน้า "ต้องตั้ง 2FA" — ใช้หน้าเข้าสู่ระบบ + หน้าตั้ง 2FA เดิม [spec/12 §3 แถว D-78]
  */
-let loginNotice: 'two_factor_enrolment_required' | null = null;
+export type LoginNotice = 'two_factor_enrolment_required' | 'tenant_service_expired';
+let loginNotice: LoginNotice | null = null;
 let enrolling: Promise<void> | null = null;
 export function requireTwoFactorEnrolment(): Promise<void> {
+  return signOutWithNotice('two_factor_enrolment_required');
+}
+/**
+ * P1-ST3-T09 (PO 29 พ.ย. 2569): บริษัทเลยวันใช้งานได้ถึง — API ตอบ 403 `tenant_service_expired` ทุกคำขอ
+ * → ออกจากระบบแล้วพากลับหน้าเข้าสู่ระบบพร้อมข้อความให้ติดต่อ Innovera (แบบเดียวกับ D-78)
+ */
+export function requireServiceRenewal(): Promise<void> {
+  return signOutWithNotice('tenant_service_expired');
+}
+function signOutWithNotice(notice: LoginNotice): Promise<void> {
   if (impersonating) return Promise.resolve();
-  loginNotice = 'two_factor_enrolment_required';
+  loginNotice = notice;
   enrolling ??= raw
     .POST('/v1/oauth/revoke')
     .catch(() => undefined)
@@ -153,7 +167,7 @@ export function requireTwoFactorEnrolment(): Promise<void> {
   return enrolling;
 }
 /** ข้อความที่หน้าเข้าสู่ระบบต้องแสดง — ล้างเมื่อเริ่ม login ใหม่ (อ่านซ้ำได้ — StrictMode เรียก initializer 2 รอบ) */
-export function peekLoginNotice(): 'two_factor_enrolment_required' | null {
+export function peekLoginNotice(): LoginNotice | null {
   return loginNotice;
 }
 

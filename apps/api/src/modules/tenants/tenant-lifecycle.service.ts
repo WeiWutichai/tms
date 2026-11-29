@@ -47,6 +47,11 @@ export interface TransitionInput {
    * การชำระที่เกิดพร้อม cron ชนะ (spec/01 §1.8)
    */
   guard?: (tx: Tx) => Promise<boolean>;
+  /**
+   * P1-ST3-T09 วันใช้งานได้ถึง: `expire` = ระงับเพราะเลยวัน (ตั้ง `serviceExpiredAt`) · `renew` = ทีมงานต่อวันแล้ว (ล้าง)
+   * tenant ที่หมดอายุอยู่ เปลี่ยนไปสถานะที่ใช้งานได้ด้วยทางอื่นไม่ได้ (ชำระ/ปลดระงับ/ระบบ) — ต้องต่อวันใช้งานได้ถึงก่อน
+   */
+  serviceExpiry?: 'expire' | 'renew';
 }
 
 /** ผลของการกวาดรายวัน */
@@ -119,6 +124,20 @@ export class TenantLifecycleService {
     if (!cur || cur.mode !== 'live') throw new ProblemException('not_found');
     if (input.expectFrom && cur.status !== input.expectFrom) return null;
     if (input.guard && !(await input.guard(tx))) return null;
+    // P1-ST3-T09: หมดวันใช้งานได้ถึงอยู่ → กลับมาใช้งานได้เฉพาะเมื่อทีมงานต่อวัน (`renew`) — cron/การชำระ/ปลดระงับ ข้าม/ปฏิเสธ
+    if (
+      cur.serviceExpiredAt &&
+      input.serviceExpiry !== 'renew' &&
+      input.to !== 'SUSPENDED' &&
+      input.to !== 'CANCELLED'
+    ) {
+      if (input.expectFrom) return null;
+      throw new ProblemException('invalid_state_transition', undefined, undefined, {
+        from: tenantStatusOut(cur.status),
+        to: tenantStatusOut(input.to),
+        serviceExpired: true,
+      });
+    }
     // review N2: cron คำนวณขั้นจากแถวที่อ่านก่อน lock — วัน 0/ชนิดของ dunning เปลี่ยนไปแล้ว (ชำระแล้วค้างใหม่) = ข้าม
     if (
       input.expectFrom &&
@@ -160,6 +179,11 @@ export class TenantLifecycleService {
         ...(input.to === 'CANCELLED' ? { cancelledAt: now } : {}),
         ...(cur.status === 'CANCELLED' ? { cancelledAt: null } : {}),
         ...(dataPurgeAt !== undefined ? { dataPurgeAt } : {}),
+        ...(input.serviceExpiry === 'expire'
+          ? { serviceExpiredAt: now }
+          : input.serviceExpiry === 'renew'
+            ? { serviceExpiredAt: null }
+            : {}),
         // P1-ST4-T02 optimistic lock ของ drawer ลูกค้า — ทุกการเปลี่ยนสถานะ (รวม cron) ทำให้ข้อมูลที่ Console เปิดค้างไว้ล้าสมัย
         version: { increment: 1 },
         versionBy: input.actor.type === 'platform_user' ? input.actor.id : null,

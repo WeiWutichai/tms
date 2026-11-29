@@ -22,6 +22,8 @@ import { TENANT_STATUS_DOC, TENANT_STATUS_ENUM_DOC } from '../tenants/tenant-sta
 import { VersionGate } from '../../http/api-version/api-version.decorators';
 import { BILLING_MANAGE_SCOPE, scopeAllows } from '@tms/domain';
 import { TenantLifecycleService } from '../tenants/tenant-lifecycle.service';
+import { effectiveServiceUntil, serviceDaysLeft } from '../tenants/service-until';
+import { readPlatformSetting } from '../../platform/platform-settings.service';
 import { bangkokToday, daysBetween } from '../vehicle-documents/expiry';
 import { VehiclesService } from '../vehicles/vehicles.service';
 
@@ -153,6 +155,29 @@ export class MeAccountDto {
   canExportTenant!: boolean;
   @ApiProperty({ type: String, format: 'date-time', nullable: true }) currentPeriodEnd!:
     string | null;
+  @ApiProperty({
+    type: String,
+    format: 'date',
+    nullable: true,
+    description:
+      'P1-ST3-T09 ใช้งานได้ถึง (วันที่ไทย รวมวันนั้น — ทีมงานตั้ง หรือวันหมดทดลองใช้) · เลยวันนี้ = เข้าระบบไม่ได้ · null = ไม่จำกัด',
+  })
+  serviceUntil!: string | null;
+  @ApiProperty({
+    description: 'P1-ST3-T09 วันใช้งานได้ถึงมาจากทีมงานตั้ง (แถบ "ทดลองใช้" ไม่แสดงเมื่อ true)',
+  })
+  serviceUntilSet!: boolean;
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description: 'P1-ST3-T09 เหลือกี่วันถึงวันใช้งานได้ถึง (วันนั้น = 0)',
+  })
+  serviceDaysLeft!: number | null;
+  @ApiProperty({
+    description:
+      'P1-ST3-T09 เตือนล่วงหน้ากี่วัน (ค่าตั้ง `service.expiryWarnDays` · 0 = ไม่เตือน) — แถบ "ใช้งานได้ถึง" เมื่อ serviceDaysLeft ≤ ค่านี้',
+  })
+  serviceWarnDays!: number;
   @ApiProperty({ type: () => MeVehicleQuotaDto }) vehicles!: MeVehicleQuotaDto;
   @ApiProperty({
     type: String,
@@ -539,6 +564,7 @@ export class MeController {
           cancelAtPeriodEnd: true,
           currentPeriodEnd: true,
           planSelectedAt: true,
+          serviceUntil: true,
         },
       }),
       this.vehicles.activeThisMonth(),
@@ -570,6 +596,18 @@ export class MeController {
       dataExportOpen: !cancelled || purgeAt!.getTime() > now.getTime(),
       canExportTenant: false,
       currentPeriodEnd: sub?.currentPeriodEnd?.toISOString() ?? null,
+      ...(await (async () => {
+        const eff = effectiveServiceUntil({ status: t.status, sub });
+        return {
+          serviceUntil: eff?.day ?? null,
+          serviceUntilSet: eff?.source === 'set',
+          serviceDaysLeft: eff ? serviceDaysLeft(eff.day, now) : null,
+          serviceWarnDays: await readPlatformSetting<number>(
+            this.prisma.platform,
+            'service.expiryWarnDays',
+          ),
+        };
+      })()),
       vehicles: { active, limit: t.vehicleQuota ?? planVehicleLimit },
       accountingSoftware,
       canManageBilling: scopeAllows(scopes, BILLING_MANAGE_SCOPE),

@@ -281,7 +281,8 @@ export class PlatformAuditController {
       : null;
     const staff = q.staffId ? (tryDecodeId('platformUser', q.staffId) ?? '__none__') : null;
     const a: Prisma.Sql[] = [
-      Prisma.sql`(a.actor_id LIKE 'platform:%' OR a.act_as LIKE 'platform:%')`,
+      // P1-ST3-T09: ระบบปิดการใช้งานเพราะเลยวันใช้งานได้ถึง — แสดงในแท็บ log ของลูกค้าคู่กับการตั้งวันของทีมงาน
+      Prisma.sql`(a.actor_id LIKE 'platform:%' OR a.act_as LIKE 'platform:%' OR a.action = 'tenant.service_expired')`,
     ];
     const p: Prisma.Sql[] = [Prisma.sql`TRUE`];
     if (q.from) {

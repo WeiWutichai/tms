@@ -22,6 +22,7 @@ const ok = (data: unknown) =>
   Promise.resolve({ data, response: new Response(null, { status: 200 }) });
 
 let detail: Record<string, unknown>;
+let listRows: Record<string, unknown>[] = [];
 const base = () => ({
   id: 'ten_1',
   name: 'ขนส่งดี',
@@ -68,7 +69,7 @@ vi.mock('./session', async (orig) => {
   const handle = (method: string) => (path: string, opts?: Call['opts']) => {
     calls.push({ method, path, opts });
     if (path === '/v1/platform/auth/me') return ok({ role, name: 'ทีม', email: 's@i.th' });
-    if (path === '/v1/platform/tenants') return ok([]);
+    if (path === '/v1/platform/tenants') return ok(listRows);
     if (path === '/v1/platform/tenants/{id}' && method === 'GET') return ok(detail);
     if (path === '/v1/platform/team')
       return ok([
@@ -191,6 +192,7 @@ describe('Console drawer ลูกค้า 8 แท็บ (P1-ST4-T02)', () => 
     role = 'SUPER_ADMIN';
     conflict = false;
     detail = base();
+    listRows = [];
   });
 
   it('8 แท็บตามต้นแบบ + ภาพรวม: เลขผู้เสียภาษี / MRR / ยอดค้าง / Sales ผู้ดูแล + แถบค้างชำระ', async () => {
@@ -379,11 +381,95 @@ describe('Console drawer ลูกค้า 8 แท็บ (P1-ST4-T02)', () => 
     expect(await screen.findByText('฿590.00 / รถ / เดือน')).toBeTruthy();
     expect(screen.getByText('Growth (v2 · 1 ต.ค. 2569)')).toBeTruthy();
     expect(screen.getByText('รายเดือน · วันที่ 1')).toBeTruthy();
-    expect(screen.getByText('โอน + แนบสลิป')).toBeTruthy();
+    expect(screen.getByText('โอนตรงถึง Innovera (นอกระบบ)')).toBeTruthy();
     expect(screen.getByText('ยังไม่ได้ซื้อ add-on')).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: 'API / AI' }));
     expect(await screen.findByText('Open API (REST)')).toBeTruthy();
     expect(screen.queryByText(/AI credit/)).toBeNull();
     expect(screen.getByRole('button', { name: 'ปรับ rate limit' })).toBeTruthy();
+  });
+
+  describe('P1-ST3-T09 ใช้งานได้ถึง (PO 29 พ.ย. 2569)', () => {
+    it('รายการ: คอลัมน์ "วันต่ออายุ" = วันใช้งานได้ถึง (หมดอายุสีแดง) · Subscription kv "ใช้งานได้ถึง"', async () => {
+      listRows = [
+        { ...base(), serviceUntil: '2026-12-31', serviceExpired: false },
+        {
+          ...base(),
+          id: 'ten_2',
+          name: 'ขนส่งช้า',
+          serviceUntil: '2026-11-01',
+          serviceExpired: true,
+        },
+      ];
+      detail = {
+        ...base(),
+        serviceUntil: '2026-12-31',
+        serviceUntilSet: '2026-12-31',
+        serviceExpired: false,
+      };
+      mount();
+      expect(await screen.findByRole('columnheader', { name: 'วันต่ออายุ' })).toBeTruthy();
+      const cells = await screen.findAllByTestId('con-ten-renew');
+      expect(cells.map((c) => c.textContent)).toEqual(['31 ธ.ค. 2569', '1 พ.ย. 2569']);
+      expect(cells[1]!.style.color).toBe('rgb(179, 50, 42)');
+      fireEvent.click(await screen.findByRole('tab', { name: 'Subscription' }));
+      expect(await screen.findByText('ใช้งานได้ถึง')).toBeTruthy();
+      expect(screen.getAllByText('31 ธ.ค. 2569').length).toBeGreaterThan(1);
+    });
+
+    it('billing ตั้งวัน: เลือกวันที่ + เหตุผล → PUT service-until พร้อม If-Match · support ไม่มีปุ่ม', async () => {
+      role = 'BILLING';
+      detail = { ...base(), serviceUntil: null, serviceUntilSet: null, serviceExpired: false };
+      mount();
+      await screen.findByText('0105551234567');
+      fireEvent.click(screen.getByRole('button', { name: 'ตั้งวันใช้งานได้ถึง' }));
+      const dlg = await screen.findByRole('dialog', { name: /ตั้งวันใช้งานได้ถึง · ขนส่งดี/ });
+      const date = within(dlg).getByLabelText('ใช้งานได้ถึงวันที่') as HTMLInputElement;
+      expect(date.type).toBe('date');
+      fireEvent.change(date, { target: { value: '2027-01-31' } });
+      await reasonAndOk(dlg, 'บันทึก');
+      await waitFor(() =>
+        expect(
+          calls.find((c) => c.path === '/v1/platform/tenants/{id}/service-until')?.opts,
+        ).toMatchObject({
+          params: { path: { id: 'ten_1' } },
+          headers: { 'If-Match': '"7"' },
+          body: { serviceUntil: '2027-01-31', reason: REASON },
+        }),
+      );
+    });
+
+    it('หมดอายุแล้ว: ภาพรวมบอก "หมดอายุแล้ว" · ไม่มีปุ่ม "บันทึกว่าชำระแล้ว" (ต่อวันเท่านั้น) · ล้างวันส่ง null', async () => {
+      detail = {
+        ...base(),
+        status: 'suspended',
+        serviceUntil: '2026-11-01',
+        serviceUntilSet: '2026-11-01',
+        serviceExpired: true,
+      };
+      mount();
+      expect(await screen.findByText('1 พ.ย. 2569 · หมดอายุแล้ว')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'เปิดใช้งาน (ชำระแล้ว)' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'ตั้งวันใช้งานได้ถึง' }));
+      const dlg = await screen.findByRole('dialog', { name: /ตั้งวันใช้งานได้ถึง/ });
+      expect(within(dlg).getByText(/หมดวันใช้งานได้ถึงแล้ว/)).toBeTruthy();
+      fireEvent.change(within(dlg).getByLabelText('วันใช้งานได้ถึง'), {
+        target: { value: 'clear' },
+      });
+      expect(within(dlg).queryByLabelText('ใช้งานได้ถึงวันที่')).toBeNull();
+      await reasonAndOk(dlg, 'บันทึก');
+      await waitFor(() =>
+        expect(
+          calls.find((c) => c.path === '/v1/platform/tenants/{id}/service-until')?.opts?.body,
+        ).toEqual({ serviceUntil: null, reason: REASON }),
+      );
+    });
+
+    it('support: ไม่มีปุ่มตั้งวันใช้งานได้ถึง', async () => {
+      role = 'SUPPORT';
+      mount();
+      await screen.findByText('0105551234567');
+      expect(screen.queryByRole('button', { name: 'ตั้งวันใช้งานได้ถึง' })).toBeNull();
+    });
   });
 });

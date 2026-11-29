@@ -101,17 +101,20 @@ describe('แถบสถานะบัญชี (P1-ST1-T05 · PLT-050)', () =
     expect(container.querySelector('[data-banner]')).toBeNull();
   });
 
-  it('past_due: ข้อความต้นแบบ + ปุ่ม "ชำระเงิน" สำหรับผู้จัดการแพ็กเกจ · ปิดไม่ได้', () => {
+  it('past_due: ข้อความต้นแบบ · ไม่มีปุ่ม "ชำระเงิน" (P1-ST3-T09 — PO 29 พ.ย. 2569: ไม่ชำระผ่านระบบ) · ปิดไม่ได้', () => {
     show(base({ status: 'past_due', acc: { pastDueSince: '2026-11-25', readOnlyInDays: 5 } }));
     expect(screen.getByText('ค้างชำระ · เหลือ 5 วันก่อนเป็นอ่านอย่างเดียว')).toBeInTheDocument();
     expect(screen.getByText('ใบแจ้งค่าบริการ TMS ครบกำหนด 25 พ.ย. 2569')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'ชำระเงิน' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'ชำระเงิน' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'ปิดแถบนี้' })).toBeNull();
   });
 
   it('ผู้ไม่มีสิทธิ์ billing: "แจ้งผู้ดูแลระบบ" → dialog ชื่อผู้ดูแล (ไม่มีอีเมล) → ส่งแจ้งผ่านระบบ · Esc ปิด', async () => {
-    show(base({ status: 'read_only' }), false);
-    expect(screen.queryByRole('button', { name: 'ชำระเงิน' })).toBeNull();
+    show(
+      base({ status: 'trialing', acc: { trialDaysLeft: 3, trialEndsAt: '2026-12-02T10:00:00Z' } }),
+      false,
+    );
+    expect(screen.queryByRole('button', { name: 'เลือกแพ็กเกจ' })).toBeNull();
     fireEvent.click(screen.getByRole('button', { name: 'แจ้งผู้ดูแลระบบ' }));
     const dlg = screen.getByRole('dialog', { name: 'แจ้งผู้ดูแลระบบ' });
     expect(await screen.findByText('เจ้าของ บริษัท')).toBeInTheDocument();
@@ -166,5 +169,46 @@ describe('แถบสถานะบัญชี (P1-ST1-T05 · PLT-050)', () =
       screen.getByText('ทดลองใช้แพ็กเกจ มาตรฐาน เหลือ 3 วัน — เลือกแพ็กเกจเพื่อใช้งานต่อ'),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'ปิดแถบนี้' })).toBeNull();
+  });
+
+  describe('P1-ST3-T09 ใช้งานได้ถึง (PO 29 พ.ย. 2569)', () => {
+    const svc = (n: number, extra: Partial<BannerInput['account']> = {}) =>
+      base({
+        status: 'active',
+        acc: {
+          serviceUntil: '2026-12-31',
+          serviceUntilSet: true,
+          serviceDaysLeft: n,
+          serviceWarnDays: 7,
+          ...extra,
+        },
+      });
+    it('เตือนเมื่อเหลือ ≤ ค่าตั้ง (ไม่มีปุ่มชำระ · ปิดไม่ได้) · มากกว่านั้นไม่แสดง · ค่าตั้ง 0 = ไม่เตือน', () => {
+      expect(pickBanner(svc(8))).toBeNull();
+      expect(pickBanner(svc(7))).toBe('service_soon');
+      expect(pickBanner(svc(3, { serviceWarnDays: 0 }))).toBeNull();
+      show(svc(5));
+      expect(screen.getByText('ใช้งานได้ถึง 31 ธ.ค. 2569 · เหลืออีก 5 วัน')).toBeInTheDocument();
+      expect(screen.getByText(/ติดต่อ Innovera เพื่อต่ออายุ/)).toBeInTheDocument();
+      expect(screen.queryByRole('button')).toBeNull();
+    });
+    it('วันสุดท้าย = "ใช้งานได้ถึงวันนี้" · ลำดับ: ค้างชำระมาก่อน · ทีมงานตั้งวันแล้ว แถบทดลองใช้ไม่แสดง', () => {
+      show(svc(0));
+      expect(screen.getByText('ใช้งานได้ถึงวันนี้ (31 ธ.ค. 2569)')).toBeInTheDocument();
+      expect(pickBanner({ ...svc(2), status: 'past_due' })).toBe('past_due');
+      expect(
+        pickBanner(
+          base({
+            status: 'trialing',
+            acc: {
+              trialDaysLeft: 20,
+              serviceUntilSet: true,
+              serviceDaysLeft: 30,
+              serviceWarnDays: 7,
+            },
+          }),
+        ),
+      ).toBeNull();
+    });
   });
 });

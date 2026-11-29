@@ -4,6 +4,7 @@ import {
   dropAccessToken,
   getRequestToken,
   onTenantChange,
+  requireServiceRenewal,
   requireTwoFactorEnrolment,
 } from './auth/session';
 import { getApiMode, isSandboxPath } from './features/api-keys/mode';
@@ -63,6 +64,9 @@ export async function unwrap<T>(
     // D-78: ต้องตั้ง 2FA ก่อนใช้งาน → ออกจากระบบแล้วพาไปหน้าเข้าสู่ระบบ (login ใหม่ = ขั้นตั้ง 2FA)
     if (r.response.status === 403 && problem.code === 'two_factor_enrolment_required')
       void requireTwoFactorEnrolment();
+    // P1-ST3-T09: บริษัทเลยวันใช้งานได้ถึง → ออกจากระบบ + หน้าเข้าสู่ระบบบอกให้ติดต่อ Innovera
+    if (r.response.status === 403 && problem.code === 'tenant_service_expired')
+      void requireServiceRenewal();
     throw new ApiError(problem);
   }
   return r.data as T;

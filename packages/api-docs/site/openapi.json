@@ -63640,6 +63640,21 @@
             "type": "boolean",
             "description": "P1- ทดลองใช้และเลือกแพ็กเกจแล้ว — ครบทดลองใช้แล้วเริ่มรอบบิล (รอชำระงวดแรก)"
           },
+          "serviceUntil": {
+            "type": "string",
+            "format": "date",
+            "nullable": true,
+            "description": "P1- ใช้งานได้ถึง (วันที่ไทย รวมวันนั้น — ทีมงานตั้ง หรือวันหมดทดลองใช้) · เลยวันนี้ = เข้าระบบไม่ได้ · null = ไม่จำกัด"
+          },
+          "serviceUntilSet": {
+            "type": "boolean",
+            "description": "P1- วันใช้งานได้ถึงมาจากทีมงานตั้ง (false = วันหมดทดลองใช้/ไม่จำกัด)"
+          },
+          "serviceDaysLeft": {
+            "type": "number",
+            "nullable": true,
+            "description": "P1- เหลือกี่วันถึงวันใช้งานได้ถึง (วันนั้น = 0)"
+          },
           "usage": {
             "$ref": "#/components/schemas/BillingUsageDto"
           },
@@ -63684,6 +63699,9 @@
           "cancelAtPeriodEnd",
           "pendingPlan",
           "planSelected",
+          "serviceUntil",
+          "serviceUntilSet",
+          "serviceDaysLeft",
           "usage",
           "estimate",
           "modules",
@@ -99241,6 +99259,11 @@
       "status": 409,
       "title": "อีเมลนี้เป็นสมาชิกหลายบริษัท เลือกบริษัทที่ต้องการเข้า",
       "titleEn": "This account belongs to several organisations; choose one"
+    },
+    "tenant_service_expired": {
+      "status": 403,
+      "title": "การใช้งานระบบของบริษัทนี้สิ้นสุดแล้ว (เลยวันใช้งานได้ถึง) กรุณาติดต่อ Innovera เพื่อต่ออายุการใช้งาน",
+      "titleEn": "This company's TMS service period has ended — please contact Innovera to renew"
     },
     "tenant_suspended": {
       "status": 403,

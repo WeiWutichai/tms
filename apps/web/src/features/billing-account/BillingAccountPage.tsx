@@ -243,24 +243,33 @@ function PlanCard({ s }: { s: Summary }) {
   // ทดลองใช้ / รอยืนยันตัวตน (ยังไม่คิดเงิน) = "เริ่มคิดเงิน {วันหมดทดลอง}" · วันสุดท้าย = "หมดวันนี้" (แบบแถบสถานะ acctBn.trialToday)
   const trialing = s.status === 'trialing' || s.status === 'pending_verification';
   // P1-ST3-T05: ยกเลิก = วันสุดท้ายที่ใช้งานได้ (ต้นแบบ "ยกเลิกเมื่อครบรอบ 30 พ.ย." / "ต่ออายุ 1 ธ.ค.") · ดาวน์เกรดที่รอ = ต่อท้ายชื่อแพ็กเกจใหม่
+  // P1-ST3-T09 (PO 29 พ.ย. 2569 · D-84) เก็บเงินนอกระบบ: ทีมงานตั้ง "ใช้งานได้ถึง" → แสดงวันนั้นแทนวันต่ออายุ/เริ่มคิดเงิน
+  // (ยกเว้นขอยกเลิกไว้ — วันสุดท้ายตามการยกเลิก) · ทดลองใช้ไม่ได้ตั้ง = ใช้งานได้ถึงวันหมดทดลอง
+  const svcDate = s.serviceUntil
+    ? formatDate(new Date(`${s.serviceUntil}T00:00:00+07:00`), lang)
+    : '';
   const renew =
-    trialing && s.cancelAtPeriodEnd
-      ? t('bla.renew.cancel', { d: d(s.trialEndsAt) })
-      : trialing
-        ? s.planSelected
-          ? t('bla.renew.selected', { d: d(s.trialEndsAt) })
-          : s.trialDaysLeft === 0
-            ? t('bla.renew.trialToday', { d: d(s.trialEndsAt) })
-            : s.trialDaysLeft
-              ? t('bla.renew.trialLeft', { d: d(s.trialEndsAt), n: s.trialDaysLeft })
-              : t('bla.renew.trial', { d: d(s.trialEndsAt) })
-        : s.cancelAtPeriodEnd
-          ? t('bla.renew.cancel', {
-              d: s.currentPeriodEnd ? formatDate(lastDay(s.currentPeriodEnd), lang) : '—',
-            })
-          : s.pendingPlan
-            ? t('bla.renew.next', { d: d(s.currentPeriodEnd), p: s.pendingPlan.name })
-            : t('bla.renew.on', { d: d(s.currentPeriodEnd) });
+    s.serviceUntilSet && !s.cancelAtPeriodEnd
+      ? s.serviceDaysLeft !== null && s.serviceDaysLeft <= 7
+        ? t('bla.renew.untilLeft', { d: svcDate, n: s.serviceDaysLeft })
+        : t('bla.renew.until', { d: svcDate })
+      : trialing && s.cancelAtPeriodEnd
+        ? t('bla.renew.cancel', { d: d(s.trialEndsAt) })
+        : trialing
+          ? s.planSelected
+            ? t('bla.renew.selected', { d: d(s.trialEndsAt) })
+            : s.trialDaysLeft === 0
+              ? t('bla.renew.trialToday', { d: d(s.trialEndsAt) })
+              : s.trialDaysLeft
+                ? t('bla.renew.trialLeft', { d: d(s.trialEndsAt), n: s.trialDaysLeft })
+                : t('bla.renew.trial', { d: d(s.trialEndsAt) })
+          : s.cancelAtPeriodEnd
+            ? t('bla.renew.cancel', {
+                d: s.currentPeriodEnd ? formatDate(lastDay(s.currentPeriodEnd), lang) : '—',
+              })
+            : s.pendingPlan
+              ? t('bla.renew.next', { d: d(s.currentPeriodEnd), p: s.pendingPlan.name })
+              : t('bla.renew.on', { d: d(s.currentPeriodEnd) });
   const e = s.estimate;
   const estL = !e.priced
     ? t('bla.estL.contract')
@@ -274,7 +283,6 @@ function PlanCard({ s }: { s: Summary }) {
           });
   const est =
     e.priced && e.subtotal ? t('bla.baht', { n: formatMoney(e.subtotal) }) : t('bla.est.contract');
-  const canPay = s.status === 'past_due' || s.status === 'read_only';
   // PLT-015: ยกเลิกเองได้เฉพาะ active/trialing (ค้างชำระเดินตาม dunning) · ขอยกเลิกไว้แล้ว = ปุ่ม "ไม่ยกเลิกแล้ว"
   const cancellable = s.cancelAtPeriodEnd || s.status === 'active' || s.status === 'trialing';
   const me = useMe();
@@ -357,7 +365,7 @@ function PlanCard({ s }: { s: Summary }) {
             {t('bla.chg')}
           </button>
           <SoonButton style={BTN_SEC}>{t('bla.addon')}</SoonButton>
-          {canPay && <SoonButton style={BTN_SEC}>{t('bla.pay')}</SoonButton>}
+          {/* P1-ST3-T09 (PO 29 พ.ย. 2569): ไม่ชำระผ่านระบบ — ไม่มีปุ่ม "ชำระเงิน" (ลูกค้าโอนตรงถึง Innovera) */}
           {cancellable && (
             <button
               type="button"

@@ -161,7 +161,19 @@ export function SubscriptionTab({ x }: { x: TenantDetail }) {
           : '—',
       ],
       [t('con.kv.subStatus'), t(`tenantStatus.${s.status}` as MessageKey)],
-      [t('con.kv.pay'), t('con.kv.payV')],
+      // P1-ST3-T09 (PO 29 พ.ย. 2569 · D-84) เก็บเงินนอกระบบ: วิธีชำระ = โอนตรงถึง Innovera · ใช้งานได้ถึง (ทีมงานตั้ง / วันหมดทดลอง)
+      [t('con.kv.pay'), t('con.kv.payDirect')],
+      [
+        t('con.kv.svc'),
+        x.serviceUntil
+          ? x.serviceExpired
+            ? t('con.kv.svcExpiredV', { d: dmy(x.serviceUntil, lang) })
+            : x.serviceUntilSet
+              ? dmy(x.serviceUntil, lang)
+              : t('con.kv.svcTrialV', { d: dmy(x.serviceUntil, lang) })
+          : t('con.kv.svcNone'),
+        x.serviceExpired ? '#B3322A' : undefined,
+      ],
     );
     if (s.nextPlanCode)
       rows.push([t('con.kv.next'), t('con.kv.nextV', { p: planLabel(t, s.nextPlanCode) })]);
@@ -840,6 +852,77 @@ export function TrialDialog({
         );
         refreshTenant(x.id);
         onDone(t('con.toast.trial', { n: x.name, d: v.d! }));
+      }}
+    />
+  );
+}
+
+/**
+ * P1-ST3-T09 ตั้งวันใช้งานได้ถึง (PO สั่ง 29 พ.ย. 2569 · D-84 — ลูกค้าโอนตรง ไม่ชำระผ่านระบบ) · owner + finance
+ * ต้นแบบไม่มี dialog นี้ → ประกอบจาก vAct (`ask`: ช่องเลือก + ช่องกรอก + เหตุผล ≥ 10 ตัว) [DECISION — lead 29 พ.ย. 2569, ย้อนได้]
+ * เลยวันนี้ของบริษัทที่หมดอายุ = กลับมาใช้งานได้ · ก่อนวันนี้ = หมดอายุทันที (warn ในกล่อง)
+ */
+export function ServiceUntilDialog({
+  x,
+  onClose,
+  onDone,
+}: {
+  x: TenantDetail;
+  onClose: () => void;
+  onDone: (m: string) => void;
+}) {
+  const { t, lang } = useI18n();
+  const init = { m: 'set', d: x.serviceUntilSet ?? x.serviceUntil ?? '' };
+  return (
+    <ActionDialog
+      title={t('con.dlg.svcT', { n: x.name })}
+      desc={t('con.dlg.svcD', {
+        d: x.serviceUntil ? dmy(x.serviceUntil, lang) : t('con.kv.svcNone'),
+      })}
+      warn={x.serviceExpired ? t('con.dlg.svcW') : undefined}
+      fields={(v) => [
+        {
+          k: 'm',
+          l: 'con.f.svcMode',
+          type: 'sel',
+          opts: [
+            { v: 'set', l: t('con.f.svcSet') },
+            { v: 'clear', l: t('con.f.svcClear') },
+          ],
+        },
+        ...(v.m === 'set'
+          ? [
+              {
+                k: 'd',
+                l: 'con.f.svcDate' as MessageKey,
+                type: 'date' as const,
+                hint: t('con.f.svcHint'),
+              },
+            ]
+          : []),
+      ]}
+      init={init}
+      okL={t('common.save')}
+      check={(v) => {
+        if (v.m === 'clear') return x.serviceUntilSet ? '' : t('con.f.nothing');
+        if (!/^\d{4}-\d{2}-\d{2}$/.test(v.d ?? '')) return t('con.f.svcBad');
+        return v.d === x.serviceUntilSet ? t('con.f.nothing') : '';
+      }}
+      onClose={onClose}
+      onOk={async (v, reason) => {
+        const r = await cunwrap(
+          consoleApi.PUT('/v1/platform/tenants/{id}/service-until', {
+            params: { path: { id: x.id } },
+            headers: ifMatch(x),
+            body: { serviceUntil: v.m === 'clear' ? null : v.d!, reason },
+          }),
+        );
+        refreshTenant(x.id);
+        onDone(
+          r.effectiveServiceUntil
+            ? t('con.toast.svc', { n: x.name, d: dmy(r.effectiveServiceUntil, lang) })
+            : t('con.toast.svcNone', { n: x.name }),
+        );
       }}
     />
   );

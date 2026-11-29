@@ -65,6 +65,7 @@ import { PlanMigrationService } from './platform/plan-migration.service';
 import { PlatformSettingsController } from './platform/platform-settings.controller';
 import { PlatformSettingsService } from './platform/platform-settings.service';
 import { TenantLifecycleService } from './modules/tenants/tenant-lifecycle.service';
+import { ServiceUntilService } from './modules/tenants/service-until.service';
 import { ReadOnlyTripGate } from './modules/tenants/read-only-gate';
 import { PlatformTenantsController } from './platform/platform-tenants.controller';
 import { PlatformAuditController } from './platform/platform-audit.controller';
@@ -511,6 +512,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     PlatformInvoiceService,
     DunningService,
     TenantLifecycleService,
+    ServiceUntilService,
     ReadOnlyTripGate,
     MagicLinkService,
     DbService,

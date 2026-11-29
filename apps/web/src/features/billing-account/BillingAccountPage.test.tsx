@@ -33,6 +33,9 @@ const SUMMARY = {
   cancelAtPeriodEnd: false,
   pendingPlan: null,
   planSelected: false,
+  serviceUntil: '2026-12-10',
+  serviceUntilSet: false,
+  serviceDaysLeft: 12,
   usage: {
     period: '2026-11',
     activeVehicles: 12,
@@ -222,7 +225,7 @@ describe('หน้าแพ็กเกจและการเรียกเ�
     expect(screen.getByTestId('bla-ver')).toHaveTextContent('เวอร์ชันราคา v1 · 1 ต.ค. 2569');
     expect(screen.getByText('รายเดือน · ตัดรอบวันที่ 1')).toBeInTheDocument();
     expect(screen.getByTestId('bla-renew')).toHaveTextContent(
-      'เริ่มคิดเงิน 10 ธ.ค. 2569 · ทดลองใช้เหลือ 12 วัน',
+      'ใช้งานได้ถึง 10 ธ.ค. 2569 · ทดลองใช้เหลือ 12 วัน',
     );
     expect(screen.getByText('ประมาณการเดือนนี้ (12 คัน × ฿350 ก่อน VAT)')).toBeInTheDocument();
     expect(screen.getByTestId('bla-est')).toHaveTextContent('฿4,200.00');
@@ -365,14 +368,42 @@ describe('หน้าแพ็กเกจและการเรียกเ�
   it('รอยืนยันตัวตน = ข้อความทดลองใช้ · วันสุดท้ายของทดลองใช้ = "หมดวันนี้"', async () => {
     summary = { ...SUMMARY, status: 'pending_verification', trialDaysLeft: null };
     const a = mount();
-    expect(await screen.findByTestId('bla-renew')).toHaveTextContent('เริ่มคิดเงิน 10 ธ.ค. 2569');
+    expect(await screen.findByTestId('bla-renew')).toHaveTextContent('ใช้งานได้ถึง 10 ธ.ค. 2569');
     expect(screen.getByTestId('bla-renew')).not.toHaveTextContent('ต่ออายุ');
     a.unmount();
     summary = { ...SUMMARY, trialDaysLeft: 0 };
     mount();
     expect(await screen.findByTestId('bla-renew')).toHaveTextContent(
-      'เริ่มคิดเงิน 10 ธ.ค. 2569 · ทดลองใช้หมดวันนี้',
+      'ใช้งานได้ถึง 10 ธ.ค. 2569 · ทดลองใช้หมดวันนี้',
     );
+  });
+
+  it('P1-ST3-T09 ทีมงานตั้งวันใช้งานได้ถึง → "ใช้งานได้ถึง {วันที่}" (เหลือ ≤ 7 วันบอกจำนวน) · ค้างชำระไม่มีปุ่ม "ชำระเงิน"', async () => {
+    summary = {
+      ...SUMMARY,
+      status: 'active',
+      trialDaysLeft: null,
+      serviceUntil: '2027-03-31',
+      serviceUntilSet: true,
+      serviceDaysLeft: 120,
+    };
+    const a = mount();
+    expect(await screen.findByTestId('bla-renew')).toHaveTextContent('ใช้งานได้ถึง 31 มี.ค. 2570');
+    expect(screen.getByTestId('bla-renew')).not.toHaveTextContent('เหลือ');
+    a.unmount();
+    summary = {
+      ...SUMMARY,
+      status: 'past_due',
+      trialDaysLeft: null,
+      serviceUntil: '2026-12-03',
+      serviceUntilSet: true,
+      serviceDaysLeft: 5,
+    };
+    mount();
+    expect(await screen.findByTestId('bla-renew')).toHaveTextContent(
+      'ใช้งานได้ถึง 3 ธ.ค. 2569 · เหลือ 5 วัน',
+    );
+    expect(within(screen.getByTestId('bla-actions')).queryByText('ชำระเงิน')).toBeNull();
   });
 
   it('ระหว่างโหลดแสดงโครงการ์ด (skeleton)', () => {

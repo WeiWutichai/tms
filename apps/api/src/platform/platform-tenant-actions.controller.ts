@@ -1,4 +1,4 @@
-import { Body, Controller, HttpCode, Param, Patch, Post, Req } from '@nestjs/common';
+import { Body, Controller, HttpCode, Param, Patch, Post, Put, Req } from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiHeader,
@@ -35,6 +35,10 @@ import { RateLimitService } from '../http/rate-limit/rate-limit.service';
 import { EmailService } from '../modules/email/email.service';
 import { EntitlementService } from '../modules/entitlements/entitlement.service';
 import { ACTIVE_VEHICLES_METRIC, bangkokPeriod } from '../modules/usage/active-vehicles';
+import { dateOnly, effectiveServiceUntil } from '../modules/tenants/service-until';
+import { ServiceUntilService } from '../modules/tenants/service-until.service';
+import { tenantStatusOut } from '../modules/tenants/tenant-status';
+import { isRealDate } from '../modules/vehicle-documents/expiry';
 import { platformAudit } from './platform-audit';
 import { platformTenantDto, PlatformTenantDto, ReasonBody } from './platform-tenants.controller';
 import { bumpTenantVersion, TENANT_IF_MATCH, tenantIfMatch } from './tenant-lock';
@@ -104,6 +108,43 @@ export class UpdateTenantProfileDto extends ReasonBody {
   salesOwnerId?: string | null;
 }
 
+/** P1-ST3-T09 ตั้ง/ล้างวันใช้งานได้ถึง (PO สั่ง 29 พ.ย. 2569 — เก็บเงินนอกระบบ) */
+export class SetServiceUntilDto extends ReasonBody {
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    format: 'date',
+    example: '2026-12-31',
+    description:
+      'วันสุดท้ายที่ใช้งานได้ (วันที่ตามเวลาไทย รวมวันนั้น — หมดเมื่อ 00:00 ของวันถัดไป) · null = ล้าง (ทดลองใช้ = ใช้วันหมดทดลอง · สถานะอื่นไม่จำกัด)',
+  })
+  @ValidateIf((_o, v) => v !== null)
+  @IsString()
+  @Matches(/^\d{4}-\d{2}-\d{2}$/)
+  serviceUntil!: string | null;
+}
+export class ServiceUntilResultDto {
+  @ApiProperty({ example: 'ten_…' }) tenantId!: string;
+  @ApiProperty({ type: String, nullable: true, format: 'date', description: 'วันที่ทีมงานตั้ง' })
+  serviceUntil!: string | null;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    format: 'date',
+    description: 'วันใช้งานได้ถึงที่มีผล (ตั้งไว้ หรือวันหมดทดลองใช้) · null = ไม่จำกัด',
+  })
+  effectiveServiceUntil!: string | null;
+  @ApiProperty({ description: 'เลยวันใช้งานได้ถึง — ผู้ใช้ของบริษัทเข้าระบบไม่ได้' })
+  serviceExpired!: boolean;
+  @ApiProperty({ example: 'active' }) status!: string;
+  @ApiProperty({
+    enum: ['renewed', 'expired', 'none'],
+    description: 'ผลต่อสถานะ: renewed = กลับมาใช้งานได้ · expired = หมดอายุทันที',
+  })
+  effect!: string;
+  @ApiProperty() version!: number;
+}
+
 /** จำนวนเดือน from..to (รวมทั้งสองเดือน) */
 export function monthsBetween(from: string, to: string): number {
   const n = (p: string) => Number(p.slice(0, 4)) * 12 + Number(p.slice(5, 7));
@@ -133,7 +174,56 @@ export class PlatformTenantActionsController {
     private readonly entitlements: EntitlementService,
     private readonly limiter: RateLimitService,
     private readonly clock: Clock,
+    private readonly serviceUntil: ServiceUntilService,
   ) {}
+
+  /**
+   * P1-ST3-T09 ตั้ง/ล้าง "ใช้งานได้ถึง" (PO สั่ง 29 พ.ย. 2569 · D-84 — ลูกค้าโอนตรงถึง Innovera ไม่ชำระผ่านระบบ)
+   * owner + finance (แบบ Console การเงิน `can.finance`) · เหตุผล ≥ 10 ตัว + audit `platform.service_until_set` · If-Match →
+   * ต่อเลยวันนี้ของบริษัทที่หมดอายุ = กลับ active (`platform.tenant_service_renewed`) · ตั้งก่อนวันนี้ = หมดอายุทันที (`tenant.service_expired`)
+   */
+  @Put(':id/service-until')
+  @HttpCode(200)
+  @PlatformAuth('SUPER_ADMIN', 'BILLING')
+  @ApiHeader(TENANT_IF_MATCH)
+  @ApiOperation({ summary: 'ตั้งวันใช้งานได้ถึง (เลยวัน = เข้าระบบไม่ได้)' })
+  @ApiOkResponse({ type: ServiceUntilResultDto })
+  async setServiceUntil(
+    @Param('id') id: string,
+    @Body() body: SetServiceUntilDto,
+    @Req() req: Request,
+  ): Promise<ServiceUntilResultDto> {
+    const t = await this.tenant(id);
+    if (body.serviceUntil !== null && !isRealDate(body.serviceUntil))
+      throw new ProblemException('validation_failed', undefined, [
+        { field: 'serviceUntil', code: 'invalid_date', message: 'not a real date' },
+      ]);
+    const staff = requestContext.require().platformUser!.id;
+    const effect = await this.prisma.platform.$transaction(
+      async (tx) => {
+        await bumpTenantVersion(tx, t.id, tenantIfMatch(req));
+        return this.serviceUntil.setInTx(tx, t.id, body.serviceUntil, body.reason, {
+          type: 'platform_user',
+          id: staff,
+        });
+      },
+      { timeout: 30_000 },
+    );
+    this.entitlements.invalidate(t.id);
+    const [cur, sub] = await Promise.all([
+      this.prisma.platform.tenant.findUniqueOrThrow({ where: { id: t.id } }),
+      this.prisma.platform.subscription.findUnique({ where: { tenantId: t.id } }),
+    ]);
+    return {
+      tenantId: encodeId('tenant', t.id),
+      serviceUntil: sub?.serviceUntil ? dateOnly(sub.serviceUntil) : null,
+      effectiveServiceUntil: effectiveServiceUntil({ status: cur.status, sub })?.day ?? null,
+      serviceExpired: !!cur.serviceExpiredAt,
+      status: tenantStatusOut(cur.status),
+      effect,
+      version: cur.version,
+    };
+  }
 
   /**
    * ขยายทดลองใช้ (§10.2 ≤ +30 วัน/ครั้ง · owner — docs/04 A6) — เฉพาะ tenant ที่ทดลองใช้อยู่ ·

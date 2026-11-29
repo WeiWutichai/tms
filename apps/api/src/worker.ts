@@ -38,6 +38,7 @@ import { UnbilledReminderService } from './modules/reminders/unbilled-reminder.s
 import { InvoiceStatusService } from './modules/invoices/invoice-status.service';
 import { DailyDigestService } from './modules/notifications/daily-digest.service';
 import { DepreciationService } from './modules/depreciation/depreciation.service';
+import { ServiceUntilService } from './modules/tenants/service-until.service';
 import { TenantLifecycleService } from './modules/tenants/tenant-lifecycle.service';
 import { DunningService } from './modules/platform-invoices/dunning.service';
 import { PlanChangeService } from './modules/billing-account/plan-change.service';
@@ -155,9 +156,14 @@ async function main() {
   const timer = setInterval(daily, 24 * 60 * 60 * 1000);
   // P1-ST1-T03 วงจรสถานะ tenant: ตรวจทุก 10 นาที — ตั้งแต่ 00:30 เวลาไทยกวาดวันละครั้ง (trial หมด / ค้างชำระ → read_only → suspended → cancelled)
   const lifecycle = ctx.get(TenantLifecycleService);
+  // P1-ST3-T09 (PO 29 พ.ย. 2569) เลยวันใช้งานได้ถึง → ระงับ + เข้าระบบไม่ได้: ทุก 10 นาที ก่อนกวาดวงจรสถานะ (trial ที่หมดไปทางหมดอายุก่อน)
+  const serviceUntil = ctx.get(ServiceUntilService);
   const scheduleLifecycle = () =>
-    lifecycle
-      .scheduleDue()
+    serviceUntil
+      .expireDue()
+      .then((r) => (r.expired || r.failed) && log.info({ serviceExpiry: r }, 'service expiry'))
+      .catch((e) => log.error(e))
+      .then(() => lifecycle.scheduleDue())
       .then(
         (r) => r && (r.transitions || r.failed) && log.info({ lifecycle: r }, 'tenant lifecycle'),
       )

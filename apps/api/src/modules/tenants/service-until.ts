@@ -1,0 +1,55 @@
+import type { TenantStatus } from '@prisma/client';
+import { bangkokToday } from '../vehicle-documents/expiry';
+
+/**
+ * P1-ST3-T09 วันใช้งานได้ถึง (PO สั่ง 29 พ.ย. 2569 — D-84: เก็บเงินนอกระบบ ลูกค้าโอนตรงถึง Innovera)
+ * วันสุดท้ายที่ใช้งานได้ = วันที่ตามปฏิทินไทย (รวมวันนั้น) · หมดเมื่อเริ่มวันถัดไป (00:00 เวลาไทย)
+ *
+ * วันที่มีผล (effective) [DECISION — lead 29 พ.ย. 2569, ย้อนได้]:
+ * 1. ทีมงานตั้ง `subscription.serviceUntil` ไว้ → ใช้ค่านั้น (ทุกสถานะ)
+ * 2. ไม่ได้ตั้ง + ทดลองใช้ (trialing) ที่ยังไม่เลือกแพ็กเกจและไม่ได้ขอยกเลิก → วันหมดทดลองใช้ (วันที่ไทยของ `trialEndsAt`)
+ *    (เลือกแพ็กเกจแล้ว/ขอยกเลิก = PlanChangeService.applyDue เป็นผู้เปลี่ยนสถานะเมื่อครบทดลองใช้ตามเดิม — P1-ST3-T05)
+ * 3. นอกนั้น = ไม่จำกัด (null)
+ */
+export interface ServiceUntilInput {
+  status: TenantStatus | string;
+  sub: {
+    serviceUntil: Date | null;
+    trialEndsAt: Date | null;
+    planSelectedAt: Date | null;
+    cancelAtPeriodEnd: boolean;
+  } | null;
+}
+
+/** YYYY-MM-DD ของคอลัมน์ DATE (Prisma คืนเป็น 00:00 UTC ของวันนั้น) */
+export const dateOnly = (d: Date) => d.toISOString().slice(0, 10);
+
+export type ServiceUntilSource = 'set' | 'trial';
+
+export function effectiveServiceUntil(
+  x: ServiceUntilInput,
+): { day: string; source: ServiceUntilSource } | null {
+  const s = x.sub;
+  if (!s) return null;
+  if (s.serviceUntil) return { day: dateOnly(s.serviceUntil), source: 'set' };
+  if (x.status === 'TRIALING' && s.trialEndsAt && !s.planSelectedAt && !s.cancelAtPeriodEnd)
+    return { day: bangkokToday(s.trialEndsAt), source: 'trial' };
+  return null;
+}
+
+/** เลยวันใช้งานได้ถึงแล้วหรือยัง ณ `now` — วันนั้นยังใช้ได้ทั้งวัน (เวลาไทย) */
+export const serviceDayPassed = (day: string, now: Date) => day < bangkokToday(now);
+
+/** จำนวนวันที่เหลือ (วันนี้ = 0 · หมดแล้ว = ติดลบ) */
+export function serviceDaysLeft(day: string, now: Date): number {
+  return Math.round(
+    (Date.parse(`${day}T00:00:00Z`) - Date.parse(`${bangkokToday(now)}T00:00:00Z`)) / 86_400_000,
+  );
+}
+
+/** สถานะที่ไม่ถูกปิดการใช้งานด้วยวันใช้งานได้ถึง — ยกเลิกแล้วมีกติกาของตัวเอง (ส่งออกได้ถึงวันครบระยะเก็บ — P1-ST3-T07) */
+export const SERVICE_EXPIRY_SKIP_STATUSES: readonly TenantStatus[] = ['CANCELLED'];
+
+export const SERVICE_EXPIRED_AUDIT = 'tenant.service_expired';
+export const SERVICE_RENEWED_AUDIT = 'platform.tenant_service_renewed';
+export const SERVICE_UNTIL_SET_AUDIT = 'platform.service_until_set';

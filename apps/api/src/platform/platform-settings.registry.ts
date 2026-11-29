@@ -164,6 +164,14 @@ export const PLATFORM_SETTINGS = {
     source: 'spec/01 PLT-060 [PROPOSED]',
     description: 'แจ้งล่วงหน้ากี่วันก่อนย้ายลูกค้าเดิมไปเวอร์ชันราคาที่แพงขึ้น',
   },
+  'service.expiryWarnDays': {
+    group: 'billing',
+    type: { kind: 'int', min: 0, max: 60 },
+    default: 7,
+    source: 'PO 29 พ.ย. 2569 (P1-ST3-T09 · D-84) [DECISION — lead 29 พ.ย. 2569, ย้อนได้]',
+    description:
+      'แสดงแถบเตือน "ใช้งานได้ถึง" ในแอปล่วงหน้ากี่วันก่อนวันใช้งานได้ถึงที่ทีมงานตั้ง (0 = ไม่เตือน)',
+  },
   'impersonation.maxMinutes': {
     group: 'ops',
     type: { kind: 'int', min: 5, max: 240 },
