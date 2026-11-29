@@ -86,6 +86,7 @@
 | [`master_sync_failed`](#master_sync_failed) | 409 | ดึงผังรหัสจากระบบบัญชีไม่สำเร็จ ตรวจการเชื่อมต่อแล้วลองใหม่ |
 | [`master_sync_not_supported`](#master_sync_not_supported) | 409 | ระบบบัญชีนี้ดึงผังรหัสอัตโนมัติไม่ได้ นำเข้าจากไฟล์แทน |
 | [`next_plan_pending`](#next_plan_pending) | 409 | ลูกค้ารายนี้มีการเปลี่ยนแพ็กเกจที่รอมีผลรอบบิลถัดไปอยู่แล้ว — ให้ owner เป็นผู้เปลี่ยน |
+| [`no_subscription`](#no_subscription) | 409 | บริษัทนี้ยังไม่มีข้อมูลแพ็กเกจ (subscription) จึงตั้งวันใช้งานได้ถึงไม่ได้ |
 | [`not_ready_to_bill`](#not_ready_to_bill) | 409 | ใบส่งของนี้ยังไม่พร้อมวางบิล |
 | [`offer_closed`](#offer_closed) | 409 | ข้อเสนองานนี้ปิดแล้ว (ตอบไปแล้วหรือถูกยกเลิก) |
 | [`offer_not_timed_out`](#offer_not_timed_out) | 409 | รถร่วมรายนี้ยังอยู่ในเวลาตอบรับ — ส่งรายถัดไปได้เมื่อครบเวลา |
@@ -661,6 +662,12 @@ HTTP `409` · ระบบบัญชีนี้ดึงผังรหัส
 ## next_plan_pending {#next_plan_pending}
 
 HTTP `409` · ลูกค้ารายนี้มีการเปลี่ยนแพ็กเกจที่รอมีผลรอบบิลถัดไปอยู่แล้ว — ให้ owner เป็นผู้เปลี่ยน
+
+อาจตอบได้จากหลาย endpoint
+
+## no_subscription {#no_subscription}
+
+HTTP `409` · บริษัทนี้ยังไม่มีข้อมูลแพ็กเกจ (subscription) จึงตั้งวันใช้งานได้ถึงไม่ได้
 
 อาจตอบได้จากหลาย endpoint
 

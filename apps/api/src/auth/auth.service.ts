@@ -20,6 +20,8 @@ import {
 import { iEquals } from '../common/ilike';
 import { resumeSignupByPassword, signupEnabled } from '../modules/signup/signup.service';
 import { LOGIN_TENANT_STATUSES } from '../modules/tenants/tenant-status';
+import { serviceExpiredNow } from '../modules/tenants/service-until';
+import { Clock } from '../common/clock';
 
 export const CODE_TTL_MS = 60 * 1000;
 export const REFRESH_TTL_MS = 7 * 24 * 60 * 60 * 1000;
@@ -44,6 +46,7 @@ export class AuthService {
   constructor(
     private readonly prisma: PrismaService,
     private readonly mfa: MfaService,
+    private readonly clock: Clock,
   ) {}
 
   private get db() {
@@ -131,11 +134,11 @@ export class AuthService {
 
     // P1-ST3-T09 (PO 29 พ.ย. 2569): บริษัทที่เลยวันใช้งานได้ถึง เข้าไม่ได้ — ไม่ระบุบริษัท = ตัดออกจากตัวเลือก (บริษัทอื่นที่ใช้งานได้ยังเข้าได้)
     // รหัสผ่านถูกแล้วจึงบอกเหตุ (ไม่เปิดเผยข้อมูลให้คนที่ไม่รู้รหัส)
-    const expired = new Set(
-      tenants
-        .filter((t) => t.serviceExpiredAt && matched.some((u) => u.tenantId === t.id))
-        .map((t) => t.id),
-    );
+    const now = this.clock.now();
+    const expired = new Set<string>();
+    for (const t of tenants)
+      if (matched.some((u) => u.tenantId === t.id) && (await serviceExpiredNow(db, t.id, now)))
+        expired.add(t.id);
     const pickedExpired = input.tenantId ? expired.has(input.tenantId) : false;
     const usable = matched.filter((u) => !expired.has(u.tenantId));
     if (pickedExpired || (matched.length > 0 && usable.length === 0 && !input.tenantId)) {
@@ -243,6 +246,8 @@ export class AuthService {
       throw new ProblemException('invalid_grant');
     if ((await this.currentTokenVersion(row.tenantId, row.userId)) === null)
       throw new ProblemException('invalid_grant');
+    // review ข้อ 9: บริษัทปลายทางหมดวันใช้งานได้ถึง → 403 ก่อนใช้ code / เพิกถอน session เดิม
+    await this.assertServiceActive(row.tenantId);
     const claimed = await this.db.authCode.updateMany({
       where: { id: row.id, usedAt: null },
       data: { usedAt: now },
@@ -412,11 +417,7 @@ export class AuthService {
 
   /** P1-ST3-T09 บริษัท (หรือบริษัทจริงของ sandbox) เลยวันใช้งานได้ถึงแล้ว → 403 `tenant_service_expired` */
   async assertServiceActive(tenantId: string): Promise<void> {
-    const t = await this.db.tenant.findUnique({
-      where: { id: tenantId },
-      select: { serviceExpiredAt: true, liveTenant: { select: { serviceExpiredAt: true } } },
-    });
-    if (t?.serviceExpiredAt || t?.liveTenant?.serviceExpiredAt)
+    if (await serviceExpiredNow(this.db, tenantId, this.clock.now()))
       throw new ProblemException('tenant_service_expired');
   }
 

@@ -36,6 +36,7 @@ const SUMMARY = {
   serviceUntil: '2026-12-10',
   serviceUntilSet: false,
   serviceDaysLeft: 12,
+  serviceWarnDays: 7,
   usage: {
     period: '2026-11',
     activeVehicles: 12,

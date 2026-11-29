@@ -69,7 +69,7 @@
 ## อ้างอิง
 
 - [Webhook events](webhook-events.md) — 31 event: connector.health_changed, credit_note.finalized, debit_note.finalized, delivery_order.status_changed, invoice.adjusted, invoice.finalized, invoice.paid, invoice.voided, …
-- [รหัส error](errors.md) — 167 code ของ problem+json
+- [รหัส error](errors.md) — 168 code ของ problem+json
 - [Changelog](changelog.md) — ประวัติเวอร์ชันของ API (added/changed/deprecated)
 
 ---
@@ -22093,6 +22093,7 @@ const { data, error } = await tms.GET('/v1/billing/plan-options');
 | `serviceUntil` | ใช่ | `string (date)` | null ได้ | P1- ใช้งานได้ถึง (วันที่ไทย รวมวันนั้น — ทีมงานตั้ง หรือวันหมดทดลองใช้) · เลยวันนี้ = เข้าระบบไม่ได้ · null = ไม่จำกัด |   |
 | `serviceUntilSet` | ใช่ | `boolean` |   | P1- วันใช้งานได้ถึงมาจากทีมงานตั้ง (false = วันหมดทดลองใช้/ไม่จำกัด) |   |
 | `serviceDaysLeft` | ใช่ | `number` | null ได้ | P1- เหลือกี่วันถึงวันใช้งานได้ถึง (วันนั้น = 0) |   |
+| `serviceWarnDays` | ใช่ | `number` |   | P1- เตือนล่วงหน้ากี่วัน (ค่าตั้ง `service.expiryWarnDays` · 0 = ไม่เตือน) |   |
 | `usage` | ใช่ | `BillingUsageDto` |   |   |   |
 | `estimate` | ใช่ | `BillingEstimateDto` |   | ประมาณการบิลเดือนนี้ (ยอดก่อน VAT) |   |
 | `modules` | ใช่ | `array<BillingModuleDto>` |   | ตารางโมดูล (ฟีเจอร์ที่ขายในเฟส 1 — ไม่รวมหมวดโควตา) |   |
@@ -26264,6 +26265,7 @@ const { data, error } = await tms.GET('/v1/usage/active-vehicles');
 | [`master_sync_failed`](#master_sync_failed) | 409 | ดึงผังรหัสจากระบบบัญชีไม่สำเร็จ ตรวจการเชื่อมต่อแล้วลองใหม่ |
 | [`master_sync_not_supported`](#master_sync_not_supported) | 409 | ระบบบัญชีนี้ดึงผังรหัสอัตโนมัติไม่ได้ นำเข้าจากไฟล์แทน |
 | [`next_plan_pending`](#next_plan_pending) | 409 | ลูกค้ารายนี้มีการเปลี่ยนแพ็กเกจที่รอมีผลรอบบิลถัดไปอยู่แล้ว — ให้ owner เป็นผู้เปลี่ยน |
+| [`no_subscription`](#no_subscription) | 409 | บริษัทนี้ยังไม่มีข้อมูลแพ็กเกจ (subscription) จึงตั้งวันใช้งานได้ถึงไม่ได้ |
 | [`not_ready_to_bill`](#not_ready_to_bill) | 409 | ใบส่งของนี้ยังไม่พร้อมวางบิล |
 | [`offer_closed`](#offer_closed) | 409 | ข้อเสนองานนี้ปิดแล้ว (ตอบไปแล้วหรือถูกยกเลิก) |
 | [`offer_not_timed_out`](#offer_not_timed_out) | 409 | รถร่วมรายนี้ยังอยู่ในเวลาตอบรับ — ส่งรายถัดไปได้เมื่อครบเวลา |
@@ -26839,6 +26841,12 @@ HTTP `409` · ระบบบัญชีนี้ดึงผังรหัส
 ## next_plan_pending {#next_plan_pending}
 
 HTTP `409` · ลูกค้ารายนี้มีการเปลี่ยนแพ็กเกจที่รอมีผลรอบบิลถัดไปอยู่แล้ว — ให้ owner เป็นผู้เปลี่ยน
+
+อาจตอบได้จากหลาย endpoint
+
+## no_subscription {#no_subscription}
+
+HTTP `409` · บริษัทนี้ยังไม่มีข้อมูลแพ็กเกจ (subscription) จึงตั้งวันใช้งานได้ถึงไม่ได้
 
 อาจตอบได้จากหลาย endpoint
 

@@ -166,6 +166,7 @@ export class BillingAccountService {
           serviceDaysLeft: eff ? serviceDaysLeft(eff.day, now) : null,
         };
       })(),
+      serviceWarnDays: await readPlatformSetting<number>(platform, 'service.expiryWarnDays'),
       usage: {
         period,
         activeVehicles: usage.count,

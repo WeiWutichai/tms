@@ -12,6 +12,8 @@ import {
   SERVICE_RENEWED_AUDIT,
   SERVICE_UNTIL_SET_AUDIT,
   dateOnly,
+  expiredRow,
+  thaiDay,
 } from './service-until';
 import { TenantLifecycleService, type StatusActor } from './tenant-lifecycle.service';
 
@@ -91,12 +93,14 @@ export class ServiceUntilService {
     const t = await tx.tenant.findUnique({ where: { id: tenantId } });
     if (!t || t.mode !== 'live' || t.serviceExpiredAt || t.status === 'CANCELLED') return false;
     const sub = await tx.subscription.findUnique({ where: { tenantId } });
-    const eff = effectiveServiceUntil({ status: t.status, sub });
-    if (!eff || !serviceDayPassed(eff.day, now)) return false;
+    // review ข้อ 15: ทดลองใช้ที่ขอยกเลิก (ไม่ได้ตั้งวัน) — ให้ PlanChangeService ยกเลิกเมื่อครบทดลอง (ไม่ระงับก่อน)
+    if (!expiredRow({ status: t.status, serviceExpiredAt: null, subscription: sub }, now))
+      return false;
+    const eff = effectiveServiceUntil({ status: t.status, sub })!;
     const reason =
       eff.source === 'trial'
-        ? `หมดระยะทดลองใช้ — ใช้งานได้ถึง ${eff.day} (เข้าระบบไม่ได้จนกว่าจะต่ออายุ)`
-        : `เลยวันใช้งานได้ถึง ${eff.day} (เข้าระบบไม่ได้จนกว่าจะต่ออายุ)`;
+        ? `หมดระยะทดลองใช้ — ใช้งานได้ถึง ${thaiDay(eff.day)} (เข้าระบบไม่ได้จนกว่าจะต่ออายุ)`
+        : `เลยวันใช้งานได้ถึง ${thaiDay(eff.day)} (เข้าระบบไม่ได้จนกว่าจะต่ออายุ)`;
     if (t.status === 'SUSPENDED') {
       // ระงับอยู่แล้ว (ด้วยมือ/ค้างชำระ) — คงการระงับเดิม ตั้งแค่ธง + audit
       await tx.tenant.update({
@@ -144,7 +148,8 @@ export class ServiceUntilService {
     const now = this.clock.now();
     const t = await tx.tenant.findUnique({ where: { id: tenantId } });
     const sub = await tx.subscription.findUnique({ where: { tenantId } });
-    if (!t || !sub) throw new ProblemException('invalid_state_transition');
+    if (!t) throw new ProblemException('not_found');
+    if (!sub) throw new ProblemException('no_subscription');
     const before = sub.serviceUntil ? dateOnly(sub.serviceUntil) : null;
     if (before === day)
       throw new ProblemException('validation_failed', undefined, [
@@ -176,10 +181,19 @@ export class ServiceUntilService {
       const causedByExpiry =
         t.status === 'SUSPENDED' && last?.at.getTime() === t.serviceExpiredAt.getTime();
       if (causedByExpiry) {
+        // review ข้อ 1: กลับสถานะก่อนหมดอายุ — ทดลองใช้/รอยืนยันที่ยังไม่ครบทดลอง = คืนเดิม · นอกนั้น active
+        // (ค้างชำระ/อ่านอย่างเดียวล้าง dunning ไปแล้วตอนหมดอายุ — เริ่มนับใหม่จากวันต่อ: renewedDaySql)
+        const prev = last!.fromStatus;
+        const to =
+          (prev === 'TRIALING' || prev === 'PENDING_VERIFICATION') &&
+          next.trialEndsAt &&
+          next.trialEndsAt > now
+            ? prev
+            : 'ACTIVE';
         await this.lifecycle.transition(
           {
             tenantId,
-            to: 'ACTIVE',
+            to,
             reason,
             actor,
             auditAction: SERVICE_RENEWED_AUDIT,

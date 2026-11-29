@@ -145,7 +145,7 @@ Driver app เป็น add-on ได้โดยไม่ขัด X2 เพร
 
 | หน้า | ทำอะไร |
 | --- | --- |
-| Tenants | สร้าง/ระงับ/ปิด, เปลี่ยน tier และ quota รถ, แปลง trial → paid, impersonate พร้อม audit |
+| Tenants | สร้าง/ระงับ/ปิด, เปลี่ยน tier และ quota รถ, แปลง trial → paid, impersonate พร้อม audit · **[แก้ตาม D-84 — PO 29 พ.ย. 2569]** แปลง trial → paid = ทีมงานตั้ง "ใช้งานได้ถึง" หลังลูกค้าโอนตรง (ไม่ชำระผ่านระบบ) — เลยวันแล้วเข้าระบบไม่ได้ |
 | Connectors | เปิด-ปิด connector ต่อ tenant, ใส่/หมุน API key (เข้ารหัส), healthCheck, ดู outbox/sync log ข้าม tenant, อนุมัติ connector ที่ลูกค้าขอเปิดเองจาก marketplace |
 | Usage & Billing | รถ active, DO, Invoice, API calls, เอกสาร e-Tax ต่อเดือนต่อ tenant → ออกใบแจ้งหนี้ของเราเอง (เฟสแรก export CSV ออกบิลมือจนถึง 10 tenant) |
 | Health | คิวค้าง, MISMATCH เปิดอยู่, poller ล่าสุด, error rate 7 วัน ต่อ tenant |
@@ -163,7 +163,7 @@ Driver app เป็น add-on ได้โดยไม่ขัด X2 เพร
 | Reason master | เหตุผลงานค้าง/ส่งไม่สำเร็จ/ปฏิเสธ แก้เองได้ มีชุดเริ่มต้นภาษาไทย | 0–1 |
 | **การเชื่อมต่อ (Marketplace)** | เฟส 0–1: ลูกค้า**เชื่อมต่อ/ใส่ credential เอง**ได้ (เชื่อมต่อ, ทดสอบ, เปิดใช้, เปลี่ยน key, สวิตช์ capability, ออก/หมุน URL ขาเข้า) ดูสถานะ connector, ทดสอบ, ดู error queue + retry ของตัวเอง — Innovera ช่วยตั้ง mapping ครั้งแรกได้ (รวมใน setup fee) (D-81 · D68-60 · 23 พ.ย. 2569) · เฟส 2: ลูกค้ากด "เปิดใช้ FlowAccount/PEAK" ใส่ credential เอง → หน้า mapping ค่าใช้จ่าย ↔ สินค้า/บริการ → ทดสอบ sandbox → เปิดใช้ โดยไม่ต้องเปิด ticket; ERP connector (KRS, SAP B1) ยังผ่าน Innovera ต่อไป | 0–2 |
 | Open API | สร้าง/หมุน API key, เลือก scope อ่าน/เขียนตาม tier, ตั้ง webhook URL, ดู request log | 2 |
-| แผนและการชำระเงิน | tier, รถที่ใช้/ซื้อ, add-on ที่เปิด, วันหมดอายุ, ประวัติบิล, ขออัปเกรด | 1 |
+| แผนและการชำระเงิน | tier, รถที่ใช้/ซื้อ, add-on ที่เปิด, วันหมดอายุ, ประวัติบิล, ขออัปเกรด | 1 · **[แก้ตาม D-84 — PO 29 พ.ย. 2569]** "วันหมดอายุ" = ใช้งานได้ถึง (ทีมงานตั้ง) · ยังไม่ชำระในระบบ |
 
 ## 6. Mobile application
 

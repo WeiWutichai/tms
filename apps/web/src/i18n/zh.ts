@@ -681,7 +681,6 @@ export const zh: Partial<Record<MessageKey, string>> = {
   'con.kv.subStatus': '状态',
   'con.kv.pay': '付款方式',
   'con.kv.svcNone': '不限',
-  'con.f.svcBad': '选择日期',
   'con.ovr.st.approved': '已批准',
   'con.ovr.st.rejected': '已拒绝',
   'con.usr.lastToday': '今天',

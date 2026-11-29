@@ -26,6 +26,8 @@ import { looksLikeApiKey } from '../modules/api-keys/key-material';
 import { MODE_HEADER, SandboxService } from '../modules/sandbox/sandbox.service';
 import { isRs256, verifyClientToken } from './signing-keys';
 import { canWrite, tenantStatusOut } from '../modules/tenants/tenant-status';
+import { serviceExpiredNow } from '../modules/tenants/service-until';
+import { Clock } from '../common/clock';
 import {
   signAccessToken,
   verifyAccessToken,
@@ -78,6 +80,7 @@ export class AuthGuard implements CanActivate {
     private readonly prisma: PrismaService,
     private readonly apiKeys: ApiKeyAuthService,
     private readonly sandbox: SandboxService,
+    private readonly clock: Clock,
   ) {}
 
   /**
@@ -296,22 +299,22 @@ export class AuthGuard implements CanActivate {
     const safe = SAFE_METHODS.has(req.method.toUpperCase());
     // P1-ST3-T09 (PO 29 พ.ย. 2569): เลยวันใช้งานได้ถึง → ทุกคำขอของบริษัทนี้ 403 (รวม /me /billing /exports) — ยกเว้น /auth, /oauth
     // (ออกจากระบบ / สลับไปบริษัทอื่น) · ทีมงานเข้าใช้งานแทนยังอ่านได้ (support) · session เดิมหยุดที่คำขอถัดไป (อ่านสดทุกคำขอ)
-    const authPath = SERVICE_EXPIRY_EXEMPT.test(req.path);
+    // review R-M2: คำนวณจากวันที่มีผลสดทุกคำขอ (ไม่รอ worker) · review Q-M1: ออกจากการเข้าใช้งานแทนได้เสมอ
+    const authPath = SERVICE_EXPIRY_EXEMPT.test(req.path) || req.path === END_IMPERSONATION_PATH;
     const exempt = TENANT_STATUS_EXEMPT.test(req.path);
-    const t = await this.prisma.platform.tenant.findUnique({
-      where: { id: tenantId },
-      select: {
-        status: true,
-        serviceExpiredAt: true,
-        liveTenant: { select: { status: true, serviceExpiredAt: true } },
-      },
-    });
-    const expired = t?.liveTenant ? t.liveTenant.serviceExpiredAt : t?.serviceExpiredAt;
-    if (expired && !authPath && !(safe && principal === 'imp'))
+    if (
+      !authPath &&
+      !(safe && principal === 'imp') &&
+      (await serviceExpiredNow(this.prisma.platform, tenantId, this.clock.now()))
+    )
       throw new ProblemException('tenant_service_expired', undefined, undefined, {
         tenantStatus: 'service_expired',
       });
     if (exempt) return;
+    const t = await this.prisma.platform.tenant.findUnique({
+      where: { id: tenantId },
+      select: { status: true, liveTenant: { select: { status: true } } },
+    });
     const status = t?.liveTenant?.status ?? t?.status;
     if (!status || canWrite(status)) return;
     if (status === 'READ_ONLY') {

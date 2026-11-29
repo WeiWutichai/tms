@@ -1,3 +1,5 @@
+import { Clock } from '../../common/clock';
+import { serviceExpiredNow } from '../tenants/service-until';
 import { Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -76,6 +78,7 @@ export class MeTenantsController {
     private readonly prisma: PrismaService,
     private readonly signup: SignupService,
     private readonly limiter: RateLimitService,
+    private readonly clock: Clock,
   ) {}
 
   @Get()
@@ -115,6 +118,17 @@ export class MeTenantsController {
         plan: { select: { nameTh: true } },
       },
     });
+    // P1-ST3-T09 review ข้อ 10: บริษัทที่หมดวันใช้งานได้ถึงไม่อยู่ในเมนูสลับบริษัท (สลับไปก็ได้ 403)
+    const now = this.clock.now();
+    const shown: typeof tenants = [];
+    for (const t of tenants)
+      if (
+        t.id === current ||
+        t.id === live ||
+        !(await serviceExpiredNow(this.prisma.platform, t.id, now))
+      )
+        shown.push(t);
+    tenants.splice(0, tenants.length, ...shown);
     const branches = await this.prisma.platform.branch.findMany({
       where: { tenantId: { in: tenants.map((t) => t.id) }, isDefaultIssuer: true },
       orderBy: { createdAt: 'asc' },

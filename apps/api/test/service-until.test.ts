@@ -16,7 +16,7 @@ import {
 } from '../src/modules/tenants/service-until';
 import { ServiceUntilService } from '../src/modules/tenants/service-until.service';
 import { TenantLifecycleService } from '../src/modules/tenants/tenant-lifecycle.service';
-import { bootApp, createTenant, platform, truncateAll } from './helpers';
+import { bootApp, createTenant, platform, platformInvoiceWithPdf, truncateAll } from './helpers';
 
 const NO_2FA: string[] = PERMISSIONS.filter(
   (p) => !(TWO_FACTOR_SCOPES as readonly string[]).includes(p),
@@ -458,5 +458,138 @@ describe('วันใช้งานได้ถึง (P1-ST3-T09)', () => {
       .expect(200);
     expect(ob.body.serviceUntilSet).toBe(false);
     expect(ob.body.serviceUntil).not.toBe('2026-12-31');
+  });
+
+  describe('แก้ตาม review', () => {
+    it('R-M2: เลยวันแล้วแต่ worker ยังไม่รัน → login / คำขอ 403 ทันที (คำนวณสด)', async () => {
+      clock.set(bkk('2026-12-31 23:00'));
+      const t = await tenant('ACTIVE', { serviceUntil: new Date('2026-12-31T00:00:00Z') });
+      const u = await user(t.id, `live-${randomUUID().slice(0, 6)}@svc.test`);
+      const s1 = await fullLogin(u.email);
+      expect((await me(s1.access)).status).toBe(200);
+      clock.set(bkk('2027-01-01 00:00'));
+      expect(
+        (await db.tenant.findUniqueOrThrow({ where: { id: t.id } })).serviceExpiredAt,
+      ).toBeNull();
+      expect((await me(s1.access)).body.code).toBe('tenant_service_expired');
+      expect((await login(u.email).r).body.code).toBe('tenant_service_expired');
+    });
+
+    it('R-M1: หมดอายุแล้วถูกยกเลิก → ล้างธง · ใช้กติกา cancelled (เข้าได้ — ส่งออกได้ถึงวันครบระยะเก็บ)', async () => {
+      clock.set(bkk('2026-11-29 10:00'));
+      const t = await tenant('ACTIVE');
+      const u = await user(t.id, `cx-${randomUUID().slice(0, 6)}@svc.test`);
+      await put(t.id, t.key, '2026-11-01');
+      expect((await login(u.email).r).status).toBe(403);
+      await app.get(TenantLifecycleService).transition({
+        tenantId: t.id,
+        to: 'CANCELLED',
+        reason: 'ค้างชำระเกินระยะระงับ',
+        actor: { type: 'system' },
+      });
+      const x = await db.tenant.findUniqueOrThrow({ where: { id: t.id } });
+      expect(x.status).toBe('CANCELLED');
+      expect(x.serviceExpiredAt).toBeNull();
+      const s = await fullLogin(u.email);
+      expect((await me(s.access)).status).toBe(200);
+    });
+
+    it('Q-M1: ทีมงานออกจากการเข้าใช้งานแทนได้แม้บริษัทหมดอายุ', async () => {
+      clock.set(bkk('2026-11-29 10:00'));
+      const t = await tenant('ACTIVE');
+      const u = await user(t.id, `end-${randomUUID().slice(0, 6)}@svc.test`);
+      await put(t.id, t.key, '2026-11-01');
+      const s = await db.impersonationSession.create({
+        data: {
+          platformUserId: staffId.SUPPORT!,
+          tenantId: t.id,
+          asUserId: u.id,
+          reason: 'ช่วยลูกค้าตรวจข้อมูลก่อนต่ออายุ',
+          expiresAt: new Date(Date.now() + 30 * 60_000),
+        },
+      });
+      const imp = await signAccessToken({
+        sub: u.id,
+        tid: t.id,
+        scope: '*',
+        pt: 'imp',
+        act: staffId.SUPPORT!,
+        sid: s.id,
+      });
+      const r = await request(srv())
+        .post('/v1/me/impersonation/end')
+        .set('Authorization', `Bearer ${imp}`)
+        .send({});
+      expect(r.status).not.toBe(403);
+      expect(r.status).toBeLessThan(300);
+    });
+
+    it('ข้อ 1: ต่อวันคืนสถานะก่อนหมดอายุ (ทดลองใช้ที่ยังไม่ครบทดลอง = trialing)', async () => {
+      clock.set(bkk('2026-11-29 10:00'));
+      const t = await tenant('TRIALING', { trialEndsAt: bkk('2026-12-20 10:00') });
+      await put(t.id, t.key, '2026-11-10');
+      expect((await db.tenant.findUniqueOrThrow({ where: { id: t.id } })).status).toBe('SUSPENDED');
+      const r = await put(t.id, t.key, '2027-01-31');
+      expect(r.body).toMatchObject({ effect: 'renewed', status: 'trialing' });
+      expect((await db.subscription.findUniqueOrThrow({ where: { tenantId: t.id } })).status).toBe(
+        'trialing',
+      );
+    });
+
+    it('ข้อ 2: ต่อวันแล้ว ใบค้างเก่าเริ่มนับ dunning จากวันที่ต่อ (ไม่ข้ามไป read_only/suspended)', async () => {
+      // audit_log.at = เวลาจริงของ DB → ใช้นาฬิกาจริง
+      clock.set(null);
+      const day = (n: number) =>
+        new Date(Date.now() + 7 * 3600_000 + n * 86_400_000).toISOString().slice(0, 10);
+      const t = await tenant('ACTIVE', { serviceUntil: new Date(`${day(-5)}T00:00:00Z`) });
+      await platformInvoiceWithPdf(
+        db as never,
+        t.id,
+        1,
+        {
+          issueDate: new Date(`${day(-45)}T00:00:00Z`),
+          dueDate: new Date(`${day(-40)}T00:00:00Z`),
+          createdAt: new Date(`${day(-45)}T00:00:00Z`),
+        },
+        false,
+      );
+      await svc.expireDue(new Date());
+      expect((await db.tenant.findUniqueOrThrow({ where: { id: t.id } })).status).toBe('SUSPENDED');
+      await put(t.id, t.key, day(60));
+      expect((await db.tenant.findUniqueOrThrow({ where: { id: t.id } })).status).toBe('ACTIVE');
+      await app.get(TenantLifecycleService).sweep(bkk(`${day(1)} 00:40`));
+      const x = await db.tenant.findUniqueOrThrow({ where: { id: t.id } });
+      expect(x.status).toBe('PAST_DUE');
+      expect(x.pastDueSince?.toISOString().slice(0, 10)).toBe(day(0));
+    });
+
+    it('ข้อ 6: ปี พ.ศ. (2569) / นอก 2000–2100 → 422', async () => {
+      const t = await tenant('ACTIVE');
+      for (const d of ['2569-12-31', '1999-12-31', '2101-01-01']) {
+        const r = await put(t.id, t.key, d);
+        expect(r.status, d).toBe(422);
+      }
+    });
+
+    it('ข้อ 10 + 15: เมนูสลับบริษัทไม่แสดงบริษัทที่หมดอายุ · ทดลองใช้ที่ขอยกเลิกไม่ถูกระงับก่อนการยกเลิก', async () => {
+      clock.set(bkk('2026-11-29 10:00'));
+      const a = await tenant('ACTIVE');
+      const b = await tenant('ACTIVE');
+      const email = `menu-${randomUUID().slice(0, 6)}@svc.test`;
+      await user(a.id, email);
+      const ub = await user(b.id, email);
+      await put(a.id, a.key, '2026-11-01');
+      const tok = await signAccessToken({ sub: ub.id, tid: b.id, scope: '*', pt: 'dev' });
+      const m = await request(srv()).get('/v1/me/tenants').set('Authorization', `Bearer ${tok}`);
+      expect(m.status).toBe(200);
+      expect(m.body.data.map((x: { id: string }) => x.id)).toEqual([b.key]);
+
+      const cx = await tenant('TRIALING', {
+        trialEndsAt: bkk('2026-12-10 15:00'),
+        cancelAtPeriodEnd: true,
+      });
+      await svc.expireDue(bkk('2026-12-11 00:05'));
+      expect((await db.tenant.findUniqueOrThrow({ where: { id: cx.id } })).status).toBe('TRIALING');
+    });
   });
 });

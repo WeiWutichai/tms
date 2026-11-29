@@ -831,6 +831,10 @@ export function TrialDialog({
     <ActionDialog
       title={t('con.dlg.trialT', { n: x.name })}
       desc={t('con.dlg.trialD', { d: x.trialEndsAt ? dmy(x.trialEndsAt, lang) : '—' })}
+      // P1-ST3-T09 review ข้อ 7: ตั้งวันใช้งานได้ถึงไว้แล้ว — การเข้าระบบใช้วันนั้น ไม่ใช่วันหมดทดลอง
+      warn={
+        x.serviceUntilSet ? t('con.dlg.trialSvcW', { d: dmy(x.serviceUntilSet, lang) }) : undefined
+      }
       fields={[
         {
           k: 'd',
@@ -896,17 +900,26 @@ export function ServiceUntilDialog({
                 k: 'd',
                 l: 'con.f.svcDate' as MessageKey,
                 type: 'date' as const,
-                hint: t('con.f.svcHint'),
+                // review ข้อ 12: วันที่ที่เลือกแบบไทย (พ.ศ.) ข้างช่องเลือกวันของเบราว์เซอร์
+                hint:
+                  v.d && /^\d{4}-\d{2}-\d{2}$/.test(v.d)
+                    ? `${dmy(v.d, lang)} · ${t('con.f.svcHint')}`
+                    : t('con.f.svcHint'),
               },
             ]
           : []),
       ]}
       init={init}
       okL={t('common.save')}
+      // review ข้อ 12: ยังไม่ได้เปลี่ยนค่า = ปุ่มบันทึกกดไม่ได้เฉย ๆ (ไม่ขึ้นข้อความแดงก่อนกรอก)
+      block={(v) =>
+        v.m === 'clear' ? !x.serviceUntilSet : !v.d || v.d === (x.serviceUntilSet ?? '')
+      }
       check={(v) => {
-        if (v.m === 'clear') return x.serviceUntilSet ? '' : t('con.f.nothing');
-        if (!/^\d{4}-\d{2}-\d{2}$/.test(v.d ?? '')) return t('con.f.svcBad');
-        return v.d === x.serviceUntilSet ? t('con.f.nothing') : '';
+        const y = Number((v.d ?? '').slice(0, 4));
+        if (v.m === 'set' && v.d && (!/^\d{4}-\d{2}-\d{2}$/.test(v.d) || y < 2000 || y > 2100))
+          return t('con.f.svcBad');
+        return '';
       }}
       onClose={onClose}
       onOk={async (v, reason) => {

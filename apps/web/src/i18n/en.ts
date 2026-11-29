@@ -691,7 +691,6 @@ export const en: Partial<Record<MessageKey, string>> = {
   'con.kv.subStatus': 'Status',
   'con.kv.pay': 'Payment method',
   'con.kv.svcNone': 'Unlimited',
-  'con.f.svcBad': 'Select date',
   'con.ovr.st.approved': 'Approved',
   'con.ovr.st.rejected': 'Rejected',
   'con.usr.lastToday': 'Today',

@@ -46,8 +46,60 @@ export function serviceDaysLeft(day: string, now: Date): number {
   );
 }
 
-/** สถานะที่ไม่ถูกปิดการใช้งานด้วยวันใช้งานได้ถึง — ยกเลิกแล้วมีกติกาของตัวเอง (ส่งออกได้ถึงวันครบระยะเก็บ — P1-ST3-T07) */
-export const SERVICE_EXPIRY_SKIP_STATUSES: readonly TenantStatus[] = ['CANCELLED'];
+const SUB_SELECT = {
+  serviceUntil: true,
+  trialEndsAt: true,
+  planSelectedAt: true,
+  cancelAtPeriodEnd: true,
+} as const;
+const ROW_SELECT = {
+  status: true,
+  serviceExpiredAt: true,
+  subscription: { select: SUB_SELECT },
+} as const;
+
+type ExpiryRow = {
+  status: TenantStatus;
+  serviceExpiredAt: Date | null;
+  subscription: ServiceUntilInput['sub'];
+};
+
+/**
+ * หมดวันใช้งานได้ถึง ณ `now` (ไม่รอ worker — review R-M2): ธงที่ worker/ทีมงานตั้ง หรือคำนวณจากวันที่มีผลสด
+ * - ยกเลิกแล้ว (cancelled) = ไม่ปิด — กติกาส่งออกได้ถึงวันครบระยะเก็บของ P1-ST3-T07 (review R-M1)
+ * - ทดลองใช้ที่ขอยกเลิกและไม่ได้ตั้งวัน = ไม่ปิด — PlanChangeService ยกเลิกเมื่อครบทดลอง (review ข้อ 15)
+ */
+export function expiredRow(x: ExpiryRow | null | undefined, now: Date): boolean {
+  if (!x || x.status === 'CANCELLED') return false;
+  if (x.serviceExpiredAt) return true;
+  const s = x.subscription;
+  if (x.status === 'TRIALING' && s?.cancelAtPeriodEnd && !s.serviceUntil) return false;
+  const eff = effectiveServiceUntil({ status: x.status, sub: s });
+  return !!eff && serviceDayPassed(eff.day, now);
+}
+
+/** tenant (หรือบริษัทจริงของ sandbox) หมดวันใช้งานได้ถึงแล้ว — ด่าน login / ทุกคำขอ / API key (query เดียว) */
+export async function serviceExpiredNow(
+  db: { tenant: { findUnique: (a: never) => Promise<unknown> } },
+  tenantId: string,
+  now: Date,
+): Promise<boolean> {
+  const t = (await db.tenant.findUnique({
+    where: { id: tenantId },
+    select: { ...ROW_SELECT, liveTenant: { select: ROW_SELECT } },
+  } as never)) as (ExpiryRow & { liveTenant: ExpiryRow | null }) | null;
+  return expiredRow(t?.liveTenant ?? t, now);
+}
+
+/** วันที่แบบไทย (พ.ศ.) สำหรับเหตุผล/ข้อความที่ผู้ใช้เห็น เช่น "31 ธ.ค. 2569" (review ข้อ 11) */
+export function thaiDay(day: string): string {
+  return new Intl.DateTimeFormat('th-TH-u-ca-buddhist', {
+    day: 'numeric',
+    month: 'short',
+    year: 'numeric',
+    timeZone: 'UTC',
+  }).format(new Date(`${day}T00:00:00Z`));
+}
 
 export const SERVICE_EXPIRED_AUDIT = 'tenant.service_expired';
 export const SERVICE_RENEWED_AUDIT = 'platform.tenant_service_renewed';

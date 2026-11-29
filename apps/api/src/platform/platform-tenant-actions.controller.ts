@@ -198,6 +198,16 @@ export class PlatformTenantActionsController {
       throw new ProblemException('validation_failed', undefined, [
         { field: 'serviceUntil', code: 'invalid_date', message: 'not a real date' },
       ]);
+    // review ข้อ 6: ปี ค.ศ. 2000–2100 เท่านั้น (กันกรอกปี พ.ศ. เช่น 2569)
+    const year = body.serviceUntil ? Number(body.serviceUntil.slice(0, 4)) : 2000;
+    if (year < 2000 || year > 2100)
+      throw new ProblemException('validation_failed', undefined, [
+        {
+          field: 'serviceUntil',
+          code: 'year_out_of_range',
+          message: 'year must be 2000–2100 (CE)',
+        },
+      ]);
     const staff = requestContext.require().platformUser!.id;
     const effect = await this.prisma.platform.$transaction(
       async (tx) => {

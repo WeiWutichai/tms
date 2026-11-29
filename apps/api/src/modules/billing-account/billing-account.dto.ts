@@ -172,6 +172,10 @@ export class BillingSummaryDto {
     description: 'P1-ST3-T09 เหลือกี่วันถึงวันใช้งานได้ถึง (วันนั้น = 0)',
   })
   serviceDaysLeft!: number | null;
+  @ApiProperty({
+    description: 'P1-ST3-T09 เตือนล่วงหน้ากี่วัน (ค่าตั้ง `service.expiryWarnDays` · 0 = ไม่เตือน)',
+  })
+  serviceWarnDays!: number;
   @ApiProperty({ type: BillingUsageDto }) usage!: BillingUsageDto;
   @ApiProperty({ type: BillingEstimateDto, description: 'ประมาณการบิลเดือนนี้ (ยอดก่อน VAT)' })
   estimate!: BillingEstimateDto;

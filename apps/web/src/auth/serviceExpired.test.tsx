@@ -1,6 +1,6 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { ApiError, unwrap } from '../api';
 import { I18nProvider } from '../i18n';
 import { th } from '../i18n/th';
@@ -36,5 +36,30 @@ describe('บริษัทหมดวันใช้งานได้ถึ�
     expect(alert).toHaveTextContent(th['problem.tenant_service_expired']);
     expect(alert).toHaveClass('pub-err');
     expect(alert.textContent).toContain('ติดต่อ Innovera');
+  });
+
+  it('หน้าลิงก์สาธารณะ (/t/…) ได้ 403 tenant_service_expired → ไม่แตะ session ของแอป (ไม่ revoke)', async () => {
+    window.history.pushState({}, '', '/t/abc');
+    const fetchSpy = vi.spyOn(globalThis, 'fetch');
+    fetchSpy.mockClear();
+    try {
+      await expect(
+        unwrap(
+          Promise.resolve({
+            error: { code: 'tenant_service_expired', status: 403, title: '', type: '' },
+            response: new Response(null, { status: 403 }),
+          }),
+        ),
+      ).rejects.toBeInstanceOf(ApiError);
+      await new Promise((r) => setTimeout(r, 0));
+      expect(
+        fetchSpy.mock.calls.some((c) =>
+          String(c[0] instanceof Request ? c[0].url : c[0]).includes('/v1/oauth/revoke'),
+        ),
+      ).toBe(false);
+    } finally {
+      fetchSpy.mockRestore();
+      window.history.pushState({}, '', '/');
+    }
   });
 });

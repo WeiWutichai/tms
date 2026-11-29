@@ -15,6 +15,8 @@ import { SandboxService } from '../sandbox/sandbox.service';
 import { apiKeyStatus } from './api-keys.service';
 import { API_KEY_RE, hashApiKey, ipAllowed, sameHash } from './key-material';
 import { API_TENANT_STATUSES } from '../tenants/tenant-status';
+import { serviceExpiredNow } from '../tenants/service-until';
+import { Clock } from '../../common/clock';
 
 /** กันชั้นที่ 2: scope ที่ห้ามให้ key (users/settings:write) ไม่ถูกใช้แม้มีค้างในแถว */
 const allowed = (scopes: string[]) =>
@@ -47,6 +49,7 @@ export class ApiKeyAuthService {
     private readonly prisma: PrismaService,
     private readonly entitlements: EntitlementService,
     private readonly sandbox: SandboxService,
+    private readonly clock: Clock,
   ) {}
 
   private get db() {
@@ -65,6 +68,9 @@ export class ApiKeyAuthService {
     // P1-ST4-T05: นับสถิติ Console ตั้งแต่ตรงนี้ (รวมคำขอที่ถูกปฏิเสธด้านล่าง — 403/401 ของ key) · sandbox ไม่นับ
     const rc = requestContext.get();
     if (rc && own.mode === 'live') rc.trafficTenantId = k.tenantId;
+    // P1-ST3-T09 review ข้อ 13: บริษัทหมดวันใช้งานได้ถึง → 403 บอกเหตุ (ไม่ใช่ 401) ให้ผู้เชื่อมต่อรู้
+    if (await serviceExpiredNow(this.db, k.tenantId, this.clock.now()))
+      throw new ProblemException('tenant_service_expired');
     const t = await this.db.tenant.findFirst({
       where: {
         id: own.mode === 'test' ? own.liveTenantId! : k.tenantId,

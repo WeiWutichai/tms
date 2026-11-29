@@ -81,6 +81,9 @@ export function CompanyMenu({ tenantName }: { tenantName: string }) {
       // รหัสผ่านของบริษัทปลายทางต่างกัน / ต้องตั้ง 2FA ก่อน → เข้าสู่ระบบด้วยรหัสผ่าน (เลือกบริษัทในหน้าเลือกบริษัท)
       if (r.code === 'switch_password_required' || r.code === 'switch_login_required')
         return nav(`/login?from=switch&reason=${r.code}`);
+      // P1-ST3-T09 review ข้อ 10: บริษัทปลายทางหมดวันใช้งานได้ถึง → บอกเหตุ (ติดต่อ Innovera)
+      if (r.code === 'tenant_service_expired')
+        return setToast({ m: t('problem.tenant_service_expired'), err: true });
       setToast({ m: t('shell.coSwitchFailed'), err: true });
     } finally {
       setBusy(false);
