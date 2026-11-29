@@ -12,7 +12,7 @@
 |---|---|
 | บริษัท (tenant) | (กรอกต่อลูกค้า) |
 | นิติบุคคล / สาขา (Invoice As) | (กรอกต่อลูกค้า) |
-| ระบบบัญชี/ERP (adapter) | PEAK (`peak`) — `api.peakaccount.com/api/v1`, headers `Client-Token`, `User-Token`, `Time-Stamp`, `Time-Signature` (HMAC-SHA1 ของ Time-Stamp ด้วย connectId) (research §4.2) · User Token ขอผ่าน Application Code จากที่ปรึกษา PEAK |
+| ระบบบัญชี/ERP (adapter) | PEAK (`peak`) — `api.peakaccount.com/api/v1` (UAT `peakengineapidev.azurewebsites.net`), headers `Client-Token`, `User-Token`, `Time-Stamp`, `Time-Signature` (HMAC-SHA1 ของ Time-Stamp ด้วย connectId) (research §4.2, §4.2.1) · credential ที่ลูกค้ากรอก: `connectId` + `connectKey` (Client Token ขอเองอายุ 24 ชม.) + `User Token` (ได้จากการเชื่อมแอปพลิเคชันใน PEAK ด้วย Application Code) — ยืนยันโมเดลบัญชีหลัง X-03 |
 | แพ็กเกจฝั่ง PEAK ที่ต้องมี | Pro Plus ขึ้นไป (research §4.2, docs/04 G4) |
 | แพ็กเกจฝั่ง TMS | Growth + feature `conn` (definition `entitlement`) |
 | รหัสบริษัทฝั่ง ERP | (กรอกต่อลูกค้า) |

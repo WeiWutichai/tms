@@ -55,6 +55,7 @@
     "@tms/mock-accountsystem": "workspace:*",
     "@tms/mock-flowaccount": "workspace:*",
     "@tms/mock-krs": "workspace:*",
+    "@tms/mock-peak": "workspace:*",
     "@tms/sdk": "workspace:*",
     "@types/cookie-parser": "^1.4.10",
     "@types/express": "^5.0.0",
