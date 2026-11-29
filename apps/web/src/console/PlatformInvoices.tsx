@@ -605,13 +605,78 @@ export function InvoiceDrawer({
   );
 }
 
+/** ยอดค้างรวมของใบที่เลยกำหนด (สตริงทศนิยม 2 ตำแหน่ง — รวมเป็นสตางค์ ไม่ผ่าน float) */
+export function overdueTotal(rows: Pick<Invoice, 'overdue' | 'outstanding'>[]): string {
+  const c = rows
+    .filter((x) => x.overdue)
+    .reduce((a, x) => a + BigInt(x.outstanding.replace('.', '')), 0n);
+  const s = c.toString().padStart(3, '0');
+  return `${s.slice(0, -2)}.${s.slice(-2)}`;
+}
+
+/**
+ * P1-ST3-T06 dialog "ส่งเตือน" (ต้นแบบ `A.remind` + `ask` เหตุผล) — ใช้ทั้งแท็บค้างชำระและ drawer ลูกค้าแท็บใบแจ้งหนี้
+ * Idempotency-Key ต่อการเปิด dialog (กดซ้ำ/เน็ตหลุดแล้วส่งใหม่ = ไม่ส่งซ้ำ) · ผิดพลาด → โหลดรายการค้างชำระใหม่
+ */
+export function RemindDialog({
+  tenantId,
+  tenantName,
+  outstanding,
+  onClose,
+  onToast,
+}: {
+  tenantId: string;
+  tenantName: string;
+  outstanding: string;
+  onClose: () => void;
+  onToast: (m: string) => void;
+}) {
+  const { t } = useI18n();
+  const [key] = useState(() => crypto.randomUUID());
+  const refresh = () => {
+    void queryClient.invalidateQueries({ queryKey: ['console', 'dunning', 'aging'] });
+  };
+  return (
+    <ActionDialog
+      title={t('con.dun.dlgT', { co: tenantName })}
+      desc={t('con.dun.dlgD', { n: formatMoney(outstanding) })}
+      okL={t('con.dun.remind')}
+      onClose={onClose}
+      onOk={async (_v, reason) => {
+        try {
+          const r = await cunwrap(
+            consoleApi.POST('/v1/platform/dunning/reminders', {
+              params: { header: { 'Idempotency-Key': key } },
+              body: { tenantId, reason },
+            }),
+          );
+          onClose();
+          onToast(t(r.recipients ? 'con.dun.toast' : 'con.dun.toastNone', { co: tenantName }));
+        } finally {
+          refresh();
+        }
+      }}
+    />
+  );
+}
+
 /**
  * แท็บ "ใบแจ้งหนี้" ใน drawer ลูกค้า — ต้นแบบ Console `dtab inv`: rows('ใบแจ้งค่าบริการ / ใบกำกับภาษี', เลขที่ · วันที่ / ยอด + ป้าย)
- * ปุ่ม "ส่งเตือนชำระ" ของต้นแบบ = P1-ST3-T06 (dunning) · คลิกแถว → drawer ของใบในหน้าการเงิน
+ * + btns "ส่งเตือนชำระ" (ไอคอน mail, `can('fin')` — role อื่นทึบ .5 + toast) = P1-ST3-T06 · คลิกแถว → drawer ของใบในหน้าการเงิน
  */
-export function TenantInvoices({ tenantId }: { tenantId: string }) {
+export function TenantInvoices({
+  tenantId,
+  tenantName,
+  onToast,
+}: {
+  tenantId: string;
+  tenantName: string;
+  onToast: (m: string) => void;
+}) {
   const { t, lang } = useI18n();
   const nav = useNavigate();
+  const edit = can.finance(useStaff().data?.role);
+  const [ask, setAsk] = useState(false);
   const q = useQuery({
     queryKey: ['console', 'invoices', 'tenant', tenantId],
     queryFn: () =>
@@ -657,6 +722,26 @@ export function TenantInvoices({ tenantId }: { tenantId: string }) {
           <span style={{ color: '#59606B' }}>{t('con.finv.drawerEmpty')}</span>
         )}
       </div>
+      <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
+        <button
+          type="button"
+          className="con-sbtn"
+          style={edit ? undefined : { opacity: 0.5 }}
+          onClick={() => (edit ? setAsk(true) : onToast(t('con.dun.noPerm')))}
+        >
+          <Icon n="mail" s={16} strokeWidth={1.8} />
+          {t('con.dun.remindPay')}
+        </button>
+      </div>
+      {ask && (
+        <RemindDialog
+          tenantId={tenantId}
+          tenantName={tenantName}
+          outstanding={overdueTotal(rows)}
+          onClose={() => setAsk(false)}
+          onToast={onToast}
+        />
+      )}
     </section>
   );
 }

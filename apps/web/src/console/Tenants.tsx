@@ -261,18 +261,21 @@ type Dlg =
 /** สถานะที่ "บันทึกว่าชำระแล้ว" ได้ (API `POST /v1/platform/tenants/{id}/activate`) */
 const ACTIVATABLE: string[] = ['trialing', 'past_due', 'read_only', 'suspended', 'cancelled'];
 
-function TenantDrawer({
+export function TenantDrawer({
   id,
   onClose,
   onToast,
+  initialTab = 'ov',
 }: {
   id: string;
   onClose: () => void;
   onToast: (m: string) => void;
+  /** P1-ST3-T06: แท็บค้างชำระเปิด drawer ที่แท็บใบแจ้งหนี้ (ต้นแบบ `dtab: 'inv'`) */
+  initialTab?: 'ov' | 'inv';
 }) {
   const { t, lang } = useI18n();
   const role = useStaff().data?.role;
-  const [tab, setTab] = useState<'ov' | 'use' | 'usr' | 'inv'>('ov');
+  const [tab, setTab] = useState<'ov' | 'use' | 'usr' | 'inv'>(initialTab);
   const [dlg, setDlg] = useState<Dlg>(null);
   const d = useQuery({
     queryKey: ['console', 'tenant', id],
@@ -422,7 +425,9 @@ function TenantDrawer({
             </>
           )}
           {x && tab === 'use' && <TenantUsage x={x} onToast={onToast} />}
-          {x && tab === 'inv' && <TenantInvoices tenantId={x.id} />}
+          {x && tab === 'inv' && (
+            <TenantInvoices tenantId={x.id} tenantName={x.name} onToast={onToast} />
+          )}
           {x && tab === 'usr' && (
             <Members
               x={x}

@@ -85,6 +85,10 @@ vi.mock('./session', async (orig) => {
         members: [],
         statusHistory: [],
       });
+    if (path === '/v1/platform/dunning/aging')
+      return ok({ asOf: '2026-11-29', total: '0.00', buckets: [], data: [] });
+    if (path === '/v1/platform/dunning/reminders')
+      return ok({ tenantId: 'ten_1', recipients: 1, sentAt: '2026-11-29T03:00:00.000Z' });
     if (path === '/v1/platform/invoices' && method === 'GET') return ok({ data: LIST });
     if (path === '/v1/platform/invoices/{id}' && method === 'GET') return ok(LIST[0]);
     if (path === '/v1/platform/invoices/{id}/void')
@@ -239,6 +243,40 @@ describe('Console: การเงิน — ใบแจ้งหนี้/ใ�
     expect(
       calls.find((c) => c.path === '/v1/platform/invoices' && c.method === 'GET')?.opts?.params,
     ).toEqual({ query: { tenantId: 'ten_1' } });
+  });
+
+  it('P1-ST3-T06 drawer ลูกค้า แท็บใบแจ้งหนี้: ปุ่ม "ส่งเตือนชำระ" → dialog เหตุผล (ยอดค้างที่เลยกำหนด) → POST + Idempotency-Key', async () => {
+    mount('/console/tenants/ten_1');
+    fireEvent.click(await screen.findByRole('tab', { name: 'ใบแจ้งหนี้' }));
+    await within(await screen.findByTestId('tenant-invoices')).findByText('INV-2611-0012');
+    fireEvent.click(screen.getByRole('button', { name: 'ส่งเตือนชำระ' }));
+    const dlg = await screen.findByRole('dialog', { name: 'ส่งเตือนชำระ · บจก. ขนส่งดี' });
+    // ยอดค้างเฉพาะใบที่เลยกำหนด (ใบ 0013 ยังไม่ครบกำหนด / 0009 ชำระแล้ว)
+    expect(dlg.textContent).toContain('฿7,190.40');
+    fireEvent.change(within(dlg).getByLabelText('เหตุผล'), {
+      target: { value: 'ลูกค้าขอให้ส่งอีเมลเตือนอีกครั้ง' },
+    });
+    fireEvent.click(within(dlg).getByRole('button', { name: 'ส่งเตือน' }));
+    await waitFor(() =>
+      expect(calls.find((c) => c.path === '/v1/platform/dunning/reminders')?.opts).toMatchObject({
+        body: { tenantId: 'ten_1', reason: 'ลูกค้าขอให้ส่งอีเมลเตือนอีกครั้ง' },
+        params: { header: { 'Idempotency-Key': expect.any(String) } },
+      }),
+    );
+    expect((await screen.findByRole('status')).textContent).toBe(
+      'ส่งอีเมลและแจ้งเตือนในแอปเตือนชำระ บจก. ขนส่งดี แล้ว',
+    );
+  });
+
+  it('P1-ST3-T06 ปุ่ม "ส่งเตือนชำระ" ของ support: ทึบ + toast "เฉพาะ finance / owner" ไม่เปิด dialog', async () => {
+    role = 'SUPPORT';
+    mount('/console/tenants/ten_1');
+    fireEvent.click(await screen.findByRole('tab', { name: 'ใบแจ้งหนี้' }));
+    const b = await screen.findByRole('button', { name: 'ส่งเตือนชำระ' });
+    expect(b.style.opacity).toBe('0.5');
+    fireEvent.click(b);
+    expect((await screen.findByRole('status')).textContent).toBe('เฉพาะ finance / owner');
+    expect(calls.some((c) => c.path === '/v1/platform/dunning/reminders')).toBe(false);
   });
 
   it('ยกเลิกใบโดยยังไม่ยืนยัน 2FA → ขึ้นกล่องยืนยันก่อน ไม่ส่งคำขอ', async () => {
