@@ -4199,6 +4199,19 @@
             }
           },
           {
+            "name": "trialEnds",
+            "required": false,
+            "in": "query",
+            "description": "P1-ST4-T01 เฉพาะ trialing ที่ trial หมด: `7d` = ภายใน 7 วันนับจากตอนนี้ · `tomorrow` = วันพรุ่งนี้ (เวลาไทย) — ชุดเดียวกับ KPI ภาพรวม",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "7d",
+                "tomorrow"
+              ]
+            }
+          },
+          {
             "$ref": "#/components/parameters/ApiVersion"
           }
         ],
@@ -5701,6 +5714,45 @@
           }
         ],
         "summary": "นับทะเบียนที่ตัดออกกลับเข้าไป",
+        "tags": [
+          "platform-console"
+        ]
+      }
+    },
+    "/v1/platform/overview": {
+      "get": {
+        "operationId": "PlatformOverview_get",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformOverviewDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "KPI ภาพรวมของแพลตฟอร์ม + รายการต้องจัดการวันนี้",
         "tags": [
           "platform-console"
         ]
@@ -83666,6 +83718,248 @@
         },
         "required": [
           "reason"
+        ]
+      },
+      "TenantsByStatusDto": {
+        "type": "object",
+        "properties": {
+          "pending_verification": {
+            "type": "number"
+          },
+          "trialing": {
+            "type": "number"
+          },
+          "active": {
+            "type": "number"
+          },
+          "past_due": {
+            "type": "number"
+          },
+          "read_only": {
+            "type": "number"
+          },
+          "suspended": {
+            "type": "number"
+          },
+          "cancelled": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "pending_verification",
+          "trialing",
+          "active",
+          "past_due",
+          "read_only",
+          "suspended",
+          "cancelled"
+        ]
+      },
+      "MrrPointDto": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "string",
+            "example": "2026-10",
+            "description": "งวดค่าบริการ YYYY-MM"
+          },
+          "amount": {
+            "type": "string",
+            "example": "48250.00",
+            "description": "ยอดก่อน VAT (รายปี ÷ 12)"
+          }
+        },
+        "required": [
+          "period",
+          "amount"
+        ]
+      },
+      "ConversionDto": {
+        "type": "object",
+        "properties": {
+          "ended": {
+            "type": "number",
+            "description": "tenant ที่ trial จบในช่วง (ไม่รวม isInternal)"
+          },
+          "paid": {
+            "type": "number",
+            "description": "ในนั้นที่ชำระ ≤ 14 วันหลัง trialEndsAt"
+          }
+        },
+        "required": [
+          "ended",
+          "paid"
+        ]
+      },
+      "OverdueDto": {
+        "type": "object",
+        "properties": {
+          "amount": {
+            "type": "string",
+            "example": "12840.00",
+            "description": "Σ (total − paidAmount) ของใบ open/partially_paid ที่เลยวันครบกำหนด"
+          },
+          "tenants": {
+            "type": "number",
+            "description": "จำนวนบริษัทที่มีใบค้างเลยกำหนด"
+          }
+        },
+        "required": [
+          "amount",
+          "tenants"
+        ]
+      },
+      "OverviewTenantRefDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "ten_…"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "OverviewConnectorsFailedDto": {
+        "type": "object",
+        "properties": {
+          "count": {
+            "type": "number",
+            "description": "connector สถานะ error"
+          },
+          "tenants": {
+            "description": "ชื่อบริษัทของ connector ที่ล้มเหลว",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "count",
+          "tenants"
+        ]
+      },
+      "OverviewTodoDto": {
+        "type": "object",
+        "properties": {
+          "trialsTomorrow": {
+            "description": "trial หมดพรุ่งนี้ (เวลาไทย)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OverviewTenantRefDto"
+            }
+          },
+          "readOnlyNew": {
+            "description": "เข้า read_only ภายใน 24 ชม.",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/OverviewTenantRefDto"
+            }
+          },
+          "connectorsFailed": {
+            "$ref": "#/components/schemas/OverviewConnectorsFailedDto"
+          },
+          "slipsPending": {
+            "type": "number",
+            "nullable": true,
+            "description": "สลิปโอนรอตรวจ — null = ยังไม่เปิดใช้ (คิวตรวจสลิป P1-ST3-T04)"
+          }
+        },
+        "required": [
+          "trialsTomorrow",
+          "readOnlyNew",
+          "connectorsFailed",
+          "slipsPending"
+        ]
+      },
+      "PlatformOverviewDto": {
+        "type": "object",
+        "properties": {
+          "asOf": {
+            "type": "string",
+            "format": "date-time",
+            "description": "เวลาที่คำนวณ KPI (snapshot รายชั่วโมง — PLT-100)"
+          },
+          "stale": {
+            "type": "boolean",
+            "description": "snapshot เก่ากว่า 2 ชม. (รอบล่าสุดล้ม — แสดงค่าล่าสุด)"
+          },
+          "tenantsByStatus": {
+            "description": "ลูกค้าตามสถานะ (ชุดเดียวกับตารางลูกค้า)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TenantsByStatusDto"
+              }
+            ]
+          },
+          "tenantsTotal": {
+            "type": "number"
+          },
+          "mrr": {
+            "type": "string",
+            "nullable": true,
+            "example": "48250.00",
+            "description": "MRR ก่อน VAT (tenant active/past_due ไม่รวม isInternal · รายปี ÷ 12) — null สำหรับ SUPPORT"
+          },
+          "mrrChangePct": {
+            "type": "string",
+            "nullable": true,
+            "example": "8.4",
+            "description": "% เปลี่ยนของงวดล่าสุดในกราฟเทียบงวดก่อน — null = งวดก่อนเป็น 0 หรือ SUPPORT"
+          },
+          "mrrSeries": {
+            "description": "กราฟ MRR 6 งวด (SUPPORT = ว่าง)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MrrPointDto"
+            }
+          },
+          "trialsEnding7d": {
+            "type": "number",
+            "description": "trialing ที่หมดภายใน 7 วัน"
+          },
+          "conversion30": {
+            "$ref": "#/components/schemas/ConversionDto"
+          },
+          "conversion90": {
+            "$ref": "#/components/schemas/ConversionDto"
+          },
+          "activeVehicles": {
+            "type": "number",
+            "description": "รถ active รวมเดือนนี้ (ไม่รวม isInternal)"
+          },
+          "overdue": {
+            "$ref": "#/components/schemas/OverdueDto"
+          },
+          "todo": {
+            "description": "\"ต้องจัดการวันนี้\" — อ่านสด",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OverviewTodoDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "asOf",
+          "stale",
+          "tenantsByStatus",
+          "tenantsTotal",
+          "mrr",
+          "mrrChangePct",
+          "mrrSeries",
+          "trialsEnding7d",
+          "conversion30",
+          "conversion90",
+          "activeVehicles",
+          "overdue",
+          "todo"
         ]
       },
       "PlatformInvoiceDto": {

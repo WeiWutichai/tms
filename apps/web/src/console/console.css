@@ -820,3 +820,22 @@
   font-weight: 500;
   color: #59606b;
 }
+
+/* P1-ST4-T01 ป้ายตัวกรองจากหน้าภาพรวม (?trialEnds=) — ใช้สีชิป info ของต้นแบบ (#E9F0FA / #2257C4) กดเพื่อล้าง */
+.con-filterchip {
+  align-self: center;
+  margin-left: auto;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: #e9f0fa;
+  color: #2257c4;
+  font-weight: 500;
+  white-space: nowrap;
+  cursor: pointer;
+}
