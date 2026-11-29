@@ -3680,6 +3680,9 @@ model Connector {
   /// ST8-T03 เวลาที่ healthCheck เริ่มล้มแบบ TRANSIENT ต่อเนื่อง (null = ปกติ) — ล้มต่อเนื่อง ≥ 30 นาที → ERROR (spec/07 §1 ตารางสถานะ)
   healthFailingSince         DateTime?       @map("health_failing_since") @db.Timestamptz(6)
   activatedAt                DateTime?       @map("activated_at") @db.Timestamptz(6)
+  /// P1-ST5-T06 ครั้งแรกที่ทดสอบการเชื่อมต่อผ่านขณะตั้ง `settings.environment = sandbox` (adapter ที่มีช่อง environment) —
+  /// เปิดใช้ด้วย production ได้เมื่อมีค่านี้แล้ว (sandbox ก่อน production) · ไม่ล้างเมื่อเปลี่ยน credential
+  sandboxVerifiedAt          DateTime?       @map("sandbox_verified_at") @db.Timestamptz(6)
   disconnectedAt             DateTime?       @map("disconnected_at") @db.Timestamptz(6)
   createdBy                  String?         @map("created_by")
   version                    Int             @default(1)

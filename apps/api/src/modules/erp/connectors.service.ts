@@ -34,6 +34,8 @@ import type {
   ConnectorHealthDto,
   ConnectorListQuery,
   ConnectorReasonDto,
+  ConnectorSetupDto,
+  ConnectorSetupStepDto,
   CreateConnectorDto,
   EffectiveConnectorDto,
   EffectiveConnectorQuery,
@@ -43,6 +45,15 @@ import type {
 } from './connector.dto';
 import { sorOf, SystemOfRecordPolicy } from './system-of-record.policy';
 import { ConnectorResolver } from './connector-resolver';
+import {
+  ENV_FIELD,
+  ENV_SANDBOX,
+  environmentOf,
+  hasEnvironments,
+  sandboxFirst,
+  setupBlockers,
+  usesSetupFlow,
+} from './connector-setup';
 import {
   type ConnectorConfigField,
   type ErpAdapter,
@@ -317,6 +328,9 @@ export class ConnectorsService {
         availability: d.availability,
         requiredFeature: d.entitlement.feature,
         minTier: d.entitlement.minTier,
+        entitled: true,
+        setupFlow: usesSetupFlow(d),
+        sandboxFirst: sandboxFirst(d),
       };
     });
     const ready: ErpAdapterDto[] = this.adapters.list(sandbox).map((a) => ({
@@ -333,8 +347,30 @@ export class ConnectorsService {
       availability: 'AVAILABLE' as const,
       requiredFeature: a.entitlement?.feature ?? 'conn',
       minTier: a.entitlement?.minTier ?? null,
+      entitled: true,
+      setupFlow: usesSetupFlow(a),
+      sandboxFirst: sandboxFirst(a),
     }));
     return [...ready, ...soon].sort((a, b) => a.key.localeCompare(b.key));
+  }
+
+  /**
+   * P1-ST5-T06 catalog ของ tenant — `entitled` ตาม `assertConnector` (แพ็กเกจ/add-on/override) ของ adapter ที่ประกาศ `entitlement`
+   * (การ์ดขึ้นเมื่อทีมงานเปิด add-on แล้ว) · COMING_SOON คงการ์ด "เร็ว ๆ นี้" ตามเดิม
+   */
+  async adapterCatalogFor(tenantId: string): Promise<ErpAdapterDto[]> {
+    const out = this.adapterCatalog();
+    for (const d of out) {
+      const a = this.adapters.get(d.key);
+      if (d.availability !== 'AVAILABLE' || !a?.entitlement) continue;
+      try {
+        await this.entitlements.assertConnector(tenantId, a.entitlement);
+      } catch (e) {
+        if (e instanceof ProblemException) d.entitled = false;
+        else throw e;
+      }
+    }
+    return out;
   }
 
   toDto(c: Connector): ConnectorDto {
@@ -369,6 +405,7 @@ export class ConnectorsService {
       lastHealthOk: c.lastHealthOk,
       lastHealthError: (c.lastHealthError as Record<string, unknown> | null) ?? null,
       activatedAt: iso(c.activatedAt),
+      sandboxVerifiedAt: iso(c.sandboxVerifiedAt),
       disconnectedAt: iso(c.disconnectedAt),
       inbound: {
         supported: !!adapter?.inbound,
@@ -766,10 +803,22 @@ export class ConnectorsService {
     });
   }
 
-  private async assertLimit(tx: Tx, tenantId: string) {
-    if (((await this.entitlements.resolve(tenantId)).conn?.limit ?? null) === null) return;
-    const used = await tx.connector.count({ where: { status: { not: 'DISCONNECTED' } } });
-    await this.entitlements.assertLimit(tenantId, 'connector_limit_reached', 'conn', used);
+  /**
+   * จำนวน connector ตาม limit ของแพ็กเกจ — P1-ST5-T06 (docs/02 §3.1): connector บัญชีจาก catalog (adapter ที่ประกาศ `entitlement`)
+   * นับกับ limit ของฟีเจอร์นั้น (`conn_acct` = จำนวน add-on ที่ซื้อ) เฉพาะ connector ของ adapter ที่ใช้ฟีเจอร์เดียวกัน ·
+   * adapter อื่นนับกับ `conn` ตามเดิม (ไม่รวม connector บัญชี)
+   */
+  private async assertLimit(tx: Tx, tenantId: string, adapter: ErpAdapter) {
+    const feature = adapter.entitlement?.feature ?? 'conn';
+    const sameFeature = (key: string) =>
+      (this.adapters.get(key)?.entitlement?.feature ?? 'conn') === feature;
+    if (((await this.entitlements.resolve(tenantId))[feature]?.limit ?? null) === null) return;
+    const rows = await tx.connector.findMany({
+      where: { status: { not: 'DISCONNECTED' } },
+      select: { adapterKey: true },
+    });
+    const used = rows.filter((r) => sameFeature(r.adapterKey)).length;
+    await this.entitlements.assertLimit(tenantId, 'connector_limit_reached', feature, used);
   }
 
   private async assertScopeFree(tx: Tx, companyId: string | null) {
@@ -805,6 +854,11 @@ export class ConnectorsService {
     const customerOwner = (body.customerOwner ?? null) as SorOwner | null;
     // ST7-T17 ตรวจ sor_not_chosen ก่อน — ประตูผังรหัส (ST8-T06) ตามมาด้านล่าง
     let caps = this.checkCapabilities(adapter, body.capabilitiesEnabled, taxDocumentOwner);
+    // P1-ST5-T06 (QA MAJOR-2) environment sandbox = ทดสอบการเชื่อมต่อเท่านั้น — ไม่ส่ง/ไม่ดึงเอกสาร (ไม่ให้ mapping ชี้ไปเอกสาร sandbox)
+    if (this.sandboxLocked(adapter, settings)) {
+      if (body.capabilitiesEnabled?.length) throw this.sandboxCapsOff();
+      caps = [];
+    }
     // ผู้ใช้ของ tenant สร้างพร้อมเปิด capability แบบ opt-in ไม่ได้ (ไม่มีช่องเหตุผลตอนสร้าง) → เปิดภายหลังด้วย PATCH + เหตุผล
     const optInReason = this.optInReason(caps, [], reason);
     const syncFromDate = this.checkSyncFromDate(body.syncFromDate);
@@ -812,7 +866,7 @@ export class ConnectorsService {
     // จำนวน/ขอบเขตต่อ tenant — serialize การสร้างพร้อมกัน (partial unique index กันซ้ำอีกชั้น)
     await tx.$executeRaw`SELECT pg_advisory_xact_lock(13, hashtext(${tenantId}))`;
     await this.assertScopeFree(tx, companyId);
-    await this.assertLimit(tx, tenantId);
+    await this.assertLimit(tx, tenantId, adapter);
     const id = randomUUID();
     // ST8-T06 ส่งเอกสารต้องพร้อมผังรหัสก่อน (connector ใหม่ยังไม่มีผัง): ค่าเริ่มต้น = ไม่เปิด capability ส่งเอกสารที่ยังไม่พร้อม ·
     // ขอเปิดชัด ๆ = 422 เหมือน update (เปิดได้หลังนำเข้าผังรหัส)
@@ -925,20 +979,43 @@ export class ConnectorsService {
           );
       }
     }
-    if (body.syncFromDate !== undefined)
+    if (body.syncFromDate !== undefined) {
+      // P1-ST5-T06 connector บัญชี: ล้างวันที่เริ่มซิงก์ไม่ได้ (ไม่งั้นเอกสารเก่าทั้งหมดเริ่มส่ง) — เปลี่ยนเป็นวันอื่นได้
+      if (body.syncFromDate === null && usesSetupFlow(adapter))
+        throw field422(
+          'syncFromDate',
+          'required',
+          'ระบบบัญชีนี้ต้องมีวันที่เริ่มซิงก์ (เอกสารก่อนวันนี้ไม่ส่ง) — ล้างค่าไม่ได้',
+        );
       data.syncFromDate = this.checkSyncFromDate(body.syncFromDate);
+    }
     // PO 24 พ.ย. 2569 (#89) — ช่วงค่า 0–1440 ตรวจที่ DTO (+ CHECK ในฐาน) · เปลี่ยนแล้วมีผลกับคำสั่งส่งที่ยังไม่ถึงเวลาอ่าน · audit `connector.updated`
     if (body.afterPushReconcileDelayMinutes !== undefined)
       data.afterPushReconcileDelayMin = body.afterPushReconcileDelayMinutes;
     const bm = await this.checkBranchMap(tx, cur.companyId, body.branchMap);
     if (bm !== undefined) data.branchMap = bm;
+    {
+      const caps = await this.envCaps(
+        tx,
+        adapter,
+        cur,
+        (data.settings ?? cur.settings) as Prisma.JsonValue,
+        body.capabilitiesEnabled !== undefined ? (data.capabilitiesEnabled as string[]) : undefined,
+      );
+      if (caps !== undefined) data.capabilitiesEnabled = caps;
+    }
     if (!Object.keys(data).length) return { before: cur, after: cur };
+    const envPause =
+      data.settings !== undefined
+        ? this.envChange(adapter, cur, data.settings as Prisma.JsonValue)
+        : {};
     const n = await tx.connector.updateMany({
       where: { id, version: cur.version },
-      data: { ...data, version: { increment: 1 } },
+      data: { ...data, ...envPause, version: { increment: 1 } },
     });
     if (n.count !== 1) throw new ProblemException('precondition_failed');
     const after = await this.get(id, tx);
+    await this.afterEnvChange(tx, cur, after);
     await this.auditChanged(
       tx,
       'connector.updated',
@@ -1089,6 +1166,19 @@ export class ConnectorsService {
     this.version(cur, expected);
     if (cur.status === 'DISCONNECTED') throw new ProblemException('invalid_state_transition');
     const adapter = this.adapterOr422(cur.adapterKey);
+    // P1-ST5-T06 add-on/แพ็กเกจถูกถอนแล้ว = ตั้ง credential ใหม่ไม่ได้ (403 `feature_not_in_plan`)
+    if (adapter.entitlement)
+      await this.entitlements.assertConnector(cur.tenantId, adapter.entitlement);
+    // P1-ST5-T06 เปลี่ยน environment พร้อม credential ในคำขอเดียว (sandbox ↔ production ใช้ credential คนละชุด)
+    let settings: Prisma.JsonValue | undefined;
+    if (body.environment !== undefined) {
+      if (!hasEnvironments(adapter))
+        throw field422('environment', 'unknown_field', 'this adapter has no environment field');
+      settings = {
+        ...((cur.settings ?? {}) as Record<string, string>),
+        [ENV_FIELD]: body.environment,
+      };
+    }
     const given: Record<string, string> = {};
     for (const [k, v] of Object.entries(body.credentials ?? {}))
       given[k] = this.checkValue(adapter, 'credentials', k, v);
@@ -1111,6 +1201,11 @@ export class ConnectorsService {
       if (f.required && f.secret && !credentials[f.key])
         throw field422(`credentials.${f.key}`, 'required', 'required by this adapter');
     const keys = Object.keys(credentials).sort();
+    const nextEnv = environmentOf({ settings: settings ?? cur.settings });
+    const nextCaps =
+      settings !== undefined
+        ? await this.envCaps(tx, adapter, cur, settings, undefined)
+        : undefined;
     const n = await tx.connector.updateMany({
       where: { id, version: cur.version },
       data: {
@@ -1119,15 +1214,34 @@ export class ConnectorsService {
         credentialsUpdatedAt: new Date(),
         lastHealthOk: null,
         lastHealthError: Prisma.DbNull,
+        ...(settings !== undefined
+          ? {
+              settings: settings as Prisma.InputJsonValue,
+              ...this.envChange(adapter, cur, settings),
+            }
+          : {}),
+        ...(nextCaps !== undefined ? { capabilitiesEnabled: nextCaps } : {}),
+        // P1-ST5-T06 credential sandbox ชุดใหม่ = ต้องทดสอบ sandbox ใหม่ (ผลเดิมเป็นของ key เดิม)
+        ...(sandboxFirst(adapter) && nextEnv === ENV_SANDBOX ? { sandboxVerifiedAt: null } : {}),
         version: { increment: 1 },
       },
     });
     if (n.count !== 1) throw new ProblemException('precondition_failed');
+    await this.afterEnvChange(tx, cur, await this.get(id, tx));
     await this.audit(tx, {
       action: 'connector.credentials_changed',
       entityId: id,
-      before: { credentialKeys: cur.credentialKeys },
-      after: { credentialKeys: keys },
+      // P1-ST5-T06 (re-review m3) environment + capability ที่เปลี่ยนไปพร้อมกัน (ไม่มีค่า credential)
+      before: {
+        credentialKeys: cur.credentialKeys,
+        environment: environmentOf(cur),
+        capabilitiesEnabled: cur.capabilitiesEnabled,
+      },
+      after: {
+        credentialKeys: keys,
+        environment: nextEnv,
+        capabilitiesEnabled: nextCaps ?? cur.capabilitiesEnabled,
+      },
       reason: body.reason ?? null,
     });
     return this.get(id);
@@ -1544,7 +1658,10 @@ export class ConnectorsService {
     const row = await this.db.withTenant(tenantId, async (tx) => {
       const now = await this.get(id, tx);
       const data = this.healthData(r, at, now.healthFailingSince);
-      await tx.connector.update({ where: { id }, data });
+      await tx.connector.update({
+        where: { id },
+        data: { ...data, ...this.sandboxPass(now, r, at) },
+      });
       await this.audit(tx, {
         action: 'connector.health_checked',
         entityId: id,
@@ -1578,6 +1695,168 @@ export class ConnectorsService {
     };
   }
 
+  /**
+   * P1-ST5-T06 เปลี่ยน environment (sandbox ↔ production) ของ connector ที่เปิดอยู่ (ACTIVE/ERROR) = หยุดเป็น PAUSED
+   * (ต้อง /resume ใหม่ → healthCheck กับปลายทางใหม่ + ประตู sandbox ก่อน production) — คืนช่องที่ต้องอัปเดตเพิ่ม
+   */
+  private envChange(
+    adapter: ErpAdapter,
+    cur: Connector,
+    settings: Prisma.JsonValue,
+  ): Prisma.ConnectorUpdateManyMutationInput {
+    if (!sandboxFirst(adapter)) return {};
+    if (environmentOf({ settings }) === environmentOf(cur)) return {};
+    if (cur.status !== 'ACTIVE' && cur.status !== 'ERROR') return {};
+    return { status: 'PAUSED', statusReason: 'environment_changed', statusChangedAt: new Date() };
+  }
+
+  /** P1-ST5-T06 ฟีเจอร์ของแพ็กเกจที่ connector ของ adapter นี้ใช้ (`conn_acct` สำหรับ connector บัญชีจาก catalog · อื่น ๆ `conn`) */
+  entitlementFeature(adapterKey: string): string {
+    return (
+      this.adapters.get(adapterKey)?.entitlement?.feature ??
+      this.adapters.comingSoon(adapterKey)?.entitlement.feature ??
+      'conn'
+    );
+  }
+
+  /** P1-ST5-T06 connector อยู่ใน environment sandbox (adapter แบบ sandbox ก่อน production) */
+  private sandboxLocked(adapter: ErpAdapter, settings: unknown): boolean {
+    return (
+      sandboxFirst(adapter) &&
+      environmentOf({ settings: (settings ?? {}) as Prisma.JsonValue }) === ENV_SANDBOX
+    );
+  }
+
+  private sandboxCapsOff() {
+    return field422(
+      'capabilitiesEnabled',
+      'sandbox_capabilities_off',
+      'ขณะเชื่อมกับ Sandbox ใช้ได้เฉพาะทดสอบการเชื่อมต่อ — เปิดการส่ง/ดึงเอกสารหลังเปลี่ยนเป็น Production',
+    );
+  }
+
+  /**
+   * P1-ST5-T06 (QA MAJOR-2) capability ตาม environment ผลลัพธ์ — `undefined` = ไม่ต้องเปลี่ยน:
+   * sandbox → ปิดทุก capability (ขอเปิด = 422 `sandbox_capabilities_off`) · ย้ายจาก sandbox → production โดยไม่ได้ระบุ = ค่าเริ่มต้น
+   * แบบตอนสร้าง (ตัดการส่งเอกสารถ้าผังรหัสยังไม่พร้อม — ST8-T06) · คำสั่งที่พักไว้ (`capability_off`) ส่งต่อเมื่อเปิดใช้
+   */
+  private async envCaps(
+    tx: Tx,
+    adapter: ErpAdapter,
+    cur: Connector,
+    next: Prisma.JsonValue,
+    requested: string[] | undefined,
+  ): Promise<string[] | undefined> {
+    if (!sandboxFirst(adapter)) return undefined;
+    if (this.sandboxLocked(adapter, next)) {
+      if (requested?.length) throw this.sandboxCapsOff();
+      return cur.capabilitiesEnabled.length || requested !== undefined ? [] : undefined;
+    }
+    if (requested !== undefined || !this.sandboxLocked(adapter, cur.settings)) return undefined;
+    let caps = this.checkCapabilities(adapter, undefined, cur.taxDocumentOwner);
+    if (caps.some((c) => PUSH_CAPABILITIES.has(c))) {
+      const gaps = await this.pushReadinessGaps(tx, { ...cur, settings: next });
+      if (gaps.length) caps = caps.filter((c) => !PUSH_CAPABILITIES.has(c));
+    }
+    return caps;
+  }
+
+  /** audit + event ของการหยุดเพราะเปลี่ยน environment (ถ้าเกิด) */
+  private async afterEnvChange(tx: Tx, before: Connector, after: Connector) {
+    if (before.status === after.status || after.statusReason !== 'environment_changed') return;
+    await this.audit(tx, {
+      action: 'connector.paused',
+      entityId: after.id,
+      before: { status: before.status, environment: environmentOf(before) },
+      after: { status: after.status, environment: environmentOf(after) },
+      reason: 'environment_changed',
+    });
+    const ctx = requestContext.require();
+    await this.emitHealthChanged(
+      tx,
+      after,
+      before.status,
+      ctx.requestId ?? null,
+      ctx.actorId ?? null,
+    );
+  }
+
+  /** P1-ST5-T06 ทดสอบผ่านขณะ environment = sandbox ครั้งแรก → จำเวลา (เปิด production ได้หลังจากนี้) */
+  private sandboxPass(c: Connector, r: HealthResult, at: Date) {
+    if (!r.ok || c.sandboxVerifiedAt || environmentOf(c) !== ENV_SANDBOX) return {};
+    return sandboxFirst(this.adapters.get(c.adapterKey)) ? { sandboxVerifiedAt: at } : {};
+  }
+
+  /**
+   * P1-ST5-T06 ขั้นตั้งค่า connector บัญชี ก่อนเปิดใช้ (เฉพาะ adapter ที่ประกาศ `entitlement` — `usesSetupFlow`):
+   * ไม่มี syncFromDate → 422 `required` ที่ `syncFromDate` (spec/07 §1 ช่องบังคับ) · production ที่ยังไม่ผ่าน sandbox → 409
+   * `sandbox_test_required` · ไม่เรียกปลายทางก่อนผ่านข้อนี้
+   */
+  private assertSetupReady(c: Connector) {
+    const a = this.adapters.get(c.adapterKey);
+    if (!a || !usesSetupFlow(a)) return;
+    const b = setupBlockers(a, c);
+    if (b.includes('sync_from_date_required'))
+      throw field422(
+        'syncFromDate',
+        'required',
+        'ตั้งวันที่เริ่มซิงก์ก่อนเปิดใช้ (เอกสารก่อนวันนี้ไม่ส่งเข้าระบบบัญชี)',
+      );
+    if (b.includes('sandbox_test_required')) throw new ProblemException('sandbox_test_required');
+  }
+
+  /**
+   * P1-ST5-T06 `GET /connectors/{id}/setup` — ความคืบหน้าขั้นตั้งค่า (credential → ทดสอบ sandbox → ทดสอบ → ผังรหัส → syncFromDate → เปิดใช้)
+   * อ่านอย่างเดียว ไม่เรียกปลายทาง (ใช้ผลทดสอบล่าสุดที่เก็บไว้) · ผังรหัสไม่ครบ = `warn` ไม่ขวาง
+   */
+  async setup(id: string): Promise<ConnectorSetupDto> {
+    const tx = this.db.tx;
+    const c = await this.get(id, tx);
+    const a = this.adapters.get(c.adapterKey);
+    const flow = usesSetupFlow(a);
+    const env = environmentOf(c);
+    const blockers = a ? setupBlockers(a, c) : [];
+    const gaps = await this.pushReadinessGaps(tx, c);
+    const step = (key: string, state: string, at: Date | null = null): ConnectorSetupStepDto => ({
+      key,
+      state,
+      at: iso(at),
+    });
+    const sbx = sandboxFirst(a);
+    const steps = [
+      step(
+        'credentials',
+        blockers.includes('credentials_missing') || !c.credentialKeys.length ? 'todo' : 'done',
+        c.credentialsUpdatedAt,
+      ),
+      step(
+        'sandbox_test',
+        !sbx ? 'not_needed' : c.sandboxVerifiedAt ? 'done' : 'todo',
+        c.sandboxVerifiedAt,
+      ),
+      step('test', c.lastHealthOk ? 'done' : 'todo', c.lastHealthOk ? c.lastHealthAt : null),
+      step('mapping', gaps.length ? 'warn' : 'done'),
+      step(
+        'sync_from_date',
+        c.syncFromDate ? 'done' : flow ? 'todo' : 'not_needed',
+        c.syncFromDate,
+      ),
+      // QA MAJOR-2: เปิดใช้กับ Sandbox ยังไม่นับ (sandbox = ทดสอบการเชื่อมต่อเท่านั้น ไม่ส่งเอกสาร)
+      step(
+        'enabled',
+        c.status === 'ACTIVE' && !(sbx && env === ENV_SANDBOX) ? 'done' : 'todo',
+        c.activatedAt,
+      ),
+    ];
+    return {
+      setupFlow: flow,
+      environment: env === 'sandbox' || env === 'production' ? env : null,
+      steps,
+      blockers,
+      masterCodeGaps: gaps,
+    };
+  }
+
   /** เปิดใช้ (PAUSED/ERROR → ACTIVE) — ต้องทดสอบผ่านก่อน (INT-015) · ล้ม → 409 connector_health_failed */
   async resume(id: string, body: ConnectorActionDto, expected?: number): Promise<Connector> {
     this.assertHuman();
@@ -1596,6 +1875,10 @@ export class ConnectorsService {
           message: 'เปิดใช้ระบบบัญชีที่หยุดเพราะเชื่อมต่อไม่ได้ ต้องมีเหตุผลอย่างน้อย 10 ตัวอักษร',
         },
       ]);
+    this.assertSetupReady(cur);
+    // P1-ST5-T06 add-on/แพ็กเกจถูกถอนแล้ว = เปิดใช้ใหม่ไม่ได้ (403 `feature_not_in_plan`)
+    const ad = this.adapters.get(cur.adapterKey);
+    if (ad?.entitlement) await this.entitlements.assertConnector(tenantId, ad.entitlement);
     const r = await this.runHealth(cur);
     const at = this.clock.now();
     if (!r.ok) {
@@ -1613,6 +1896,7 @@ export class ConnectorsService {
     const row = await this.db.withTenant(tenantId, (tx) =>
       this.transition(tx, cur, 'ACTIVE', 'connector.resumed', body.reason ?? null, {
         ...this.healthData(r, at),
+        ...this.sandboxPass(cur, r, at),
         activatedAt: cur.activatedAt ?? at,
       }),
     );

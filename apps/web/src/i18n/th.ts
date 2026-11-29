@@ -6525,6 +6525,24 @@ export const th = {
   'cnx.hc.source_not_found': 'ไม่พบแหล่งข้อมูล SO ที่ปลายทาง',
   'cnx.hc.source_columns_missing': 'แหล่งข้อมูล SO ขาดคอลัมน์ที่จำเป็น',
   'cnx.fl.apiKey': 'API key',
+  // P1-ST5-T06 ขั้นตั้งค่า connector บัญชี
+  'cnx.fl.environment': 'ระบบที่เชื่อม',
+  'cnx.opt.environment.sandbox': 'Sandbox (ทดสอบ)',
+  'cnx.opt.environment.production': 'Production (ใช้งานจริง)',
+  'cnx.setup.title': 'ขั้นตั้งค่า',
+  'cnx.setup.s.credentials': 'ใส่ข้อมูลเชื่อมต่อ',
+  'cnx.setup.s.sandbox_test': 'ทดสอบกับ Sandbox',
+  'cnx.setup.s.test': 'ทดสอบการเชื่อมต่อ',
+  'cnx.setup.s.mapping': 'จับคู่รหัสสินค้า/บริการ',
+  'cnx.setup.s.sync_from_date': 'วันที่เริ่มซิงก์',
+  'cnx.setup.s.enabled': 'เปิดใช้',
+  'cnx.setup.mappingWarn':
+    'ยังไม่ครบ — ออกเอกสารใน TMS ได้ตามปกติ แต่การส่งเอกสารเข้าโปรแกรมบัญชีจะปิดไว้จนจับคู่ครบ',
+  'cnx.setup.b.credentials_missing': 'ยังใส่ข้อมูลเชื่อมต่อไม่ครบ',
+  'cnx.setup.b.sandbox_test_required': 'ต้องทดสอบกับ Sandbox ให้ผ่านก่อนเปิดใช้ Production',
+  'cnx.setup.b.sync_from_date_required': 'ตั้งวันที่เริ่มซิงก์ก่อนเปิดใช้',
+  'cnx.setup.sandboxHint':
+    'เริ่มด้วย Sandbox เพื่อทดสอบการเชื่อมต่อ (ยังไม่ส่งเอกสาร) จากนั้นเปลี่ยนเป็น Production พร้อมข้อมูลเชื่อมต่อชุดจริงแล้วเปิดใช้',
   'cnx.fl.baseUrl': 'URL ของ API',
   'cnx.fl.healthTransactionNo': 'เลขเอกสารสำหรับทดสอบการเชื่อมต่อ',
   'cnx.fl.salePerson': 'รหัสพนักงานขายในระบบบัญชี',
@@ -6591,6 +6609,12 @@ export const th = {
     'หยุดส่งและดึงข้อมูลทันที กลับไปใช้ TMS ออกเอกสารเอง · การจับคู่และบันทึกยังเก็บไว้',
   'cnx.dlg.conT': 'เชื่อมต่อ {n}',
   'cnx.dlg.conD': 'กรอกข้อมูลสำหรับเชื่อมต่อ ระบบจะทดสอบแล้วเปิดใช้ทันที',
+  'cnx.dlg.conDSandbox':
+    'กรอกข้อมูลเชื่อมต่อชุด Sandbox ระบบจะทดสอบแล้วเปิดใช้กับ Sandbox (ทดสอบการเชื่อมต่อเท่านั้น ยังไม่ส่งเอกสาร)',
+  'cnx.dlg.conDProd':
+    'กรอกข้อมูลเชื่อมต่อชุดใช้งานจริง ระบบจะบันทึกไว้ก่อน — เปิดใช้ได้หลังทดสอบกับ Sandbox ผ่านแล้ว',
+  'cnx.toast.savedNeedSandbox':
+    'บันทึกการเชื่อมต่อ {n} แล้ว — ทดสอบกับ Sandbox ให้ผ่านก่อนเปิดใช้ Production',
   'cnx.dlg.rotT': 'เปลี่ยน key ของ {n}',
   'cnx.dlg.rotD': 'แทนข้อมูลเชื่อมต่อทั้งชุด · ค่าเดิมไม่แสดง · กดทดสอบหลังบันทึก',
   'cnx.dlg.secretHint': 'ค่าที่กรอกถูกเก็บแบบเข้ารหัสและไม่แสดงกลับ',
@@ -6632,6 +6656,12 @@ export const th = {
   'con.conn.col.health': 'ทดสอบล่าสุด',
   'con.conn.col.queue': 'คิวค้าง / ล้มเหลว',
   'con.conn.queueOf': '{o} / {f}',
+  // P1-ST5-T06 เวลาตั้งค่า (เกณฑ์ ข)
+  'con.conn.col.setup': 'เวลาตั้งค่า',
+  'con.conn.setupDays': '{d} วันทำการ',
+  'con.conn.setupRunning': 'กำลังตั้งค่า · {d} วันทำการ',
+  'con.conn.setupFrom.add_on': 'นับจากเปิด add-on {d}',
+  'con.conn.setupFrom.connector_created': 'นับจากสร้างการเชื่อมต่อ {d}',
   'con.conn.scopeAll': 'ทุกนิติบุคคล',
   'con.conn.scopeCo': 'เฉพาะนิติบุคคล',
   'con.conn.hOk': 'ผ่าน',
@@ -6704,6 +6734,7 @@ export const th = {
     'ทำรายการนี้กับคำสั่งนี้ไม่ได้ (จัดการไปแล้ว หรือไม่ใช่รายการที่ล้มเหลว หรือต้องทำในระบบบัญชีเอง)',
   'problem.connector_health_failed':
     'ทดสอบการเชื่อมต่อไม่ผ่าน ตรวจค่าตั้งและ credential แล้วลองใหม่',
+  'problem.sandbox_test_required': 'ต้องทดสอบการเชื่อมต่อกับ sandbox ให้ผ่านก่อนเปิดใช้ production',
   'problem.webhook_limit_reached': 'จำนวน webhook endpoint ครบตามแพ็กเกจแล้ว',
   // P1-ST1-T08 dialog ครบโควตาแพ็กเกจ (hard limit — PLT-079)
   'quota.limit.sub':
@@ -7226,8 +7257,12 @@ export const th = {
   'con.set.f.value': 'ค่าใหม่',
   'con.set.f.range': 'ช่วงที่ตั้งได้ {min}–{max}',
   'con.set.f.set': 'คั่นด้วยจุลภาค (,) · เลือกได้: {opts}',
+  'con.set.f.dates': 'วันที่แบบ YYYY-MM-DD คั่นด้วยจุลภาค (,) · ว่าง = ไม่มีวันหยุด',
   'con.set.f.days': 'วันที่ (คั่นด้วยจุลภาค เรียงจากน้อยไปมาก)',
   'con.set.bad': 'รูปแบบค่าไม่ถูกต้อง',
+  'con.set.badDate': 'วันที่ "{v}" ไม่ถูกต้อง — ใช้รูปแบบ YYYY-MM-DD ที่มีอยู่จริง',
+  'con.set.dlgDDates':
+    'ค่าใหม่มีผลทันทีกับ "เวลาตั้งค่า" ทุก connector (คำนวณใหม่ทุกครั้ง รวมช่วงที่ผ่านมาแล้ว) · บันทึกใน audit log พร้อมเหตุผล',
   'con.set.ownerOnly': 'เฉพาะ owner แก้ค่าตั้งแพลตฟอร์มได้',
   'con.set.source': 'ที่มา: {s}',
   'con.toast.setting': 'บันทึกค่าตั้ง {n} แล้ว',
@@ -7251,6 +7286,7 @@ export const th = {
   'con.set.k.invoice.dueDays': 'ครบกำหนดชำระหลังออกใบแจ้งหนี้ (วัน)',
   'con.set.k.planMigration.noticeDays': 'แจ้งล่วงหน้าก่อนย้ายราคา (วัน)',
   'con.set.k.impersonation.maxMinutes': 'เข้าใช้งานแทนนานสุด (นาที)',
+  'con.set.k.ops.holidays': 'วันหยุดนักขัตฤกษ์ (ไม่นับเป็นวันทำการ)',
   'con.set.k.service.expiryWarnDays': 'เตือนวันใช้งานได้ถึงล่วงหน้า (วัน)',
   'con.set.opt.auto_when_verified': 'อนุมัติอัตโนมัติเมื่อตรวจผ่าน',
   'con.set.opt.manual_all': 'ทีมตรวจทุกราย',
@@ -7527,7 +7563,8 @@ export const th = {
   'con.add.billing.one_time': 'ครั้งเดียว',
   'con.add.f.feature': 'สิทธิ์ที่เพิ่ม',
   'con.add.f.featureNone': 'ไม่เพิ่มสิทธิ์ (เช่น ค่า setup)',
-  'con.add.f.featureConn': 'Connector บัญชี +1 ต่อหน่วย',
+  'con.add.f.featureConn': 'การเชื่อมต่อระบบภายนอก (ERP) +1 ต่อหน่วย',
+  'con.add.f.featureConnAcct': 'Connector บัญชี +1 ต่อหน่วย',
   'con.add.f.price': 'ราคา (บาท ก่อน VAT)',
   'con.add.f.priceHint': 'มีผลกับการซื้อใหม่',
   'con.add.f.priceBad': 'ราคาไม่ถูกต้อง (ทศนิยมไม่เกิน 2 ตำแหน่ง)',

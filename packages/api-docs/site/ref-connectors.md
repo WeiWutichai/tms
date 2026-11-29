@@ -1,6 +1,6 @@
 # Connector ERP (connectors)
 
-27 endpoint · ทุกคำขอส่ง `Authorization: Bearer <API key>` — ดู [ยืนยันตัวตน](authentication.md) และ [แนวทางการใช้ API](conventions.md)
+28 endpoint · ทุกคำขอส่ง `Authorization: Bearer <API key>` — ดู [ยืนยันตัวตน](authentication.md) และ [แนวทางการใช้ API](conventions.md)
 
 | Endpoint | scope |
 |---|---|
@@ -9,6 +9,7 @@
 | [`GET /v1/connectors/adapters`](#get-connectors-adapters) | `settings:read` |
 | [`GET /v1/connectors/metrics`](#get-connectors-metrics) | `settings:read` / `integrations:read` |
 | [`GET /v1/connectors/{id}`](#get-connectors-id) | `settings:read` |
+| [`GET /v1/connectors/{id}/setup`](#get-connectors-id-setup) | `settings:read` |
 | [`GET /v1/connectors/{id}/history`](#get-connectors-id-history) | `settings:read` |
 | [`GET /v1/connectors/{id}/commands`](#get-connectors-id-commands) | `settings:read` |
 | [`GET /v1/connectors/{id}/sync-log`](#get-connectors-id-sync-log) | `settings:read` / `integrations:read` |
@@ -198,6 +199,42 @@ curl -sS -X GET "$TMS_BASE_URL/v1/connectors/<id>" \
 
 ```ts
 const { data, error } = await tms.GET('/v1/connectors/{id}', {
+  params: { path: { id: "…" } },
+});
+```
+
+## GET /v1/connectors/{id}/setup {#get-connectors-id-setup}
+
+`GET /v1/connectors/{id}/setup`
+
+scope: `settings:read` · operationId: `Connectors_setup`
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `X-Tms-Mode` | header |   | `string` ค่า: `live`, `test` | เฉพาะผู้ใช้ที่ login (UI): `test` = จัดการข้อมูลของ Sandbox ของบริษัท (key `tk_test_`, webhook ของ sandbox) · ไม่ส่ง = live · API key ไม่ใช้ header นี้ (โหมดตาม key) |
+| `id` | path | ใช่ | `string` |   |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` | P1- ความคืบหน้าขั้นตั้งค่า connector บัญชี: credential → ทดสอบ sandbox (ถ้ามี environment) → ทดสอบการเชื่อมต่อ → ผังรหัส (ไม่ครบ = `warn` ไม่ขวาง — เอกสารออกได้ตามปกติ คำสั่งส่งพักไว้) → วันที่เริ่มซิงก์ → เปิดใช้ · `blockers` = สิ่งที่ขวาง /resume · ไม่เรียกปลายทาง | `ConnectorSetupDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`settings:read`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `404` | ไม่พบ (รวมข้อมูลของบริษัทอื่น — ไม่บอกว่ามีอยู่) — [not_found](errors.md#not_found) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X GET "$TMS_BASE_URL/v1/connectors/<id>/setup" \
+  -H "Authorization: Bearer $TMS_API_KEY"
+```
+
+```ts
+const { data, error } = await tms.GET('/v1/connectors/{id}/setup', {
   params: { path: { id: "…" } },
 });
 ```
@@ -1247,6 +1284,7 @@ const { data, error } = await tms.POST('/v1/reconcile-runs', {
 | `lastHealthOk` | ใช่ | `boolean` | null ได้ |   |   |
 | `lastHealthError` | ใช่ | `object` | null ได้ | {errorClass, code, message} ของ healthCheck ล่าสุดที่ล้ม |   |
 | `activatedAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
+| `sandboxVerifiedAt` | ใช่ | `string (date-time)` | null ได้ | P1- ทดสอบการเชื่อมต่อผ่านครั้งแรกขณะตั้ง environment = sandbox (null = ยังไม่เคย/ไม่มีช่อง environment) |   |
 | `disconnectedAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
 | `inbound` | ใช่ | `ConnectorInboundDto` |   |   |   |
 | `systemOfRecord` | ใช่ | `SystemOfRecordDto` |   |   |   |
@@ -1325,6 +1363,18 @@ const { data, error } = await tms.POST('/v1/reconcile-runs', {
 | `succeeded24h` | ใช่ | `number` |   | คำสั่งที่ส่งสำเร็จ (DONE ที่ไม่ต้องกรอกเลขเอง — DUPLICATE ที่หาเลขไม่เจอไม่นับ) ใน 24 ชั่วโมงล่าสุด — การ์ด "สำเร็จ 24 ชม." ของหน้าคิว (ต้นแบบ kpis('erp') 24 พ.ย. 2569) |   |
 | `finished24h` | ใช่ | `number` |   | คำสั่งที่จบใน 24 ชั่วโมงล่าสุด (DONE + FAILED_FINAL) — อัตราสำเร็จ = `succeeded24h` / `finished24h` (0 = ไม่มีคำสั่งที่จบ) |   |
 | `failedByClass` | ใช่ | `object` |   | แท็บล้มเหลวแยกตาม ErrorClass | `{"VALIDATION":2,"PERIOD_CLOSED":1}` |
+
+### ConnectorSetupDto {#schema-ConnectorSetupDto}
+
+
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `setupFlow` | ใช่ | `boolean` |   | ใช้ขั้นตั้งค่า connector บัญชี (false = adapter เดิม — ทุกขั้นเป็นข้อมูลประกอบ) |   |
+| `environment` | ใช่ | `string` | ค่า: `sandbox`, `production` · null ได้ |   |   |
+| `steps` | ใช่ | `array<ConnectorSetupStepDto>` |   | เรียงตามลำดับขั้น |   |
+| `blockers` | ใช่ | `array<string>` |   | สิ่งที่ขวางการเปิดใช้ (`POST /connectors/{id}/resume`) — ว่าง = เปิดได้เมื่อทดสอบผ่าน |   |
+| `masterCodeGaps` | ใช่ | `array<ConnectorMasterCodeGapDto>` |   |   |   |
 
 ### EffectiveConnectorDto {#schema-EffectiveConnectorDto}
 

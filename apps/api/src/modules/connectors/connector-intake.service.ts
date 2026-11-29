@@ -344,6 +344,9 @@ export class ConnectorIntakeService implements OnModuleInit {
     // D68-58/96 sandbox ดึงได้เฉพาะจาก DemoProvider (ERP จำลอง) · demo ใน production = เฉพาะ sandbox
     const r = this.resolver.describe(row, null, undefined, mode === 'test');
     if (!r.adapter) return skip('adapter_unavailable');
+    // P1-ST5-T06 add-on connector บัญชีถูกยกเลิก
+    if (!(await this.entitlements.connectorEnabled(tenantId, r.adapter)))
+      return skip('feature_off');
     if (!r.capabilities.includes('pullOrders') || !r.adapter.pullOrders)
       return skip('pull_not_enabled');
     const adapter = r.adapter;

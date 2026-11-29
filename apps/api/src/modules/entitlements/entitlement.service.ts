@@ -98,13 +98,17 @@ export async function resolveEntitlementDetail(
     addOns.active(db, tenantId, now),
   ]);
   /** grant ที่ไม่ระบุ limit บนฟีเจอร์ที่แพ็กเกจไม่มี → ใช้ limit สูงสุดที่มีในแพ็กเกจใดแพ็กเกจหนึ่ง (เวอร์ชันที่มีผล — ไม่ใช่ไม่จำกัด) */
+  const limitTyped = new Set(features.filter((f) => f.type !== 'boolean').map((f) => f.key));
   const grantLimit = (key: string) => {
     const lim = all
       .filter((r) => r.featureKey === key && r.limit !== null)
       .map((r) => r.limit as number);
-    return lim.length ? Math.max(...lim) : null; // ไม่มีแพ็กเกจไหนกำหนด limit = ฟีเจอร์แบบเปิด/ปิด
+    if (lim.length) return Math.max(...lim);
+    // P1-ST5-T06 (re-review m4) ฟีเจอร์ชนิด limit ที่ไม่มีแพ็กเกจใดรวม (เช่น `conn_acct` = add-on เท่านั้น) → grant เปล่า = 1
+    // (ไม่ใช่ไม่จำกัด) · ฟีเจอร์ limit ที่มีแพ็กเกจรวมแบบไม่จำกัด / ฟีเจอร์เปิด-ปิด = null ตามเดิม
+    if (limitTyped.has(key) && !all.some((r) => r.featureKey === key)) return 1;
+    return null; // ไม่มีแพ็กเกจไหนกำหนด limit = ฟีเจอร์แบบเปิด/ปิด
   };
-  const limitTyped = new Set(features.filter((f) => f.type !== 'boolean').map((f) => f.key));
   const beforeStatus = overrideLayer(
     addOnLayer(planLayer(rows), bought, limitTyped, now),
     overrides,
@@ -242,6 +246,23 @@ export class EntitlementService {
       this.cache.clear();
       this.vehLimit.clear();
     }
+  }
+
+  /**
+   * P1-ST5-T06 connector ของ adapter นี้ใช้งานได้ไหม (ทุกเส้นทางส่ง/ดึง/เทียบ/SoR ใช้ตัวนี้): ต้องมี `conn` (ฟีเจอร์รวมของการเชื่อมต่อ)
+   * และถ้า adapter ประกาศ `entitlement` (connector โปรแกรมบัญชีจาก catalog) ต้องมีฟีเจอร์นั้นด้วย (`conn_acct` = add-on —
+   * ยกเลิก add-on แล้วหยุดทันที ไม่ใช่แค่สร้างใหม่ไม่ได้)
+   */
+  async connectorEnabled(
+    tenantId: string,
+    adapter:
+      | { readonly key: string; readonly entitlement?: { readonly feature: string } | null }
+      | null
+      | undefined,
+  ): Promise<boolean> {
+    if (!(await this.enabled(tenantId, 'conn'))) return false;
+    const f = adapter?.entitlement?.feature;
+    return !f || f === 'conn' || this.enabled(tenantId, f);
   }
 
   /** tenant ทั้งหมดที่เปิดฟีเจอร์นี้ — ใช้ใน scheduler/cron ให้ข้าม tenant ที่ปิด (A5 "ตรวจซ้ำใน cron job") */

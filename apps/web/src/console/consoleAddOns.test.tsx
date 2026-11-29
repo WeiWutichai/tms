@@ -24,7 +24,7 @@ const ADDONS = [
     unit: 'ต่อตัว / เดือน',
     billing: 'monthly',
     price: '2000.00',
-    featureKey: 'conn',
+    featureKey: 'conn_acct',
     featureName: 'เชื่อมโปรแกรมบัญชี',
     featureQuantity: 1,
     planCodes: ['std', 'biz', 'ent'],

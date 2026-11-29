@@ -60,7 +60,7 @@ describe('ConnectorDefinition FlowAccount / PEAK (P1-ST5-T01b)', () => {
       expect(d, key).toMatchObject({
         availability: 'COMING_SOON',
         fixedTaxDocumentOwner: 'ERP',
-        requiredFeature: 'conn',
+        requiredFeature: 'conn_acct',
         minTier: 'growth',
         capabilities: ['pushInvoice', 'pushSettlement', 'fetchDocument', 'fetchPaymentStatus'],
       });

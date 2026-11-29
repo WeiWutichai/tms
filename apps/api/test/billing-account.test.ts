@@ -211,7 +211,9 @@ describe('หน้าแพ็กเกจและการเรียกเ�
     );
     expect(m.so).toMatchObject({ state: 'included' });
     expect(m.report).toMatchObject({ state: 'included' });
-    expect(m.conn).toMatchObject({ state: 'locked', planName: 'Growth' });
+    // P1-ST5-T06 (0217): `conn` = ฟีเจอร์รวม ไม่แสดง · connector บัญชี (`conn_acct`) = ซื้อเพิ่ม
+    expect(m.conn).toBeUndefined();
+    expect(m.conn_acct).toMatchObject({ state: 'locked' });
     expect(m.multi).toMatchObject({ state: 'locked', planName: 'Business' });
     expect(m.webhook).toMatchObject({ state: 'grant' });
     // R-11: หมวดโควตา + ฟีเจอร์ที่ไม่ขายในเฟส 1 ไม่อยู่ในตาราง

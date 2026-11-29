@@ -24,8 +24,11 @@ export const CONNECTOR_TIERS = ['growth'] as const;
 export type ConnectorTier = (typeof CONNECTOR_TIERS)[number];
 
 export interface ConnectorEntitlement {
-  /** feature ของแพ็กเกจที่ต้องเปิด (`conn` = connectors.accounting — spec/01 §6) */
-  readonly feature: 'conn';
+  /**
+   * feature ของแพ็กเกจที่ต้องเปิด — `conn_acct` = connector โปรแกรมบัญชี cloud (P1-ST5-T06 migration 0216: ไม่รวมในแพ็กเกจใด
+   * ซื้อเป็น add-on ตั้งแต่ Growth ตาม docs/02 §3.1) · ยังต้องมี `conn` (ฟีเจอร์รวมของการเชื่อมต่อ) ด้วยตาม controller
+   */
+  readonly feature: 'conn_acct';
   /** แพ็กเกจขั้นต่ำ (แสดงในหน้าจอ/เอกสาร) — ดูหมายเหตุ `CONNECTOR_TIERS` */
   readonly minTier: ConnectorTier | null;
 }
@@ -58,7 +61,7 @@ export function definitionProblems(d: ConnectorDefinition): string[] {
   if (!d.capabilities.length) out.push('capabilities required');
   for (const c of d.capabilities) if (!isErpCapability(c)) out.push(`unknown capability '${c}'`);
   if (d.availability !== 'COMING_SOON') out.push('availability must be COMING_SOON');
-  if (d.entitlement?.feature !== 'conn') out.push("entitlement.feature must be 'conn'");
+  if (d.entitlement?.feature !== 'conn_acct') out.push("entitlement.feature must be 'conn_acct'");
   const seen = new Set<string>();
   for (const f of d.configFields) {
     if (!CONFIG_KEY_RE.test(f.key)) out.push(`config field key '${f.key}' invalid`);

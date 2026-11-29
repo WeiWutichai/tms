@@ -49,6 +49,8 @@ import {
   ConnectorMetricsService,
 } from '../modules/erp/connector-metrics';
 import type { Tx } from '../db/db.service';
+import { connectorSetupTimes, type SetupTime } from '../modules/erp/connector-setup-time';
+import { PlatformSettingsService } from './platform-settings.service';
 import { CleanText } from '../modules/master/master-kit';
 
 /** spec/01 §10: ทุกการเปลี่ยนข้อมูลลูกค้าจาก Console ต้องมีเหตุผล ≥ 10 ตัว + audit (PLT-004) */
@@ -126,10 +128,38 @@ export class PlatformQueueCountDto {
   @ApiProperty({ description: 'ล้มเหลวขั้นสุดท้าย' }) failed!: number;
 }
 
+export class PlatformSetupTimeDto {
+  @ApiProperty({
+    format: 'date-time',
+    description:
+      'จุดเริ่มนับ — ทีมงานเปิด add-on ของ connector นี้ (`conn_acct` สำหรับ connector บัญชี · อื่น ๆ `conn`) · ไม่มี add-on = เวลาสร้าง connector',
+  })
+  startedAt!: string;
+  @ApiProperty({ enum: ['add_on', 'connector_created'] }) startSource!: string;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    format: 'date-time',
+    description: 'เอกสารใบแรกที่ส่งเข้าระบบบัญชีสำเร็จ (null = ยังไม่มี — กำลังตั้งค่า)',
+  })
+  firstPushAt!: string | null;
+  @ApiProperty({
+    example: 1.5,
+    description:
+      'วันทำการจากจุดเริ่ม → ใบแรก (ยังไม่ส่ง = ถึงตอนนี้) ทศนิยม 1 ตำแหน่ง · ไม่นับเสาร์–อาทิตย์และวันหยุดในค่าตั้ง `ops.holidays` (เกณฑ์ ข ≤ 3)',
+  })
+  businessDays!: number;
+}
+
 export class PlatformConnectorDto extends ConnectorDto {
   @ApiProperty({ example: 'ten_…' }) tenantId!: string;
   @ApiProperty() tenantName!: string;
   @ApiProperty({ type: PlatformQueueCountDto }) queue!: PlatformQueueCountDto;
+  @ApiProperty({
+    type: PlatformSetupTimeDto,
+    description: 'P1-ST5-T06 เวลาตั้งค่า (เปิด add-on → ส่งสำเร็จใบแรก) เป็นวันทำการ — เกณฑ์ ข',
+  })
+  setupTime!: PlatformSetupTimeDto;
 }
 
 export class PlatformConnectorListDto {
@@ -218,6 +248,7 @@ export class PlatformConnectorsController {
     private readonly entitlements: EntitlementService,
     private readonly events: NotificationEvents,
     private readonly metrics: ConnectorMetricsService,
+    private readonly settings: PlatformSettingsService,
   ) {}
 
   @Get('connectors/adapters')
@@ -249,8 +280,11 @@ export class PlatformConnectorsController {
     const live = new Map(tenants.map((t) => [t.id, t]));
     const shown = rows.filter((r) => live.has(r.tenantId));
     const queue = await this.queueOf(shown.map((r) => r.id));
+    const setup = await this.setupOf(shown);
     return {
-      data: shown.map((r) => this.toDto(r, live.get(r.tenantId)!, queue.get(r.id))),
+      data: shown.map((r) =>
+        this.toDto(r, live.get(r.tenantId)!, queue.get(r.id), setup.get(r.id)),
+      ),
     };
   }
 
@@ -401,7 +435,8 @@ export class PlatformConnectorsController {
       }
     }
     await this.notify(t.id, row, activation?.ok ? 'resumed' : 'created', reason);
-    return { ...this.toDto(row, t, { open: 0, failed: 0 }), activation };
+    const setup = await this.setupOf([row]);
+    return { ...this.toDto(row, t, { open: 0, failed: 0 }, setup.get(row.id)), activation };
   }
 
   /** ใส่/หมุน credential (แทนทั้งชุด) — ไม่ส่งกลับ · audit มีแค่ชื่อช่อง + เหตุผล */
@@ -564,15 +599,46 @@ export class PlatformConnectorsController {
   }
 
   private async withQueue(c: Connector, t: Tenant): Promise<PlatformConnectorDto> {
-    return this.toDto(c, t, (await this.queueOf([c.id])).get(c.id));
+    return this.toDto(
+      c,
+      t,
+      (await this.queueOf([c.id])).get(c.id),
+      (await this.setupOf([c])).get(c.id),
+    );
   }
 
-  private toDto(c: Connector, t: Tenant, queue?: PlatformQueueCountDto): PlatformConnectorDto {
+  /** P1-ST5-T06 เวลาตั้งค่าเป็นวันทำการ (ปฏิทินวันหยุด = ค่าตั้ง `ops.holidays`) */
+  private async setupOf(rows: Connector[]): Promise<Map<string, SetupTime>> {
+    const db = this.prisma.platform;
+    const holidays = await this.settings.get<string[]>('ops.holidays', db);
+    return connectorSetupTimes(db, rows, holidays, new Date(), (k) =>
+      this.connectors.entitlementFeature(k),
+    );
+  }
+
+  private toDto(
+    c: Connector,
+    t: Tenant,
+    queue?: PlatformQueueCountDto,
+    setup?: SetupTime,
+  ): PlatformConnectorDto {
+    const s = setup ?? {
+      startedAt: c.createdAt,
+      startSource: 'connector_created',
+      firstPushAt: null,
+      businessDays: 0,
+    };
     return {
       ...this.connectors.toDto(c),
       tenantId: encodeId('tenant', t.id),
       tenantName: t.name,
       queue: queue ?? { open: 0, failed: 0 },
+      setupTime: {
+        startedAt: s.startedAt.toISOString(),
+        startSource: s.startSource,
+        firstPushAt: s.firstPushAt?.toISOString() ?? null,
+        businessDays: s.businessDays,
+      },
     };
   }
 }

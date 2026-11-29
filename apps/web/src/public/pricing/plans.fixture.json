@@ -158,10 +158,10 @@
       ]
     },
     {
-      "key": "conn",
+      "key": "conn_acct",
       "category": "บัญชี",
-      "nameTh": "เชื่อมโปรแกรมบัญชี (connector)",
-      "nameEn": "Accounting connector",
+      "nameTh": "Connector โปรแกรมบัญชี cloud (FlowAccount / PEAK)",
+      "nameEn": "Cloud accounting connector (FlowAccount / PEAK)",
       "type": "limit",
       "unit": "ตัว",
       "isBasic": false,
@@ -171,15 +171,15 @@
           "limit": null
         },
         {
-          "kind": "limit",
-          "limit": 1
+          "kind": "addon",
+          "limit": null
         },
         {
-          "kind": "limit",
-          "limit": 1
+          "kind": "addon",
+          "limit": null
         },
         {
-          "kind": "unlimited",
+          "kind": "addon",
           "limit": null
         }
       ]

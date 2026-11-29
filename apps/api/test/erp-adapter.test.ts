@@ -44,6 +44,7 @@ const row = (over: Partial<Connector> = {}): Connector => ({
   lastHealthError: null,
   healthFailingSince: null,
   activatedAt: null,
+  sandboxVerifiedAt: null,
   disconnectedAt: null,
   inboundTokenHash: null,
   inboundTokenPrefix: null,

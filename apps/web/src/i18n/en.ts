@@ -1766,6 +1766,7 @@ export const en: Partial<Record<MessageKey, string>> = {
   'cnx.f.syncFrom': 'Sync start date',
   'cnx.f.numOwner': 'Who issues document numbers',
   'cnx.f.default': 'Default value',
+  'cnx.setup.s.sync_from_date': 'Sync start date',
   'cnx.log.time': 'Time',
   'cnx.log.doc': 'Documents',
   'cnx.log.action': 'Actions',

@@ -380,6 +380,12 @@ export const PROBLEMS = {
     th: 'ทำรายการนี้กับคำสั่งนี้ไม่ได้ (จัดการไปแล้ว หรือไม่ใช่รายการที่ล้มเหลว หรือต้องทำในระบบบัญชีเอง)',
     en: 'This action is not allowed for this command (already handled, not failed, or must be done in the accounting system)',
   },
+  /** P1-ST5-T06 เปิดใช้ connector บัญชีด้วย environment production ก่อนทดสอบ sandbox ผ่าน */
+  sandbox_test_required: {
+    status: 409,
+    th: 'ต้องทดสอบการเชื่อมต่อกับ sandbox ให้ผ่านก่อนเปิดใช้ production',
+    en: 'Pass a connection test in the sandbox environment before enabling production',
+  },
   connector_health_failed: {
     status: 409,
     th: 'ทดสอบการเชื่อมต่อไม่ผ่าน ตรวจค่าตั้งและ credential แล้วลองใหม่',

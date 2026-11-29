@@ -325,6 +325,8 @@ function AddOnDialog({
             type: 'sel',
             opts: [
               { v: '', l: t('con.add.f.featureNone') },
+              // P1-ST5-T06 (migration 0216): connector โปรแกรมบัญชี = `conn_acct` · `conn` = การเชื่อมต่อระบบภายนอก (ERP)
+              { v: 'conn_acct', l: t('con.add.f.featureConnAcct') },
               { v: 'conn', l: t('con.add.f.featureConn') },
             ],
           },

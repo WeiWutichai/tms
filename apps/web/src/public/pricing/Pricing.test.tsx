@@ -148,7 +148,7 @@ describe('หน้าราคา (P1-ST2-T02)', () => {
     expect(cells('multi')).toEqual(['—', '—', '✓', '✓']);
     expect(cells('portal')).toEqual(['ซื้อเพิ่ม', '✓', '✓', '✓']);
     expect(cells('api')).toEqual(['—', '300', '1,000', '1,000']);
-    expect(cells('conn')).toEqual(['—', '1', '1', 'ไม่จำกัด']);
+    expect(cells('conn_acct')).toEqual(['—', 'ซื้อเพิ่ม', 'ซื้อเพิ่ม', 'ซื้อเพิ่ม']); // P1-ST5-T06 docs/02 §3.1
     expect(cells('settle')).toEqual(['✓', '✓', '✓', '✓']);
     for (const cat of ['ปฏิบัติการ', 'บัญชี', 'รายงานและลูกค้า', 'เชื่อมต่อ', 'โควตา'])
       expect(screen.getByRole('cell', { name: cat })).toBeTruthy();

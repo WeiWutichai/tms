@@ -20884,6 +20884,86 @@
         ]
       }
     },
+    "/v1/connectors/{id}/setup": {
+      "get": {
+        "operationId": "Connectors_setup",
+        "parameters": [
+          {
+            "name": "X-Tms-Mode",
+            "in": "header",
+            "description": "เฉพาะผู้ใช้ที่ login (UI): `test` = จัดการข้อมูลของ Sandbox ของบริษัท (key `tk_test_`, webhook ของ sandbox) · ไม่ส่ง = live · API key ไม่ใช้ header นี้ (โหมดตาม key)",
+            "required": false,
+            "schema": {
+              "type": "string",
+              "enum": [
+                "live",
+                "test"
+              ]
+            }
+          },
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "P1- ความคืบหน้าขั้นตั้งค่า connector บัญชี: credential → ทดสอบ sandbox (ถ้ามี environment) → ทดสอบการเชื่อมต่อ → ผังรหัส (ไม่ครบ = `warn` ไม่ขวาง — เอกสารออกได้ตามปกติ คำสั่งส่งพักไว้) → วันที่เริ่มซิงก์ → เปิดใช้ · `blockers` = สิ่งที่ขวาง /resume · ไม่เรียกปลายทาง",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ConnectorSetupDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_settings.read"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "connectors"
+        ],
+        "x-required-scopes": [
+          "settings:read"
+        ]
+      }
+    },
     "/v1/connectors/{id}/history": {
       "get": {
         "operationId": "Connectors_history",
@@ -63748,16 +63828,16 @@
           "connectors": {
             "type": "number",
             "example": 1,
-            "description": "connector ระบบบัญชีที่ใช้งาน"
+            "description": "connector โปรแกรมบัญชีที่เปิดใช้อยู่"
           },
           "connectorEnabled": {
             "type": "boolean",
-            "description": "แพ็กเกจรวม connector ระบบบัญชี (entitlement `conn`)"
+            "description": "มีสิทธิ์ connector โปรแกรมบัญชี (entitlement `conn_acct` — ซื้อ add-on แล้ว)"
           },
           "connectorLimit": {
             "type": "number",
             "nullable": true,
-            "description": "จำนวน connector สูงสุด · null = ไม่จำกัด"
+            "description": "จำนวน connector โปรแกรมบัญชีสูงสุด (= จำนวน add-on) · null = ไม่จำกัด"
           },
           "apiCalls": {
             "type": "number",
@@ -66566,6 +66646,12 @@
             "nullable": true,
             "format": "date-time"
           },
+          "sandboxVerifiedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "description": "P1- ทดสอบการเชื่อมต่อผ่านครั้งแรกขณะตั้ง environment = sandbox (null = ยังไม่เคย/ไม่มีช่อง environment)"
+          },
           "disconnectedAt": {
             "type": "string",
             "nullable": true,
@@ -66612,6 +66698,7 @@
           "lastHealthOk",
           "lastHealthError",
           "activatedAt",
+          "sandboxVerifiedAt",
           "disconnectedAt",
           "inbound",
           "systemOfRecord",
@@ -66724,6 +66811,53 @@
         },
         "required": [
           "data"
+        ]
+      },
+      "ConnectorMasterCodeGapDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "UNIT",
+              "SALESPERSON",
+              "ACCOUNT",
+              "ITEM",
+              "VAT_RATE",
+              "CUSTOMER",
+              "CARRIER"
+            ],
+            "example": "UNIT"
+          },
+          "value": {
+            "type": "string",
+            "nullable": true,
+            "example": "เที่ยว"
+          },
+          "fields": {
+            "example": [
+              "salePerson"
+            ],
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "MISSING",
+              "UNKNOWN",
+              "AMBIGUOUS",
+              "NO_CATALOGUE"
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "value",
+          "fields",
+          "status"
         ]
       },
       "ConnectorMetricsDto": {
@@ -67112,6 +67246,92 @@
           "succeeded24h",
           "finished24h",
           "failedByClass"
+        ]
+      },
+      "ConnectorSetupDto": {
+        "type": "object",
+        "properties": {
+          "setupFlow": {
+            "type": "boolean",
+            "description": "ใช้ขั้นตั้งค่า connector บัญชี (false = adapter เดิม — ทุกขั้นเป็นข้อมูลประกอบ)"
+          },
+          "environment": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "sandbox",
+              "production"
+            ]
+          },
+          "steps": {
+            "description": "เรียงตามลำดับขั้น",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorSetupStepDto"
+            }
+          },
+          "blockers": {
+            "type": "array",
+            "description": "สิ่งที่ขวางการเปิดใช้ (`POST /connectors/{id}/resume`) — ว่าง = เปิดได้เมื่อทดสอบผ่าน",
+            "items": {
+              "type": "string",
+              "enum": [
+                "credentials_missing",
+                "sandbox_test_required",
+                "sync_from_date_required"
+              ]
+            }
+          },
+          "masterCodeGaps": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/ConnectorMasterCodeGapDto"
+            }
+          }
+        },
+        "required": [
+          "setupFlow",
+          "environment",
+          "steps",
+          "blockers",
+          "masterCodeGaps"
+        ]
+      },
+      "ConnectorSetupStepDto": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "enum": [
+              "credentials",
+              "sandbox_test",
+              "test",
+              "mapping",
+              "sync_from_date",
+              "enabled"
+            ]
+          },
+          "state": {
+            "type": "string",
+            "enum": [
+              "done",
+              "todo",
+              "warn",
+              "not_needed"
+            ],
+            "description": "`done` ผ่านแล้ว · `todo` ยังไม่ทำ · `warn` ยังไม่ครบแต่ไม่ขวาง (ผังรหัส — เอกสารออกได้ตามปกติ คำสั่งส่งพักไว้จนผังพร้อม) · `not_needed` ไม่ต้องทำ"
+          },
+          "at": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "description": "เวลาที่ผ่าน"
+          }
+        },
+        "required": [
+          "key",
+          "state",
+          "at"
         ]
       },
       "CreateBillingNoteDto": {
@@ -71437,6 +71657,18 @@
               "growth"
             ],
             "description": "แพ็กเกจขั้นต่ำที่ประกาศ — ข้อมูลประกอบ ยังไม่บังคับแยกจาก `requiredFeature` จนกว่าจะมี tier ในแพ็กเกจ · null = ไม่กำหนด"
+          },
+          "entitled": {
+            "type": "boolean",
+            "description": "P1- tenant นี้มีสิทธิ์ใช้ connector นี้ (แพ็กเกจ/add-on ที่ทีมงานเปิด/override — `assertConnector`) · false = หน้าจอไม่แสดงการ์ด · Console (ไม่ผูก tenant) = true เสมอ"
+          },
+          "setupFlow": {
+            "type": "boolean",
+            "description": "P1- ใช้ขั้นตั้งค่า connector บัญชี: ต้องตั้ง `syncFromDate` ก่อนเปิดใช้ (422 `required` ที่ `syncFromDate`) · ดูความคืบหน้าที่ `GET /connectors/{id}/setup`"
+          },
+          "sandboxFirst": {
+            "type": "boolean",
+            "description": "P1- มีช่อง `environment` (sandbox / production) — เปิดใช้ด้วย production ได้หลังทดสอบ sandbox ผ่านแล้ว (409 `sandbox_test_required`)"
           }
         },
         "required": [
@@ -71450,7 +71682,10 @@
           "configFields",
           "availability",
           "requiredFeature",
-          "minTier"
+          "minTier",
+          "entitled",
+          "setupFlow",
+          "sandboxFirst"
         ]
       },
       "ErpAdapterListDto": {
@@ -92795,6 +93030,12 @@
             "nullable": true,
             "format": "date-time"
           },
+          "sandboxVerifiedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "description": "P1- ทดสอบการเชื่อมต่อผ่านครั้งแรกขณะตั้ง environment = sandbox (null = ยังไม่เคย/ไม่มีช่อง environment)"
+          },
           "disconnectedAt": {
             "type": "string",
             "nullable": true,
@@ -92838,6 +93079,7 @@
           "lastHealthOk",
           "lastHealthError",
           "activatedAt",
+          "sandboxVerifiedAt",
           "disconnectedAt",
           "inbound",
           "version",
@@ -99064,6 +99306,11 @@
       "status": 403,
       "title": "ใช้ได้เฉพาะโหมด Sandbox (key tk_test_ หรือสลับเป็น Sandbox)",
       "titleEn": "Available in sandbox (test) mode only"
+    },
+    "sandbox_test_required": {
+      "status": 409,
+      "title": "ต้องทดสอบการเชื่อมต่อกับ sandbox ให้ผ่านก่อนเปิดใช้ production",
+      "titleEn": "Pass a connection test in the sandbox environment before enabling production"
     },
     "sandbox_unsupported": {
       "status": 403,

@@ -191,6 +191,8 @@ export class DocumentReconcileService implements OnModuleInit {
     if (row.healthFailingSince) return 'connector_unhealthy';
     const r = this.resolver.describe(row, null, undefined, sandbox);
     if (!r.adapter || !this.adapters.get(row.adapterKey)) return 'adapter_unavailable';
+    // P1-ST5-T06 add-on connector บัญชีถูกยกเลิก
+    if (!(await this.entitlements.connectorEnabled(tenantId, r.adapter))) return 'feature_off';
     if (
       !r.capabilities.includes(CAP) ||
       !readyCapabilities(r.adapter).has(CAP) ||
@@ -588,6 +590,11 @@ export class DocumentReconcileService implements OnModuleInit {
       let n = 0;
       for (const r of live) {
         if (!allowed.has(r.tenantId) || !usable(r)) continue;
+        // P1-ST5-T06 add-on connector บัญชีถูกยกเลิก
+        if (
+          !(await this.entitlements.connectorEnabled(r.tenantId, this.adapters.get(r.adapterKey)))
+        )
+          continue;
         for (const d of due) {
           if (have.has(`${r.id}:${d.source}`)) continue;
           await this.queue.enqueue(db as unknown as Tx, {
