@@ -18,6 +18,7 @@ import { EmailService } from '../modules/email/email.service';
 import { EntitlementService } from '../modules/entitlements/entitlement.service';
 import { currentPlanVersions, planMetaOf } from '../modules/entitlements/plan-catalog';
 import type { MigrationCheckDto } from './plan-migration.dto';
+import { moveSubscriptionPlan } from '../modules/entitlements/subscription';
 import { platformAudit } from './platform-audit';
 import { readPlatformSetting } from './platform-settings.service';
 
@@ -532,7 +533,8 @@ export class PlanMigrationService {
 
   /**
    * ถึงสิ้นรอบ (currentPeriodEnd ≤ now) → ใช้ nextPlanVersionId ที่เป็นเวอร์ชันของแพ็กเกจเดิม (การย้ายเวอร์ชันราคา)
-   * การเปลี่ยนข้ามแพ็กเกจตอนสิ้นรอบเป็นงานของรอบบิล (P1-ST3) — ไม่แตะ
+   * P1-ST4-T02: next เป็นแพ็กเกจอื่น (Console เปลี่ยนแพ็กเกจ "มีผลรอบถัดไป" — PLT-102) → เปลี่ยน `tenant.plan_code`
+   * (trigger 0175 ผูก subscription กับเวอร์ชันที่มีผลของแพ็กเกจใหม่ + ล้าง next) · การคิดเงินตามวันของรอบบิลยังเป็นงาน P1-ST3
    */
   async applyDueNext(now = new Date()): Promise<number> {
     const db = this.prisma.platform;
@@ -541,29 +543,93 @@ export class PlanMigrationService {
       include: { planVersion: true, nextPlanVersion: true },
     });
     let n = 0;
+    // ลำดับ lock เดียวกับ Console / lifecycle (tenant ก่อน subscription) กัน deadlock · แถวหนึ่งล้มไม่หยุดทั้งชุด
+    const lockTenant = (tx: Prisma.TransactionClient, id: string) =>
+      tx.$queryRaw`SELECT id FROM tenant WHERE id = ${id}::uuid FOR UPDATE`;
     for (const s of rows) {
-      if (!s.nextPlanVersion || s.nextPlanVersion.planCode !== s.planVersion.planCode) continue;
-      await db.$transaction(async (tx) => {
-        const r = await tx.subscription.updateMany({
-          where: { id: s.id, nextPlanVersionId: s.nextPlanVersionId, version: s.version },
-          data: {
-            planVersionId: s.nextPlanVersionId!,
-            nextPlanVersionId: null,
-            version: { increment: 1 },
-          },
+      if (!s.nextPlanVersion) continue;
+      try {
+        if (s.nextPlanVersion.planCode !== s.planVersion.planCode) {
+          // ยกเลิกแล้วไม่เปลี่ยนแพ็กเกจ (รอบบิลไม่ต่อ)
+          if (s.status === 'cancelled') continue;
+          const toCode = s.nextPlanVersion.planCode;
+          const done = await db.$transaction(async (tx) => {
+            await lockTenant(tx, s.tenantId);
+            const r = await tx.subscription.updateMany({
+              where: { id: s.id, nextPlanVersionId: s.nextPlanVersionId, version: s.version },
+              data: { nextPlanVersionId: null, version: { increment: 1 } },
+            });
+            if (!r.count) return false;
+            // เวอร์ชันที่มีผล ณ ตอนเปลี่ยน (ไม่ใช่เวอร์ชันที่จดไว้ตอนตั้ง — อาจมีเวอร์ชันใหม่เผยแพร่ระหว่างรอ)
+            await tx.tenant.update({
+              where: { id: s.tenantId },
+              data: { planCode: toCode, version: { increment: 1 }, versionBy: null },
+            });
+            const moved = await moveSubscriptionPlan(tx, s.tenantId, toCode);
+            const v = await tx.planVersion.findUniqueOrThrow({
+              where: { id: moved!.planVersionId },
+            });
+            const before = { planCode: s.planVersion.planCode, version: s.planVersion.version };
+            const after = { actor: 'system', planCode: toCode, version: v.version };
+            const reason = 'ถึงสิ้นรอบบิล — เปลี่ยนเป็นแพ็กเกจที่ตั้งไว้ให้มีผลรอบถัดไป';
+            await platformAudit(tx, {
+              action: 'platform.subscription_next_plan_applied',
+              entityType: 'tenant',
+              entityId: encodeId('tenant', s.tenantId),
+              platformUserId: null,
+              reason,
+              before,
+              after,
+            });
+            await tx.auditLog.create({
+              data: {
+                tenantId: s.tenantId,
+                actorId: 'system',
+                action: 'platform.subscription_next_plan_applied',
+                entityType: 'tenant',
+                entityId: s.tenantId,
+                before,
+                after,
+                reason,
+              },
+            });
+            return true;
+          });
+          if (done) n++;
+          continue;
+        }
+        const done = await db.$transaction(async (tx) => {
+          await lockTenant(tx, s.tenantId);
+          const r = await tx.subscription.updateMany({
+            where: { id: s.id, nextPlanVersionId: s.nextPlanVersionId, version: s.version },
+            data: {
+              planVersionId: s.nextPlanVersionId!,
+              nextPlanVersionId: null,
+              version: { increment: 1 },
+            },
+          });
+          if (!r.count) return false;
+          await tx.tenant.update({
+            where: { id: s.tenantId },
+            data: { version: { increment: 1 }, versionBy: null },
+          });
+          await platformAudit(tx, {
+            action: 'platform.subscription_next_version_applied',
+            entityType: 'tenant',
+            entityId: encodeId('tenant', s.tenantId),
+            platformUserId: null,
+            reason: 'ถึงสิ้นรอบสัญญา — ย้ายไปเวอร์ชันราคาที่ตั้งไว้',
+            before: { version: s.planVersion.version },
+            after: { actor: 'system', version: s.nextPlanVersion!.version },
+          });
+          return true;
         });
-        if (!r.count) return;
-        n++;
-        await platformAudit(tx, {
-          action: 'platform.subscription_next_version_applied',
-          entityType: 'tenant',
-          entityId: encodeId('tenant', s.tenantId),
-          platformUserId: null,
-          reason: 'ถึงสิ้นรอบสัญญา — ย้ายไปเวอร์ชันราคาที่ตั้งไว้',
-          before: { version: s.planVersion.version },
-          after: { actor: 'system', version: s.nextPlanVersion!.version },
-        });
-      });
+        if (done) n++;
+      } catch (e) {
+        this.log.warn(
+          `applyDueNext: subscription ${s.id} (tenant ${s.tenantId}) failed — retry next tick: ${(e as Error).message}`,
+        );
+      }
     }
     if (n) this.entitlements.invalidate();
     return n;

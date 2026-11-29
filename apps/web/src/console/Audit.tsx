@@ -31,6 +31,44 @@ const query = (f: Filter) => ({
   action: f.action || undefined,
 });
 
+/** ป้ายการกระทำ / ผู้ทำ / รายละเอียดย่อของแถว audit — ใช้ร่วมกับแท็บ log ใน drawer ลูกค้า (P1-ST4-T02) */
+export function useAuditText() {
+  const { t } = useI18n();
+  const label = (a: string) => {
+    const k = `con.aud.a.${a}`;
+    return k in th ? t(k as MessageKey) : a;
+  };
+  const who = (e: Entry) =>
+    e.staff
+      ? t('con.aud.by', {
+          n: e.staff.name ?? e.staff.id,
+          r: e.staff.role ? t(ROLE_LABEL[e.staff.role as StaffRole]) : '—',
+        })
+      : t('con.aud.system');
+  const detail = (e: Entry) => {
+    const a = (e.after ?? {}) as Record<string, unknown>;
+    const parts: string[] = [];
+    if (e.onBehalfOf) parts.push(t('con.aud.as', { n: e.onBehalfOf.name ?? e.onBehalfOf.id }));
+    if (typeof a.ticketRef === 'string' && a.ticketRef)
+      parts.push(t('con.aud.ticket', { t: a.ticketRef }));
+    if (e.action === 'impersonation.write_blocked' && typeof a.method === 'string')
+      parts.push(`${a.method} ${String(a.path ?? '')}`);
+    // P1-ST4-T02 เปลี่ยนแพ็กเกจแบบมีผลรอบบิลถัดไป — แสดงแพ็กเกจปลายทาง (planCode = แพ็กเกจปัจจุบัน)
+    if (e.action === 'platform.plan_changed' && typeof a.nextPlanCode === 'string')
+      parts.push(t('con.aud.nextPlan', { p: a.nextPlanCode }));
+    else if (e.action === 'platform.plan_changed' && typeof a.planCode === 'string')
+      parts.push(a.planCode);
+    if (e.entityType === 'platform_user' && typeof a.email === 'string') parts.push(a.email);
+    if (e.entityType === 'platform_user' && typeof a.role === 'string')
+      parts.push(t(ROLE_LABEL[a.role as StaffRole] ?? 'con.aud.system'));
+    if (e.action === 'platform.setting_changed' && e.entityId) parts.push(e.entityId);
+    if (e.action === 'platform.audit_exported' && typeof a.rows === 'number')
+      parts.push(t('con.aud.rows', { n: a.rows }));
+    return parts.join(' · ') || '—';
+  };
+  return { label, who, detail };
+}
+
 /** หน้า "Audit log" (pg === 'aud' ในต้นแบบ Platform Console) — ทุกการกระทำของทีม Innovera ข้ามลูกค้า */
 export function AuditPage() {
   const { t, lang } = useI18n();
@@ -60,35 +98,7 @@ export function AuditPage() {
 
   const rows = list.data?.pages.flatMap((p) => p.data) ?? [];
   const filtered = Object.values(f).some(Boolean);
-  const label = (a: string) => {
-    const k = `con.aud.a.${a}`;
-    return k in th ? t(k as MessageKey) : a;
-  };
-  const who = (e: Entry) =>
-    e.staff
-      ? t('con.aud.by', {
-          n: e.staff.name ?? e.staff.id,
-          r: e.staff.role ? t(ROLE_LABEL[e.staff.role as StaffRole]) : '—',
-        })
-      : t('con.aud.system');
-  const detail = (e: Entry) => {
-    const a = (e.after ?? {}) as Record<string, unknown>;
-    const parts: string[] = [];
-    if (e.onBehalfOf) parts.push(t('con.aud.as', { n: e.onBehalfOf.name ?? e.onBehalfOf.id }));
-    if (typeof a.ticketRef === 'string' && a.ticketRef)
-      parts.push(t('con.aud.ticket', { t: a.ticketRef }));
-    if (e.action === 'impersonation.write_blocked' && typeof a.method === 'string')
-      parts.push(`${a.method} ${String(a.path ?? '')}`);
-    if (e.action === 'platform.plan_changed' && typeof a.planCode === 'string')
-      parts.push(a.planCode);
-    if (e.entityType === 'platform_user' && typeof a.email === 'string') parts.push(a.email);
-    if (e.entityType === 'platform_user' && typeof a.role === 'string')
-      parts.push(t(ROLE_LABEL[a.role as StaffRole] ?? 'con.aud.system'));
-    if (e.action === 'platform.setting_changed' && e.entityId) parts.push(e.entityId);
-    if (e.action === 'platform.audit_exported' && typeof a.rows === 'number')
-      parts.push(t('con.aud.rows', { n: a.rows }));
-    return parts.join(' · ') || '—';
-  };
+  const { label, who, detail } = useAuditText();
 
   async function exportCsv() {
     setBusy(true);

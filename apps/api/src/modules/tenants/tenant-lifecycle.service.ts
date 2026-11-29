@@ -160,6 +160,9 @@ export class TenantLifecycleService {
         ...(input.to === 'CANCELLED' ? { cancelledAt: now } : {}),
         ...(cur.status === 'CANCELLED' ? { cancelledAt: null } : {}),
         ...(dataPurgeAt !== undefined ? { dataPurgeAt } : {}),
+        // P1-ST4-T02 optimistic lock ของ drawer ลูกค้า — ทุกการเปลี่ยนสถานะ (รวม cron) ทำให้ข้อมูลที่ Console เปิดค้างไว้ล้าสมัย
+        version: { increment: 1 },
+        versionBy: input.actor.type === 'platform_user' ? input.actor.id : null,
       },
     });
     // subscription.status ตาม tenant.status (เจ้าของงาน sync = T03 — review P1-ST1-T01)
@@ -592,21 +595,33 @@ export class TenantLifecycleService {
    * ชำระแล้ว → active ทันที (PLT-013 — ภายใน 1 นาทีหลังได้ webhook/อนุมัติสลิป: เรียกแบบ synchronous ในคำขอเดียวกัน)
    * จาก trialing / past_due / read_only / suspended / cancelled (ยังไม่ถึง dataPurgeAt — PLT-018)
    */
-  async markPaid(tenantId: string, reason: string, actor: StatusActor, auditAction?: string) {
+  async markPaid(
+    tenantId: string,
+    reason: string,
+    actor: StatusActor,
+    auditAction?: string,
+    tx?: Tx,
+  ) {
     const t = await this.db.tenant.findUnique({ where: { id: tenantId } });
     if (!t) throw new ProblemException('not_found');
     if (t.status === 'CANCELLED' && t.dataPurgeAt && t.dataPurgeAt <= this.clock.now())
       throw new ProblemException('invalid_state_transition');
-    return this.transition({ tenantId, to: 'ACTIVE', reason, actor, auditAction });
+    return this.transition({ tenantId, to: 'ACTIVE', reason, actor, auditAction }, tx);
   }
 
   /** ระงับด้วยมือ (ละเมิดเงื่อนไข/ทุจริต) — ทุกสถานะยกเว้น cancelled · คง dunning เดิมไว้ (cron เดินต่อถึง cancelled ได้) */
-  suspend(tenantId: string, reason: string, actor: StatusActor, auditAction?: string) {
-    return this.transition({ tenantId, to: 'SUSPENDED', reason, actor, auditAction });
+  suspend(tenantId: string, reason: string, actor: StatusActor, auditAction?: string, tx?: Tx) {
+    return this.transition({ tenantId, to: 'SUSPENDED', reason, actor, auditAction }, tx);
   }
 
   /** ปลดระงับ → สถานะก่อนถูกระงับ (spec/01 §1 ข้อ 6) · ไม่มีประวัติ (tenant ก่อน T03) → active */
-  async unsuspend(tenantId: string, reason: string, actor: StatusActor, auditAction?: string) {
+  async unsuspend(
+    tenantId: string,
+    reason: string,
+    actor: StatusActor,
+    auditAction?: string,
+    tx?: Tx,
+  ) {
     const last = await this.db.tenantStatusHistory.findFirst({
       where: { tenantId, toStatus: 'SUSPENDED' },
       orderBy: { seq: 'desc' },
@@ -614,14 +629,17 @@ export class TenantLifecycleService {
     // review N4 (spec/01 §1 ข้อ 6 "suspended (ด้วยมือ) → สถานะก่อนหน้า"): ระงับโดยระบบ (ค้างชำระ) ปลดด้วยการชำระเท่านั้น
     if (last?.actorType === 'system') throw new ProblemException('invalid_state_transition');
     const to: TenantStatus = last?.fromStatus ?? 'ACTIVE';
-    return this.transition({
-      tenantId,
-      to,
-      reason,
-      actor,
-      auditAction,
-      expectFrom: 'SUSPENDED',
-    }).then((r) => {
+    return this.transition(
+      {
+        tenantId,
+        to,
+        reason,
+        actor,
+        auditAction,
+        expectFrom: 'SUSPENDED',
+      },
+      tx,
+    ).then((r) => {
       if (!r) throw new ProblemException('invalid_state_transition');
       return r;
     });

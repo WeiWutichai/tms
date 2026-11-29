@@ -79,6 +79,7 @@ import { DunningService } from './modules/platform-invoices/dunning.service';
 import { PlatformInvoiceService } from './modules/platform-invoices/platform-invoice.service';
 import { PlatformBillingController } from './platform/platform-billing.controller';
 import { PlatformApiUsageController } from './platform/platform-api-usage.controller';
+import { PlatformTenantActionsController } from './platform/platform-tenant-actions.controller';
 import { UsageController } from './modules/usage/usage.controller';
 import { BillingAccountController } from './modules/billing-account/billing-account.controller';
 import { BillingAccountService } from './modules/billing-account/billing-account.service';
@@ -364,6 +365,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     PlatformDunningController,
     PlatformBillingController,
     PlatformApiUsageController,
+    PlatformTenantActionsController,
     PlatformPlansController,
     PlatformPlanMigrationsController,
     PublicPlansController,
