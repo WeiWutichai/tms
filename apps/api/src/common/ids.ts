@@ -101,6 +101,8 @@ export const ID_PREFIX = {
   planMigration: 'pmg',
   /** P1-ST2-T06 คำขอเข้าร่วมบริษัทเดิม (tenant_join_request — PLT-107) */
   joinRequest: 'jrq',
+  /** P1-ST4-T02 คำขอตั้ง/ลบสิทธิ์พิเศษจาก support/billing ที่ owner ต้องอนุมัติ (entitlement_override_request) */
+  overrideRequest: 'ovq',
 } as const;
 export type IdKind = keyof typeof ID_PREFIX;
 

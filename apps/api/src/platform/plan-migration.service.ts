@@ -532,7 +532,8 @@ export class PlanMigrationService {
 
   /**
    * ถึงสิ้นรอบ (currentPeriodEnd ≤ now) → ใช้ nextPlanVersionId ที่เป็นเวอร์ชันของแพ็กเกจเดิม (การย้ายเวอร์ชันราคา)
-   * การเปลี่ยนข้ามแพ็กเกจตอนสิ้นรอบเป็นงานของรอบบิล (P1-ST3) — ไม่แตะ
+   * P1-ST4-T02: next เป็นแพ็กเกจอื่น (Console เปลี่ยนแพ็กเกจ "มีผลรอบถัดไป" — PLT-102) → เปลี่ยน `tenant.plan_code`
+   * (trigger 0175 ผูก subscription กับเวอร์ชันที่มีผลของแพ็กเกจใหม่ + ล้าง next) · การคิดเงินตามวันของรอบบิลยังเป็นงาน P1-ST3
    */
   async applyDueNext(now = new Date()): Promise<number> {
     const db = this.prisma.platform;
@@ -542,7 +543,33 @@ export class PlanMigrationService {
     });
     let n = 0;
     for (const s of rows) {
-      if (!s.nextPlanVersion || s.nextPlanVersion.planCode !== s.planVersion.planCode) continue;
+      if (!s.nextPlanVersion) continue;
+      if (s.nextPlanVersion.planCode !== s.planVersion.planCode) {
+        const to = s.nextPlanVersion;
+        await db.$transaction(async (tx) => {
+          const r = await tx.subscription.updateMany({
+            where: { id: s.id, nextPlanVersionId: s.nextPlanVersionId, version: s.version },
+            data: { version: { increment: 1 } },
+          });
+          if (!r.count) return;
+          n++;
+          await tx.tenant.update({ where: { id: s.tenantId }, data: { planCode: to.planCode } });
+          await tx.subscription.update({
+            where: { id: s.id },
+            data: { planVersionId: to.id, nextPlanVersionId: null },
+          });
+          await platformAudit(tx, {
+            action: 'platform.subscription_next_plan_applied',
+            entityType: 'tenant',
+            entityId: encodeId('tenant', s.tenantId),
+            platformUserId: null,
+            reason: 'ถึงสิ้นรอบบิล — เปลี่ยนเป็นแพ็กเกจที่ตั้งไว้ให้มีผลรอบถัดไป',
+            before: { planCode: s.planVersion.planCode, version: s.planVersion.version },
+            after: { actor: 'system', planCode: to.planCode, version: to.version },
+          });
+        });
+        continue;
+      }
       await db.$transaction(async (tx) => {
         const r = await tx.subscription.updateMany({
           where: { id: s.id, nextPlanVersionId: s.nextPlanVersionId, version: s.version },

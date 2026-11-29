@@ -31,35 +31,9 @@ const query = (f: Filter) => ({
   action: f.action || undefined,
 });
 
-/** หน้า "Audit log" (pg === 'aud' ในต้นแบบ Platform Console) — ทุกการกระทำของทีม Innovera ข้ามลูกค้า */
-export function AuditPage() {
-  const { t, lang } = useI18n();
-  const [f, setF] = useState<Filter>(EMPTY);
-  const [toast, setToast] = useState('');
-  const [busy, setBusy] = useState(false);
-  const [open, setOpen] = useState<Entry | null>(null);
-  const team = useTeam();
-  const tenants = useTenantList('');
-  const list = useInfiniteQuery({
-    queryKey: ['console', 'audit', f],
-    initialPageParam: undefined as string | undefined,
-    queryFn: ({ pageParam }) =>
-      cunwrap(
-        consoleApi.GET('/v1/platform/audit-logs', {
-          params: { query: { ...query(f), limit: 50, cursor: pageParam } },
-        }),
-      ),
-    getNextPageParam: (p) => p.nextCursor ?? undefined,
-  });
-
-  useEffect(() => {
-    if (!toast) return;
-    const h = setTimeout(() => setToast(''), 3400);
-    return () => clearTimeout(h);
-  }, [toast]);
-
-  const rows = list.data?.pages.flatMap((p) => p.data) ?? [];
-  const filtered = Object.values(f).some(Boolean);
+/** ป้ายการกระทำ / ผู้ทำ / รายละเอียดย่อของแถว audit — ใช้ร่วมกับแท็บ log ใน drawer ลูกค้า (P1-ST4-T02) */
+export function useAuditText() {
+  const { t } = useI18n();
   const label = (a: string) => {
     const k = `con.aud.a.${a}`;
     return k in th ? t(k as MessageKey) : a;
@@ -89,6 +63,39 @@ export function AuditPage() {
       parts.push(t('con.aud.rows', { n: a.rows }));
     return parts.join(' · ') || '—';
   };
+  return { label, who, detail };
+}
+
+/** หน้า "Audit log" (pg === 'aud' ในต้นแบบ Platform Console) — ทุกการกระทำของทีม Innovera ข้ามลูกค้า */
+export function AuditPage() {
+  const { t, lang } = useI18n();
+  const [f, setF] = useState<Filter>(EMPTY);
+  const [toast, setToast] = useState('');
+  const [busy, setBusy] = useState(false);
+  const [open, setOpen] = useState<Entry | null>(null);
+  const team = useTeam();
+  const tenants = useTenantList('');
+  const list = useInfiniteQuery({
+    queryKey: ['console', 'audit', f],
+    initialPageParam: undefined as string | undefined,
+    queryFn: ({ pageParam }) =>
+      cunwrap(
+        consoleApi.GET('/v1/platform/audit-logs', {
+          params: { query: { ...query(f), limit: 50, cursor: pageParam } },
+        }),
+      ),
+    getNextPageParam: (p) => p.nextCursor ?? undefined,
+  });
+
+  useEffect(() => {
+    if (!toast) return;
+    const h = setTimeout(() => setToast(''), 3400);
+    return () => clearTimeout(h);
+  }, [toast]);
+
+  const rows = list.data?.pages.flatMap((p) => p.data) ?? [];
+  const filtered = Object.values(f).some(Boolean);
+  const { label, who, detail } = useAuditText();
 
   async function exportCsv() {
     setBusy(true);

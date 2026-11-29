@@ -117,6 +117,17 @@ export const can = {
   finance: (r?: StaffRole) => r === 'SUPER_ADMIN' || r === 'BILLING',
   /** P1-ST4-T05 ปิด/เปิด Open API ของลูกค้า — owner + support (spec/01 §10.7 / §11.4 "ปิด API/AI") */
   api: (r?: StaffRole) => r === 'SUPER_ADMIN' || r === 'SUPPORT',
+  /** P1-ST4-T02 ขยายทดลองใช้ — owner + billing (แทน sales) + support ≤ 14 วัน (spec/01 §11.4) */
+  trial: (r?: StaffRole) => r === 'SUPER_ADMIN' || r === 'BILLING' || r === 'SUPPORT',
+  /** P1-ST4-T02 ให้ส่วนลด — owner (≤ 50%) + billing (แทน sales ≤ 20%) */
+  discount: (r?: StaffRole) => r === 'SUPER_ADMIN' || r === 'BILLING',
+  /** P1-ST4-T02 ปรับ rate limit — owner เท่านั้น (spec/01 §10.7) */
+  rateLimit: (r?: StaffRole) => r === 'SUPER_ADMIN',
+  /** P1-ST4-T02 ตั้ง/ลบ/อนุมัติสิทธิ์พิเศษ — owner · ขอ (owner อนุมัติ) — support + billing */
+  override: (r?: StaffRole) => r === 'SUPER_ADMIN',
+  overrideRequest: (r?: StaffRole) => r === 'SUPPORT' || r === 'BILLING',
+  /** P1-ST4-T02 isInternal + sales ผู้ดูแล — owner เท่านั้น */
+  profile: (r?: StaffRole) => r === 'SUPER_ADMIN',
   /** P1-ST2-T06 อนุมัติ/ปฏิเสธ/ขอข้อมูลเพิ่มในคิวสมัคร — owner + support (spec/01 §11.4; sales ยังไม่มีบทบาทใน Console) */
   approveSignup: (r?: StaffRole) => r === 'SUPER_ADMIN' || r === 'SUPPORT',
 };

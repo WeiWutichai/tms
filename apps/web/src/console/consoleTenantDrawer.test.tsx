@@ -1,0 +1,358 @@
+import { QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { MemoryRouter, Route, Routes } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { queryClient } from '../api';
+import { I18nProvider } from '../i18n';
+
+/**
+ * P1-ST4-T02 drawer ลูกค้า 8 แท็บ (ต้นแบบ Console `ten`) + การกระทำของทีมงาน
+ * เกณฑ์ตรวจรับ: support → ปุ่ม "เปลี่ยนแพ็กเกจ" ไม่แสดง · สองคนแก้พร้อมกัน → "ข้อมูลถูกเปลี่ยนโดย …" ·
+ * ทุกการกระทำส่ง If-Match (version) + เหตุผล ≥ 10 ตัว
+ */
+type Call = {
+  method: string;
+  path: string;
+  opts?: { params?: unknown; body?: unknown; headers?: Record<string, string> };
+};
+const calls: Call[] = [];
+let role = 'SUPER_ADMIN';
+let conflict = false;
+const ok = (data: unknown) =>
+  Promise.resolve({ data, response: new Response(null, { status: 200 }) });
+
+let detail: Record<string, unknown>;
+const base = () => ({
+  id: 'ten_1',
+  name: 'ขนส่งดี',
+  status: 'active',
+  planCode: 'std',
+  vehicleQuota: 30,
+  users: 1,
+  createdAt: '2026-01-01T00:00:00.000Z',
+  version: 7,
+  isInternal: false,
+  trialEndsAt: null,
+  currentPeriodEnd: '2026-12-01T00:00:00+07:00',
+  manualSuspension: false,
+  statusChangedAt: null,
+  statusReason: null,
+  pastDueSince: null,
+  dataPurgeAt: null,
+  statusHistory: [],
+  members: [],
+  taxId: '0105551234567',
+  salesOwner: { id: 'stf_s', name: 'วรวุฒิ' },
+  outstanding: '1234.50',
+  mrr: '17700.00',
+  subscription: {
+    planCode: 'std',
+    planVersion: 2,
+    pricePerVehicleMonthly: '590.00',
+    billingCycle: 'monthly',
+    status: 'active',
+    committedVehicles: null,
+    cancelAtPeriodEnd: false,
+    nextPlanCode: null,
+    nextPlanVersion: null,
+  },
+  discount: null,
+  apiDisabled: false,
+  rateLimitProfile: null,
+});
+
+vi.mock('./session', async (orig) => {
+  const real = await orig<typeof import('./session')>();
+  const handle = (method: string) => (path: string, opts?: Call['opts']) => {
+    calls.push({ method, path, opts });
+    if (path === '/v1/platform/auth/me') return ok({ role, name: 'ทีม', email: 's@i.th' });
+    if (path === '/v1/platform/tenants') return ok([]);
+    if (path === '/v1/platform/tenants/{id}' && method === 'GET') return ok(detail);
+    if (path === '/v1/platform/team')
+      return ok([
+        { id: 'stf_o', name: 'กิตติ', role: 'SUPER_ADMIN', status: 'active' },
+        { id: 'stf_s', name: 'วรวุฒิ', role: 'BILLING', status: 'active' },
+      ]);
+    if (path === '/v1/platform/features')
+      return ok([
+        { key: 'core', nameTh: 'พื้นฐาน', nameEn: 'Core', type: 'boolean', isBasic: true },
+        { key: 'report', nameTh: 'รายงาน', nameEn: 'Reports', type: 'boolean', isBasic: false },
+      ]);
+    if (path === '/v1/platform/tenants/{id}/entitlement-overrides')
+      return ok([
+        {
+          featureKey: 'report',
+          featureName: 'รายงาน',
+          mode: 'grant',
+          limit: null,
+          reason: 'ทดลองฟีเจอร์รายงานให้ลูกค้า',
+          approvedBy: 'u',
+          approvedByName: 'กิตติ',
+          expiresAt: null,
+          expired: false,
+          createdAt: '2026-11-04T00:00:00Z',
+        },
+      ]);
+    if (path === '/v1/platform/tenants/{id}/entitlement-override-requests' && method === 'GET')
+      return ok([
+        {
+          id: 'ovq_1',
+          featureKey: 'report',
+          featureName: 'รายงาน',
+          action: 'remove',
+          mode: null,
+          limit: null,
+          expiresAt: null,
+          reason: 'ลูกค้าไม่ใช้แล้ว ขอลบ',
+          status: 'pending',
+          requestedBy: { id: 'stf_p', name: 'มาลี' },
+          approver: { id: 'stf_o', name: 'กิตติ' },
+          decidedBy: null,
+          decidedAt: null,
+          decisionReason: null,
+          createdAt: '2026-11-05T00:00:00Z',
+        },
+      ]);
+    if (path === '/v1/platform/audit-logs')
+      return ok({
+        data: [
+          {
+            id: 'a1',
+            at: '2026-11-04T03:24:00Z',
+            staff: { id: 'stf_o', name: 'กิตติ', role: 'SUPER_ADMIN' },
+            onBehalfOf: null,
+            action: 'platform.trial_extended',
+            tenant: { id: 'ten_1', name: 'ขนส่งดี' },
+            entityType: 'tenant',
+            entityId: null,
+            before: null,
+            after: null,
+            reason: 'ลูกค้าขอเวลาทดสอบเพิ่ม',
+            ip: null,
+            impersonationSessionId: null,
+          },
+        ],
+        nextCursor: null,
+        hasMore: false,
+      });
+    if (path === '/v1/platform/api-usage') return ok({ rows: [] });
+    if (conflict && method !== 'GET')
+      return Promise.resolve({
+        error: {
+          code: 'precondition_failed',
+          status: 412,
+          changedBy: 'ศิริพร',
+          title: '',
+          type: '',
+        },
+        response: new Response(null, { status: 412 }),
+      });
+    return ok({ ...detail, version: 8 });
+  };
+  return {
+    ...real,
+    consoleApi: {
+      GET: handle('GET'),
+      POST: handle('POST'),
+      PUT: handle('PUT'),
+      PATCH: handle('PATCH'),
+    },
+    useStaff: () => ({ data: { id: 'stf_me', role, name: 'ทีม', email: 's@i.th' } }),
+  };
+});
+
+const { TenantsPage } = await import('./Tenants');
+
+function mount() {
+  queryClient.clear();
+  return render(
+    <QueryClientProvider client={queryClient}>
+      <I18nProvider lang="th">
+        <MemoryRouter initialEntries={['/console/tenants/ten_1']}>
+          <Routes>
+            <Route path="/console/tenants/:id" element={<TenantsPage />} />
+          </Routes>
+        </MemoryRouter>
+      </I18nProvider>
+    </QueryClientProvider>,
+  );
+}
+const REASON = 'ลูกค้าขอผ่านทีมขาย ticket 77';
+async function reasonAndOk(dlg: HTMLElement, ok: string) {
+  fireEvent.change(within(dlg).getByLabelText('เหตุผล'), { target: { value: REASON } });
+  fireEvent.click(within(dlg).getByRole('button', { name: ok }));
+}
+
+describe('Console drawer ลูกค้า 8 แท็บ (P1-ST4-T02)', () => {
+  beforeEach(() => {
+    calls.length = 0;
+    role = 'SUPER_ADMIN';
+    conflict = false;
+    detail = base();
+  });
+
+  it('8 แท็บตามต้นแบบ + ภาพรวม: เลขผู้เสียภาษี / MRR / ยอดค้าง / Sales ผู้ดูแล + แถบค้างชำระ', async () => {
+    mount();
+    const drawer = await screen.findByRole('dialog', { name: 'ขนส่งดี' });
+    const tabs = within(drawer).getAllByRole('tab');
+    expect(tabs.map((x) => x.textContent)).toEqual([
+      'ภาพรวม',
+      'Subscription',
+      'การใช้งาน',
+      'ผู้ใช้',
+      'สิทธิ์พิเศษ',
+      'ใบแจ้งหนี้',
+      'API / AI',
+      'log',
+    ]);
+    expect(await screen.findByText('0105551234567')).toBeTruthy();
+    expect(screen.getByText('฿17,700.00')).toBeTruthy();
+    expect(screen.getByText('฿1,234.50')).toBeTruthy();
+    expect(screen.getByText('ค้างชำระ ฿1,234.50')).toBeTruthy();
+    expect(screen.getByText('วรวุฒิ')).toBeTruthy();
+    for (const b of ['เปลี่ยนแพ็กเกจ', 'ให้ส่วนลด', 'ปิด API · rate limit', 'แก้ข้อมูลภายใน'])
+      expect(screen.getAllByRole('button', { name: b }).length).toBeGreaterThan(0);
+  });
+
+  it('support: ไม่มีปุ่ม "เปลี่ยนแพ็กเกจ"/ให้ส่วนลด · ขยายทดลองใช้ได้ ≤ 14 วัน', async () => {
+    role = 'SUPPORT';
+    detail = { ...base(), status: 'trialing', trialEndsAt: '2026-11-25T00:00:00+07:00' };
+    mount();
+    await screen.findByText('0105551234567');
+    expect(screen.queryByRole('button', { name: 'เปลี่ยนแพ็กเกจ' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'ให้ส่วนลด' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'แก้ข้อมูลภายใน' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'ขยายทดลองใช้' }));
+    const dlg = await screen.findByRole('dialog', { name: /ขยายทดลองใช้ · ขนส่งดี/ });
+    const sel = within(dlg).getByLabelText('ขยายเพิ่ม (วัน)') as HTMLSelectElement;
+    expect([...sel.options].map((o) => o.textContent)).toEqual(['+7 วัน', '+14 วัน']);
+    fireEvent.change(sel, { target: { value: '14' } });
+    await reasonAndOk(dlg, 'ขยายทดลองใช้');
+    await waitFor(() =>
+      expect(
+        calls.find((c) => c.path === '/v1/platform/tenants/{id}/trial/extend')?.opts,
+      ).toMatchObject({
+        params: { path: { id: 'ten_1' } },
+        headers: { 'If-Match': '"7"' },
+        body: { days: 14, reason: REASON },
+      }),
+    );
+  });
+
+  it('เปลี่ยนแพ็กเกจ "รอบบิลถัดไป" ส่ง If-Match · คนอื่นแก้ก่อน → "ข้อมูลถูกเปลี่ยนโดย …"', async () => {
+    role = 'BILLING';
+    mount();
+    await screen.findByText('0105551234567');
+    fireEvent.click(screen.getAllByRole('button', { name: 'เปลี่ยนแพ็กเกจ' })[0]!);
+    const dlg = await screen.findByRole('dialog', { name: /เปลี่ยนแพ็กเกจ · ขนส่งดี/ });
+    fireEvent.change(within(dlg).getByLabelText('แพ็กเกจ'), { target: { value: 'biz' } });
+    fireEvent.change(within(dlg).getByLabelText('มีผล'), { target: { value: 'next_period' } });
+    conflict = true;
+    await reasonAndOk(dlg, 'เปลี่ยนแพ็กเกจ');
+    expect(
+      await within(dlg).findByText(
+        'ข้อมูลถูกเปลี่ยนโดย ศิริพร — โหลดข้อมูลล่าสุดแล้ว กรุณาตรวจอีกครั้ง',
+      ),
+    ).toBeTruthy();
+    expect(calls.find((c) => c.path === '/v1/platform/tenants/{id}/plan')?.opts).toMatchObject({
+      headers: { 'If-Match': '"7"' },
+      body: { planCode: 'biz', effective: 'next_period', reason: REASON },
+    });
+  });
+
+  it('ให้ส่วนลด: billing เกิน 20% กดไม่ได้ · 15% ส่งได้', async () => {
+    role = 'BILLING';
+    mount();
+    await screen.findByText('0105551234567');
+    fireEvent.click(screen.getByRole('button', { name: 'ให้ส่วนลด' }));
+    const dlg = await screen.findByRole('dialog', { name: /ให้ส่วนลด · ขนส่งดี/ });
+    fireEvent.change(within(dlg).getByLabelText('ส่วนลด (%)'), { target: { value: '25' } });
+    fireEvent.change(within(dlg).getByLabelText('เหตุผล'), { target: { value: REASON } });
+    expect(within(dlg).getByText('ส่วนลดเกิน 20% ต้องให้ owner เป็นผู้ให้')).toBeTruthy();
+    expect(
+      (within(dlg).getByRole('button', { name: 'ให้ส่วนลด' }) as HTMLButtonElement).disabled,
+    ).toBe(true);
+    fireEvent.change(within(dlg).getByLabelText('ส่วนลด (%)'), { target: { value: '15' } });
+    fireEvent.click(within(dlg).getByRole('button', { name: 'ให้ส่วนลด' }));
+    await waitFor(() =>
+      expect(
+        calls.find((c) => c.path === '/v1/platform/tenants/{id}/discount')?.opts,
+      ).toMatchObject({
+        body: { percent: '15', months: 3, reason: REASON },
+        headers: { 'If-Match': '"7"' },
+      }),
+    );
+  });
+
+  it('สิทธิ์พิเศษ: support ส่งคำขอพร้อมผู้อนุมัติ (owner) · owner อนุมัติคำขอที่รออยู่', async () => {
+    role = 'SUPPORT';
+    mount();
+    fireEvent.click(await screen.findByRole('tab', { name: 'สิทธิ์พิเศษ' }));
+    expect(await screen.findByText('รายงาน = เปิด')).toBeTruthy();
+    expect(screen.getByText('ทดลองฟีเจอร์รายงานให้ลูกค้า · อนุมัติโดย กิตติ')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: 'อนุมัติ' })).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'เพิ่มสิทธิ์พิเศษ' }));
+    const dlg = await screen.findByRole('dialog', { name: /เพิ่มสิทธิ์พิเศษ · ขนส่งดี/ });
+    const feat = within(dlg).getByLabelText('Feature / limit') as HTMLSelectElement;
+    expect([...feat.options].map((o) => o.value)).toEqual(['report']); // ฟีเจอร์พื้นฐานตั้งไม่ได้
+    await waitFor(() =>
+      expect(
+        [...(within(dlg).getByLabelText('ผู้อนุมัติ') as HTMLSelectElement).options].map(
+          (o) => o.textContent,
+        ),
+      ).toEqual(['กิตติ (owner)']),
+    );
+    fireEvent.change(within(dlg).getByLabelText('ค่าใหม่'), { target: { value: 'ปิด' } });
+    await reasonAndOk(dlg, 'ส่งขออนุมัติ');
+    await waitFor(() =>
+      expect(
+        calls.find(
+          (c) =>
+            c.method === 'POST' &&
+            c.path === '/v1/platform/tenants/{id}/entitlement-override-requests',
+        )?.opts,
+      ).toMatchObject({
+        body: {
+          featureKey: 'report',
+          action: 'set',
+          mode: 'revoke',
+          approverId: 'stf_o',
+          reason: REASON,
+        },
+      }),
+    );
+  });
+
+  it('owner: อนุมัติคำขอ → POST approve พร้อม If-Match · แท็บ log แสดง audit ของลูกค้า', async () => {
+    mount();
+    fireEvent.click(await screen.findByRole('tab', { name: 'สิทธิ์พิเศษ' }));
+    expect(await screen.findByText('รายงาน · ลบ')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'อนุมัติ' }));
+    const dlg = await screen.findByRole('dialog', { name: /อนุมัติสิทธิ์พิเศษ · รายงาน/ });
+    await reasonAndOk(dlg, 'อนุมัติ');
+    await waitFor(() =>
+      expect(calls.find((c) => c.path.endsWith('/{requestId}/approve'))?.opts).toMatchObject({
+        params: { path: { id: 'ten_1', requestId: 'ovq_1' } },
+        headers: { 'If-Match': '"7"' },
+      }),
+    );
+    fireEvent.click(screen.getByRole('tab', { name: 'log' }));
+    expect(await screen.findByText('ขยายทดลองใช้')).toBeTruthy();
+    expect(screen.getByText(/ลูกค้าขอเวลาทดสอบเพิ่ม/)).toBeTruthy();
+    expect(calls.find((c) => c.path === '/v1/platform/audit-logs')?.opts).toMatchObject({
+      params: { query: { tenantId: 'ten_1' } },
+    });
+  });
+
+  it('Subscription + API / AI: kv ตามต้นแบบ (ส่วน AI ไม่แสดง — นอกเฟส)', async () => {
+    mount();
+    fireEvent.click(await screen.findByRole('tab', { name: 'Subscription' }));
+    expect(await screen.findByText('฿590.00 / รถ / เดือน')).toBeTruthy();
+    expect(screen.getByText('โอน + แนบสลิป')).toBeTruthy();
+    expect(screen.getByText('ยังไม่ได้ซื้อ add-on')).toBeTruthy();
+    fireEvent.click(screen.getByRole('tab', { name: 'API / AI' }));
+    expect(await screen.findByText('Open API (REST)')).toBeTruthy();
+    expect(screen.queryByText(/AI credit/)).toBeNull();
+    expect(screen.getByRole('button', { name: 'ปรับ rate limit' })).toBeTruthy();
+  });
+});
