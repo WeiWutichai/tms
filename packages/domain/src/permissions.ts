@@ -82,6 +82,13 @@ export const PERMISSIONS = [
   'audit.accounting:read',
   /** D-73: เลขบัตรประชาชนเต็มของรถร่วมบุคคลธรรมดาในไฟล์ส่งออกให้นักบัญชี (audit `export.pii_included` ทุกไฟล์) */
   'pii.national_id:read',
+  /**
+   * P1-ST3-T03 หน้า "แพ็กเกจและการเรียกเก็บเงิน" (spec/01 §8 ข้อ 2): `billing.view` → `billing:read` (owner, admin, accounting) ·
+   * `billing.manage` → `billing:write` (owner, admin — เปลี่ยนแพ็กเกจ/ชำระเงิน/ข้อมูลผู้ซื้อ) · ค่าบริการ TMS ที่ผู้ให้บริการเรียกเก็บ
+   * (ไม่ใช่ใบแจ้งหนี้ที่บริษัทออกให้ลูกค้าของตัวเอง = `invoices:*`) · `billing:write` ห้ามให้ API key (`API_KEY_DENIED_SCOPES`)
+   */
+  'billing:read',
+  'billing:write',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -243,6 +250,8 @@ export const SYSTEM_ROLES: Record<RoleCode, { th: string; en: string; permission
         'audit.accounting:read',
         // D-73: เลขบัตรประชาชนเต็มของรถร่วมบุคคลในไฟล์ส่งออกให้นักบัญชี
         'pii.national_id:read',
+        // P1-ST3-T03 spec/01 §8: billing.view ค่าเริ่มต้น owner, admin, accounting
+        'billing:read',
       ],
     },
     approver: {
@@ -293,11 +302,12 @@ export function scopeAllows(granted: readonly string[], required: string): boole
 }
 
 /**
- * P1-ST1-T05 สิทธิ์ "จัดการแพ็กเกจ/ชำระเงิน" (spec/01 §5/§8 `billing.manage`) — ชุดสิทธิ์ยังไม่มี `billing:manage`
- * ใช้ `settings:write` แทน (เหมือน P1-ST1-T02) [DECISION — lead 28 พ.ย. 2569, ย้อนได้]
- * TODO P1-ST3-T03: เปลี่ยนเป็นสิทธิ์ของหน้าแพ็กเกจเมื่อเพิ่มเข้า PERMISSIONS
+ * สิทธิ์ "จัดการแพ็กเกจ/ชำระเงิน" (spec/01 §5/§8 `billing.manage`) — P1-ST1-T02/T05 ใช้ `settings:write` แทนชั่วคราว
+ * → P1-ST3-T03 ใช้สิทธิ์จริง `billing:write` (owner, admin)
  */
-export const BILLING_MANAGE_SCOPE: Permission = 'settings:write';
+export const BILLING_MANAGE_SCOPE: Permission = 'billing:write';
+/** สิทธิ์ดูหน้าแพ็กเกจ/การใช้งาน/เอกสารจากผู้ให้บริการระบบ (spec/01 §8 `billing.view`) — P1-ST3-T03 */
+export const BILLING_VIEW_SCOPE: Permission = 'billing:read';
 
 /**
  * D-78 (PO 23 พ.ย. 2569): ผู้ใช้ที่ถือสิทธิ์ตัวใดตัวหนึ่งนี้ (ตั้งค่า / จ่ายเงินรถร่วม / ยกเลิกใบแจ้งหนี้ / ส่งออก)
@@ -330,6 +340,9 @@ export const API_KEY_DENIED_SCOPES: readonly Permission[] = [
   'settlements:approve',
   // D-73 (PO 22 พ.ย. 2569): เลขบัตรประชาชนเต็ม = คนที่ login เท่านั้น (สอดคล้อง D-79 — key ดูเลขบัญชีเต็มไม่ได้)
   'pii.national_id:read',
+  // P1-ST3-T03: เปลี่ยนแพ็กเกจ/ชำระเงิน/ข้อมูลผู้ซื้อของค่าบริการ TMS = คนที่ login เท่านั้น (แบบ settings:write)
+  // [DECISION — lead 29 พ.ย. 2569, ย้อนได้ spec/12 §3] · `billing:read` ให้ key ได้ (API-first: อ่านแพ็กเกจ/การใช้งาน/เอกสาร)
+  'billing:write',
 ];
 
 /** scope ที่ให้ API key ได้ = PERMISSIONS − API_KEY_DENIED_SCOPES */

@@ -76,6 +76,8 @@ import { PlatformUsageController } from './platform/platform-usage.controller';
 import { PlatformOverviewController } from './platform/platform-overview.controller';
 import { PlatformOverviewService } from './platform/platform-overview.service';
 import { PlatformInvoicesController } from './platform/platform-invoices.controller';
+import { PlatformDunningController } from './platform/platform-dunning.controller';
+import { DunningService } from './modules/platform-invoices/dunning.service';
 import { PlatformInvoiceService } from './modules/platform-invoices/platform-invoice.service';
 import { PlatformBillingController } from './platform/platform-billing.controller';
 import { PlatformApiUsageController } from './platform/platform-api-usage.controller';
@@ -83,6 +85,8 @@ import { PlatformTenantActionsController } from './platform/platform-tenant-acti
 import { PlatformAddOnsController } from './platform/platform-addons.controller';
 import { PlatformTenantAddOnsController } from './platform/platform-tenant-addons.controller';
 import { UsageController } from './modules/usage/usage.controller';
+import { BillingAccountController } from './modules/billing-account/billing-account.controller';
+import { BillingAccountService } from './modules/billing-account/billing-account.service';
 import { UsageFinalizeService } from './modules/usage/usage-finalize.service';
 import { QuotaAlertService } from './modules/usage/quota-alert.service';
 import { apiUsageMiddleware } from './modules/usage/api-usage-meter';
@@ -363,6 +367,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     PlatformUsageController,
     PlatformOverviewController,
     PlatformInvoicesController,
+    PlatformDunningController,
     PlatformBillingController,
     PlatformApiUsageController,
     PlatformTenantActionsController,
@@ -462,6 +467,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     CarriersController,
     VehiclesController,
     UsageController,
+    BillingAccountController,
     DriversController,
     VehicleDocumentsController,
     CarrierDocsController,
@@ -471,6 +477,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     AccountingExportController,
   ],
   providers: [
+    BillingAccountService,
     PrismaService,
     AuthService,
     MfaService,
@@ -504,6 +511,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     EntitlementService,
     PlatformSettingsService,
     PlatformInvoiceService,
+    DunningService,
     TenantLifecycleService,
     ReadOnlyTripGate,
     MagicLinkService,

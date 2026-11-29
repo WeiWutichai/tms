@@ -174,7 +174,7 @@ function writeDismissed(tenantId: string, kinds: BannerKind[]) {
 
 /**
  * แถบสถานะบัญชี (P1-ST1-T05) — หน้าตาตาม `bn.show` ของต้นแบบ TMS v4 (การ์ดมน 12, ไอคอน 18, หัวข้อ + คำอธิบาย, ปุ่มกลมน้ำเงิน)
- * อยู่บนสุดของ <main> ทุกหน้า · ปุ่มชำระเงิน/เลือกแพ็กเกจ เฉพาะผู้มีสิทธิ์ `billing.manage` (ตอนนี้ `settings:write`)
+ * อยู่บนสุดของ <main> ทุกหน้า · ปุ่มชำระเงิน/เลือกแพ็กเกจ เฉพาะผู้มีสิทธิ์ `billing.manage` (`billing:write` — P1-ST3-T03)
  * คนอื่นเห็น "แจ้งผู้ดูแลระบบ" → dialog รายชื่อผู้ดูแล + ส่งอีเมลแจ้ง (spec/01 §5 ข้อ 8)
  */
 export function StatusBanner({

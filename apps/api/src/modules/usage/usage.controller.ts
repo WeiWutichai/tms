@@ -13,8 +13,8 @@ import { EntitlementService } from '../entitlements/entitlement.service';
 
 /**
  * การใช้งานของบริษัท (P1-ST1-T06; spec/01 §7) — ลูกค้าดูรายการรถที่ถูกนับเป็นรถ active ของเดือน
- * สิทธิ์ `master:read` [DECISION — lead 28 พ.ย. 2569, ย้อนได้]: spec/01 §7 ระบุ `billing.view` ซึ่งยังไม่มีในชุดสิทธิ์
- * — ใช้สิทธิ์เดียวกับทะเบียนรถ (แถบรถ active อยู่บนหน้าทะเบียนรถ) จนกว่าหน้าแพ็กเกจ P1-ST3-T03 จะกำหนดสิทธิ์ของตัวเอง
+ * สิทธิ์ `master:read` **หรือ** `billing:read` [DECISION — lead 28 พ.ย. 2569 / 29 พ.ย. 2569, ย้อนได้]: spec/01 §7 ระบุ `billing.view`
+ * — P1-ST3-T03 เพิ่ม `billing:read` (หน้าแพ็กเกจ) โดยคง `master:read` ไว้ (แถบรถ active บนหน้าทะเบียนรถของผู้จัดรถ/ผู้วางแผน)
  */
 @ApiTags('usage')
 @ApiBearerAuth()
@@ -28,7 +28,7 @@ export class UsageController {
   ) {}
 
   @Get('metrics')
-  @RequireScope('master:read')
+  @RequireScope('master:read', 'billing:read')
   @ApiOperation({
     summary: 'การใช้งานอื่นของเดือน (DO, ใบแจ้งหนี้, API calls, พื้นที่ POD, connector, ผู้ใช้)',
     description:
@@ -46,7 +46,7 @@ export class UsageController {
   }
 
   @Get('active-vehicles')
-  @RequireScope('master:read')
+  @RequireScope('master:read', 'billing:read')
   @ApiOperation({
     summary: 'รถ active ของเดือน + ทะเบียนที่ถูกนับ',
     description:

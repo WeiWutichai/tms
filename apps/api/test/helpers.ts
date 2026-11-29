@@ -288,3 +288,53 @@ export function issuedTestFields(invoiceNo: string) {
     },
   };
 }
+
+/**
+ * P1-ST3-T03 ใบค่าบริการ TMS ของ tenant (`platform_invoice` ที่ฝ่ายการเงินบันทึก — P1-ST3-T02) พร้อม PDF ที่แนบแล้ว
+ * เขียนด้วย client platform (BYPASSRLS) แบบที่ Console ทำ · คืน uuid ของใบ
+ */
+export async function platformInvoiceWithPdf(
+  db: PrismaClient,
+  tenantId: string,
+  n: number,
+  over: Partial<Prisma.PlatformInvoiceUncheckedCreateInput> = {},
+  pdf = true,
+): Promise<string> {
+  const { putFileLocked } = await import('../src/pdf/file-store');
+  return db.$transaction(async (tx) => {
+    const inv = await tx.platformInvoice.create({
+      data: {
+        tenantId,
+        number: `TMS-INV-${n}-${randomUUID().slice(0, 6)}`,
+        period: '2026-10',
+        description: `ค่าบริการ TMS ต.ค. 2569 · ${n}`,
+        issueDate: new Date('2026-11-01T00:00:00Z'),
+        dueDate: new Date('2026-11-08T00:00:00Z'),
+        subtotal: '1000.00',
+        vatAmount: '70.00',
+        total: '1070.00',
+        ...over,
+      },
+    });
+    if (!pdf) return inv.id;
+    const data = Buffer.from(`%PDF-1.4\n% platform invoice ${inv.id}\n%%EOF\n`);
+    const f = await putFileLocked(tx, tenantId, data, 'pdf');
+    const doc = await tx.storedDocument.create({
+      data: {
+        tenantId,
+        status: 'READY',
+        kind: 'PDF',
+        mimeType: 'application/pdf',
+        sizeBytes: f.size,
+        fileKey: f.key,
+        sha256: f.sha256,
+        filename: `${inv.number}.pdf`,
+        entityType: 'platform_invoice',
+        entityId: inv.id,
+        createdBy: 'platform:test',
+      },
+    });
+    await tx.platformInvoice.update({ where: { id: inv.id }, data: { pdfDocumentId: doc.id } });
+    return inv.id;
+  });
+}

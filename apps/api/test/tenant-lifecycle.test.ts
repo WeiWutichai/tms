@@ -279,6 +279,10 @@ describe('วงจรสถานะ tenant (P1-ST1-T03)', () => {
       expect(me.body.tenant.status).toBe('read_only');
       // export ได้ (ตาราง 1.6 "ดู/ค้นหา/พิมพ์/export")
       await a.post('/v1/exports').send({ resource: 'customers' }).expect(202);
+      // รับชำระจากลูกค้าของ tenant (/v1/payments) = งานเขียน → read_only ทำไม่ได้ (P1-ST3-T03 — เดิมหลุดเพราะยกเว้นทั้ง /payments)
+      const pay = await a.post('/v1/payments').send({});
+      expect(pay.status, JSON.stringify(pay.body)).toBe(403);
+      expect(pay.body.code).toBe('tenant_read_only');
       // POST ที่เป็นการอ่าน (@AllowReadOnlyTenant) ผ่าน guard (ไปตรวจ validation ต่อ)
       expect((await a.post('/v1/routes/estimate').send({})).body.code).not.toBe('tenant_read_only');
       // /me ยกเว้นจาก guard สถานะ
@@ -306,9 +310,12 @@ describe('วงจรสถานะ tenant (P1-ST1-T03)', () => {
         expect(r.status, JSON.stringify(r.body)).toBe(403);
         expect(r.body).toMatchObject({ code: 'tenant_suspended', tenantStatus: 'suspended' });
       }
-      // ขอ export ได้ · /v1/payments ยกเว้นตาม spec (ไปถึง validation/handler)
+      // ขอ export ได้ · หน้าแพ็กเกจ/ค่าบริการ TMS (/v1/billing/*) ยกเว้น · /v1/payments = รับชำระจากลูกค้าของ tenant → ไม่ยกเว้น (P1-ST3-T03)
       await api(app, token).post('/v1/exports').send({ resource: 'customers' }).expect(202);
-      expect((await api(app, token).get('/v1/payments')).body.code).not.toBe('tenant_suspended');
+      expect((await api(app, token).get('/v1/billing/invoices')).body.code).not.toBe(
+        'tenant_suspended',
+      );
+      expect((await api(app, token).get('/v1/payments')).body.code).toBe('tenant_suspended');
     });
 
     it('ชำระแล้ว (Console BILLING) → active ทันที ในคำขอเดียว (PLT-013) · ล้าง dunning · cron ถัดไปไม่เปลี่ยน', async () => {

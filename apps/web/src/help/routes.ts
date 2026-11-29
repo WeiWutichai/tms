@@ -48,6 +48,8 @@ export const HELP_ROUTES: Record<string, HelpTarget> = {
   // ตั้งค่า
   settings: { slug: 'company-setup' },
   api: { slug: 'errors' },
+  // P1-ST3-T03 หน้าแพ็กเกจและการเรียกเก็บเงิน
+  billing: { slug: 'plans-billing' },
   ds: { slug: 'index' },
 };
 

@@ -4,7 +4,7 @@ import { DevImportPage } from './features/imports/DevImportPage';
 import { RequireAuth } from './auth/RequireAuth';
 import { queryClient } from './api';
 import { I18nProvider } from './i18n';
-import { BILLING_MANAGE, can, canAny, featureOf, isLocked, NAV, permOf } from './nav';
+import { BILLING_MANAGE, BILLING_VIEW, can, canAny, featureOf, isLocked, NAV, permOf } from './nav';
 import { SettingsPage } from './features/settings/Settings';
 import { ProfilePage } from './features/profile/ProfilePage';
 import { ApiKeysPage } from './features/api-keys/ApiKeysPage';
@@ -20,6 +20,7 @@ import { ProductsPage } from './features/products/ProductsPage';
 import { RoutesPage } from './features/routes/RoutesPage';
 import { BillPage } from './features/billing/BillPage';
 import { PayPage } from './features/billing/PayPage';
+import { BillingAccountPage } from './features/billing-account/BillingAccountPage';
 import { ExportPage } from './features/exports/ExportPage';
 import { RateCardsPage } from './features/rate-cards/RateCardsPage';
 import { ServiceItemsPage } from './features/service-items/ServiceItemsPage';
@@ -30,7 +31,6 @@ import { FleetDocsPage } from './features/vehicles/FleetDocsPage';
 import { VehicleProfilePage } from './features/vehicles/VehicleProfilePage';
 import { Dashboard } from './pages/Dashboard';
 import { DesignSystem } from './pages/DesignSystem';
-import { BILLING_MANAGE_SCOPE } from '@tms/domain';
 import { ErrorBoundary, ErrorPage, LockedPage, NoAccess, NotFound, NotReady } from './pages/Simple';
 import { PrivateLinkLayout } from './public/privacyMeta';
 import { LoginPage } from './public/Login';
@@ -96,6 +96,8 @@ const READY: Record<string, () => ReactNode> = {
   '/fleet/vehicles': () => <VehiclesPage />,
   '/fleet/documents': () => <FleetDocsPage />,
   '/settings/api': () => <ApiKeysPage />,
+  // P1-ST3-T03 (ปลายทางปุ่ม "เลือกแพ็กเกจ/ชำระเงิน" ของแถบสถานะ P1-ST1-T05 ด้วย)
+  '/billing': () => <BillingAccountPage />,
 };
 
 function Inside() {
@@ -132,12 +134,12 @@ function Inside() {
             }
           />
           {/* โปรไฟล์รถ (ST2-T07) — หน้าย่อยของทะเบียนรถ: สิทธิ์/แพ็กเกจเดียวกัน */}
-          {/* P1-ST1-T02 ปลายทางของปุ่ม "อัปเกรด/ซื้อ Add-on/เทียบแพ็กเกจ" ในหน้าโมดูลที่ล็อก — หน้าจริงคือ P1-ST3-T03/T05 (ต้นแบบ v4 `billing`) */}
+          {/* P1-ST1-T02 ปลายทางของปุ่ม "อัปเกรด/ซื้อ Add-on/เทียบแพ็กเกจ" ในหน้าโมดูลที่ล็อก (`?plan=` / `?addon=`) → หน้าแพ็กเกจ (P1-ST3-T03) */}
           <Route
             path="/settings/billing"
             element={
-              <Guard perm={[BILLING_MANAGE]}>
-                <NotReady page="billing" stage="P1-ST3" phase1 />
+              <Guard perm={[BILLING_VIEW]}>
+                <BillingAccountPage />
               </Guard>
             }
           />
@@ -148,15 +150,6 @@ function Inside() {
             element={
               <Guard perm={permOf('/fleet/vehicles')} path="/fleet/vehicles">
                 <VehicleProfilePage />
-              </Guard>
-            }
-          />
-          {/* P1-ST1-T05 ปลายทางปุ่ม "เลือกแพ็กเกจ/ชำระเงิน" ของแถบสถานะ — หน้าเต็มคือ P1-ST3-T03 */}
-          <Route
-            path="/billing"
-            element={
-              <Guard perm={[BILLING_MANAGE_SCOPE]}>
-                <NotReady page="billing" stage="P1-ST3" />
               </Guard>
             }
           />
