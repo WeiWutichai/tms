@@ -73,6 +73,8 @@ import {
   PlatformTeamController,
 } from './platform/platform-team.controller';
 import { PlatformUsageController } from './platform/platform-usage.controller';
+import { PlatformOverviewController } from './platform/platform-overview.controller';
+import { PlatformOverviewService } from './platform/platform-overview.service';
 import { PlatformInvoicesController } from './platform/platform-invoices.controller';
 import { PlatformDunningController } from './platform/platform-dunning.controller';
 import { DunningService } from './modules/platform-invoices/dunning.service';
@@ -359,6 +361,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     PlatformAuthController,
     PlatformTenantsController,
     PlatformUsageController,
+    PlatformOverviewController,
     PlatformInvoicesController,
     PlatformDunningController,
     PlatformBillingController,
@@ -481,6 +484,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     InvitationAcceptService,
     EmailService,
     PlanMigrationService,
+    PlatformOverviewService,
     EmailDispatcher,
     NotificationService,
     NotificationEvents,
