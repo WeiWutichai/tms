@@ -177,7 +177,7 @@ async function main() {
         (r) =>
           (r.executed || r.nextApplied || r.metaSynced) &&
           log.info({ planMigrations: r }, 'plan migrations'),
-      )
+      );
   void runPlanMigrations();
   const planMigrationTimer = setInterval(runPlanMigrations, 10 * 60 * 1000);
   // ST2-T18 เตือนต่ออายุ: ตรวจทุก 10 นาที — ตั้งแต่ 08:00 เวลาไทย (docs/04 I) สร้าง job ของวันนี้ให้ tenant ที่ยังไม่มี (ซ้ำได้ ไม่เตือนซ้ำ)
