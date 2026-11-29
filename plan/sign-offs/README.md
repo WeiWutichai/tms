@@ -10,3 +10,9 @@
 | `st9-t21-uat-krs.md` | ST9-T21 UAT (ก) KRS | PO (ซ้อม) · ผู้ใช้ KRS + PO (2 งวดจริง) |
 | `st9-t18-restore-drill.md` | ST9-T18 บันทึกซ้อมกู้คืน (รอบ 1 ในเครื่อง 25 พ.ย.: RPO 41 วิ / RTO 3 นาที 17 วิ) · รอบ 2 บน cloud ก่อน go-live | DevOps + Tech lead |
 | `../../docs/ops/st9-t23-go-live-runbook.md` §1 | ST9-T23 checklist ขึ้นใช้งานจริง | PO + Tech lead |
+
+## ตาราง SoR ต่อ connector เฟส 1 (ร่าง 29 พ.ย. 2569 — P1-ST0-T03)
+| ไฟล์ | งาน | ใครเซ็น |
+|---|---|---|
+| `p1-st0-t03-sor-flowaccount.md` | P1-ST0-T03 ตาราง SoR FlowAccount (ส่ง/ไม่ส่ง/ดึงกลับ ตาม R-01 + คำถามนักบัญชี Q1–Q8) — **ร่าง — รอนักบัญชี (X-07)** | นักบัญชี (ตอบ §4) · ลูกค้า + ผู้ดูแล FlowAccount + Innovera (ต่อ connector ก่อน go-live) |
+| `p1-st0-t03-sor-peak.md` | P1-ST0-T03 ตาราง SoR PEAK — **ร่าง — รอนักบัญชี (X-07)** | นักบัญชี (ตอบ §4) · ลูกค้า + ผู้ดูแล PEAK + Innovera |
