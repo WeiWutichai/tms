@@ -935,7 +935,7 @@ describe('P1-ST5-T06 ขั้นตั้งค่า connector บัญชี
     expect(box.textContent).toContain('ต้องทดสอบกับ Sandbox ให้ผ่านก่อนเปิดใช้ Production');
   });
 
-  it('เปลี่ยน key: เลือก Production ได้ในกล่องเดียวกัน → PATCH settings.environment แล้วแทน credential (version ใหม่)', async () => {
+  it('เปลี่ยน key: เลือก Production ได้ในกล่องเดียวกัน → PUT credentials พร้อม environment ในคำขอเดียว (ไม่มี PATCH แยก)', async () => {
     conns = [
       {
         ...conn('ACTIVE'),
@@ -959,13 +959,10 @@ describe('P1-ST5-T06 ขั้นตั้งค่า connector บัญชี
     });
     fireEvent.click(within(dlg).getByRole('button', { name: /เปลี่ยน key/ }));
     await waitFor(() => expect(PUT).toHaveBeenCalled());
-    expect(PATCH).toHaveBeenCalledWith(
-      '/v1/connectors/{id}',
-      expect.objectContaining({ body: { settings: { environment: 'production' } } }),
-    );
+    expect(PATCH).not.toHaveBeenCalled();
     expect(PUT.mock.calls[0]![1]).toMatchObject({
-      params: { header: { 'If-Match': '"4"' } },
-      body: { credentials: { apiKey: 'k-prod' } },
+      params: { header: { 'If-Match': '"3"' } },
+      body: { credentials: { apiKey: 'k-prod' }, environment: 'production' },
     });
   });
 

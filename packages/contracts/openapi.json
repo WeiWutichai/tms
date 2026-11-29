@@ -104162,6 +104162,14 @@
             },
             "description": "credential ที่เปลี่ยน (อย่างน้อย 1 ช่อง) — รวมกับค่าเดิม: ช่องที่ไม่ส่งคงค่าเดิม · ช่อง secret ที่บังคับต้องมีค่าหลังรวม"
           },
+          "environment": {
+            "type": "string",
+            "enum": [
+              "sandbox",
+              "production"
+            ],
+            "description": "P1-ST5-T06 เปลี่ยนช่อง `environment` ไปพร้อม credential ชุดใหม่ในคำขอเดียว (เฉพาะ adapter ที่มีช่องนี้ — ไม่มี = 422) · connector ที่เปิดอยู่จะหยุดเป็น PAUSED (ต้องเปิดใช้ใหม่ = ทดสอบกับปลายทางใหม่)"
+          },
           "reason": {
             "type": "string",
             "maxLength": 500

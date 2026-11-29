@@ -540,6 +540,16 @@ export class ConnectorCredentialsDto {
   @IsObject()
   credentials!: Record<string, string>;
 
+  @ApiPropertyOptional({
+    enum: ['sandbox', 'production'],
+    description:
+      'P1-ST5-T06 เปลี่ยนช่อง `environment` ไปพร้อม credential ชุดใหม่ในคำขอเดียว (เฉพาะ adapter ที่มีช่องนี้ — ไม่มี = 422) · ' +
+      'connector ที่เปิดอยู่จะหยุดเป็น PAUSED (ต้องเปิดใช้ใหม่ = ทดสอบกับปลายทางใหม่)',
+  })
+  @IsOptional()
+  @IsIn(['sandbox', 'production'])
+  environment?: 'sandbox' | 'production';
+
   @ApiPropertyOptional({ maxLength: 500 })
   @IsOptional()
   @CleanText()

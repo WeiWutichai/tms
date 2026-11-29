@@ -1418,38 +1418,26 @@ function ConnectDialog({
       );
     try {
       if (rotate) {
-        let version = rotate.version;
-        // P1-ST5-T06 เปลี่ยนระบบที่เชื่อม (sandbox ↔ production) ก่อนแทน credential — ค่าตั้งปลายทาง = step-up (D-67 review H1)
-        if (envSwitch && v.environment && v.environment !== curEnv) {
-          const u = await withStepUp((su) =>
-            unwrap(
-              api.PATCH('/v1/connectors/{id}', {
-                params: {
-                  path: { id: rotate.id },
-                  header: { 'If-Match': `"${version}"` } as never,
-                },
-                headers: stepUpHeaders(su),
-                body: {
-                  settings: {
-                    ...((rotate.settings ?? {}) as Record<string, string>),
-                    environment: v.environment!,
-                  },
-                },
-              }),
-            ),
-          );
-          version = u.version;
-        }
+        // P1-ST5-T06 เปลี่ยนระบบที่เชื่อม (sandbox ↔ production) ไปพร้อม credential ในคำขอเดียว —
+        // connector ที่เปิดอยู่จะหยุดรอเปิดใช้ใหม่ (ทดสอบกับปลายทางใหม่)
+        const env =
+          envSwitch && v.environment && v.environment !== curEnv
+            ? (v.environment as 'sandbox' | 'production')
+            : undefined;
         // D-67: ตั้ง/หมุน credential ต้องยืนยัน 2FA
         await withStepUp((su) =>
           unwrap(
             api.PUT('/v1/connectors/{id}/credentials', {
               params: {
                 path: { id: rotate.id },
-                header: { 'If-Match': `"${version}"` } as never,
+                header: { 'If-Match': `"${rotate.version}"` } as never,
               },
               headers: stepUpHeaders(su),
-              body: { credentials: pick(true), reason: reason.trim() },
+              body: {
+                credentials: pick(true),
+                reason: reason.trim(),
+                ...(env ? { environment: env } : {}),
+              },
             }),
           ),
         );

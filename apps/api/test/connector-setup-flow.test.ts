@@ -355,6 +355,121 @@ describe('ขั้นตั้งค่า connector บัญชี (P1-ST5-T0
       .expect(422);
   });
 
+  it('review: ล้าง syncFromDate ของ connector บัญชีไม่ได้ (422) แม้เปิดอยู่', async () => {
+    const c = await get(conId);
+    expect(c.status).toBe('ACTIVE');
+    const r = await api(app, token)
+      .patch(`/v1/connectors/${conId}`)
+      .set('If-Match', `"${c.version}"`)
+      .send({ syncFromDate: null });
+    expect(r.status, JSON.stringify(r.body)).toBe(422);
+    expect(r.body.errors[0]).toMatchObject({ field: 'syncFromDate', code: 'required' });
+    expect(
+      (await plat.connector.findUniqueOrThrow({ where: { id: tryDecodeId('connector', conId)! } }))
+        .syncFromDate,
+    ).not.toBeNull();
+  });
+
+  it('review: เปลี่ยน environment ของ connector ที่เปิดอยู่ = หยุดเป็น PAUSED (audit) ต้องเปิดใช้ใหม่ · credential sandbox ใหม่ล้างผลทดสอบ sandbox เดิม', async () => {
+    const uuid = tryDecodeId('connector', conId)!;
+    // credential + environment ในคำขอเดียว
+    let c = await get(conId);
+    let r = await api(app, token)
+      .put(`/v1/connectors/${conId}/credentials`)
+      .set('If-Match', `"${c.version}"`)
+      .send({
+        credentials: { apiKey: GOOD_KEY },
+        environment: 'sandbox',
+        reason: 'กลับไปทดสอบ sandbox',
+      });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    expect(r.body).toMatchObject({
+      status: 'PAUSED',
+      statusReason: 'environment_changed',
+      settings: { environment: 'sandbox' },
+      sandboxVerifiedAt: null,
+    });
+    expect(
+      await plat.auditLog.count({
+        where: { entityId: uuid, action: 'connector.paused', reason: 'environment_changed' },
+      }),
+    ).toBe(1);
+    // ไป production ทั้งที่ sandbox ชุดใหม่ยังไม่ผ่าน → 409
+    c = await get(conId);
+    await api(app, token)
+      .patch(`/v1/connectors/${conId}`)
+      .set('If-Match', `"${c.version}"`)
+      .send({ settings: { environment: 'production' } })
+      .expect(200);
+    c = await get(conId);
+    r = await api(app, token)
+      .post(`/v1/connectors/${conId}/resume`)
+      .set('If-Match', `"${c.version}"`)
+      .send({});
+    expect(r.body.code).toBe('sandbox_test_required');
+    // sandbox → เปิดใช้ (ทดสอบผ่าน = ยืนยัน sandbox) → PATCH ไป production ขณะ ACTIVE = PAUSED อีกครั้ง → เปิดใช้ได้
+    c = await get(conId);
+    await api(app, token)
+      .patch(`/v1/connectors/${conId}`)
+      .set('If-Match', `"${c.version}"`)
+      .send({ settings: { environment: 'sandbox' } })
+      .expect(200);
+    c = await get(conId);
+    await api(app, token)
+      .post(`/v1/connectors/${conId}/resume`)
+      .set('If-Match', `"${c.version}"`)
+      .send({})
+      .expect(200);
+    expect((await get(conId)).sandboxVerifiedAt).not.toBeNull();
+    c = await get(conId);
+    r = await api(app, token)
+      .patch(`/v1/connectors/${conId}`)
+      .set('If-Match', `"${c.version}"`)
+      .send({ settings: { environment: 'production' } });
+    expect(r.body).toMatchObject({ status: 'PAUSED', statusReason: 'environment_changed' });
+    c = await get(conId);
+    await api(app, token)
+      .post(`/v1/connectors/${conId}/resume`)
+      .set('If-Match', `"${c.version}"`)
+      .send({})
+      .expect(200);
+    expect((await get(conId)).status).toBe('ACTIVE');
+  });
+
+  it('review: add-on ถูกถอน → เปิดใช้ใหม่/ตั้ง credential ไม่ได้ (403 feature_not_in_plan)', async () => {
+    const ent = app.get(EntitlementService);
+    let c = await get(conId);
+    await api(app, token)
+      .post(`/v1/connectors/${conId}/pause`)
+      .set('If-Match', `"${c.version}"`)
+      .send({})
+      .expect(200);
+    const spy = vi
+      .spyOn(ent, 'assertConnector')
+      .mockRejectedValue(new ProblemException('feature_not_in_plan'));
+    try {
+      c = await get(conId);
+      const r = await api(app, token)
+        .post(`/v1/connectors/${conId}/resume`)
+        .set('If-Match', `"${c.version}"`)
+        .send({});
+      expect(r.status, JSON.stringify(r.body)).toBe(403);
+      await api(app, token)
+        .put(`/v1/connectors/${conId}/credentials`)
+        .set('If-Match', `"${c.version}"`)
+        .send({ credentials: { apiKey: GOOD_KEY } })
+        .expect(403);
+    } finally {
+      spy.mockRestore();
+    }
+    c = await get(conId);
+    await api(app, token)
+      .post(`/v1/connectors/${conId}/resume`)
+      .set('If-Match', `"${c.version}"`)
+      .send({})
+      .expect(200);
+  });
+
   it('adapter เดิม (ไม่ประกาศ entitlement) ไม่เปลี่ยนพฤติกรรม: เปิดใช้ได้โดยไม่มี syncFromDate', async () => {
     const t2 = await tenant('บริษัท ระบบเดิม จำกัด', 'ent');
     const tok = await user(t2);
@@ -372,6 +487,13 @@ describe('ขั้นตั้งค่า connector บัญชี (P1-ST5-T0
       .set('If-Match', `"${r.body.version}"`)
       .send({})
       .expect(200);
+    // adapter ที่ไม่มีช่อง environment ส่ง environment มา = 422
+    const cur = (await api(app, tok).get(`/v1/connectors/${r.body.id}`).expect(200)).body;
+    await api(app, tok)
+      .put(`/v1/connectors/${r.body.id}/credentials`)
+      .set('If-Match', `"${cur.version}"`)
+      .send({ credentials: { apiKey: GOOD_KEY }, environment: 'production' })
+      .expect(422);
     const s = (await api(app, tok).get(`/v1/connectors/${r.body.id}/setup`).expect(200)).body;
     expect(s).toMatchObject({ setupFlow: false, blockers: [] });
     expect(s.steps.find((x: { key: string }) => x.key === 'sandbox_test').state).toBe('not_needed');
