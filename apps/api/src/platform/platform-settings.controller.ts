@@ -44,7 +44,7 @@ export class PlatformSettingDto {
   @ApiProperty({ enum: ['trial', 'dunning', 'retention', 'usage', 'billing', 'ops'] })
   group!: string;
   @ApiProperty({
-    enum: ['int', 'bool', 'enum', 'decimal', 'set', 'dayLists'],
+    enum: ['int', 'bool', 'enum', 'decimal', 'set', 'dayLists', 'dates'],
     description: 'ชนิดค่า (ตรวจที่ server — ผิด type → 422)',
   })
   type!: string;

@@ -15,7 +15,9 @@ export type PlatformSettingType =
   /** ชุดย่อยของค่าที่กำหนด (ไม่ว่าง ไม่ซ้ำ) */
   | { kind: 'set'; values: readonly string[] }
   /** วันเตือนต่อสถานะ (dunning.reminderDays) — แต่ละสถานะเป็นเลขวันเรียงจากน้อยไปมาก */
-  | { kind: 'dayLists'; keys: readonly string[]; min: number; max: number };
+  | { kind: 'dayLists'; keys: readonly string[]; min: number; max: number }
+  /** P1-ST5-T06 รายการวันที่ YYYY-MM-DD (ว่างได้ ไม่ซ้ำ เรียงจากเก่าไปใหม่ ≤ max รายการ) — เช่น ปฏิทินวันหยุด */
+  | { kind: 'dates'; max: number };
 
 export type PlatformSettingGroup = 'trial' | 'dunning' | 'retention' | 'usage' | 'billing' | 'ops';
 
@@ -172,6 +174,14 @@ export const PLATFORM_SETTINGS = {
     description:
       'แสดงแถบเตือน "ใช้งานได้ถึง" ในแอปล่วงหน้ากี่วันก่อนวันใช้งานได้ถึงที่ทีมงานตั้ง (0 = ไม่เตือน)',
   },
+  'ops.holidays': {
+    group: 'ops',
+    type: { kind: 'dates', max: 200 },
+    default: [],
+    source: 'plan/13 P1-ST5-T06 [DECISION — lead 30 พ.ย. 2569, ย้อนได้]',
+    description:
+      'วันหยุดนักขัตฤกษ์ (YYYY-MM-DD) ที่ไม่นับเป็นวันทำการ — ใช้กับ "เวลาตั้งค่า connector" (เกณฑ์ ข) · ทีมงานใส่ตามประกาศ ครม. ระบบไม่เดาวันหยุดเอง',
+  },
   'impersonation.maxMinutes': {
     group: 'ops',
     type: { kind: 'int', min: 5, max: 240 },
@@ -243,7 +253,25 @@ export function parsePlatformSetting(
       }
       return { ok: true, value: out };
     }
+    case 'dates': {
+      if (!Array.isArray(v) || !v.every((x) => typeof x === 'string'))
+        return { ok: false, code: 'setting_type' };
+      const list = v as string[];
+      if (!list.every(isIsoDate)) return { ok: false, code: 'setting_type' };
+      const uniq = [...new Set(list)].sort();
+      if (uniq.length !== list.length || uniq.length > t.max)
+        return { ok: false, code: 'setting_range' };
+      return { ok: true, value: uniq };
+    }
   }
+}
+
+/** YYYY-MM-DD ที่มีอยู่จริงในปฏิทิน (2020–2100) */
+function isIsoDate(s: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(s)) return false;
+  const y = Number(s.slice(0, 4));
+  const d = new Date(`${s}T00:00:00Z`);
+  return y >= 2020 && y <= 2100 && !Number.isNaN(d.getTime()) && d.toISOString().slice(0, 10) === s;
 }
 
 /**

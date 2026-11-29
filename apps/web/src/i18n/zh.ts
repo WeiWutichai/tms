@@ -1756,6 +1756,7 @@ export const zh: Partial<Record<MessageKey, string>> = {
   'cnx.f.syncFrom': '同步开始日期',
   'cnx.f.numOwner': '由谁生成单据编号',
   'cnx.f.default': '默认值',
+  'cnx.setup.s.sync_from_date': '同步开始日期',
   'cnx.log.time': '时间',
   'cnx.log.doc': '文件',
   'cnx.log.action': '操作',

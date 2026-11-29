@@ -16,3 +16,8 @@
 |---|---|---|
 | `p1-st0-t03-sor-flowaccount.md` | P1-ST0-T03 ตาราง SoR FlowAccount (ส่ง/ไม่ส่ง/ดึงกลับ ตาม R-01 + คำถามนักบัญชี Q1–Q8) — **ร่าง — รอนักบัญชี (X-07)** | นักบัญชี (ตอบ §4) · ลูกค้า + ผู้ดูแล FlowAccount + Innovera (ต่อ connector ก่อน go-live) |
 | `p1-st0-t03-sor-peak.md` | P1-ST0-T03 ตาราง SoR PEAK — **ร่าง — รอนักบัญชี (X-07)** | นักบัญชี (ตอบ §4) · ลูกค้า + ผู้ดูแล PEAK + Innovera |
+
+## Runbook ทีมงาน (เฟส 1)
+| ไฟล์ | งาน | ใช้เมื่อ |
+|---|---|---|
+| `p1-st5-t06-connector-setup-runbook.md` | P1-ST5-T06 ช่วยลูกค้าตั้งค่า connector บัญชีครั้งแรก (add-on → credential โดยลูกค้า → sandbox → production → จับคู่รหัส → วัดเวลาตั้งค่า เกณฑ์ ข) | ทุกลูกค้าใหม่ที่ซื้อ connector บัญชี |

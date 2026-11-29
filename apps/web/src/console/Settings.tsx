@@ -38,6 +38,7 @@ function useFormat() {
     if (s.type === 'bool') return v ? t('con.set.on') : t('con.set.off');
     if (s.type === 'enum') return opt(String(v));
     if (s.type === 'set') return (v as string[]).map(opt).join(' · ');
+    if (s.type === 'dates') return (v as string[]).length ? (v as string[]).join(', ') : '—';
     if (s.type === 'dayLists')
       return (s.keys ?? [])
         .map((k) => `${opt(k)} ${((v as Record<string, number[]>)[k] ?? []).join(', ')}`)
@@ -212,6 +213,9 @@ function parse(s: Setting, v: Record<string, string>): SettingValue | null {
       return x;
     case 'set':
       return listOf(x).length ? listOf(x) : null;
+    case 'dates':
+      // P1-ST5-T06 ปฏิทินวันหยุด — ว่างได้ · server ตรวจวันที่จริง/ซ้ำอีกชั้น
+      return listOf(x).every((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)) ? listOf(x) : null;
     case 'dayLists': {
       const out: Record<string, number[]> = {};
       for (const k of s.keys ?? []) {
@@ -263,6 +267,9 @@ function SettingDialog({
         : (s.options ?? []).map((o) => ({ v: o, l: opt(o) }));
     fields = [{ k: 'value', l: 'con.set.f.value', type: 'sel', opts }];
     init = { value: String(s.value) };
+  } else if (s.type === 'dates') {
+    fields = [{ k: 'value', l: 'con.set.f.value', type: 'in', hint: t('con.set.f.dates') }];
+    init = { value: (s.value as unknown as string[]).join(', ') };
   } else if (s.type === 'set') {
     fields = [
       {

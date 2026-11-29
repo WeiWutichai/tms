@@ -818,3 +818,162 @@ describe('ตั้งค่า → การเชื่อมต่อ (ST7-T2
     expect(screen.queryByLabelText(/ตรวจเทียบหลังส่ง \(นาที\)/)).toBeNull();
   });
 });
+
+describe('P1-ST5-T06 ขั้นตั้งค่า connector บัญชี', () => {
+  const ACCT = {
+    key: 'acct',
+    displayName: 'Acct',
+    demo: false,
+    availability: 'AVAILABLE',
+    capabilities: ['pushInvoice'],
+    capabilitiesPending: [],
+    masterCodeKinds: [],
+    fixedTaxDocumentOwner: 'ERP',
+    requiredFeature: 'conn',
+    minTier: 'growth',
+    entitled: true,
+    setupFlow: true,
+    sandboxFirst: true,
+    configFields: [
+      {
+        key: 'environment',
+        secret: false,
+        required: true,
+        kind: 'string',
+        maxLength: 20,
+        options: ['sandbox', 'production'],
+      },
+      {
+        key: 'apiKey',
+        secret: true,
+        required: true,
+        kind: 'string',
+        maxLength: 200,
+        options: null,
+      },
+    ],
+  };
+  const SETUP = {
+    setupFlow: true,
+    environment: 'production',
+    steps: [
+      { key: 'credentials', state: 'done', at: '2026-11-30T03:00:00Z' },
+      { key: 'sandbox_test', state: 'todo', at: null },
+      { key: 'test', state: 'done', at: '2026-11-30T03:05:00Z' },
+      { key: 'mapping', state: 'warn', at: null },
+      { key: 'sync_from_date', state: 'done', at: null },
+      { key: 'enabled', state: 'todo', at: null },
+    ],
+    blockers: ['sandbox_test_required'],
+    masterCodeGaps: [{ kind: 'ITEM', value: null, fields: [], status: 'NO_CATALOGUE' }],
+  };
+  let adapters: unknown[] = [];
+  beforeEach(() => {
+    conns = [];
+    adapters = [ACCT];
+    GET.mockReset().mockImplementation(async (path: string) => {
+      if (path === '/v1/connectors') return { data: { data: conns } };
+      if (path === '/v1/connectors/adapters') return { data: { data: adapters } };
+      if (path === '/v1/connectors/{id}/setup') return { data: SETUP };
+      return { data: { data: [] } };
+    });
+    POST.mockReset().mockImplementation(async (path: string) => {
+      if (path === '/v1/connectors') return { data: { ...conn('PAUSED'), adapterKey: 'acct' } };
+      return { data: { ...conn('ACTIVE'), adapterKey: 'acct' } };
+    });
+  });
+
+  it('ไม่มีสิทธิ์ (ทีมงานยังไม่เปิด add-on) = ไม่แสดงการ์ด', async () => {
+    adapters = [
+      { ...ACCT, entitled: false },
+      { ...ADAPTER, availability: 'AVAILABLE' },
+    ];
+    wrap();
+    await screen.findByRole('group', { name: 'ERP จำลอง (Demo)' });
+    expect(screen.queryByRole('group', { name: 'Acct' })).toBeNull();
+  });
+
+  it('เชื่อมต่อ: เริ่มที่ Sandbox + บอกให้ทดสอบ sandbox ก่อน · ต้องใส่วันที่เริ่มซิงก์ (ห้ามอนาคต) → ส่ง syncFromDate', async () => {
+    wrap();
+    const card = await screen.findByRole('group', { name: 'Acct' });
+    fireEvent.click(within(card).getByRole('button', { name: 'เชื่อมต่อ' }));
+    const dlg = await screen.findByRole('dialog');
+    expect(within(dlg).getByLabelText(/ระบบที่เชื่อม/)).toHaveValue('sandbox');
+    expect(dlg.textContent).toContain('เริ่มด้วย Sandbox');
+    fireEvent.change(within(dlg).getByLabelText(/API key/), { target: { value: 'k-sbx' } });
+    const ok = within(dlg).getByRole('button', { name: 'เชื่อมต่อ' });
+    expect(ok).toBeDisabled();
+    const from = within(dlg).getByLabelText(/วันที่เริ่มซิงก์/);
+    fireEvent.change(from, { target: { value: '2999-01-01' } });
+    expect(within(dlg).getByText('วันที่เริ่มซิงก์ต้องไม่เกินวันนี้')).toBeInTheDocument();
+    expect(ok).toBeDisabled();
+    fireEvent.change(from, { target: { value: '2026-11-01' } });
+    fireEvent.click(ok);
+    await waitFor(() =>
+      expect(POST).toHaveBeenCalledWith(
+        '/v1/connectors',
+        expect.objectContaining({
+          body: {
+            adapterKey: 'acct',
+            credentials: { apiKey: 'k-sbx' },
+            settings: { environment: 'sandbox' },
+            syncFromDate: '2026-11-01',
+          },
+        }),
+      ),
+    );
+  });
+
+  it('กล่องตั้งค่าแสดงขั้นตั้งค่า: ผังรหัสไม่ครบ = เตือนแต่ไม่ขวาง · บอกสิ่งที่ขวางการเปิดใช้', async () => {
+    conns = [{ ...conn('PAUSED'), adapterKey: 'acct', displayName: 'Acct' }];
+    wrap();
+    const box = await screen.findByTestId('connector-setup');
+    expect(within(box).getByText('ทดสอบกับ Sandbox')).toBeInTheDocument();
+    expect(box.querySelector('li[data-state="warn"]')!.textContent).toContain(
+      'ออกเอกสารได้ตามปกติ',
+    );
+    expect(box.textContent).toContain('ต้องทดสอบกับ Sandbox ให้ผ่านก่อนเปิดใช้ Production');
+  });
+
+  it('เปลี่ยน key: เลือก Production ได้ในกล่องเดียวกัน → PATCH settings.environment แล้วแทน credential (version ใหม่)', async () => {
+    conns = [
+      {
+        ...conn('ACTIVE'),
+        adapterKey: 'acct',
+        displayName: 'Acct',
+        settings: { environment: 'sandbox' },
+      },
+    ];
+    PATCH.mockReset().mockResolvedValue({ data: { ...conn('ACTIVE'), version: 4 } });
+    PUT.mockReset().mockResolvedValue({ data: { ...conn('ACTIVE'), version: 5 } });
+    wrap();
+    const detail = await screen.findByTestId('connector-detail');
+    fireEvent.click(within(detail).getByRole('button', { name: /เปลี่ยน key/ }));
+    const dlg = await screen.findByRole('dialog');
+    const env = within(dlg).getByLabelText(/ระบบที่เชื่อม/);
+    expect(env).toHaveValue('sandbox');
+    fireEvent.change(env, { target: { value: 'production' } });
+    fireEvent.change(within(dlg).getByLabelText(/API key/), { target: { value: 'k-prod' } });
+    fireEvent.change(within(dlg).getByLabelText(/เหตุผล/), {
+      target: { value: 'เปลี่ยนเป็นข้อมูลเชื่อมต่อชุดจริง' },
+    });
+    fireEvent.click(within(dlg).getByRole('button', { name: /เปลี่ยน key/ }));
+    await waitFor(() => expect(PUT).toHaveBeenCalled());
+    expect(PATCH).toHaveBeenCalledWith(
+      '/v1/connectors/{id}',
+      expect.objectContaining({ body: { settings: { environment: 'production' } } }),
+    );
+    expect(PUT.mock.calls[0]![1]).toMatchObject({
+      params: { header: { 'If-Match': '"4"' } },
+      body: { credentials: { apiKey: 'k-prod' } },
+    });
+  });
+
+  it('adapter เดิม (ไม่ใช้ขั้นตั้งค่า) ไม่มีกล่องขั้นตั้งค่า และไม่มีช่องวันที่ในฟอร์มเชื่อมต่อ', async () => {
+    adapters = [{ ...ADAPTER, setupFlow: false, sandboxFirst: false, entitled: true }];
+    conns = [conn('ACTIVE')];
+    wrap();
+    await screen.findByTestId('connector-detail');
+    expect(screen.queryByTestId('connector-setup')).toBeNull();
+  });
+});

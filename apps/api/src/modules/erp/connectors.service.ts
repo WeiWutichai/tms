@@ -34,6 +34,8 @@ import type {
   ConnectorHealthDto,
   ConnectorListQuery,
   ConnectorReasonDto,
+  ConnectorSetupDto,
+  ConnectorSetupStepDto,
   CreateConnectorDto,
   EffectiveConnectorDto,
   EffectiveConnectorQuery,
@@ -43,6 +45,13 @@ import type {
 } from './connector.dto';
 import { sorOf, SystemOfRecordPolicy } from './system-of-record.policy';
 import { ConnectorResolver } from './connector-resolver';
+import {
+  ENV_SANDBOX,
+  environmentOf,
+  sandboxFirst,
+  setupBlockers,
+  usesSetupFlow,
+} from './connector-setup';
 import {
   type ConnectorConfigField,
   type ErpAdapter,
@@ -317,6 +326,9 @@ export class ConnectorsService {
         availability: d.availability,
         requiredFeature: d.entitlement.feature,
         minTier: d.entitlement.minTier,
+        entitled: true,
+        setupFlow: usesSetupFlow(d),
+        sandboxFirst: sandboxFirst(d),
       };
     });
     const ready: ErpAdapterDto[] = this.adapters.list(sandbox).map((a) => ({
@@ -333,8 +345,30 @@ export class ConnectorsService {
       availability: 'AVAILABLE' as const,
       requiredFeature: a.entitlement?.feature ?? 'conn',
       minTier: a.entitlement?.minTier ?? null,
+      entitled: true,
+      setupFlow: usesSetupFlow(a),
+      sandboxFirst: sandboxFirst(a),
     }));
     return [...ready, ...soon].sort((a, b) => a.key.localeCompare(b.key));
+  }
+
+  /**
+   * P1-ST5-T06 catalog ของ tenant — `entitled` ตาม `assertConnector` (แพ็กเกจ/add-on/override) ของ adapter ที่ประกาศ `entitlement`
+   * (การ์ดขึ้นเมื่อทีมงานเปิด add-on แล้ว) · COMING_SOON คงการ์ด "เร็ว ๆ นี้" ตามเดิม
+   */
+  async adapterCatalogFor(tenantId: string): Promise<ErpAdapterDto[]> {
+    const out = this.adapterCatalog();
+    for (const d of out) {
+      const a = this.adapters.get(d.key);
+      if (d.availability !== 'AVAILABLE' || !a?.entitlement) continue;
+      try {
+        await this.entitlements.assertConnector(tenantId, a.entitlement);
+      } catch (e) {
+        if (e instanceof ProblemException) d.entitled = false;
+        else throw e;
+      }
+    }
+    return out;
   }
 
   toDto(c: Connector): ConnectorDto {
@@ -369,6 +403,7 @@ export class ConnectorsService {
       lastHealthOk: c.lastHealthOk,
       lastHealthError: (c.lastHealthError as Record<string, unknown> | null) ?? null,
       activatedAt: iso(c.activatedAt),
+      sandboxVerifiedAt: iso(c.sandboxVerifiedAt),
       disconnectedAt: iso(c.disconnectedAt),
       inbound: {
         supported: !!adapter?.inbound,
@@ -1544,7 +1579,10 @@ export class ConnectorsService {
     const row = await this.db.withTenant(tenantId, async (tx) => {
       const now = await this.get(id, tx);
       const data = this.healthData(r, at, now.healthFailingSince);
-      await tx.connector.update({ where: { id }, data });
+      await tx.connector.update({
+        where: { id },
+        data: { ...data, ...this.sandboxPass(now, r, at) },
+      });
       await this.audit(tx, {
         action: 'connector.health_checked',
         entityId: id,
@@ -1578,6 +1616,73 @@ export class ConnectorsService {
     };
   }
 
+  /** P1-ST5-T06 ทดสอบผ่านขณะ environment = sandbox ครั้งแรก → จำเวลา (เปิด production ได้หลังจากนี้) */
+  private sandboxPass(c: Connector, r: HealthResult, at: Date) {
+    if (!r.ok || c.sandboxVerifiedAt || environmentOf(c) !== ENV_SANDBOX) return {};
+    return sandboxFirst(this.adapters.get(c.adapterKey)) ? { sandboxVerifiedAt: at } : {};
+  }
+
+  /**
+   * P1-ST5-T06 ขั้นตั้งค่า connector บัญชี ก่อนเปิดใช้ (เฉพาะ adapter ที่ประกาศ `entitlement` — `usesSetupFlow`):
+   * ไม่มี syncFromDate → 422 `required` ที่ `syncFromDate` (spec/07 §1 ช่องบังคับ) · production ที่ยังไม่ผ่าน sandbox → 409
+   * `sandbox_test_required` · ไม่เรียกปลายทางก่อนผ่านข้อนี้
+   */
+  private assertSetupReady(c: Connector) {
+    const a = this.adapters.get(c.adapterKey);
+    if (!a || !usesSetupFlow(a)) return;
+    const b = setupBlockers(a, c);
+    if (b.includes('sync_from_date_required'))
+      throw field422(
+        'syncFromDate',
+        'required',
+        'ตั้งวันที่เริ่มซิงก์ก่อนเปิดใช้ (เอกสารก่อนวันนี้ไม่ส่งเข้าระบบบัญชี)',
+      );
+    if (b.includes('sandbox_test_required')) throw new ProblemException('sandbox_test_required');
+  }
+
+  /**
+   * P1-ST5-T06 `GET /connectors/{id}/setup` — ความคืบหน้าขั้นตั้งค่า (credential → ทดสอบ sandbox → ทดสอบ → ผังรหัส → syncFromDate → เปิดใช้)
+   * อ่านอย่างเดียว ไม่เรียกปลายทาง (ใช้ผลทดสอบล่าสุดที่เก็บไว้) · ผังรหัสไม่ครบ = `warn` ไม่ขวาง
+   */
+  async setup(id: string): Promise<ConnectorSetupDto> {
+    const tx = this.db.tx;
+    const c = await this.get(id, tx);
+    const a = this.adapters.get(c.adapterKey);
+    const flow = usesSetupFlow(a);
+    const env = environmentOf(c);
+    const blockers = a ? setupBlockers(a, c) : [];
+    const gaps = await this.pushReadinessGaps(tx, c);
+    const step = (key: string, state: string, at: Date | null = null): ConnectorSetupStepDto => ({
+      key,
+      state,
+      at: iso(at),
+    });
+    const sbx = sandboxFirst(a);
+    const steps = [
+      step(
+        'credentials',
+        blockers.includes('credentials_missing') || !c.credentialKeys.length ? 'todo' : 'done',
+        c.credentialsUpdatedAt,
+      ),
+      step(
+        'sandbox_test',
+        !sbx ? 'not_needed' : c.sandboxVerifiedAt ? 'done' : 'todo',
+        c.sandboxVerifiedAt,
+      ),
+      step('test', c.lastHealthOk ? 'done' : 'todo', c.lastHealthOk ? c.lastHealthAt : null),
+      step('mapping', gaps.length ? 'warn' : 'done'),
+      step('sync_from_date', c.syncFromDate ? 'done' : flow ? 'todo' : 'not_needed', null),
+      step('enabled', c.status === 'ACTIVE' ? 'done' : 'todo', c.activatedAt),
+    ];
+    return {
+      setupFlow: flow,
+      environment: env === 'sandbox' || env === 'production' ? env : null,
+      steps,
+      blockers,
+      masterCodeGaps: gaps,
+    };
+  }
+
   /** เปิดใช้ (PAUSED/ERROR → ACTIVE) — ต้องทดสอบผ่านก่อน (INT-015) · ล้ม → 409 connector_health_failed */
   async resume(id: string, body: ConnectorActionDto, expected?: number): Promise<Connector> {
     this.assertHuman();
@@ -1596,6 +1701,7 @@ export class ConnectorsService {
           message: 'เปิดใช้ระบบบัญชีที่หยุดเพราะเชื่อมต่อไม่ได้ ต้องมีเหตุผลอย่างน้อย 10 ตัวอักษร',
         },
       ]);
+    this.assertSetupReady(cur);
     const r = await this.runHealth(cur);
     const at = this.clock.now();
     if (!r.ok) {
@@ -1613,6 +1719,7 @@ export class ConnectorsService {
     const row = await this.db.withTenant(tenantId, (tx) =>
       this.transition(tx, cur, 'ACTIVE', 'connector.resumed', body.reason ?? null, {
         ...this.healthData(r, at),
+        ...this.sandboxPass(cur, r, at),
         activatedAt: cur.activatedAt ?? at,
       }),
     );

@@ -33,6 +33,7 @@ import { assertHumanStepUp, assertStepUp } from '../../auth/step-up';
 import { expectedVersion, setEtag } from '../../common/etag';
 import { decodeIdOr404 } from '../../common/ids';
 import { ProblemException } from '../../common/problem';
+import { requestContext } from '../../common/request-context';
 import { DbService } from '../../db/db.service';
 import { entityHistory, HistoryQuery } from '../master/history';
 import {
@@ -45,6 +46,7 @@ import {
   ConnectorListDto,
   ConnectorListQuery,
   ConnectorReasonDto,
+  ConnectorSetupDto,
   CreateConnectorDto,
   EffectiveConnectorDto,
   EffectiveConnectorQuery,
@@ -119,8 +121,12 @@ export class ConnectorsController {
     description:
       'adapter ที่เปิดเป็น connector ได้ + capabilities + ช่องตั้งค่า (เรียงตามรหัส ไม่มีตัวใดเป็นค่าเริ่มต้น)',
   })
-  adapters(): ErpAdapterListDto {
-    return { data: this.connectors.adapterCatalog() };
+  async adapters(): Promise<ErpAdapterListDto> {
+    return { data: await this.connectors.adapterCatalogFor(this.tenantId()) };
+  }
+
+  private tenantId(): string {
+    return requestContext.require().tenantId!;
   }
 
   // ST9-T04 Dashboard เชื่อมต่อ (docs/04 H) — ประกาศก่อน `:id` (ไม่ให้ `GET /connectors/:id` จับ path `metrics`)
@@ -167,6 +173,19 @@ export class ConnectorsController {
     const c = await this.connectors.get(decodeIdOr404('connector', id));
     setEtag(res, c.version);
     return this.connectors.toDto(c);
+  }
+
+  @Get(':id/setup')
+  @TenantResource('connector')
+  @RequireScope('settings:read')
+  @ApiOkResponse({
+    type: ConnectorSetupDto,
+    description:
+      'P1-ST5-T06 ความคืบหน้าขั้นตั้งค่า connector บัญชี: credential → ทดสอบ sandbox (ถ้ามี environment) → ทดสอบการเชื่อมต่อ → ผังรหัส ' +
+      '(ไม่ครบ = `warn` ไม่ขวาง — เอกสารออกได้ตามปกติ คำสั่งส่งพักไว้) → วันที่เริ่มซิงก์ → เปิดใช้ · `blockers` = สิ่งที่ขวาง /resume · ไม่เรียกปลายทาง',
+  })
+  setup(@Param('id') id: string): Promise<ConnectorSetupDto> {
+    return this.connectors.setup(decodeIdOr404('connector', id));
   }
 
   @Get(':id/history')
@@ -441,6 +460,7 @@ export class ConnectorsController {
     type: ConnectorDto,
     description:
       'เปิดใช้ (PAUSED/ERROR → ACTIVE) หลัง healthCheck ผ่าน · ไม่ผ่าน → 409 `connector_health_failed` · ' +
+      'P1-ST5-T06 connector บัญชี (`setupFlow`): ไม่มี `syncFromDate` → 422 `required` · environment production ที่ยังไม่ทดสอบ sandbox ผ่าน → 409 `sandbox_test_required` · ' +
       'จาก ERROR ต้องมี `reason` ≥ 10 ตัว (Q-RES — ลง audit `connector.resumed`) ไม่มี/สั้น → 422 `reason_required`',
   })
   async resume(

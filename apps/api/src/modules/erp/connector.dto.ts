@@ -117,6 +117,23 @@ export class ErpAdapterDto {
       'แพ็กเกจขั้นต่ำที่ประกาศ (docs/02 §3.1) — ข้อมูลประกอบ ยังไม่บังคับแยกจาก `requiredFeature` จนกว่าจะมี tier ในแพ็กเกจ · null = ไม่กำหนด',
   })
   minTier!: ConnectorTier | null;
+  @ApiProperty({
+    description:
+      'P1-ST5-T06 tenant นี้มีสิทธิ์ใช้ connector นี้ (แพ็กเกจ/add-on ที่ทีมงานเปิด/override — `assertConnector`) · false = หน้าจอไม่แสดงการ์ด · ' +
+      'Console (ไม่ผูก tenant) = true เสมอ',
+  })
+  entitled!: boolean;
+  @ApiProperty({
+    description:
+      'P1-ST5-T06 ใช้ขั้นตั้งค่า connector บัญชี: ต้องตั้ง `syncFromDate` ก่อนเปิดใช้ (422 `required` ที่ `syncFromDate`) · ' +
+      'ดูความคืบหน้าที่ `GET /connectors/{id}/setup`',
+  })
+  setupFlow!: boolean;
+  @ApiProperty({
+    description:
+      'P1-ST5-T06 มีช่อง `environment` (sandbox / production) — เปิดใช้ด้วย production ได้หลังทดสอบ sandbox ผ่านแล้ว (409 `sandbox_test_required`)',
+  })
+  sandboxFirst!: boolean;
 }
 
 export class ErpAdapterListDto {
@@ -304,6 +321,14 @@ export class ConnectorDto {
   })
   lastHealthError!: Record<string, unknown> | null;
   @ApiProperty({ nullable: true, type: String, format: 'date-time' }) activatedAt!: string | null;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    format: 'date-time',
+    description:
+      'P1-ST5-T06 ทดสอบการเชื่อมต่อผ่านครั้งแรกขณะตั้ง environment = sandbox (null = ยังไม่เคย/ไม่มีช่อง environment)',
+  })
+  sandboxVerifiedAt!: string | null;
   @ApiProperty({ nullable: true, type: String, format: 'date-time' }) disconnectedAt!:
     string | null;
   @ApiProperty({ type: ConnectorInboundDto }) inbound!: ConnectorInboundDto;
@@ -536,6 +561,53 @@ export class ConnectorMasterCodeGapDto {
   @ApiProperty({ nullable: true, type: String, example: 'เที่ยว' }) value!: string | null;
   @ApiProperty({ type: [String], example: ['salePerson'] }) fields!: string[];
   @ApiProperty({ enum: ['MISSING', 'UNKNOWN', 'AMBIGUOUS', 'NO_CATALOGUE'] }) status!: string;
+}
+
+export const SETUP_STEP_KEYS = [
+  'credentials',
+  'sandbox_test',
+  'test',
+  'mapping',
+  'sync_from_date',
+  'enabled',
+] as const;
+export const SETUP_STEP_STATES = ['done', 'todo', 'warn', 'not_needed'] as const;
+export const SETUP_BLOCKERS = [
+  'credentials_missing',
+  'sandbox_test_required',
+  'sync_from_date_required',
+] as const;
+
+export class ConnectorSetupStepDto {
+  @ApiProperty({ enum: SETUP_STEP_KEYS }) key!: string;
+  @ApiProperty({
+    enum: SETUP_STEP_STATES,
+    description:
+      '`done` ผ่านแล้ว · `todo` ยังไม่ทำ · `warn` ยังไม่ครบแต่ไม่ขวาง (ผังรหัส — เอกสารออกได้ตามปกติ คำสั่งส่งพักไว้จนผังพร้อม) · `not_needed` ไม่ต้องทำ',
+  })
+  state!: string;
+  @ApiProperty({ nullable: true, type: String, format: 'date-time', description: 'เวลาที่ผ่าน' })
+  at!: string | null;
+}
+
+export class ConnectorSetupDto {
+  @ApiProperty({
+    description: 'ใช้ขั้นตั้งค่า connector บัญชี (false = adapter เดิม — ทุกขั้นเป็นข้อมูลประกอบ)',
+  })
+  setupFlow!: boolean;
+  @ApiProperty({ nullable: true, type: String, enum: ['sandbox', 'production'] })
+  environment!: string | null;
+  @ApiProperty({ type: [ConnectorSetupStepDto], description: 'เรียงตามลำดับขั้น' })
+  steps!: ConnectorSetupStepDto[];
+  @ApiProperty({
+    type: [String],
+    enum: SETUP_BLOCKERS,
+    description:
+      'สิ่งที่ขวางการเปิดใช้ (`POST /connectors/{id}/resume`) — ว่าง = เปิดได้เมื่อทดสอบผ่าน',
+  })
+  blockers!: string[];
+  @ApiProperty({ type: () => [ConnectorMasterCodeGapDto] })
+  masterCodeGaps!: ConnectorMasterCodeGapDto[];
 }
 
 export class ConnectorHealthDto {
