@@ -52,9 +52,11 @@ export class IdempotencyInterceptor implements NestInterceptor {
     }
 
     const path = req.baseUrl + req.path;
-    const requestHash = createHash('sha256')
-      .update(`${req.method} ${path}\n${stableStringify(req.body ?? null)}`)
-      .digest('hex');
+    // body ดิบ (ไฟล์) hash ตรง ๆ — ไม่แปลงเป็น JSON ทีละ byte (QA P1-ST3-T04)
+    const h = createHash('sha256').update(`${req.method} ${path}\n`);
+    if (Buffer.isBuffer(req.body)) h.update('raw:').update(req.body);
+    else h.update(stableStringify(req.body ?? null));
+    const requestHash = h.digest('hex');
     const status = this.reflector.get<number>(HTTP_CODE_METADATA, context.getHandler()) ?? 201;
     // ST7-T10: route ที่ทำนาน (bulk sync) ตั้งเวลาจองยาวกว่าค่าเริ่ม — กันคำขอซ้ำทำงานซ้อนระหว่างที่ตัวแรกยังทำอยู่
     const lockMs = this.reflector.get<number>(IDEMPOTENCY_LOCK_MS, context.getHandler()) ?? LOCK_MS;

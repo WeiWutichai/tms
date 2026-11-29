@@ -92,6 +92,8 @@ export function redactPrices(
 /** หา field ราคาของฝั่ง `kind` ใน body ที่ส่งเข้ามา (ทุกชั้น) — ใช้ตรวจสิทธิ์เขียน */
 export function findPriceFields(value: unknown, kind: PriceKind, path = ''): string[] {
   if (!value || typeof value !== 'object') return [];
+  // body ดิบ (ไฟล์อัปโหลด — Buffer/typed array) ไม่มี field: ไม่วนทีละ byte (QA P1-ST3-T04 — สลิป 10 MB ค้าง event loop)
+  if (ArrayBuffer.isView(value) || value instanceof ArrayBuffer) return [];
   if (Array.isArray(value))
     return value.flatMap((x, i) => findPriceFields(x, kind, `${path}[${i}]`));
   return Object.entries(value).flatMap(([k, x]) => [

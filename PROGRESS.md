@@ -529,6 +529,12 @@
 
 ## บันทึกรายวัน
 
+### 29 พ.ย. 2569 (แก้ระบบ: interceptor กับ body ดิบ · `fix/raw-body-interceptors`)
+
+- **ทำ:** `findPriceFields` (`apps/api/src/common/price-fields.ts`) ไม่วน Buffer/typed array · `IdempotencyInterceptor` hash body ดิบด้วย sha256 ตรง ๆ (JSON เดิม hash เท่าเดิม) — เดิมอัปโหลดไฟล์หลาย MB (เช่น PUT PDF ใบแจ้งหนี้ใน Console) ทำ event loop ค้าง (ไฟล์ 10 MB > 2 นาที) · พบระหว่าง QA ของ P1-ST3-T04 ที่พักไว้ (D-84) จึงแยกออกมาเป็นงานแก้เดี่ยว
+- **test:** `apps/api/test/raw-body-interceptors.test.ts` (Buffer 10 MB < 50 ms) + price-fields / price-fields-guard / api-plumbing ผ่าน
+- **ค้าง:** ไม่มี
+
 ### 29 พ.ย. 2569 (เฟส 1 lane p1a12: P1-ST4-T04 Add-on และคูปอง · `p1/st4-t04-addons-coupons` (ต่อจาก P1-ST4-T02) · migration **0208**)
 - **ทำ:** แคตตาล็อก add-on (ราคาเป็นข้อมูล · seed ตาม docs/02 §3.1: Connector บัญชีเพิ่ม 2,000/เดือน feature `conn` +1 Growth ขึ้นไป + Setup connector บัญชี 5,000 ครั้งเดียว) · add-on ที่ลูกค้าซื้อพร้อม `priceSnapshot` (PLT-111) → entitlement ชั้น 2 จริง (`SUBSCRIPTION_ADD_ONS` แทน `NO_ADD_ONS` ของ P1-ST1-T02 — เกณฑ์ตรวจรับ: add-on connector → `conn`/`connectors.accounting` limit +1 ทันที, ยกเลิก → กลับ) · คูปอง percent/amount + จำนวนรอบ + หมดอายุ + ใช้สูงสุด + แพ็กเกจ · 1 ใบต่อ subscription · BILLING (= sales) ≤ 20% มีผลทันที เกิน 20%/คูปองจำนวนเงิน → `pending` รอ owner (SUPER_ADMIN) อนุมัติ/ปฏิเสธ (เกณฑ์ตรวจรับ: 25% โดย sales → รออนุมัติ) · owner ยกเลิกคูปองของลูกค้าได้ (เดือนที่ปิดยอดคงส่วนลด) · ประมาณการค่าบริการ/usage CSV (P1-ST3-T01) คิด add-on (snapshot × จำนวน · ครั้งเดียวในเดือนที่ซื้อ) + ส่วนลดคูปองก่อน VAT
 - **API ใหม่ (Console):** `GET/POST /v1/platform/add-ons` · `PATCH /v1/platform/add-ons/{id}` · `GET/POST /v1/platform/coupons` · `PATCH /v1/platform/coupons/{id}` · `POST /v1/platform/coupons/{id}/disable` · `GET/POST /v1/platform/tenants/{id}/add-ons` · `POST …/add-ons/{addOnRowId}/end` · `GET/POST /v1/platform/tenants/{id}/coupons` · `POST …/coupons/{couponRowId}/approve|reject|cancel` · ทุกการเปลี่ยน: เหตุผล ≥ 10 + audit (`platform.addon_added/ended`, `coupon.applied` ลง audit_log ของบริษัท · `addon.created/updated/price_changed`, `coupon.created/updated/disabled`, `platform.coupon_requested/approved/rejected` ลง platform_audit_log) · การกระทำต่อลูกค้าใช้ If-Match ของ `tenant.version`
