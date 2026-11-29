@@ -20,7 +20,8 @@ import './console.css';
  * ต้นแบบไม่มีเมนู Connectors (docs/02 §5 มี) [DECISION spec/12 §3]: วางต่อจาก "การใช้งาน API และ AI" ไอคอน plug
  */
 const NAV: ({ k: string; i: string; path?: string } | 'sep')[] = [
-  { k: 'ov', i: 'layout-dashboard' },
+  // P1-ST4-T01 ภาพรวม (KPI + MRR 6 เดือน + ต้องจัดการวันนี้)
+  { k: 'ov', i: 'layout-dashboard', path: '/console/overview' },
   { k: 'ten', i: 'building-2', path: '/console/tenants' },
   // P1-ST2-T06 คิวอนุมัติการสมัคร — ตัวเลขสีรอ (n[4] ของต้นแบบ) = รายการที่รอ
   { k: 'q', i: 'user-check', path: '/console/queue' },
@@ -57,13 +58,14 @@ function initials(name: string): string {
     .toUpperCase();
 }
 
-export function useTenantList(q: string) {
+/** `trialEnds` (P1-ST4-T01) = เฉพาะ trial ที่หมดภายใน 7 วัน / พรุ่งนี้ — ชุดเดียวกับ KPI ภาพรวม */
+export function useTenantList(q: string, trialEnds?: '7d' | 'tomorrow') {
   return useQuery({
-    queryKey: ['console', 'tenants', q],
+    queryKey: ['console', 'tenants', q, trialEnds ?? ''],
     queryFn: () =>
       cunwrap(
         consoleApi.GET('/v1/platform/tenants', {
-          params: { query: { limit: 200, q: q || undefined } },
+          params: { query: { limit: 200, q: q || undefined, trialEnds } },
         }),
       ),
   });
@@ -85,9 +87,13 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
     const cur = new URLSearchParams(loc.search).get('q') ?? '';
     if (q.trim() === cur) return;
     const id = setTimeout(() => {
-      nav(`/console/tenants${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''}`, {
-        replace: loc.pathname === '/console/tenants',
-      });
+      // อยู่หน้าลูกค้าแล้ว = คงตัวกรองอื่น (?status= / ?trialEnds= — P1-ST4-T01) · มาจากหน้าอื่น = เริ่มใหม่
+      const on = loc.pathname === '/console/tenants';
+      const p = new URLSearchParams(on ? loc.search : '');
+      if (q.trim()) p.set('q', q.trim());
+      else p.delete('q');
+      const qs = p.toString();
+      nav(`/console/tenants${qs ? `?${qs}` : ''}`, { replace: on });
     }, 250);
     return () => clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -108,6 +114,7 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
   const onFin = loc.pathname.startsWith('/console/finance');
   const onUse = loc.pathname.startsWith('/console/api-usage');
   const onQueue = loc.pathname.startsWith('/console/queue');
+  const onOv = loc.pathname.startsWith('/console/overview');
 
   return (
     <div className="con">
@@ -118,25 +125,27 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
         <span className="con-hd__brand">TMS</span>
         <span className="con-hd__pill">PLATFORM CONSOLE</span>
         <span className="con-hd__crumb">
-          {onTenants
-            ? t('con.nav.ten')
-            : onQueue
-              ? t('con.nav.q')
-              : onUse
-                ? t('con.nav.use')
-                : onConn
-                  ? t('con.nav.conn')
-                  : onTeam
-                    ? t('con.nav.team')
-                    : onAud
-                      ? t('con.nav.aud')
-                      : onSet
-                        ? t('con.nav.set')
-                        : onPkg
-                          ? t('con.nav.pkg')
-                          : onFin
-                            ? t('con.nav.fin')
-                            : ''}
+          {onOv
+            ? t('con.nav.ov')
+            : onTenants
+              ? t('con.nav.ten')
+              : onQueue
+                ? t('con.nav.q')
+                : onUse
+                  ? t('con.nav.use')
+                  : onConn
+                    ? t('con.nav.conn')
+                    : onTeam
+                      ? t('con.nav.team')
+                      : onAud
+                        ? t('con.nav.aud')
+                        : onSet
+                          ? t('con.nav.set')
+                          : onPkg
+                            ? t('con.nav.pkg')
+                            : onFin
+                              ? t('con.nav.fin')
+                              : ''}
         </span>
         <div style={{ flex: 1 }} />
         <label className="con-hd__search">

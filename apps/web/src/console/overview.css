@@ -1,0 +1,213 @@
+/* P1-ST4-T01 Console ภาพรวม — ค่าจาก design/prototype/TMS Platform Console.dc.html (cur.kpis + is.ov) */
+.con-kpis {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+  gap: 16px;
+}
+.con-kpi {
+  position: relative;
+  text-align: left;
+  background: #ffffff;
+  border: 1px solid #cdd1c8;
+  border-radius: 12px;
+  box-shadow:
+    0 1px 2px rgba(16, 20, 24, 0.06),
+    0 2px 6px rgba(16, 20, 24, 0.04);
+  padding: 16px 18px;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  cursor: default;
+  overflow: hidden;
+  color: #101418;
+}
+.con-kpi--link {
+  cursor: pointer;
+}
+.con-kpi--link:hover {
+  border-color: #9db6e3;
+}
+.con-kpi__bar {
+  position: absolute;
+  left: 0;
+  top: 0;
+  bottom: 0;
+  width: 3px;
+}
+.con .con-kpi__l {
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #3b424c;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.con-kpi__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.con-kpi__v {
+  font-size: 28px;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+  line-height: 1.3;
+}
+.con-kpi__s {
+  font-size: 12.5px;
+  color: #59606b;
+  /* บรรทัดเดียวแบบต้นแบบ (การ์ดสูงเท่ากัน) — ข้อความเต็มใน title */
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.con-ov {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+.con-ov__chart,
+.con-ov__todo {
+  background: #ffffff;
+  border: 1px solid #cdd1c8;
+  border-radius: 12px;
+  box-shadow:
+    0 1px 2px rgba(16, 20, 24, 0.06),
+    0 2px 6px rgba(16, 20, 24, 0.04);
+}
+.con-ov__chart {
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+.con-ov__head {
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+}
+.con-ov h2 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+}
+.con-ov__head h2 {
+  flex: 1;
+}
+.con-ov__head span {
+  font-size: 12.5px;
+  color: #59606b;
+}
+.con-ov__bars {
+  display: flex;
+  align-items: flex-end;
+  gap: 16px;
+  height: 200px;
+  padding-top: 8px;
+  border-bottom: 1px solid #e4e6e0;
+}
+.con-ov__col {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  height: 100%;
+  justify-content: flex-end;
+}
+.con-ov__v {
+  font-size: 12.5px;
+  font-variant-numeric: tabular-nums;
+  color: #3b424c;
+  white-space: nowrap;
+}
+.con-ov__bar {
+  width: 100%;
+  max-width: 56px;
+  border-radius: 6px 6px 0 0;
+}
+.con-ov__labels {
+  display: flex;
+  gap: 16px;
+}
+.con-ov__labels span {
+  flex: 1;
+  text-align: center;
+  font-size: 12.5px;
+  color: #59606b;
+}
+.con-ov__status {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 16px;
+  padding-top: 6px;
+  border-top: 1px solid #e4e6e0;
+}
+.con-ov__status--top {
+  padding-top: 0;
+  border-top: 0;
+}
+.con-ov__st {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  background: transparent;
+  padding: 0;
+  cursor: pointer;
+  color: #101418;
+}
+.con-ov__n {
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+.con-ov__todo {
+  overflow: hidden;
+}
+.con-ov__todoHead {
+  padding: 16px 20px;
+  border-bottom: 1px solid #e4e6e0;
+}
+.con-ov__item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 12px 20px;
+  border: 0;
+  border-bottom: 1px solid #e4e6e0;
+  background: #ffffff;
+  cursor: pointer;
+  text-align: left;
+  color: #101418;
+}
+.con-ov__item:hover:not(:disabled) {
+  background: #f7f8f5;
+}
+.con-ov__item:disabled {
+  cursor: default;
+}
+.con-ov__ico {
+  width: 28px;
+  height: 28px;
+  border-radius: 8px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+.con-ov__txt {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.con-ov__tt {
+  font-weight: 500;
+}
+.con-ov__td {
+  font-size: 12.5px;
+  color: #59606b;
+}

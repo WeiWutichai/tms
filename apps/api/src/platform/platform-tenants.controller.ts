@@ -37,6 +37,7 @@ import {
   ValidateIf,
 } from 'class-validator';
 import { AuthService } from '../auth/auth.service';
+import { trialEndsRange } from './platform-overview.service';
 import { assertStepUp } from '../auth/step-up';
 import { MfaService } from '../auth/mfa.service';
 import { cleanupSecondFactor, resetSecondFactor } from '../auth/two-factor-reset';
@@ -174,6 +175,14 @@ export class PlatformTenantListQuery {
   @Min(1)
   @Max(200)
   limit?: number;
+  @ApiPropertyOptional({
+    enum: ['7d', 'tomorrow'],
+    description:
+      'P1-ST4-T01 เฉพาะ trialing ที่ trial หมด: `7d` = ภายใน 7 วันนับจากตอนนี้ · `tomorrow` = วันพรุ่งนี้ (เวลาไทย) — ชุดเดียวกับ KPI ภาพรวม',
+  })
+  @IsOptional()
+  @IsIn(['7d', 'tomorrow'])
+  trialEnds?: '7d' | 'tomorrow';
 }
 
 export class PlatformTenantDto {
@@ -483,6 +492,12 @@ export class PlatformTenantsController {
       where: {
         mode: 'live',
         ...(q.q ? { name: { contains: q.q, mode: 'insensitive' as const } } : {}),
+        ...(q.trialEnds
+          ? {
+              status: 'TRIALING' as const,
+              subscription: { trialEndsAt: trialEndsRange(q.trialEnds, this.clock.now()) },
+            }
+          : {}),
       },
       orderBy: { createdAt: 'desc' },
       take: q.limit ?? 50,
