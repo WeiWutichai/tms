@@ -57,6 +57,12 @@ import { currentPlanVersion } from '../modules/entitlements/plan-catalog';
 import { moveSubscriptionPlan } from '../modules/entitlements/subscription';
 import { bootstrapTenant } from '../modules/tenants/bootstrap';
 import { platformAudit } from './platform-audit';
+import {
+  firstPaymentPending,
+  periodEndFor,
+  PlanChangeService,
+  recordPlanChange,
+} from '../modules/billing-account/plan-change.service';
 import { billingEstimates } from './platform-billing.controller';
 import { bumpTenantVersion, TENANT_IF_MATCH, tenantIfMatch } from './tenant-lock';
 import { decimalFromSatang, satangFromDecimal } from '@tms/domain';
@@ -204,6 +210,11 @@ export class PlatformTenantDto {
   version!: number;
   @ApiProperty({ description: 'tenant ทดสอบ/demo ของ Innovera (ไม่คิดเงิน — spec/01 §2)' })
   isInternal!: boolean;
+  @ApiPropertyOptional({
+    description:
+      'P1-ST3-T05 ลูกค้าเลือกแพ็กเกจจากทดลองใช้ ครบทดลองใช้แล้ว (สถานะ active / past_due / read_only / suspended — ไม่รวม trialing, cancelled) และยังไม่เคยชำระค่าบริการ — ฝ่ายการเงินออกใบงวดแรก · มีในรายการ/รายละเอียดลูกค้า',
+  })
+  firstPaymentPending?: boolean;
 }
 export class PlatformTenantUserDto {
   @ApiProperty() id!: string;
@@ -379,6 +390,13 @@ export class PlatformTenantDetailDto extends PlatformTenantDto {
     nullable: true,
     type: String,
     format: 'date-time',
+    description: 'P1-ST3-T05 เวลาที่ลูกค้าเลือกแพ็กเกจระหว่างทดลองใช้ (active-pending-payment)',
+  })
+  planSelectedAt!: string | null;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    format: 'date-time',
     description: 'วันหมดทดลองใช้ (subscription)',
   })
   trialEndsAt!: string | null;
@@ -481,6 +499,7 @@ export class PlatformTenantsController {
     private readonly settings: PlatformSettingsService,
     private readonly clock: Clock,
     private readonly lifecycle: TenantLifecycleService,
+    private readonly planChanges: PlanChangeService,
   ) {}
 
   @Get()
@@ -508,7 +527,14 @@ export class PlatformTenantsController {
       _count: { _all: true },
     });
     const n = new Map(counts.map((c) => [c.tenantId, c._count._all]));
-    return rows.map((t) => this.toDto(t, n.get(t.id) ?? 0));
+    const unpaid = await firstPaymentPending(
+      this.prisma.platform,
+      rows.map((t) => t.id),
+    );
+    return rows.map((t) => ({
+      ...this.toDto(t, n.get(t.id) ?? 0),
+      firstPaymentPending: unpaid.has(t.id),
+    }));
   }
 
   @Get(':id')
@@ -534,6 +560,7 @@ export class PlatformTenantsController {
       include: { planVersion: true, nextPlanVersion: true },
     });
     const extra = await this.drawerExtras(t);
+    const unpaid = await firstPaymentPending(this.prisma.platform, [t.id]);
     const hist = await this.lifecycle.history(t.id);
     const staffIds = [
       ...new Set(hist.filter((h) => h.actorType === 'platform_user').map((h) => h.actorId!)),
@@ -549,6 +576,8 @@ export class PlatformTenantsController {
     const userNames = new Map(users.map((u) => [u.id, u.name]));
     return {
       ...this.toDto(t, users.length),
+      firstPaymentPending: unpaid.has(t.id),
+      planSelectedAt: sub?.planSelectedAt?.toISOString() ?? null,
       trialEndsAt: sub?.trialEndsAt?.toISOString() ?? null,
       currentPeriodEnd: sub?.currentPeriodEnd?.toISOString() ?? null,
       manualSuspension: await this.lifecycle.manuallySuspended(t.id),
@@ -831,51 +860,91 @@ export class PlatformTenantsController {
     if (body.planCode && !(await sellablePlan(db, body.planCode)))
       throw bad('planCode', 'unknown_plan', 'plan not found');
     const next = body.effective === 'next_period';
-    const sub = await db.subscription.findUnique({
-      where: { tenantId: t.id },
-      include: { nextPlanVersion: true },
-    });
     if (next) {
       if (!body.planCode || body.planCode === t.planCode)
         throw bad('planCode', 'nothing_to_change', 'next_period needs a different planCode');
       if (body.vehicleQuota !== undefined)
         throw bad('vehicleQuota', 'not_allowed', 'vehicleQuota changes apply immediately');
-      // รอบถัดไป = สิ้นรอบบิลปัจจุบัน — ทดลองใช้/ยังไม่มีรอบบิล ใช้ไม่ได้ (เปลี่ยนทันทีแทน)
-      if (!sub?.currentPeriodEnd || !['active', 'past_due'].includes(sub.status))
-        throw bad('effective', 'no_billing_period', 'tenant has no current billing period');
     }
-    const planChanged = !!body.planCode && body.planCode !== t.planCode;
-    // มีการเปลี่ยนที่รอมีผลรอบถัดไปอยู่ (ตั้งจาก Console หรือการย้ายเวอร์ชันราคา P1-ST4-T03 ของลูกค้ารายปี) — ทับได้เฉพาะ owner
     const role = requestContext.require().platformUser!.role;
-    if (planChanged && sub?.nextPlanVersionId && role !== 'SUPER_ADMIN')
-      throw new ProblemException('next_plan_pending', undefined, undefined, {
-        nextPlanCode: sub.nextPlanVersion?.planCode ?? null,
-      });
-    const prevNext = sub?.nextPlanVersion
-      ? { nextPlanCode: sub.nextPlanVersion.planCode, nextPlanVersion: sub.nextPlanVersion.version }
-      : {};
+    const staff = requestContext.require().platformUser!.id;
+    const now = this.clock.now();
+    let periodEnd: Date | null = null;
+    let notify: { cur: Tenant; sub: { currentPeriodEnd: Date | null } | null } | null = null;
     const u = await db.$transaction(async (tx) => {
       await bumpTenantVersion(tx, t.id, tenantIfMatch(req));
+      // P1-ST3-T05: lock + ปิดทดลองใช้/รอบบิลที่ครบแล้วก่อน (เหมือนฝั่งลูกค้า) — การเปลี่ยนที่ถึงกำหนดไม่ถูกทับ · อ่าน subscription ในธุรกรรม
+      const { t: cur, sub } = await this.planChanges.lockAndRoll(tx, t.id, now);
+      const planChanged = !!body.planCode && body.planCode !== cur.planCode;
       if (next) {
+        if (body.planCode === cur.planCode)
+          throw bad('planCode', 'nothing_to_change', 'next_period needs a different planCode');
+        // รอบถัดไป = สิ้นรอบบิลปัจจุบัน — ทดลองใช้/ยังไม่มีรอบบิล ใช้ไม่ได้ (เปลี่ยนทันทีแทน)
+        if (!sub?.currentPeriodEnd || !['active', 'past_due'].includes(sub.status))
+          throw bad('effective', 'no_billing_period', 'tenant has no current billing period');
+        // ลูกค้าขอยกเลิกเมื่อครบรอบอยู่ — รอบถัดไปไม่มี (ลูกค้ายกเลิกการยกเลิกก่อน)
+        if (sub.cancelAtPeriodEnd) throw new ProblemException('subscription_cancel_pending');
+      }
+      // มีการเปลี่ยนที่รอมีผลรอบถัดไปอยู่ (ตั้งจาก Console/ลูกค้า หรือการย้ายเวอร์ชันราคา P1-ST4-T03 ของลูกค้ารายปี) — ทับได้เฉพาะ owner
+      if (planChanged && sub?.nextPlanVersionId && role !== 'SUPER_ADMIN')
+        throw new ProblemException('next_plan_pending', undefined, undefined, {
+          nextPlanCode: sub.nextPlanVersion?.planCode ?? null,
+        });
+      const prevNext = sub?.nextPlanVersion
+        ? {
+            nextPlanCode: sub.nextPlanVersion.planCode,
+            nextPlanVersion: sub.nextPlanVersion.version,
+          }
+        : {};
+      const kindOf = async (to: string) => {
+        const [a, b] = await Promise.all([
+          tx.plan.findUniqueOrThrow({ where: { code: cur.planCode } }),
+          tx.plan.findUniqueOrThrow({ where: { code: to } }),
+        ]);
+        return b.sortOrder > a.sortOrder ? 'upgrade' : 'downgrade';
+      };
+      if (next) {
+        // สิ้นรอบจาก subscription หลังปิดรอบแล้ว (รายเดือน = ต้นเดือนถัดไปเวลาไทย · รายปี = สิ้นสัญญา) — worker ใช้เวลานี้
+        periodEnd = periodEndFor(cur.status, sub, now)!;
         const v = await currentPlanVersion(tx, body.planCode!);
         // เงื่อนไข version ในคำสั่งเดียว — worker/การย้ายเวอร์ชันเขียน subscription พร้อมกัน = 409 ลองใหม่
         const n = await tx.subscription.updateMany({
           where: { id: sub!.id, version: sub!.version },
-          data: { nextPlanVersionId: v!.id, version: { increment: 1 } },
+          data: {
+            nextPlanVersionId: v!.id,
+            // คงต้นรอบเดิม · รายเดือนตั้งสิ้นรอบให้ตรงวันที่แจ้งลูกค้า
+            ...(sub!.billingCycle !== 'annual' ? { currentPeriodEnd: periodEnd } : {}),
+            version: { increment: 1 },
+          },
         });
         if (!n.count) throw new ProblemException('concurrent_update');
+        // ประวัติเดียวกับฝั่งลูกค้า (audit `platform.plan_changed` ด้านล่าง + version จาก bumpTenantVersion แล้ว)
+        await recordPlanChange(tx, {
+          tenantId: t.id,
+          kind: await kindOf(body.planCode!),
+          fromPlanCode: cur.planCode,
+          toPlanCode: body.planCode!,
+          fromPlanVersionId: sub!.planVersionId,
+          toPlanVersionId: v!.id,
+          effectiveAt: periodEnd,
+          reason: body.reason,
+          actorType: 'platform_user',
+          actorId: staff,
+          audit: false,
+          bump: false,
+        });
         await this.audit(
           tx,
           t.id,
           'platform.plan_changed',
           body.reason,
           {
-            planCode: t.planCode,
+            planCode: cur.planCode,
             nextPlanCode: body.planCode,
             nextPlanVersion: v!.version,
             effective: 'next_period',
           },
-          { planCode: t.planCode, vehicleQuota: t.vehicleQuota, ...prevNext },
+          { planCode: cur.planCode, vehicleQuota: cur.vehicleQuota, ...prevNext },
         );
       } else {
         const r = await tx.tenant.update({
@@ -886,17 +955,41 @@ export class PlatformTenantsController {
           },
         });
         // P1-ST1-T01: เปลี่ยนแพ็กเกจ → subscription ไปเวอร์ชันที่มีผลของแพ็กเกจใหม่ (ลูกค้าเดิมของแพ็กเกจเดิมไม่ถูกย้าย — PLT-060)
-        if (planChanged) await moveSubscriptionPlan(tx, t.id, body.planCode!);
+        if (planChanged) {
+          await moveSubscriptionPlan(tx, t.id, body.planCode!);
+          const s2 = await tx.subscription.findUniqueOrThrow({ where: { tenantId: t.id } });
+          await recordPlanChange(tx, {
+            tenantId: t.id,
+            kind: await kindOf(body.planCode!),
+            fromPlanCode: cur.planCode,
+            toPlanCode: body.planCode!,
+            fromPlanVersionId: sub?.planVersionId ?? null,
+            toPlanVersionId: s2.planVersionId,
+            effectiveAt: now,
+            reason: body.reason,
+            actorType: 'platform_user',
+            actorId: staff,
+            audit: false,
+            bump: false,
+          });
+        }
         await this.audit(
           tx,
           t.id,
           'platform.plan_changed',
           body.reason,
           { planCode: r.planCode, vehicleQuota: r.vehicleQuota },
-          { planCode: t.planCode, vehicleQuota: t.vehicleQuota, ...(planChanged ? prevNext : {}) },
+          {
+            planCode: cur.planCode,
+            vehicleQuota: cur.vehicleQuota,
+            ...(planChanged ? prevNext : {}),
+          },
         );
       }
-      if (planChanged) await this.notifyPlanChanged(tx, t, body.planCode!, next, sub, body.reason);
+      if (planChanged)
+        notify = { cur, sub: next ? { currentPeriodEnd: periodEnd } : (sub ?? null) };
+      if (notify)
+        await this.notifyPlanChanged(tx, notify.cur, body.planCode!, next, notify.sub, body.reason);
       return tx.tenant.findUniqueOrThrow({ where: { id: t.id } });
     });
     // แคช entitlement ของ instance นี้ล้างทันที; instance อื่นหมดอายุเองใน 60 วิ (ตาม TTL)

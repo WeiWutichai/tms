@@ -77363,6 +77363,277 @@
         ]
       }
     },
+    "/v1/billing/plan-options": {
+      "get": {
+        "description": "อัปเกรด = มีผลทันที + ประมาณการแบ่งตามวัน (`proration` — วันที่ d ของเดือน: แพ็กเกจเดิม d−1 วัน, แพ็กเกจใหม่ วันที่ d ถึงสิ้นเดือน) · ดาวน์เกรด = มีผลต้นรอบบิลถัดไป + ฟีเจอร์/โควตาที่จะเสีย (`lostFeatures`) + รายการที่เกินโควตาใหม่ (`overQuota`) · ทดลองใช้ = เลือกแพ็กเกจมีผลทันที ยังไม่คิดเงิน · ยอดทั้งหมดเป็นประมาณการก่อน VAT (ไม่ใช่เอกสารภาษี)",
+        "operationId": "BillingAccount_planOptions",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanOptionsDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_billing.read"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ตัวเลือกใน dialog \"เปลี่ยนแพ็กเกจ\" — ทุกแพ็กเกจพร้อมผลของการเปลี่ยน (P1-ST3-T05 · PLT-092)",
+        "tags": [
+          "billing-account"
+        ],
+        "x-required-scopes": [
+          "billing:read"
+        ]
+      }
+    },
+    "/v1/billing/plan-change": {
+      "post": {
+        "description": "อัปเกรด: `tenant.planCode` + subscription เปลี่ยนทันที ฟีเจอร์ใหม่ใช้ได้ทันที · ดาวน์เกรด: ตั้ง `nextPlanVersion` มีผลต้นเดือนถัดไป (เวลาไทย) · ส่งแพ็กเกจปัจจุบัน = ยกเลิกดาวน์เกรดที่รอ (หรือยืนยันแพ็กเกจระหว่างทดลองใช้) · ทดลองใช้: เลือกแพ็กเกจ = ครบทดลองใช้แล้วเริ่มรอบบิล (active — รอชำระงวดแรก) · 409 `plan_change_unavailable` (`reason`: status / annual / contact_sales / price_migration_pending) · 409 `subscription_cancel_pending` · ลง audit log",
+        "operationId": "BillingAccount_changePlan",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangePlanDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlanChangeResultDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_billing.write"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "เปลี่ยนแพ็กเกจ (อัปเกรดทันที / ดาวน์เกรดรอบถัดไป / เลือกแพ็กเกจระหว่างทดลองใช้)",
+        "tags": [
+          "billing-account"
+        ],
+        "x-required-scopes": [
+          "billing:write"
+        ]
+      }
+    },
+    "/v1/billing/cancel": {
+      "post": {
+        "description": "มีผลสิ้นรอบที่จ่ายแล้ว (รายเดือน = ต้นเดือนถัดไปเวลาไทย · ทดลองใช้ = วันหมดทดลอง · รายปี = สิ้นสัญญา) ใช้งานได้ตามปกติจนถึงวันนั้น · ไม่มีค่าปรับ · หลังยกเลิกเก็บข้อมูล `retentionDays` วัน (ส่งออกข้อมูลทั้งบริษัทได้ตลอดช่วงนั้น) · เหตุผลบังคับ (`other` ต้องมีข้อความ) · เฉพาะสถานะ active / trialing (อื่น ๆ → 409 `invalid_state_transition`) · ลง audit log",
+        "operationId": "BillingAccount_cancel",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CancelSubscriptionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelResultDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_billing.write"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ยกเลิกเมื่อครบรอบ (PLT-093)",
+        "tags": [
+          "billing-account"
+        ],
+        "x-required-scopes": [
+          "billing:write"
+        ]
+      }
+    },
+    "/v1/billing/cancel/undo": {
+      "post": {
+        "description": "ไม่มีคำขอยกเลิก → 409 `invalid_state_transition` · ลง audit log พร้อมเหตุผล",
+        "operationId": "BillingAccount_undoCancel",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UndoCancelDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CancelResultDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_billing.write"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ยกเลิกการยกเลิก — แพ็กเกจต่ออายุตามปกติ",
+        "tags": [
+          "billing-account"
+        ],
+        "x-required-scopes": [
+          "billing:write"
+        ]
+      }
+    },
     "/v1/drivers": {
       "get": {
         "operationId": "Drivers_list",
@@ -84071,6 +84342,10 @@
           "isInternal": {
             "type": "boolean",
             "description": "tenant ทดสอบ/demo ของ Innovera (ไม่คิดเงิน — spec/01 §2)"
+          },
+          "firstPaymentPending": {
+            "type": "boolean",
+            "description": "P1-ST3-T05 ลูกค้าเลือกแพ็กเกจจากทดลองใช้ ครบทดลองใช้แล้ว (สถานะ active / past_due / read_only / suspended — ไม่รวม trialing, cancelled) และยังไม่เคยชำระค่าบริการ — ฝ่ายการเงินออกใบงวดแรก · มีในรายการ/รายละเอียดลูกค้า"
           }
         },
         "required": [
@@ -84360,11 +84635,21 @@
             "type": "boolean",
             "description": "tenant ทดสอบ/demo ของ Innovera (ไม่คิดเงิน — spec/01 §2)"
           },
+          "firstPaymentPending": {
+            "type": "boolean",
+            "description": "P1-ST3-T05 ลูกค้าเลือกแพ็กเกจจากทดลองใช้ ครบทดลองใช้แล้ว (สถานะ active / past_due / read_only / suspended — ไม่รวม trialing, cancelled) และยังไม่เคยชำระค่าบริการ — ฝ่ายการเงินออกใบงวดแรก · มีในรายการ/รายละเอียดลูกค้า"
+          },
           "members": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/PlatformTenantUserDto"
             }
+          },
+          "planSelectedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "description": "P1-ST3-T05 เวลาที่ลูกค้าเลือกแพ็กเกจระหว่างทดลองใช้ (active-pending-payment)"
           },
           "trialEndsAt": {
             "type": "string",
@@ -84483,6 +84768,7 @@
           "version",
           "isInternal",
           "members",
+          "planSelectedAt",
           "trialEndsAt",
           "currentPeriodEnd",
           "manualSuspension",
@@ -91619,6 +91905,10 @@
             "type": "boolean",
             "description": "ขอยกเลิกเมื่อครบรอบแล้ว"
           },
+          "planSelected": {
+            "type": "boolean",
+            "description": "P1-ST3-T05 ทดลองใช้และเลือกแพ็กเกจแล้ว (ครบทดลองใช้ = เริ่มรอบบิล) — แถบ \"ทดลองใช้/เลือกแพ็กเกจ\" ไม่แสดง"
+          },
           "dataPurgeAt": {
             "type": "string",
             "format": "date-time",
@@ -91663,6 +91953,7 @@
           "pastDueSince",
           "readOnlyInDays",
           "cancelAtPeriodEnd",
+          "planSelected",
           "dataPurgeAt",
           "retentionDaysLeft",
           "dataExportOpen",
@@ -123124,6 +123415,29 @@
           "currentPricePerVehicleMonthly"
         ]
       },
+      "PendingPlanDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "start"
+          },
+          "name": {
+            "type": "string",
+            "example": "Starter"
+          },
+          "effectiveAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "วันที่มีผล (ต้นรอบบิลถัดไป)"
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "effectiveAt"
+        ]
+      },
       "BillingUsageDto": {
         "type": "object",
         "properties": {
@@ -123368,6 +123682,20 @@
             "type": "boolean",
             "description": "ขอยกเลิกเมื่อครบรอบแล้ว"
           },
+          "pendingPlan": {
+            "nullable": true,
+            "description": "P1-ST3-T05 ดาวน์เกรดที่รอมีผลต้นรอบบิลถัดไป",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PendingPlanDto"
+              }
+            ]
+          },
+          "planSelected": {
+            "type": "boolean",
+            "description": "P1-ST3-T05 ทดลองใช้และเลือกแพ็กเกจแล้ว — ครบทดลองใช้แล้วเริ่มรอบบิล (รอชำระงวดแรก)"
+          },
           "usage": {
             "$ref": "#/components/schemas/BillingUsageDto"
           },
@@ -123410,6 +123738,8 @@
           "trialDaysLeft",
           "currentPeriodEnd",
           "cancelAtPeriodEnd",
+          "pendingPlan",
+          "planSelected",
           "usage",
           "estimate",
           "modules",
@@ -123589,6 +123919,493 @@
           "address",
           "emails"
         ]
+      },
+      "ProrationShareDto": {
+        "type": "object",
+        "properties": {
+          "planCode": {
+            "type": "string",
+            "example": "start"
+          },
+          "planName": {
+            "type": "string",
+            "example": "Starter"
+          },
+          "days": {
+            "type": "number",
+            "example": 15,
+            "description": "จำนวนวันในแพ็กเกจนี้ของเดือน"
+          },
+          "daysInMonth": {
+            "type": "number",
+            "example": 30
+          },
+          "monthly": {
+            "type": "string",
+            "nullable": true,
+            "example": "4200.00",
+            "description": "ยอดเต็มเดือนของแพ็กเกจนี้ ณ รถ active เดือนนี้ (ก่อน VAT)"
+          },
+          "amount": {
+            "type": "string",
+            "nullable": true,
+            "example": "2100.00",
+            "description": "ยอดตามสัดส่วนวัน"
+          }
+        },
+        "required": [
+          "planCode",
+          "planName",
+          "days",
+          "daysInMonth",
+          "monthly",
+          "amount"
+        ]
+      },
+      "PlanChangeProrationDto": {
+        "type": "object",
+        "properties": {
+          "period": {
+            "type": "string",
+            "example": "2026-11"
+          },
+          "day": {
+            "type": "number",
+            "example": 16,
+            "description": "วันที่ของเดือนที่เปลี่ยน (เวลาไทย)"
+          },
+          "daysInMonth": {
+            "type": "number",
+            "example": 30
+          },
+          "from": {
+            "$ref": "#/components/schemas/ProrationShareDto"
+          },
+          "to": {
+            "$ref": "#/components/schemas/ProrationShareDto"
+          },
+          "subtotal": {
+            "type": "string",
+            "nullable": true,
+            "example": "4350.00",
+            "description": "รวมเดือนนี้ก่อน VAT"
+          },
+          "difference": {
+            "type": "string",
+            "nullable": true,
+            "example": "150.00",
+            "description": "ผลต่างเทียบกับอยู่แพ็กเกจเดิมทั้งเดือน (ติดลบ = ลดลง)"
+          },
+          "vatEstimate": {
+            "type": "string",
+            "nullable": true,
+            "description": "ประมาณการ VAT 7% — แสดงผลเท่านั้น"
+          },
+          "totalEstimate": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "period",
+          "day",
+          "daysInMonth",
+          "from",
+          "to",
+          "subtotal",
+          "difference",
+          "vatEstimate",
+          "totalEstimate"
+        ]
+      },
+      "PlanLossDto": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "example": "conn"
+          },
+          "nameTh": {
+            "type": "string",
+            "example": "เชื่อมโปรแกรมบัญชี (connector)"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "removed",
+              "addon",
+              "limit"
+            ],
+            "description": "removed = ไม่มีในแพ็กเกจใหม่ · addon = ต้องซื้อเพิ่ม · limit = โควตาลดลง"
+          },
+          "fromLimit": {
+            "type": "number",
+            "nullable": true,
+            "description": "โควตาเดิม (null = ไม่จำกัด/เปิด-ปิด)"
+          },
+          "toLimit": {
+            "type": "number",
+            "nullable": true,
+            "description": "โควตาใหม่ (kind = limit)"
+          }
+        },
+        "required": [
+          "key",
+          "nameTh",
+          "kind",
+          "fromLimit",
+          "toLimit"
+        ]
+      },
+      "PlanOverQuotaDto": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "example": "veh"
+          },
+          "nameTh": {
+            "type": "string",
+            "example": "รถ active / เดือน"
+          },
+          "used": {
+            "type": "number",
+            "example": 24,
+            "description": "ใช้อยู่ตอนนี้"
+          },
+          "limit": {
+            "type": "number",
+            "example": 20,
+            "description": "โควตาของแพ็กเกจใหม่ (0 = ไม่มีในแพ็กเกจ)"
+          },
+          "over": {
+            "type": "number",
+            "example": 4,
+            "description": "จำนวนที่เกิน"
+          }
+        },
+        "required": [
+          "key",
+          "nameTh",
+          "used",
+          "limit",
+          "over"
+        ]
+      },
+      "PlanOptionDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "biz"
+          },
+          "name": {
+            "type": "string",
+            "example": "Business"
+          },
+          "pricePerVehicleMonthly": {
+            "type": "string",
+            "nullable": true,
+            "example": "220.00"
+          },
+          "minimumMonthly": {
+            "type": "string",
+            "nullable": true,
+            "example": "13500.00"
+          },
+          "vehicleMin": {
+            "type": "number",
+            "example": 61
+          },
+          "vehicleMax": {
+            "type": "number",
+            "nullable": true,
+            "example": 200
+          },
+          "isContactSales": {
+            "type": "boolean"
+          },
+          "isCurrent": {
+            "type": "boolean",
+            "description": "แพ็กเกจปัจจุบันของบริษัท"
+          },
+          "isFirst": {
+            "type": "boolean",
+            "description": "แพ็กเกจแรก (ถูกสุด) ในแคตตาล็อก — การ์ดแสดง \"งานปิดเดือนครบ\""
+          },
+          "addedFeatures": {
+            "description": "ฟีเจอร์ (ชื่อไทย) ที่แพ็กเกจนี้เพิ่มจากแพ็กเกจก่อนหน้า — แบบหน้าราคา",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "direction": {
+            "type": "string",
+            "enum": [
+              "current",
+              "upgrade",
+              "downgrade",
+              "contact_sales"
+            ],
+            "description": "เทียบกับแพ็กเกจปัจจุบันตามลำดับแคตตาล็อก"
+          },
+          "effective": {
+            "type": "string",
+            "enum": [
+              "immediate",
+              "next_period"
+            ],
+            "nullable": true,
+            "description": "อัปเกรด/ทดลองใช้ = ทันที · ดาวน์เกรด = รอบบิลถัดไป (PLT-092) · null = เลือกไม่ได้ (ปัจจุบัน/ตกลงราคา)"
+          },
+          "effectiveAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "monthlyEstimate": {
+            "type": "string",
+            "nullable": true,
+            "description": "ยอดต่อเดือนของแพ็กเกจนี้ ณ รถ active เดือนนี้ (ก่อน VAT)"
+          },
+          "proration": {
+            "nullable": true,
+            "description": "อัปเกรดระหว่างรอบบิลรายเดือน: ประมาณการแบ่งตามวัน (PLT-092)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PlanChangeProrationDto"
+              }
+            ]
+          },
+          "lostFeatures": {
+            "description": "ดาวน์เกรด: ฟีเจอร์/โควตาที่จะเสีย",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanLossDto"
+            }
+          },
+          "overQuota": {
+            "description": "ดาวน์เกรด: รายการที่เกินโควตาใหม่",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanOverQuotaDto"
+            }
+          }
+        },
+        "required": [
+          "code",
+          "name",
+          "pricePerVehicleMonthly",
+          "minimumMonthly",
+          "vehicleMin",
+          "vehicleMax",
+          "isContactSales",
+          "isCurrent",
+          "isFirst",
+          "addedFeatures",
+          "direction",
+          "effective",
+          "effectiveAt",
+          "monthlyEstimate",
+          "proration",
+          "lostFeatures",
+          "overQuota"
+        ]
+      },
+      "PlanOptionsDto": {
+        "type": "object",
+        "properties": {
+          "currentPlanCode": {
+            "type": "string",
+            "example": "std"
+          },
+          "status": {
+            "type": "string",
+            "example": "active"
+          },
+          "billingCycle": {
+            "type": "string",
+            "enum": [
+              "monthly",
+              "annual"
+            ]
+          },
+          "trial": {
+            "type": "boolean",
+            "description": "ทดลองใช้/รอยืนยัน — เลือกแพ็กเกจมีผลทันที ยังไม่คิดเงิน"
+          },
+          "planSelected": {
+            "type": "boolean",
+            "description": "ทดลองใช้และเลือกแพ็กเกจแล้ว (เริ่มรอบบิลเมื่อครบทดลองใช้)"
+          },
+          "billableVehicles": {
+            "type": "string",
+            "example": "12",
+            "description": "รถ active ที่คิดเงินเดือนนี้ (รถร่วมตาม weight)"
+          },
+          "blockedReason": {
+            "type": "string",
+            "nullable": true,
+            "description": "เปลี่ยนเองไม่ได้: status (สถานะบริษัท) · annual (สัญญารายปี) · cancel_pending (ขอยกเลิกอยู่) · null = ได้"
+          },
+          "pendingPlan": {
+            "nullable": true,
+            "description": "ดาวน์เกรดที่รอมีผล",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PendingPlanDto"
+              }
+            ]
+          },
+          "periodEnd": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "สิ้นรอบที่จ่ายแล้ว (ยกเลิก/ดาวน์เกรดมีผลเวลานี้)"
+          },
+          "retentionDays": {
+            "type": "number",
+            "example": 90,
+            "description": "เก็บข้อมูลหลังยกเลิก (retention.operationalDays)"
+          },
+          "plans": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PlanOptionDto"
+            }
+          }
+        },
+        "required": [
+          "currentPlanCode",
+          "status",
+          "billingCycle",
+          "trial",
+          "planSelected",
+          "billableVehicles",
+          "blockedReason",
+          "pendingPlan",
+          "periodEnd",
+          "retentionDays",
+          "plans"
+        ]
+      },
+      "ChangePlanDto": {
+        "type": "object",
+        "properties": {
+          "planCode": {
+            "type": "string",
+            "example": "biz",
+            "description": "แพ็กเกจที่ต้องการ (ส่งแพ็กเกจปัจจุบัน = ยกเลิกดาวน์เกรดที่รอ / ยืนยันแพ็กเกจระหว่างทดลองใช้)"
+          }
+        },
+        "required": [
+          "planCode"
+        ]
+      },
+      "PlanChangeResultDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "upgrade",
+              "downgrade",
+              "downgrade_cancelled",
+              "plan_selected"
+            ]
+          },
+          "planCode": {
+            "type": "string",
+            "example": "biz"
+          },
+          "effective": {
+            "type": "string",
+            "enum": [
+              "immediate",
+              "next_period"
+            ]
+          },
+          "effectiveAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "proration": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PlanChangeProrationDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "planCode",
+          "effective",
+          "effectiveAt",
+          "proration"
+        ]
+      },
+      "CancelSubscriptionDto": {
+        "type": "object",
+        "properties": {
+          "reasonCode": {
+            "type": "string",
+            "enum": [
+              "price",
+              "features",
+              "other_system",
+              "closing",
+              "other"
+            ],
+            "description": "เหตุผล (ตัวเลือก — ต้นแบบ)"
+          },
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "ข้อความเพิ่มเติม — บังคับเมื่อเลือก `other` (PLT-093 \"ตัวเลือก + ข้อความ\")"
+          }
+        },
+        "required": [
+          "reasonCode"
+        ]
+      },
+      "CancelResultDto": {
+        "type": "object",
+        "properties": {
+          "cancelAtPeriodEnd": {
+            "type": "boolean"
+          },
+          "effectiveAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "เวลาที่ยกเลิกมีผล (สิ้นรอบที่จ่ายแล้ว)"
+          },
+          "retentionDays": {
+            "type": "number",
+            "example": 90
+          }
+        },
+        "required": [
+          "cancelAtPeriodEnd",
+          "effectiveAt",
+          "retentionDays"
+        ]
+      },
+      "UndoCancelDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "เหตุผล (ไม่ส่ง = \"ลูกค้ายกเลิกคำขอยกเลิก — ต่ออายุตามปกติ\") — ลง audit log"
+          }
+        }
       },
       "DriverCarrierRefDto": {
         "type": "object",
@@ -131899,6 +132716,11 @@
       "title": "ไม่มีสิทธิ์ทำรายการนี้",
       "titleEn": "You do not have permission for this action"
     },
+    "plan_change_unavailable": {
+      "status": 409,
+      "title": "เปลี่ยนแพ็กเกจเองไม่ได้ในขณะนี้ — ติดต่อผู้ให้บริการระบบ",
+      "titleEn": "Plan cannot be changed self-service right now — please contact the provider"
+    },
     "plan_migration_notice_too_short": {
       "status": 422,
       "title": "เวอร์ชันใหม่ราคาสูงขึ้นหรือสิทธิ์ลดลง ต้องแจ้งลูกค้าล่วงหน้าตามจำนวนวันที่กำหนดก่อนย้าย",
@@ -132133,6 +132955,11 @@
       "status": 409,
       "title": "จุดนี้ไม่มีใบส่งของแล้ว (นัดส่งใหม่ไปเที่ยวอื่น) — ไม่ต้องบันทึกที่จุดนี้",
       "titleEn": "This stop has no delivery orders left (rescheduled) — nothing to record here"
+    },
+    "subscription_cancel_pending": {
+      "status": 409,
+      "title": "บริษัทขอยกเลิกเมื่อครบรอบไว้แล้ว — ยกเลิกการยกเลิกก่อน",
+      "titleEn": "Cancellation at period end is already requested — undo it first"
     },
     "switch_login_required": {
       "status": 409,

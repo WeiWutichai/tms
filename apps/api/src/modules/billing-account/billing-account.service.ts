@@ -35,6 +35,7 @@ import type {
   BillingSummaryDto,
   PutBillingContactDto,
 } from './billing-account.dto';
+import { periodEndFor, PlanChangeService } from './plan-change.service';
 
 const EMAIL = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 const ymd = (d: Date) => d.toISOString().slice(0, 10);
@@ -70,6 +71,7 @@ export class BillingAccountService {
     private readonly entitlements: EntitlementService,
     private readonly vehicles: VehiclesService,
     private readonly audit: AuditService,
+    private readonly plans: PlanChangeService,
   ) {}
 
   private tenantId(): string {
@@ -88,7 +90,7 @@ export class BillingAccountService {
     });
     const sub = await tx.subscription.findUnique({
       where: { tenantId },
-      include: { planVersion: true },
+      include: { planVersion: true, nextPlanVersion: { include: { plan: true } } },
     });
     const current = await currentPlanVersion(tx, t.planCode);
     // subscription ปักเวอร์ชัน (grandfather — PLT-060) · ไม่มีแถว/ไม่ตรงแพ็กเกจ (sandbox) = เวอร์ชันที่มีผลของแพ็กเกจ
@@ -149,8 +151,11 @@ export class BillingAccountService {
       committedVehicles: sub?.committedVehicles ?? null,
       trialEndsAt: sub?.trialEndsAt?.toISOString() ?? null,
       trialDaysLeft,
-      currentPeriodEnd: sub?.currentPeriodEnd?.toISOString() ?? null,
+      // P1-ST3-T05 สิ้นรอบตามรอบบิล (รายเดือน = เดือนปฏิทินไทย — periodEndFor) · ไม่มีแถว = ค่าที่เก็บไว้
+      currentPeriodEnd: (sub ? periodEndFor(t.status, sub, now) : null)?.toISOString() ?? null,
       cancelAtPeriodEnd: sub?.cancelAtPeriodEnd ?? false,
+      pendingPlan: sub ? this.plans.pending(sub, t, periodEndFor(t.status, sub, now)) : null,
+      planSelected: !!sub?.planSelectedAt,
       usage: {
         period,
         activeVehicles: usage.count,

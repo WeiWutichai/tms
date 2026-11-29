@@ -11,8 +11,8 @@ import { EntitlementService } from '../src/modules/entitlements/entitlement.serv
 import { ensureSubscription } from '../src/modules/entitlements/subscription';
 import { addMonths } from '../src/platform/platform-tenant-actions.controller';
 import { billingEstimates } from '../src/platform/platform-billing.controller';
-import { PlanMigrationService } from '../src/platform/plan-migration.service';
-import { bootApp, platform, truncateAll } from './helpers';
+import { PlanChangeService } from '../src/modules/billing-account/plan-change.service';
+import { api, bootApp, platform, tokenFor, truncateAll } from './helpers';
 
 /**
  * P1-ST4-T02 Console ลูกค้า (`ten`) drawer 8 แท็บ + การกระทำของทีมงาน (spec/01 §10.2 PLT-101–103, §11.4 · plan/13)
@@ -43,6 +43,10 @@ describe('Console ลูกค้า drawer + การกระทำ (P1-ST4-T
   const R = 'เหตุผลทดสอบการกระทำของทีมงาน';
   const TP = 'tp_dr_next';
   async function dropTemp() {
+    const ids = (
+      await owner.tenant.findMany({ where: { planCode: TP }, select: { id: true } })
+    ).map((x) => x.id);
+    await owner.subscriptionChange.deleteMany({ where: { tenantId: { in: ids } } });
     await owner.tenant.deleteMany({ where: { planCode: TP } });
     await owner.subscription.deleteMany({ where: { planVersion: { planCode: TP } } });
     await owner.subscription.updateMany({
@@ -489,26 +493,189 @@ describe('Console ลูกค้า drawer + การกระทำ (P1-ST4-T
     // เผยแพร่ v2 ระหว่างรอ → ถึงสิ้นรอบได้ v2 (เวอร์ชันที่มีผล) ไม่ใช่ v1 ที่จดไว้
     await mkVersion(2);
     const vBefore = t.version;
-    const svc = app.get(PlanMigrationService);
-    expect(await svc.applyDueNext(new Date('2026-11-25T00:00:00+07:00'))).toBe(0);
-    expect(await svc.applyDueNext(new Date('2026-12-01T00:00:01+07:00'))).toBe(1);
+    // P1-ST3-T05: worker ตัวเดียว (PlanChangeService.applyDue) — ก่อนสิ้นรอบไม่เปลี่ยน · ถึงแล้วเปลี่ยน + ประวัติ 1 แถว + version +1 ครั้งเดียว
+    const worker = app.get(PlanChangeService);
+    await worker.applyDue(new Date('2026-11-25T00:00:00+07:00'));
+    expect((await db.tenant.findUniqueOrThrow({ where: { id: act.id } })).planCode).toBe('std');
+    await worker.applyDue(new Date('2026-12-01T00:00:01+07:00'));
     t = await db.tenant.findUniqueOrThrow({ where: { id: act.id } });
     expect(t).toMatchObject({ planCode: TP, versionBy: null });
-    expect(t.version).toBeGreaterThan(vBefore);
+    expect(t.version).toBe(vBefore + 1);
     const s2 = await db.subscription.findUniqueOrThrow({
       where: { tenantId: act.id },
       include: { planVersion: true },
     });
     expect(s2).toMatchObject({ nextPlanVersionId: null });
     expect(s2.planVersion).toMatchObject({ planCode: TP, version: 2 });
+    // Console ตั้ง (1 แถว actor platform_user) + worker ใช้ (1 แถว next_plan_applied)
+    const changes = await db.subscriptionChange.findMany({
+      where: { tenantId: act.id },
+      orderBy: { createdAt: 'asc' },
+    });
+    // (แถวก่อนหน้า = การเปลี่ยนทันทีของ Console ในการทดสอบก่อน — มีประวัติด้วยแล้ว)
+    expect(changes.slice(-2).map((c) => [c.kind, c.actorType])).toEqual([
+      ['upgrade', 'platform_user'],
+      ['next_plan_applied', 'system'],
+    ]);
     const au = await db.auditLog.findFirstOrThrow({
-      where: { tenantId: act.id, action: 'platform.subscription_next_plan_applied' },
+      where: { tenantId: act.id, action: 'subscription.next_plan_applied' },
     });
     expect(au.after).toMatchObject({ planCode: TP, version: 2 });
+    expect(
+      await db.platformAuditLog.count({
+        where: { action: 'subscription.next_plan_applied', entityId: act.key },
+      }),
+    ).toBe(1);
+    // รันซ้ำไม่บันทึกซ้ำ
+    const nRows = changes.length;
+    await worker.applyDue(new Date('2026-12-01T00:15:00+07:00'));
+    expect(await db.subscriptionChange.count({ where: { tenantId: act.id } })).toBe(nRows);
     const mails = await db.emailOutbox.count({
       where: { tenantId: act.id, template: 'plan_changed_by_platform' },
     });
     expect(mails).toBe(2);
+  });
+
+  it('P1-ST3-T05: "รอบถัดไป" ขณะลูกค้าขอยกเลิกอยู่ → 409 subscription_cancel_pending · ลูกค้าเปลี่ยนเองทับการตั้งของทีมงานไม่ได้ · firstPaymentPending', async () => {
+    const c = await tenant(`บริษัท ยกเลิกรอ ${randomUUID().slice(0, 4)}`, 'std', {
+      status: 'active',
+      currentPeriodEnd: new Date('2026-12-01T00:00:00+07:00'),
+      cancelAtPeriodEnd: true,
+      cancelRequestedAt: NOW,
+      cancelReasonCode: 'price',
+    });
+    const r = await as('BILLING')
+      .patch(`/v1/platform/tenants/${c.key}/plan`, {
+        planCode: 'start',
+        effective: 'next_period',
+        reason: R,
+      })
+      .expect(409);
+    expect(r.body.code).toBe('subscription_cancel_pending');
+
+    const d = await tenant(`บริษัท ทีมงานตั้ง ${randomUUID().slice(0, 4)}`, 'std', {
+      status: 'active',
+      currentPeriodEnd: new Date('2026-12-01T00:00:00+07:00'),
+    });
+    await as('BILLING')
+      .patch(`/v1/platform/tenants/${d.key}/plan`, {
+        planCode: 'start',
+        effective: 'next_period',
+        reason: R,
+      })
+      .expect(200);
+    const tok = await tokenFor(d.id, 'billing:read billing:write');
+    const o = await api(app, tok).get('/v1/billing/plan-options').expect(200);
+    expect(o.body.blockedReason).toBe('platform_change_pending');
+    const x = await api(app, tok)
+      .post('/v1/billing/plan-change')
+      .send({ planCode: 'std' })
+      .expect(409);
+    expect(x.body).toMatchObject({
+      code: 'plan_change_unavailable',
+      reason: 'platform_change_pending',
+    });
+
+    // ป้ายในรายละเอียดลูกค้า: เลือกแพ็กเกจจากทดลองใช้ + active + ยังไม่เคยชำระ
+    await owner.subscription.update({ where: { tenantId: d.id }, data: { planSelectedAt: NOW } });
+    const det = await as('SUPPORT').get(`/v1/platform/tenants/${d.key}`).expect(200);
+    expect(det.body).toMatchObject({ firstPaymentPending: true });
+    expect(det.body.planSelectedAt).toBe(NOW.toISOString());
+  });
+
+  it('P1-ST3-T05 re-review: "รอบถัดไป" หลังสิ้นรอบแต่ก่อน worker → การเปลี่ยนที่ถึงกำหนดมีผลก่อน + next ใหม่วันที่อนาคต · เลื่อนรอบอย่างเดียว version +1 · remap ยังนับว่าทีมงานตั้ง', async () => {
+    const startV = await db.planVersion.findFirstOrThrow({
+      where: { planCode: 'start', status: 'published' },
+      orderBy: { version: 'desc' },
+    });
+    const e = await tenant(`บริษัท ข้ามเดือน ${randomUUID().slice(0, 4)}`, 'std', {
+      status: 'active',
+      currentPeriodStart: new Date('2026-11-01T00:00:00+07:00'),
+      currentPeriodEnd: new Date('2026-12-01T00:00:00+07:00'),
+      nextPlanVersionId: startV.id,
+    });
+    const clock = app.get(Clock);
+    clock.set(new Date('2026-12-01T00:03:00+07:00'));
+    try {
+      await as('BILLING')
+        .patch(`/v1/platform/tenants/${e.key}/plan`, {
+          planCode: 'biz',
+          effective: 'next_period',
+          reason: R,
+        })
+        .expect(200);
+    } finally {
+      clock.set(NOW);
+    }
+    const te = await db.tenant.findUniqueOrThrow({ where: { id: e.id } });
+    expect(te.planCode).toBe('start'); // ดาวน์เกรดของ พ.ย. มีผลก่อน ไม่ถูกทับ
+    const se = await db.subscription.findUniqueOrThrow({
+      where: { tenantId: e.id },
+      include: { nextPlanVersion: true },
+    });
+    expect(se.nextPlanVersion?.planCode).toBe('biz');
+    expect(se.currentPeriodStart?.toISOString()).toBe(
+      new Date('2026-12-01T00:00:00+07:00').toISOString(),
+    );
+    expect(se.currentPeriodEnd?.toISOString()).toBe(
+      new Date('2027-01-01T00:00:00+07:00').toISOString(),
+    );
+    const ch = await db.subscriptionChange.findMany({
+      where: { tenantId: e.id },
+      orderBy: { createdAt: 'asc' },
+    });
+    expect(ch.map((c) => c.kind)).toEqual(['next_plan_applied', 'upgrade']);
+    expect(ch[1]!.effectiveAt.toISOString()).toBe(
+      new Date('2027-01-01T00:00:00+07:00').toISOString(),
+    );
+
+    // เลื่อนรอบอย่างเดียว (ไม่มี next) → version +1 ครั้งเดียว
+    const f = await tenant(`บริษัท เลื่อนรอบ ${randomUUID().slice(0, 4)}`, 'std', {
+      status: 'active',
+      currentPeriodEnd: new Date('2026-12-01T00:00:00+07:00'),
+    });
+    const v0 = (await db.tenant.findUniqueOrThrow({ where: { id: f.id } })).version;
+    await app.get(PlanChangeService).applyDue(new Date('2026-12-01T00:05:00+07:00'));
+    expect((await db.tenant.findUniqueOrThrow({ where: { id: f.id } })).version).toBe(v0 + 1);
+    expect(await db.subscriptionChange.count({ where: { tenantId: f.id } })).toBe(0);
+
+    // ทีมงานตั้งรอบถัดไป → การย้ายเวอร์ชันราคา remap next ไปเวอร์ชันอื่นของแพ็กเกจเดียวกัน → ยังนับว่าทีมงานตั้ง
+    const g = await tenant(`บริษัท remap ${randomUUID().slice(0, 4)}`, 'std', {
+      status: 'active',
+      currentPeriodEnd: new Date('2026-12-01T00:00:00+07:00'),
+    });
+    await as('BILLING')
+      .patch(`/v1/platform/tenants/${g.key}/plan`, {
+        planCode: 'start',
+        effective: 'next_period',
+        reason: R,
+      })
+      .expect(200);
+    const alt = await owner.planVersion.create({
+      data: {
+        planCode: 'start',
+        version: 900 + Math.floor(Math.random() * 90),
+        status: 'published',
+        publishedAt: new Date(),
+        pricePerVehicleMonthly: '340.00',
+        effectiveFrom: new Date('2030-01-01T00:00:00+07:00'),
+      },
+    });
+    try {
+      await owner.subscription.update({
+        where: { tenantId: g.id },
+        data: { nextPlanVersionId: alt.id },
+      });
+      const tok = await tokenFor(g.id, 'billing:read billing:write');
+      const o = await api(app, tok).get('/v1/billing/plan-options').expect(200);
+      expect(o.body.blockedReason).toBe('platform_change_pending');
+    } finally {
+      await owner.subscription.update({
+        where: { tenantId: g.id },
+        data: { nextPlanVersionId: null },
+      });
+      await owner.planVersion.delete({ where: { id: alt.id } });
+    }
   });
 
   it('แยกข้อมูล: role แอปของ tenant อื่นอ่านส่วนลดของ A ไม่ได้ · เขียนส่วนลดไม่ได้ · คำขอสิทธิ์พิเศษเข้าไม่ได้เลย', async () => {

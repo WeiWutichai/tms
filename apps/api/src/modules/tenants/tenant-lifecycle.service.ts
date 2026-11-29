@@ -313,7 +313,12 @@ export class TenantLifecycleService {
       where: {
         status: 'TRIALING',
         mode: 'live',
-        subscription: { trialEndsAt: { lt: bangkokDayStart(day) } },
+        // P1-ST3-T05: เลือกแพ็กเกจแล้ว (→ active) / ขอยกเลิก (→ cancelled) — PlanChangeService.applyDue เป็นผู้เปลี่ยน
+        subscription: {
+          trialEndsAt: { lt: bangkokDayStart(day) },
+          planSelectedAt: null,
+          cancelAtPeriodEnd: false,
+        },
       },
       select: { id: true, subscription: { select: { trialEndsAt: true } } },
       orderBy: { createdAt: 'asc' },

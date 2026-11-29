@@ -31,6 +31,8 @@ const SUMMARY = {
   trialDaysLeft: 12,
   currentPeriodEnd: '2026-12-10T00:00:00.000Z',
   cancelAtPeriodEnd: false,
+  pendingPlan: null,
+  planSelected: false,
   usage: {
     period: '2026-11',
     activeVehicles: 12,
@@ -224,12 +226,13 @@ describe('หน้าแพ็กเกจและการเรียกเ�
     );
     expect(screen.getByText('ประมาณการเดือนนี้ (12 คัน × ฿350 ก่อน VAT)')).toBeInTheDocument();
     expect(screen.getByTestId('bla-est')).toHaveTextContent('฿4,200.00');
-    // ปุ่มของงานถัดไป (P1-ST3-T04/T05) ยังไม่เปิด — แสดงตามต้นแบบแต่กดไม่ได้
+    // เปลี่ยนแพ็กเกจ/ยกเลิก = P1-ST3-T05 (PlanDialogs.test.tsx) · Add-on/ชำระเงิน ยังไม่เปิด — แสดงตามต้นแบบแต่กดไม่ได้
     const acts = screen.getByTestId('bla-actions');
-    for (const b of within(acts).getAllByRole('button')) {
-      expect(b).toBeDisabled();
-      expect(b).toHaveAttribute('title', 'ยังไม่เปิดใช้ในเฟสนี้');
-    }
+    expect(within(acts).getByText('เปลี่ยนแพ็กเกจ')).toBeEnabled();
+    expect(within(acts).getByText('ยกเลิกเมื่อครบรอบ')).toBeEnabled();
+    const addon = within(acts).getByText('ซื้อ Add-on');
+    expect(addon).toBeDisabled();
+    expect(addon).toHaveAttribute('title', 'ยังไม่เปิดใช้ในเฟสนี้');
     expect(within(acts).queryByText('ชำระเงิน')).toBeNull(); // trial ไม่มีปุ่มชำระเงิน
   });
 
