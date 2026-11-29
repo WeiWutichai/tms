@@ -739,6 +739,14 @@ describe('ตั้งค่า → การเชื่อมต่อ (ST7-T2
     expect(healthText(t, 'source_not_found')).toBe('ไม่พบแหล่งข้อมูล SO ที่ปลายทาง');
   });
 
+  it('P1-ST5-T02 (R-18) แพ็กเกจของโปรแกรมบัญชีไม่รองรับ API แสดงเป็นข้อความไทย', async () => {
+    const { th } = await import('../../i18n/th');
+    const t = ((k: keyof typeof th) => th[k]) as Parameters<typeof healthText>[0];
+    expect(healthText(t, 'plan_unsupported')).toBe(
+      'แพ็กเกจของโปรแกรมบัญชีไม่รองรับการเชื่อมต่อผ่าน API',
+    );
+  });
+
   it('Q-RES (PO 24 พ.ย.): เปิดใช้จาก ERROR ต้องมีเหตุผล ≥ 10 ตัว → resume { reason } · PAUSED เปิดได้เลย', async () => {
     conns = [{ ...conn('ERROR'), lastHealthError: { code: 'unauthorized' }, activatedAt: 'x' }];
     wrap();

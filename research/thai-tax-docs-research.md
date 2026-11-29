@@ -208,10 +208,42 @@
 - **[FACT]** Production `https://openapi.flowaccount.com/v1`, Sandbox `https://openapi.flowaccount.com/test`; token endpoint `{base}/token`, grant `client_credentials`, scope `flowaccount-api`; client_id/secret แยก sandbox/production ([FlowAccount open-api MCP README](https://raw.githubusercontent.com/flowaccount/open-api/master/libs/api-mcp/README.md))
 - **[FACT]** resources ที่ยืนยัน: tax invoices (list/get/post/put), receipts, expenses, contacts, product masters, company info, chart of accounts, bank accounts; list params `currentPage, pageSize, searchString, startDate, endDate (YYYY-MM-DD), month, year, range`; MCP เผย 34 GET tools / 166 tools รวม write ([README](https://raw.githubusercontent.com/flowaccount/open-api/master/libs/api-mcp/README.md))
 - **[FACT]** หน้า developers ระบุว่า API สร้าง/แชร์ใบเสนอราคา **ใบวางบิล ใบกำกับภาษี ใบเสร็จ** ใบสั่งซื้อ, เพิ่มสินค้า/ผู้ติดต่อ, อัปเดตสถานะ (approved/paid), เก็บไฟล์; โควตา **5,000 เอกสาร/เดือน** เกินต้องติดต่อฝ่ายขาย; credential ดึงจากเมนู My Company; ต้องแพ็กเกจ **Pro Business**; sandbox ฟรี ([flowaccount.com/developers](https://flowaccount.com/developers))
-- **ไม่พบข้อมูล** (เปิดไม่ได้): spec เต็มที่ developers.flowaccount.com/swagger.yml และ /api-reference → ต้องเปิดจากเครื่อง dev เอง; rate limit ไม่ระบุ
+- **ไม่พบข้อมูล** (เปิดไม่ได้): spec เต็มที่ developers.flowaccount.com/swagger.yml และ /api-reference → ต้องเปิดจากเครื่อง dev เอง; rate limit ไม่ระบุ — **[อัปเดต 29 พ.ย. 2569]** swagger.yml เปิดได้แล้ว ดู §4.1.1 (rate limit ยังไม่ระบุ)
 - **[FACT]** Import ไฟล์: Sales Documents → Cash Invoice → Import Sales; .xlsx/.xls/.csv ≤ 5 MB; บังคับคอลัมน์ "วันที่เอกสาร" และ "ราคาต่อหน่วย" (เลือก incl/excl VAT); optional ชื่อสินค้า/ลูกค้า/ช่องทางชำระ; สร้างเป็น **เอกสารขายเงินสด (CA)** เท่านั้น; ต้องแพ็กเกจ Standard+ ([import-ca-guide](https://flowaccount.com/help-center/category/sales-function/import-ca-guide)); template สำเร็จรูปสำหรับ Wongnai/Ocha/Grab/LINE MAN/LINE Shopping ([batch-import-template](https://flowaccount.com/help-center/category/other-platform/batch-import-template))
 - **[FACT]** ผู้ติดต่อ/สินค้า นำเข้าผ่าน Google Sheets + FlowAccount Sheet Add-on ([migrate blog](https://flowaccount.com/blog/migrate-offline-to-online-accounting/))
 - **[OPINION]** เส้นทางที่แนะนำ: ใช้ Open API สร้าง Tax Invoice/Receipt ตรง ๆ (ไม่ใช้ไฟล์ เพราะไฟล์รองรับแค่ Cash Invoice); fallback = CSV ตาม template import sales
+
+#### 4.1.1 FlowAccount API ที่ใช้ (จากเอกสารสาธารณะ 29 พ.ย. 2569)
+
+> อ่าน 29 พ.ย. 2569 สำหรับ P1-ST5-T02 (adapter `apps/api/src/erp-adapters/flowaccount/` + mock `packages/mock-flowaccount`) ·
+> **ยังไม่ได้ทดสอบกับ sandbox จริง (X-02)** · หัวข้อ "ไม่พบข้อมูล" ข้างบนแก้แล้ว: swagger.yml เปิดได้จากเครื่อง dev
+
+ที่มา:
+- **[SPEC]** https://developers.flowaccount.com/swagger.yml — OpenAPI 3.0.2 "FlowAccount Open API" (ไฟล์ที่หน้า https://developers.flowaccount.com/api-reference ใช้ — หน้านั้นเป็น JS อ่านตรงไม่ได้) ·
+  สำเนาใน repo ทางการ https://github.com/flowaccount/open-api/blob/main/libs/api-mcp/spec/openapi.yaml (commit `18d382ba`, 12 ต.ค. 2569) — path และ schema ที่ใช้ด้านล่าง**ตรงกันทั้งสองฉบับ** (เทียบ 29 พ.ย. 2569)
+- **[MCP]** https://github.com/flowaccount/open-api/blob/main/libs/api-mcp/src/server.py `ClientCredentialsAuth` — client ทางการของ FlowAccount
+- **[README]** https://github.com/flowaccount/open-api/blob/main/libs/api-mcp/README.md §Credentials, §How it works
+- **[DEV]** https://flowaccount.com/developers §รายละเอียดแพ็กเกจ, §ทดสอบใน Sandbox
+
+| เรื่อง | ข้อเท็จจริง | ที่มา |
+|---|---|---|
+| base URL | **[FACT]** production `https://openapi.flowaccount.com/v1` · sandbox `https://openapi.flowaccount.com/test` (`/v1` = stage ของ API Gateway ไปที่ v3) | SPEC `servers` · README §How it works |
+| credential | **[FACT]** `client_id`/`client_secret` แยก production / sandbox · เอาจากเมนู My Company · sandbox ฟรี · ใช้จริงต้องแพ็กเกจ **Pro Business** · โควตา 5,000 เอกสาร/เดือน | README §Credentials · DEV |
+| ขอ token | **[FACT]** `POST {base}/token` header `Content-Type: application/x-www-form-urlencoded` · form `grant_type=client_credentials`, `scope=flowaccount-api`, `client_id`, `client_secret` (SPEC มีช่อง `guid` — client ทางการไม่ส่ง) | SPEC `/token` · README "Auth" · MCP |
+| คำตอบ token | **[FACT]** `AuthenResponse {access_token, expires_in, token_type, refresh_token, error}` · **client ผิด = HTTP 200 + `{"error":"invalid_client"}`** · ไม่มี `expires_in` = ถือ 3600 วิ · ใช้ถึงก่อนหมด 60 วิ · ได้ 401 = ขอ token ใหม่แล้วลองซ้ำครั้งเดียว | SPEC `AuthenResponse` · MCP `_store`, `async_auth_flow` |
+| เรียก API | **[FACT]** header `Authorization: Bearer <access_token>` ทุก endpoint · ซองคำตอบ `{status, message, code, data}` | SPEC parameter `Authorization`, `*Response` schemas |
+| healthCheck | **[FACT]** `GET /company/info` → `CompanyInfoResponse` (ช่อง `compnayName` สะกดตาม SPEC) | SPEC tag Business Infomation |
+| ผู้ติดต่อ | **[FACT]** `GET /contacts` (`currentPage`, `pageSize`, `sortBy`, `filter`, `searchString` = "contact name or code") · `POST /contacts` · `GET/PUT/DELETE /contacts/{id}` · `Contact`: บังคับ `contactGroup` (1 บุคคล / 3 นิติบุคคล), `contactType` (3 ลูกค้า / 5 ผู้จำหน่าย / 7 ทั้งสอง), `contactName` · มี `contactTaxId`, `contactBranchCode`, `contactBranch` (ค่าเริ่ม "สำนักงานใหญ่"), `contactAddress`, `contactZipCode` | SPEC tag Contacts, schema `Contact` |
+| สินค้า/บริการ | **[FACT]** `GET /product-masters` → `ListOfProductMasterResponse` (`data.total`, `data.list[].{id,type,name,code,productLists[].{id,unitName,isMainProduct}}`) · บรรทัดเอกสารอ้าง `ProductItem.id` = **`productLists[].id`** | SPEC tag Product Master, `ProductItem.id` |
+
+**[UNVERIFIED — รอ sandbox X-02]** (ทำไว้เป็นค่าคงที่ที่มีป้ายใน `flowaccount-api.ts` — แก้จุดเดียวเมื่อได้ sandbox):
+1. รูปคำตอบเมื่อ **แพ็กเกจไม่รองรับ API** — เอกสารไม่มีรหัส/ข้อความ · ระหว่างรอ: HTTP 403 หรือข้อความที่มีคำว่า package/plan/Pro Business/แพ็กเกจ/upgrade = `plan_unsupported` (R-18)
+2. `searchString` ของ `/contacts` ค้นเลขผู้เสียภาษีได้ไหม — เอกสารบอกแค่ชื่อ/รหัส · adapter ลองค้นด้วยเลขภาษีก่อน แล้วไล่ทุกหน้า (≤ 10,000 ราย) ถ้าไม่พบ — ถูกต้องทั้งสองกรณี
+3. คำตอบของ `POST /contacts` / `PUT /contacts/{id}` — SPEC ให้ `ContactResponse` (`data.list`) · adapter อ่าน `data.list[0].id` หรือ `data.id`
+4. `PUT /contacts/{id}` แทนทั้งรายการหรือแก้บางช่อง — adapter ส่ง body เต็มของรายเดิม (ปลอดภัยทั้งสองแบบ)
+5. `contactCode` — SPEC ประกาศ `integer` แต่ตัวอย่างเป็น `"C0001"` (ขัดกันเอง) · adapter ไม่ส่ง (ให้ FlowAccount ออกเอง — ยังไม่ยืนยันว่าออกให้)
+6. เพดาน `pageSize` — SPEC ไม่ระบุ · adapter ใช้ 100
+7. HTTP 2xx + `status:false` = ถูกปฏิเสธ · rate limit (SPEC/DEV ไม่ระบุ — 429 ถือเป็น TRANSIENT ตามตารางกลาง)
 
 ### 4.2 PEAK
 
