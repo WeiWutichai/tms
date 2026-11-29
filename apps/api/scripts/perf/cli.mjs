@@ -69,12 +69,19 @@ const script = (name, args) => {
 };
 if (cmd === 'seed') script('seed', rest);
 else if (cmd === 'run') script('run', rest);
-else if (cmd === 'all') {
+// P1-ST6-T06 ทดสอบขนาด 100 tenant: scale = seed (แม่แบบ) → scale-seed → scale-run
+else if (cmd === 'scale-seed') script('scale', ['seed', ...rest]);
+else if (cmd === 'scale-run') script('scale', ['run', ...rest]);
+else if (cmd === 'scale') {
+  script('seed', []);
+  script('scale', ['seed']);
+  script('scale', ['run', ...rest]);
+} else if (cmd === 'all') {
   script('seed', []);
   script('run', rest);
 } else {
   console.error(
-    'ใช้: pnpm --filter @tms/api perf [seed|run|all] [--force] [--only=lists,mixed,webhook,finalize,run,web] [--web] [--max-load=8] [--abort-load=12]',
+    'ใช้: pnpm --filter @tms/api perf [seed|run|all|scale|scale-seed|scale-run] [--force] [--only=lists,mixed,webhook,finalize,run,web] [--web] [--max-load=8] [--abort-load=12] · scale-run: [--only=crons,endpoints] [--n=30] [--mixed-secs=45]',
   );
   process.exit(2);
 }

@@ -290,7 +290,7 @@ export class PlanChangeService {
   private async usageContext(db: Db, tenantId: string, now: Date) {
     const period = bangkokPeriod(now);
     const [usage, weight, gauges, webhooks] = await Promise.all([
-      readActiveVehicles(db as never, tenantId, period),
+      readActiveVehicles(db as never, tenantId, period, { tripCounts: false }),
       readPlatformSetting<string>(db as never, 'usage.subconWeight'),
       liveGauges(db as never, tenantId),
       db.webhookEndpoint.count({ where: { tenantId, status: 'ACTIVE' } }),

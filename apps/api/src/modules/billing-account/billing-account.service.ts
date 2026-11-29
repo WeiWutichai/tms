@@ -117,7 +117,7 @@ export class BillingAccountService {
     const plan = await tx.plan.findUniqueOrThrow({ where: { code: t.planCode } });
 
     const [usage, metrics, ent, vehicleLimit, liveWeight, payMethods] = await Promise.all([
-      readActiveVehicles(tx, tenantId, period),
+      readActiveVehicles(tx, tenantId, period, { tripCounts: false }),
       readUsageMetrics(tx, tenantId, period, period),
       this.entitlements.detail(tenantId),
       this.vehicles.quotaLimit(),
