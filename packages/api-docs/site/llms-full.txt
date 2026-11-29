@@ -1,7 +1,7 @@
 <!-- index.md -->
 # TMS API v1
 
-เอกสาร Open API ของ TMS — endpoint ชุดเดียวกับที่เว็บของ TMS ใช้ (API-first) · เวอร์ชันพฤติกรรมล่าสุด `2026-11-28` · 429 endpoint
+เอกสาร Open API ของ TMS — endpoint ชุดเดียวกับที่เว็บของ TMS ใช้ (API-first) · เวอร์ชันพฤติกรรมล่าสุด `2026-11-28` · 433 endpoint
 
 เริ่มที่ [Quickstart](quickstart.md) (สร้าง order แรกใน Sandbox ภายใน 15 นาที) · ดาวน์โหลด [Postman collection](tms-api.postman_collection.json) · [OpenAPI](openapi.json) · สำหรับ AI/LLM: [llms.txt](llms.txt), [llms-full.txt](llms-full.txt) · ทุกหน้ามีฉบับ Markdown (`<หน้า>.md`)
 
@@ -59,6 +59,7 @@
 - [ตั้งค่า (settings)](ref-settings.md) — 1 endpoint: GET /v1/settings
 - [ประวัติการทำรายการ (audit)](ref-audit.md) — 1 endpoint: GET /v1/audit-logs
 - [OAuth และระบบ (auth)](ref-auth.md) — 4 endpoint: POST /v1/oauth/token, GET /v1/.well-known/jwks.json, POST /v1/oauth/revoke, GET /v1/health
+- [billing-account](ref-billing-account.md) — 4 endpoint: GET /v1/billing/summary, GET /v1/billing/invoices, GET /v1/billing/invoices/{id}/pdf, GET /v1/billing/contact
 - [billing-notes](ref-billing-notes.md) — 15 endpoint: GET /v1/billing-notes/summary, GET /v1/billing-notes/candidates, GET /v1/billing-notes, POST /v1/billing-notes, GET /v1/billing-notes/{id}, PATCH /v1/billing-notes/{id}, …
 - [invoices](ref-invoices.md) — 28 endpoint: GET /v1/invoices/queue, GET /v1/invoices/summary, POST /v1/invoices/preview, GET /v1/invoices, POST /v1/invoices, PUT /v1/invoices/external/{externalId}, …
 - [payments](ref-payments.md) — 9 endpoint: GET /v1/payments, POST /v1/payments, GET /v1/payments/summary, GET /v1/payments/aging, GET /v1/payments/{id}, PUT /v1/payments/external/{externalId}, …
@@ -68,7 +69,7 @@
 ## อ้างอิง
 
 - [Webhook events](webhook-events.md) — 31 event: connector.health_changed, credit_note.finalized, debit_note.finalized, delivery_order.status_changed, invoice.adjusted, invoice.finalized, invoice.paid, invoice.voided, …
-- [รหัส error](errors.md) — 163 code ของ problem+json
+- [รหัส error](errors.md) — 164 code ของ problem+json
 - [Changelog](changelog.md) — ประวัติเวอร์ชันของ API (added/changed/deprecated)
 
 ---
@@ -21889,6 +21890,183 @@ const { data, error } = await tms.GET('/v1/health');
 
 ---
 
+<!-- ref-billing-account.md -->
+# billing-account
+
+4 endpoint · ทุกคำขอส่ง `Authorization: Bearer <API key>` — ดู [ยืนยันตัวตน](authentication.md) และ [แนวทางการใช้ API](conventions.md)
+
+| Endpoint | scope |
+|---|---|
+| [`GET /v1/billing/summary`](#get-billing-summary) | `billing:read` |
+| [`GET /v1/billing/invoices`](#get-billing-invoices) | `billing:read` |
+| [`GET /v1/billing/invoices/{id}/pdf`](#get-billing-invoices-id-pdf) | `billing:read` |
+| [`GET /v1/billing/contact`](#get-billing-contact) | `billing:read` |
+
+## แพ็กเกจปัจจุบัน การใช้งานเดือนนี้ ประมาณการบิล ตารางโมดูล และช่องทางชำระ {#get-billing-summary}
+
+`GET /v1/billing/summary`
+
+scope: `billing:read` · operationId: `BillingAccount_summary`
+
+ราคาตามเวอร์ชันของบริษัท (grandfather — `plan.keptPrice`) · รถ active ตามเวลาไทย · ประมาณการ = `estimateMonthlyBill` ของ @tms/domain (ยอดก่อน VAT · VAT เป็นประมาณการ ไม่ใช่เอกสารภาษี) · โมดูล = ฟีเจอร์ที่ขายในเฟส 1 พร้อมสถานะ included / addon / grant / addon_available / locked / revoked
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` |   | `BillingSummaryDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`billing:read`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X GET "$TMS_BASE_URL/v1/billing/summary" \
+  -H "Authorization: Bearer $TMS_API_KEY"
+```
+
+```ts
+const { data, error } = await tms.GET('/v1/billing/summary');
+```
+
+## เอกสารจากผู้ให้บริการระบบ (ใบแจ้งหนี้/ใบกำกับค่าบริการ TMS ของบริษัท) {#get-billing-invoices}
+
+`GET /v1/billing/invoices`
+
+scope: `billing:read` · operationId: `BillingAccount_invoices`
+
+ฝ่ายการเงินของผู้ให้บริการออกเอกสารจากระบบบัญชีของตัวเองแล้วบันทึกเข้ามา (R-03) · ไม่รวมใบที่ยกเลิก · ใหม่ก่อน · สูงสุด 120 ใบ
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` |   | `BillingDocumentListDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`billing:read`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X GET "$TMS_BASE_URL/v1/billing/invoices" \
+  -H "Authorization: Bearer $TMS_API_KEY"
+```
+
+```ts
+const { data, error } = await tms.GET('/v1/billing/invoices');
+```
+
+## ดาวน์โหลด PDF ของเอกสารจากผู้ให้บริการระบบ {#get-billing-invoices-id-pdf}
+
+`GET /v1/billing/invoices/{id}/pdf`
+
+scope: `billing:read` · operationId: `BillingAccount_pdf`
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `id` | path | ใช่ | `string` |   |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` | application/pdf |   |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`billing:read`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `404` | ไม่พบ (รวมข้อมูลของบริษัทอื่น — ไม่บอกว่ามีอยู่) — [not_found](errors.md#not_found) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X GET "$TMS_BASE_URL/v1/billing/invoices/<id>/pdf" \
+  -H "Authorization: Bearer $TMS_API_KEY"
+```
+
+```ts
+const { data, error } = await tms.GET('/v1/billing/invoices/{id}/pdf', {
+  params: { path: { id: "…" } },
+});
+```
+
+## ข้อมูลผู้ซื้อบนเอกสารค่าบริการ + อีเมลรับเอกสาร {#get-billing-contact}
+
+`GET /v1/billing/contact`
+
+scope: `billing:read` · operationId: `BillingAccount_contact`
+
+ยังไม่เคยบันทึก (`isDefault`) = ค่าเริ่มจากนิติบุคคลแรกของบริษัท + อีเมลเจ้าของ · ETag = version
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` |   | `BillingContactDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`billing:read`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X GET "$TMS_BASE_URL/v1/billing/contact" \
+  -H "Authorization: Bearer $TMS_API_KEY"
+```
+
+```ts
+const { data, error } = await tms.GET('/v1/billing/contact');
+```
+
+## Schema ของ response {#schemas}
+
+### BillingContactDto {#schema-BillingContactDto}
+
+
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `name` | ใช่ | `string` |   |   | `บริษัท ขนส่งตัวอย่าง จำกัด` |
+| `taxId` | ใช่ | `string` |   |   | `0105561234567` |
+| `branchCode` | ใช่ | `string` |   | สาขา 5 หลัก (00000 = สำนักงานใหญ่) | `00000` |
+| `address` | ใช่ | `string` |   |   |   |
+| `emails` | ใช่ | `array<string>` |   | อีเมลรับเอกสารค่าบริการ (1–5) |   |
+| `isDefault` | ใช่ | `boolean` |   | ยังไม่เคยบันทึก — ค่าเริ่มจากนิติบุคคลของบริษัท |   |
+| `updatedAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
+
+### BillingDocumentListDto {#schema-BillingDocumentListDto}
+
+
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `data` | ใช่ | `array<BillingDocumentDto>` |   |   |   |
+
+### BillingSummaryDto {#schema-BillingSummaryDto}
+
+
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `status` | ใช่ | `string` |   | สถานะบริษัท (ตัวพิมพ์เล็ก — ตาราง 1.6) | `trialing` |
+| `plan` | ใช่ | `BillingPlanDto` |   |   |   |
+| `billingCycle` | ใช่ | `string` | ค่า: `monthly`, `annual` |   |   |
+| `committedVehicles` | ใช่ | `number` | null ได้ |   |   |
+| `trialEndsAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
+| `trialDaysLeft` | ใช่ | `number` | null ได้ | ทดลองใช้: เหลือกี่วัน (วันที่ไทย) |   |
+| `currentPeriodEnd` | ใช่ | `string (date-time)` | null ได้ | สิ้นรอบปัจจุบัน (ต่ออายุ) |   |
+| `cancelAtPeriodEnd` | ใช่ | `boolean` |   | ขอยกเลิกเมื่อครบรอบแล้ว |   |
+| `usage` | ใช่ | `BillingUsageDto` |   |   |   |
+| `estimate` | ใช่ | `BillingEstimateDto` |   | ประมาณการบิลเดือนนี้ (ยอดก่อน VAT) |   |
+| `modules` | ใช่ | `array<BillingModuleDto>` |   | ตารางโมดูล (ฟีเจอร์ที่ขายในเฟส 1 — ไม่รวมหมวดโควตา) |   |
+| `paymentMethods` | ใช่ | `array<string>` |   | ช่องทางชำระที่เปิด (ค่าตั้ง `billing.paymentMethods` — R-04: เฟส 1 = transfer) | `["transfer"]` |
+| `canManage` | ใช่ | `boolean` |   | ผู้เรียกมีสิทธิ์ `billing:write` (จัดการแพ็กเกจ/ชำระเงิน/ข้อมูลผู้ซื้อ) |   |
+
+---
+
 <!-- ref-billing-notes.md -->
 # billing-notes
 
@@ -24899,14 +25077,14 @@ const { data, error } = await tms.GET('/v1/reports/unbilled-delivery-orders');
 
 | Endpoint | scope |
 |---|---|
-| [`GET /v1/usage/metrics`](#get-usage-metrics) | `master:read` |
-| [`GET /v1/usage/active-vehicles`](#get-usage-active-vehicles) | `master:read` |
+| [`GET /v1/usage/metrics`](#get-usage-metrics) | `master:read` / `billing:read` |
+| [`GET /v1/usage/active-vehicles`](#get-usage-active-vehicles) | `master:read` / `billing:read` |
 
 ## การใช้งานอื่นของเดือน (DO, ใบแจ้งหนี้, API calls, พื้นที่ POD, connector, ผู้ใช้) {#get-usage-metrics}
 
 `GET /v1/usage/metrics`
 
-scope: `master:read` · operationId: `Usage_metrics`
+scope: `master:read` หรือ `billing:read` · operationId: `Usage_metrics`
 
 Usage & Billing — ยอดเดือน = ผลรวมของยอดรายวัน (`usage_daily`) สำหรับ DO / ใบแจ้งหนี้ / API calls · พื้นที่ POD / connector / ผู้ใช้ = ค่า ณ วันล่าสุดของเดือน (เดือนนี้ = ค่าสด) · ปิดยอดพร้อมรถ active · e-Tax ไม่มีในเฟส 1 (`eTaxDocuments` = null) · sandbox ไม่นับ · ใช้ออกบิลเฉพาะรถ active (เมตริกอื่นเพื่อดู/โควตา)
 
@@ -24922,7 +25100,7 @@ Usage & Billing — ยอดเดือน = ผลรวมของยอด
 |---|---|---|
 | `200` |   | `UsageMetricsDto` |
 | `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
-| `403` | ไม่มีสิทธิ์ (`master:read`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`master:read` / `billing:read` — มีตัวใดตัวหนึ่งก็พอ) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
 | `422` | ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง (query/body) — [validation_failed](errors.md#validation_failed) | `ProblemDto` |
 | `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
 
@@ -24941,7 +25119,7 @@ const { data, error } = await tms.GET('/v1/usage/metrics');
 
 `GET /v1/usage/active-vehicles`
 
-scope: `master:read` · operationId: `Usage_activeVehicles`
+scope: `master:read` หรือ `billing:read` · operationId: `Usage_activeVehicles`
 
 รถ active = ทะเบียน (normalize: ตัดช่องว่าง/ขีด/จุด, เลขไทย → อารบิก — "กข-1234" = "กข1234") ที่มีเที่ยวเข้าเงื่อนไข ≥ 1 เที่ยวในเดือนปฏิทินเวลาไทย · นับทันทีเมื่อเที่ยวแรกของทะเบียนเข้าเงื่อนไข และนำออกเมื่อเที่ยวย้อนสถานะ (เช่น ยกเลิกหลังปล่อยรถ) ก่อนปิดยอด · ปิดยอดวันที่ 1 เวลา 02:00 น. ไทยของเดือนถัดไป · sandbox ไม่นับ
 
@@ -24957,7 +25135,7 @@ scope: `master:read` · operationId: `Usage_activeVehicles`
 |---|---|---|
 | `200` |   | `ActiveVehicleUsageDto` |
 | `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
-| `403` | ไม่มีสิทธิ์ (`master:read`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`master:read` / `billing:read` — มีตัวใดตัวหนึ่งก็พอ) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
 | `422` | ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง (query/body) — [validation_failed](errors.md#validation_failed) | `ProblemDto` |
 | `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
 
@@ -25970,6 +26148,7 @@ const { data, error } = await tms.GET('/v1/usage/active-vehicles');
 | [`unauthorized`](#unauthorized) | 401 | ต้องเข้าสู่ระบบ |
 | [`api_disabled_by_platform`](#api_disabled_by_platform) | 403 | ผู้ให้บริการปิดการใช้งาน API ของบริษัทนี้ชั่วคราว กรุณาติดต่อผู้ให้บริการ |
 | [`bank_change_requires_user`](#bank_change_requires_user) | 403 | แก้หรือดูบัญชีธนาคารผู้รับเหมาผ่าน API key ไม่ได้ ต้องให้ผู้ใช้ทำในระบบ |
+| [`billing_sandbox_unavailable`](#billing_sandbox_unavailable) | 403 | แพ็กเกจและค่าบริการ TMS ดูได้เฉพาะบริษัทจริง ไม่ใช่ Sandbox — ใช้ key tk_live_ หรือสลับกลับเป็นโหมดใช้งานจริง |
 | [`bot_check_failed`](#bot_check_failed) | 403 | ยืนยันว่าไม่ใช่บอทไม่สำเร็จ กรุณาลองใหม่อีกครั้ง |
 | [`edit_lock_user_required`](#edit_lock_user_required) | 403 | การล็อกเพื่อแก้ไขใช้ได้เฉพาะผู้ใช้ในระบบ |
 | [`erp_replace_self_approval`](#erp_replace_self_approval) | 403 | ผู้ขอแทนที่เอกสารในระบบบัญชี (ผู้ออกใบใหม่ ผู้ยกเลิกใบเดิม หรือผู้สั่งส่งซ้ำ) อนุมัติเองไม่ได้ ต้องให้ผู้อนุมัติคนอื่น |
@@ -26210,7 +26389,7 @@ HTTP `401` · ไม่พบการสมัครนี้หรือหม
 
 HTTP `401` · ต้องเข้าสู่ระบบ
 
-พบใน: [`GET /v1/exports/tenant`](ref-exports.md#get-exports-tenant), [`POST /v1/exports/tenant`](ref-exports.md#post-exports-tenant), [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences`](ref-document-sequences.md#get-document-sequences), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs) และอีก 411 endpoint
+พบใน: [`GET /v1/exports/tenant`](ref-exports.md#get-exports-tenant), [`POST /v1/exports/tenant`](ref-exports.md#post-exports-tenant), [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences`](ref-document-sequences.md#get-document-sequences), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs) และอีก 415 endpoint
 
 ## api_disabled_by_platform {#api_disabled_by_platform}
 
@@ -26223,6 +26402,12 @@ HTTP `403` · ผู้ให้บริการปิดการใช้ง
 HTTP `403` · แก้หรือดูบัญชีธนาคารผู้รับเหมาผ่าน API key ไม่ได้ ต้องให้ผู้ใช้ทำในระบบ
 
 พบใน: [`POST /v1/carriers`](ref-carriers.md#post-carriers), [`PUT /v1/carriers/external/{externalId}`](ref-carriers.md#put-carriers-external-externalId), [`PATCH /v1/carriers/external/{externalId}`](ref-carriers.md#patch-carriers-external-externalId), [`PATCH /v1/carriers/{id}`](ref-carriers.md#patch-carriers-id), [`POST /v1/carriers/{id}/reveal`](ref-carriers.md#post-carriers-id-reveal)
+
+## billing_sandbox_unavailable {#billing_sandbox_unavailable}
+
+HTTP `403` · แพ็กเกจและค่าบริการ TMS ดูได้เฉพาะบริษัทจริง ไม่ใช่ Sandbox — ใช้ key tk_live_ หรือสลับกลับเป็นโหมดใช้งานจริง
+
+อาจตอบได้จากหลาย endpoint
 
 ## bot_check_failed {#bot_check_failed}
 
@@ -26282,7 +26467,7 @@ HTTP `403` · ส่วนต่างเกินวงเงินที่ต
 
 HTTP `403` · ไม่มีสิทธิ์ทำรายการนี้
 
-พบใน: [`GET /v1/exports/tenant`](ref-exports.md#get-exports-tenant), [`POST /v1/exports/tenant`](ref-exports.md#post-exports-tenant), [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences`](ref-document-sequences.md#get-document-sequences), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs) และอีก 411 endpoint
+พบใน: [`GET /v1/exports/tenant`](ref-exports.md#get-exports-tenant), [`POST /v1/exports/tenant`](ref-exports.md#post-exports-tenant), [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences`](ref-document-sequences.md#get-document-sequences), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs) และอีก 415 endpoint
 
 ## sandbox_only {#sandbox_only}
 
@@ -26354,7 +26539,7 @@ HTTP `403` · บัญชีนี้ต้องตั้งการยืน
 
 HTTP `404` · ไม่พบข้อมูล
 
-พบใน: [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/documents/{id}`](ref-documents.md#get-documents-id), [`GET /v1/documents/{id}/content`](ref-documents.md#get-documents-id-content), [`PUT /v1/documents/{id}/content`](ref-documents.md#put-documents-id-content), [`GET /v1/jobs/{id}`](ref-jobs.md#get-jobs-id), [`PATCH /v1/customers/external/{externalId}`](ref-customers.md#patch-customers-external-externalId), [`GET /v1/customers/{id}`](ref-customers.md#get-customers-id), [`PATCH /v1/customers/{id}`](ref-customers.md#patch-customers-id), [`GET /v1/customers/{id}/history`](ref-customers.md#get-customers-id-history) และอีก 265 endpoint
+พบใน: [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/documents/{id}`](ref-documents.md#get-documents-id), [`GET /v1/documents/{id}/content`](ref-documents.md#get-documents-id-content), [`PUT /v1/documents/{id}/content`](ref-documents.md#put-documents-id-content), [`GET /v1/jobs/{id}`](ref-jobs.md#get-jobs-id), [`PATCH /v1/customers/external/{externalId}`](ref-customers.md#patch-customers-external-externalId), [`GET /v1/customers/{id}`](ref-customers.md#get-customers-id), [`PATCH /v1/customers/{id}`](ref-customers.md#patch-customers-id), [`GET /v1/customers/{id}/history`](ref-customers.md#get-customers-id-history) และอีก 266 endpoint
 
 ## method_not_allowed {#method_not_allowed}
 

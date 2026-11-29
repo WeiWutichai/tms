@@ -11,6 +11,7 @@ import {
   createTenant,
   issuedTestFields,
   platform,
+  platformInvoiceWithPdf,
   tokenFor,
   truncateAll,
   validTaxId,
@@ -1064,6 +1065,9 @@ const FIXTURES: Record<string, (db: PrismaClient, tenantId: string, n: number) =
       });
       return encodeId('event', e.id);
     },
+    // P1-ST3-T03 เอกสารจากผู้ให้บริการระบบ (PDF ที่ฝ่ายการเงินแนบ) — GET /v1/billing/invoices/:id/pdf
+    platformInvoice: async (db, tenantId, n) =>
+      encodeId('platformInvoice', await platformInvoiceWithPdf(db, tenantId, 9900 + n)),
   };
 
 /** body ขั้นต่ำที่ผ่าน validation ของ action แต่ละแบบ (ให้ไปถึง handler แล้วได้ 404 จริง) */

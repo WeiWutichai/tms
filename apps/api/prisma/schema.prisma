@@ -87,6 +87,8 @@ model Tenant {
   signup           TenantSignup?
   verification     TenantVerification?
   joinRequests     TenantJoinRequest[]
+  /// P1-ST3-T03 ข้อมูลผู้ซื้อบนเอกสารค่าบริการ TMS + อีเมลรับเอกสาร
+  billingContact   BillingContact?
   createdAt        DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt        DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
@@ -4759,6 +4761,25 @@ model PlatformInvoice {
   @@index([tenantId, issueDate])
   @@index([status, dueDate])
   @@map("platform_invoice")
+}
+
+/// P1-ST3-T03 ข้อมูลผู้ซื้อบนใบแจ้งหนี้/ใบกำกับค่าบริการ TMS (spec/01 §8 `BillingContact`) + อีเมลรับเอกสาร — 1 แถว/tenant
+/// ยังไม่มีแถว = ใช้ค่าเริ่มจากนิติบุคคลแรกของ tenant (GET /v1/billing/contact `isDefault`) · แก้ได้เฉพาะ `billing:write` + audit
+/// ฝ่ายการเงิน Innovera ใช้ข้อมูลนี้ออกเอกสารในระบบบัญชีของ Innovera (R-03) — TMS ไม่ออกเอกสารภาษีค่าบริการเอง
+model BillingContact {
+  tenantId   String   @id @map("tenant_id") @db.Uuid
+  tenant     Tenant   @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  name       String
+  taxId      String   @map("tax_id") @db.Char(13)
+  branchCode String   @map("branch_code") @db.Char(5)
+  address    String
+  emails     String[] @default([])
+  updatedBy  String?  @map("updated_by") @db.Uuid
+  version    Int      @default(1)
+  createdAt  DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt  DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("billing_contact")
 }
 
 /// P1-ST3-T06 การเตือนค้างชำระค่าบริการ (dunning — spec/01 §9 `dunning.reminderDays`, §10.6 · D-45) — append-only

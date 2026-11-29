@@ -38,10 +38,10 @@ import {
 /**
  * P1-ST1-T03 (spec/01 ตาราง 1.6 + "API ที่ยกเว้นจาก guard สถานะเสมอ: /auth/*, /billing/*, /payments/*, /exports/*, /me"):
  * ยกเว้นจาก guard สถานะ tenant ทั้งกลุ่ม + หน้าแพ็กเกจ (`/plan*`, `/subscription*` — ฝั่งลูกค้า P1-ST4) ที่ suspended/cancelled ยังเข้าได้
- * `/v1/payments` ตาม spec ตรงตัว (review S3 — เดิมไม่ยกเว้นเพราะในระบบนี้คือรับชำระจากลูกค้าของ tenant: [OPEN — PO] ความหมาย `/payments/*`)
+ * `/payments/*` ของ spec = การชำระค่าบริการ TMS (อยู่ใต้ `/v1/billing/*` — P1-ST3-T03/T04) · **`/v1/payments` ของระบบนี้คือรับชำระจากลูกค้า
+ * ของ tenant เอง (ST5-T13) จึงไม่ยกเว้น** — read_only/ระงับ/ยกเลิก บันทึกรับชำระไม่ได้ตามตาราง 1.6 [DECISION — lead 29 พ.ย. 2569, ย้อนได้ — spec/12 §3]
  */
-const TENANT_STATUS_EXEMPT =
-  /^\/v1\/(auth|oauth|me|exports|billing|payments|plans?|subscriptions?)(\/|$)/;
+const TENANT_STATUS_EXEMPT = /^\/v1\/(auth|oauth|me|exports|billing|plans?|subscriptions?)(\/|$)/;
 const SAFE_METHODS = new Set(['GET', 'HEAD', 'OPTIONS']);
 
 /** principal ของ API key / client credentials (ST7-T01) — actor = `apikey:<uuid>` ใน audit */
@@ -262,8 +262,11 @@ export class AuthGuard implements CanActivate {
         liveTenantId: link.liveTenantId,
         users: (w) => this.sandbox.liveUsers(link.liveTenantId, w),
       };
-    if (link?.mode === 'test' && this.reflector.getAllAndOverride<boolean>(LIVE_ONLY, targets))
-      throw new ProblemException('sandbox_unsupported');
+    const liveOnly = this.reflector.getAllAndOverride<string | boolean>(LIVE_ONLY, targets);
+    if (link?.mode === 'test' && liveOnly)
+      throw new ProblemException(
+        liveOnly === 'billing_sandbox_unavailable' ? liveOnly : 'sandbox_unsupported',
+      );
 
     ctx.actorId = claims.sub;
     ctx.scopes = scopes;
