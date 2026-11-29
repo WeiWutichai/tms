@@ -357,6 +357,9 @@ async function main() {
           `jsonb_build_object('id', pg_temp.nid(s.id, p.n), 'sales_order_id', pg_temp.nid(s.sales_order_id, p.n))`,
           T.so,
         );
+      // P1-ST6-T06: trigger นับรถ active (0190) ทำงานต่อแถว — bulk 10,000 เที่ยวใน transaction เดียวแผนของ trigger
+      // ยังเป็นของตารางว่าง (seq scan + regexp ทุกแถว = O(n²) เกิน 15 นาที) → ข้าม trigger ตอน clone แล้วนับใหม่ทั้งเดือนท้าย seed
+      await x(`SET LOCAL session_replication_role = replica`);
       await clone(
         'trip',
         's.id = $1::uuid',
@@ -368,6 +371,7 @@ async function main() {
            'updated_at', p.upd, 'created_at', p.upd - INTERVAL '1 day')`,
         T.trip,
       );
+      await x(`SET LOCAL session_replication_role = origin`);
       await clone(
         'trip_stop',
         's.trip_id = $1::uuid',
@@ -477,6 +481,13 @@ async function main() {
     { timeout: 600_000, maxWait: 10_000 },
   );
   await owner.$executeRawUnsafe('ANALYZE');
+  // รถ active ของเที่ยวที่ clone (ข้าม trigger ตอน bulk) — ฟังก์ชันเดียวกับ backfill ของ migration 0190
+  const periods = await owner.$queryRawUnsafe<{ p: string }[]>(
+    `SELECT DISTINCT tms_bkk_period(coalesce(dispatched_at, completed_at)) AS p FROM trip
+      WHERE coalesce(dispatched_at, completed_at) IS NOT NULL`,
+  );
+  for (const { p } of periods)
+    await owner.$queryRawUnsafe(`SELECT tms_active_vehicle_recount_all($1)`, p);
   const counts = await owner.$queryRawUnsafe<{ t: string; n: bigint }[]>(
     `SELECT 'sales_order' t, count(*) n FROM sales_order UNION ALL SELECT 'delivery_order', count(*) FROM delivery_order
      UNION ALL SELECT 'trip', count(*) FROM trip UNION ALL SELECT 'revenue_line', count(*) FROM revenue_line

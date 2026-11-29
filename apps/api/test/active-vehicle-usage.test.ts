@@ -10,6 +10,7 @@ import {
   bangkokPeriod,
   finalizablePeriod,
   periodRange,
+  readActiveVehicles,
 } from '../src/modules/usage/active-vehicles';
 import { UsageFinalizeService } from '../src/modules/usage/usage-finalize.service';
 import { plateNorm } from '../src/modules/vehicles/vehicles.service';
@@ -221,6 +222,42 @@ describe('รถ active ต่อเดือน (P1-ST1-T06)', () => {
     const res = (await api(app, await tokenFor(t.id)).get('/v1/usage/active-vehicles')).body;
     expect(res.activeVehicles).toBe(1);
     expect(res.data[0].trips).toBe(plates.length);
+  });
+
+  it('P1-ST6-T06: tripCounts=false (สรุปบิล) ได้จำนวนรถเท่ากัน ไม่นับเที่ยว · จำนวนเที่ยวต่อทะเบียนแบบนับครั้งเดียวต่อเที่ยวยังถูก', async () => {
+    const t = await createTenant(db);
+    const a = await vehicle(t.id, '79-0001');
+    const b = await vehicle(t.id, '79-0002');
+    for (const [v, p, d] of [
+      [a, '79-0001', '2026-11-02'],
+      [a, '79-0001', '2026-11-03'],
+      [b, '79-0002', '2026-11-04'],
+    ] as const) {
+      const x = await trip(t.id, v, p);
+      await dispatch(x.id, `${d}T09:00:00+07:00`);
+    }
+    const tx = owner as never;
+    const full = await readActiveVehicles(tx, t.id, '2026-11');
+    const lite = await readActiveVehicles(tx, t.id, '2026-11', { tripCounts: false });
+    expect(full.items.map((i) => [i.plate, i.trips])).toEqual([
+      ['79-0001', 2],
+      ['79-0002', 1],
+    ]);
+    expect(lite.items.map((i) => [i.plate, i.trips])).toEqual([
+      ['79-0001', 0],
+      ['79-0002', 0],
+    ]);
+    expect([lite.count, lite.own, lite.subcontract]).toEqual([
+      full.count,
+      full.own,
+      full.subcontract,
+    ]);
+    const sum = (
+      await api(app, await tokenFor(t.id))
+        .get('/v1/billing/summary')
+        .expect(200)
+    ).body;
+    expect(sum.usage.activeVehicles).toBe(2);
   });
 
   it('เกณฑ์ตรวจรับ: sandbox ไม่ถูกนับ (PLT-071)', async () => {
