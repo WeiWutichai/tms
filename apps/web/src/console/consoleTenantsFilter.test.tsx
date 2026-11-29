@@ -36,17 +36,19 @@ vi.mock('./session', async (orig) => {
     ...real,
     consoleApi: { GET },
     useStaff: () => ({ data: { id: 'x', role: 'SUPPORT', name: 'ทีม', email: 's@i.th' } }),
+    useSignupQueue: () => ({ data: { policy: 'auto_when_verified', data: [] } }),
   };
 });
 
 const { TenantsPage } = await import('./Tenants');
+const { ConsoleShell } = await import('./ConsoleShell');
 
 function Where() {
   const l = useLocation();
   return <div data-testid="where">{l.search}</div>;
 }
 
-function mount(url: string) {
+function mount(url: string, shell = false) {
   queryClient.clear();
   queries.length = 0;
   return render(
@@ -57,10 +59,17 @@ function mount(url: string) {
             <Route
               path="/console/tenants"
               element={
-                <>
-                  <TenantsPage />
-                  <Where />
-                </>
+                shell ? (
+                  <ConsoleShell>
+                    <TenantsPage />
+                    <Where />
+                  </ConsoleShell>
+                ) : (
+                  <>
+                    <TenantsPage />
+                    <Where />
+                  </>
+                )
               }
             />
           </Routes>
@@ -91,5 +100,17 @@ describe('ตารางลูกค้า: ตัวกรองจากภ�
     fireEvent.click(screen.getByRole('tab', { name: /ใช้งาน/ }));
     await waitFor(() => expect(screen.getByTestId('where').textContent).toBe('?status=active'));
     expect(screen.queryByText('บริษัท ten_t1')).toBeNull();
+  });
+
+  it('ค้นหาจากแถบบนขณะอยู่หน้าลูกค้า → คง ?status= / ?trialEnds= ไว้ (ไม่ล้างตัวกรอง)', async () => {
+    mount('/console/tenants?status=trialing&trialEnds=7d', true);
+    expect(await screen.findByText('บริษัท ten_t1')).toBeTruthy();
+    fireEvent.change(screen.getByRole('searchbox'), { target: { value: 'ขนส่ง' } });
+    await waitFor(() => {
+      const p = new URLSearchParams(screen.getByTestId('where').textContent!);
+      expect(p.get('q')).toBe('ขนส่ง');
+      expect(p.get('status')).toBe('trialing');
+      expect(p.get('trialEnds')).toBe('7d');
+    });
   });
 });

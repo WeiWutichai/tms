@@ -86,9 +86,13 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
     const cur = new URLSearchParams(loc.search).get('q') ?? '';
     if (q.trim() === cur) return;
     const id = setTimeout(() => {
-      nav(`/console/tenants${q.trim() ? `?q=${encodeURIComponent(q.trim())}` : ''}`, {
-        replace: loc.pathname === '/console/tenants',
-      });
+      // อยู่หน้าลูกค้าแล้ว = คงตัวกรองอื่น (?status= / ?trialEnds= — P1-ST4-T01) · มาจากหน้าอื่น = เริ่มใหม่
+      const on = loc.pathname === '/console/tenants';
+      const p = new URLSearchParams(on ? loc.search : '');
+      if (q.trim()) p.set('q', q.trim());
+      else p.delete('q');
+      const qs = p.toString();
+      nav(`/console/tenants${qs ? `?${qs}` : ''}`, { replace: on });
     }, 250);
     return () => clearTimeout(id);
     // eslint-disable-next-line react-hooks/exhaustive-deps

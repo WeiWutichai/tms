@@ -421,4 +421,20 @@ describe('Console ภาพรวม (P1-ST4-T01)', () => {
     expect(p).toEqual({ sel: false, ins: false });
     await expect(db.$executeRaw`DELETE FROM platform_kpi_snapshot`).rejects.toThrow();
   });
+
+  it('MRR รายปี: ฐาน = ใบยอดสูงสุดที่ยังคุ้ม — ใบรายเดือนก่อนเปลี่ยนเป็นรายปี / ใบครั้งเดียวที่ออกก่อนใบรายปี ไม่กลายเป็นฐาน', async () => {
+    const m = '2026-11';
+    const before = new Prisma.Decimal((await svc.mrrAt([m]))[0]!.amount);
+    // P: รายเดือน ม.ค.–ก.พ. (900) แล้วเปลี่ยนเป็นรายปี ใบ มี.ค. 12,000 → 1,000 (ไม่ใช่ 900 ÷ 12)
+    await mk('P', { status: 'ACTIVE', annual: true });
+    await inv('P', '2026-01', '900.00', { paid: 'all' });
+    await inv('P', '2026-02', '900.00', { paid: 'all' });
+    await inv('P', '2026-03', '12000.00', { paid: 'all' });
+    // V: ใบครั้งเดียว ก.พ. 3,000 แล้วใบรายปี เม.ย. 9,600 → 800 (ไม่ใช่ 3,000 ÷ 12)
+    await mk('V', { status: 'ACTIVE', annual: true });
+    await inv('V', '2026-02', '3000.00', { paid: 'all' });
+    await inv('V', '2026-04', '9600.00', { paid: 'all' });
+    const after = new Prisma.Decimal((await svc.mrrAt([m]))[0]!.amount);
+    expect(after.sub(before).toFixed(2)).toBe('1800.00');
+  });
 });

@@ -102,7 +102,8 @@ export function changePct(prev: string, cur: string): string | null {
  * - ลูกค้าตามสถานะ: tenant ทุกราย (live — sandbox ไม่นับ) ชุดเดียวกับตาราง "ลูกค้า" เพื่อคลิกกรองแล้วตัวเลขตรงกัน
  * - MRR ของเดือน m (`mrrAt`): tenant `active`/`past_due` (สถานะปัจจุบัน) ไม่ใช่ isInternal — ใบแจ้งหนี้ค่าบริการไม่ void
  *   · รายเดือน: ใบของงวดล่าสุดใน [m−1, m] (ยกยอดเดือนก่อนเมื่อใบเดือนนี้ยังไม่ออก · เก่ากว่า = 0) รวม subtotal ก่อน VAT
- *   · รายปี: ใบของงวด**แรก**ที่ยังคุ้มเดือน m (งวดใน [m−11, m]) ÷ 12 — ใบครั้งเดียวที่ออกทีหลังไม่แทนฐานรายปี
+ *   · รายปี: งวดที่ยอดสูงสุดในช่วงที่ยังคุ้มเดือน m (งวดใน [m−11, m]) ÷ 12 — ใบครั้งเดียว/ใบรายเดือนก่อนเปลี่ยนเป็นรายปี
+ *     (ยอดน้อยกว่าใบรายปี) ไม่กลายเป็นฐาน
  *   · รอบบิลอ่านจาก `subscription.billingCycle` ปัจจุบัน (ใบไม่มีชนิด/รอบ — [OPEN spec/12 §3])
  * - การ์ด MRR = mrrAt(เดือนนี้) · % เปลี่ยน = เทียบ mrrAt(เดือนก่อน) · กราฟ 6 เดือน = mrrAt ของแต่ละเดือน (สูตร/ชุดเดียวกัน
  *   แท่งสุดท้าย = การ์ด) — tenant ที่เลิกแล้วไม่อยู่ในกราฟย้อนหลัง
@@ -207,7 +208,7 @@ export class PlatformOverviewService {
                  SELECT inv.amount FROM inv
                   WHERE inv.tenant_id = ten.id AND inv.period <= m.period
                     AND inv.period >= CASE WHEN ten.annual THEN m.from_annual ELSE m.from_monthly END
-                  ORDER BY CASE WHEN ten.annual THEN inv.period END ASC, inv.period DESC
+                  ORDER BY CASE WHEN ten.annual THEN inv.amount END DESC NULLS LAST, inv.period DESC
                   LIMIT 1) AS amount
           FROM m CROSS JOIN ten
       )
