@@ -56,9 +56,15 @@ export function Soft({ tone, label }: { tone: keyof typeof TONE; label: string }
   );
 }
 
-/** "ทุกแพ็กเกจ" หรือ "Growth, Business" */
-function plansText(t: (k: MessageKey) => string, codes: string[]) {
-  return codes.length ? codes.map((c) => planLabel(t, c)).join(', ') : t('con.add.allPlans');
+/** ป้ายเดียวแบบฟอร์ม: "ทุกแพ็กเกจ" / "Growth ขึ้นไป" (ชุดอื่นที่ไม่ต่อเนื่อง = รายชื่อ) */
+function plansText(t: (k: MessageKey, v?: Record<string, string>) => string, codes: string[]) {
+  if (!codes.length) return t('con.add.allPlans');
+  const first = ORDER.find((p) => codes.includes(p))!;
+  const tail = ORDER.slice(ORDER.indexOf(first));
+  if (first === 'start' && tail.every((p) => codes.includes(p))) return t('con.add.allPlans');
+  if (tail.length === codes.length && tail.every((p) => codes.includes(p)))
+    return t('con.add.fromPlan', { p: planLabel(t, first) });
+  return codes.map((c) => planLabel(t, c)).join(', ');
 }
 
 /** สิทธิประโยชน์ของคูปอง: "ลด 20% 3 เดือน" / "ลด ฿500 ต่อเดือน 2 เดือน" */
@@ -524,43 +530,53 @@ function CouponDialog({
         if (expiresAt === 'bad') throw new UserFacingError(t('con.cp.f.untilBad'));
         const planCodes = plansFrom(v.plans ?? '');
         const maxUses = v.maxUses ? Number(v.maxUses) : null;
-        if (c && v.disable === '1') {
-          await cunwrap(
-            consoleApi.POST('/v1/platform/coupons/{id}/disable', {
-              params: { path: { id: c.id } },
-              body: { reason },
-            }),
-          );
-          return onDone(t('con.cp.toastOff', { c: c.code }));
+        if (c) {
+          // ส่งเฉพาะช่องที่เปลี่ยน · แก้ก่อนแล้วค่อยปิดใช้ (disable ไม่ใช้ If-Match — ไม่ชน version ที่เพิ่งเพิ่ม)
+          const body: {
+            reason: string;
+            expiresAt?: string | null;
+            maxUses?: number | null;
+            planCodes?: PlanCode[];
+          } = { reason };
+          if (expiresAt !== parseUntil(until)) body.expiresAt = expiresAt;
+          if (maxUses !== c.maxUses) body.maxUses = maxUses;
+          if ([...planCodes].sort().join() !== [...c.planCodes].sort().join())
+            body.planCodes = planCodes;
+          const off = v.disable === '1';
+          if (Object.keys(body).length === 1 && !off)
+            throw new UserFacingError(t('field.nothing_to_change'));
+          if (Object.keys(body).length > 1)
+            await cunwrap(
+              consoleApi.PATCH('/v1/platform/coupons/{id}', {
+                params: { path: { id: c.id } },
+                headers: { 'If-Match': `"${c.version}"` },
+                body,
+              }),
+            );
+          if (off)
+            await cunwrap(
+              consoleApi.POST('/v1/platform/coupons/{id}/disable', {
+                params: { path: { id: c.id } },
+                body: { reason },
+              }),
+            );
+          return onDone(t(off ? 'con.cp.toastOff' : 'con.cp.toastSaved', { c: c.code }));
         }
-        if (c)
-          await cunwrap(
-            consoleApi.PATCH('/v1/platform/coupons/{id}', {
-              params: { path: { id: c.id } },
-              headers: { 'If-Match': `"${c.version}"` },
-              body: { expiresAt, maxUses, planCodes, reason },
-            }),
-          );
-        else
-          await cunwrap(
-            consoleApi.POST('/v1/platform/coupons', {
-              body: {
-                code: v.code!.trim().toUpperCase(),
-                kind: v.kind as 'percent' | 'amount',
-                value: v.value!,
-                cycles: Number(v.cycles),
-                ...(expiresAt ? { expiresAt } : {}),
-                ...(maxUses ? { maxUses } : {}),
-                planCodes,
-                reason,
-              },
-            }),
-          );
-        onDone(
-          t(c ? 'con.cp.toastSaved' : 'con.cp.toastNew', {
-            c: c?.code ?? v.code!.trim().toUpperCase(),
+        await cunwrap(
+          consoleApi.POST('/v1/platform/coupons', {
+            body: {
+              code: v.code!.trim().toUpperCase(),
+              kind: v.kind as 'percent' | 'amount',
+              value: v.value!,
+              cycles: Number(v.cycles),
+              ...(expiresAt ? { expiresAt } : {}),
+              ...(maxUses ? { maxUses } : {}),
+              planCodes,
+              reason,
+            },
           }),
         );
+        onDone(t('con.cp.toastNew', { c: v.code!.trim().toUpperCase() }));
       }}
     />
   );

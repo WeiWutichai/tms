@@ -48,7 +48,17 @@ export class SubscriptionAddOnDto {
   @ApiProperty({ example: '2000.00', description: 'priceSnapshot × quantity' }) amount!: string;
   @ApiProperty({ format: 'date-time' }) startAt!: string;
   @ApiProperty({ type: String, nullable: true, format: 'date-time' }) endAt!: string | null;
-  @ApiProperty() active!: boolean;
+  @ApiProperty({
+    description:
+      'รายเดือน: ยังมีผล · ครั้งเดียว: ยังไม่ยกเลิกและเดือนที่ซื้อยังไม่ปิดยอด (หลังจากนั้น = เรียกเก็บแล้ว ไม่แสดงในรายการที่ใช้อยู่)',
+  })
+  active!: boolean;
+  @ApiProperty({ example: '2026-11', description: 'เดือนที่ซื้อ (เวลาไทย)' }) period!: string;
+  @ApiProperty({
+    description:
+      'ยกเลิกได้ — รายเดือน: ยังมีผล · ครั้งเดียว: เฉพาะในเดือนที่ซื้อที่ยังไม่ปิดยอด (แก้ใส่ผิด)',
+  })
+  endable!: boolean;
   @ApiProperty() reason!: string;
   @ApiProperty({ type: Object, nullable: true }) createdBy!: Staff | null;
   @ApiProperty({ type: String, nullable: true }) endReason!: string | null;
@@ -79,7 +89,8 @@ export class SubscriptionCouponDto {
   @ApiProperty() cycles!: number;
   @ApiProperty({ type: String, nullable: true, example: '2026-12' }) fromPeriod!: string | null;
   @ApiProperty({ type: String, nullable: true, example: '2027-02' }) toPeriod!: string | null;
-  @ApiProperty({ enum: ['pending', 'active', 'rejected', 'cancelled', 'ended'] }) status!: string;
+  @ApiProperty({ enum: ['pending', 'active', 'rejected', 'withdrawn', 'cancelled', 'ended'] })
+  status!: string;
   @ApiProperty() reason!: string;
   @ApiProperty({ type: Object, nullable: true }) requestedBy!: Staff | null;
   @ApiProperty({ type: Object, nullable: true }) decidedBy!: Staff | null;
@@ -131,23 +142,31 @@ export class PlatformTenantAddOnsController {
     });
     const names = await this.names(rows.map((r) => r.createdBy));
     const now = this.clock.now();
-    return rows.map((r) => ({
-      id: encodeId('subscriptionAddOn', r.id),
-      addOnId: encodeId('addOn', r.addOnId),
-      code: r.addOn.code,
-      nameTh: r.addOn.nameTh,
-      unit: r.addOn.unit,
-      billing: r.billing,
-      quantity: r.quantity,
-      priceSnapshot: r.priceSnapshot.toFixed(2),
-      amount: r.priceSnapshot.mul(r.quantity).toFixed(2),
-      startAt: r.startAt.toISOString(),
-      endAt: r.endAt?.toISOString() ?? null,
-      active: !r.endAt || r.endAt > now,
-      reason: r.reason,
-      createdBy: names.get(r.createdBy) ?? null,
-      endReason: r.endReason,
-    }));
+    const open = await this.firstOpenPeriod(this.prisma.platform, t.id);
+    return rows.map((r) => {
+      const period = bangkokPeriod(r.startAt);
+      const live =
+        r.billing === 'one_time' ? !r.endAt && period >= open : !r.endAt || r.endAt > now;
+      return {
+        id: encodeId('subscriptionAddOn', r.id),
+        addOnId: encodeId('addOn', r.addOnId),
+        code: r.addOn.code,
+        nameTh: r.addOn.nameTh,
+        unit: r.addOn.unit,
+        billing: r.billing,
+        quantity: r.quantity,
+        priceSnapshot: r.priceSnapshot.toFixed(2),
+        amount: r.priceSnapshot.mul(r.quantity).toFixed(2),
+        startAt: r.startAt.toISOString(),
+        endAt: r.endAt?.toISOString() ?? null,
+        active: live,
+        period,
+        endable: live && !r.endAt,
+        reason: r.reason,
+        createdBy: names.get(r.createdBy) ?? null,
+        endReason: r.endReason,
+      };
+    });
   }
 
   /** ใส่ add-on ให้ลูกค้า (owner + billing) — ราคา = ราคาปัจจุบันของแคตตาล็อก (priceSnapshot) · ต้องอยู่ในแพ็กเกจที่ซื้อได้ */
@@ -177,6 +196,15 @@ export class PlatformTenantAddOnsController {
     try {
       rowId = await db.$transaction(async (tx) => {
         await bumpTenantVersion(tx, t.id, tenantIfMatch(req));
+        // [DECISION — lead 29 พ.ย. 2569, ย้อนได้] ครั้งเดียว (เช่น setup): ซื้อซ้ำในเดือนเดียวกัน = 409 (ต้องการหลายครั้ง → ใส่จำนวน)
+        if (a.billing === 'one_time') {
+          const p = bangkokPeriod(now);
+          const dup = await tx.subscriptionAddOn.findFirst({
+            where: { tenantId: t.id, addOnId: a.id, endAt: null, billing: 'one_time' },
+            orderBy: { startAt: 'desc' },
+          });
+          if (dup && bangkokPeriod(dup.startAt) === p) throw new ProblemException('duplicate');
+        }
         const r = await tx.subscriptionAddOn.create({
           data: {
             tenantId: t.id,
@@ -233,6 +261,12 @@ export class PlatformTenantAddOnsController {
     if (r.endAt && r.endAt <= now) throw new ProblemException('invalid_state_transition');
     const staff = requestContext.require().platformUser!.id;
     await db.$transaction(async (tx) => {
+      // ครั้งเดียว: ยกเลิกได้เฉพาะในเดือนที่ซื้อที่ยังไม่ปิดยอด (แก้ใส่ผิด — ไม่คิดเงิน) · หลังจากนั้นเรียกเก็บแล้ว = 409
+      if (
+        r.billing === 'one_time' &&
+        bangkokPeriod(r.startAt) < (await this.firstOpenPeriod(tx, t.id))
+      )
+        throw new ProblemException('invalid_state_transition');
       await bumpTenantVersion(tx, t.id, tenantIfMatch(req));
       const n = await tx.subscriptionAddOn.updateMany({
         where: { id: r.id, endAt: null },
@@ -364,6 +398,12 @@ export class PlatformTenantAddOnsController {
     const staff = requestContext.require().platformUser!.id;
     if (staff === r.requestedBy)
       throw new ProblemException('forbidden', 'cannot approve own request');
+    // ตรวจซ้ำ ณ ตอนอนุมัติ (สถานะลูกค้า/รอบบิลอาจเปลี่ยนระหว่างรอ) — ล้มแล้วไม่นับการใช้ (ธุรกรรมยกเลิกทั้งหมด)
+    if (t.status === 'CANCELLED') throw new ProblemException('invalid_state_transition');
+    const sub = await db.subscription.findUnique({ where: { tenantId: t.id } });
+    if (!sub || sub.id !== r.subscriptionId) throw new ProblemException('invalid_state_transition');
+    if (sub.billingCycle === 'annual')
+      throw fieldError('code', 'annual_cycle', 'coupons apply to monthly billing only');
     const c = await db.coupon.findUniqueOrThrow({ where: { id: r.couponId } });
     const now = this.clock.now();
     this.assertUsable(c, t, now);
@@ -406,16 +446,20 @@ export class PlatformTenantAddOnsController {
   @Post(':id/coupons/:couponRowId/reject')
   @HttpCode(200)
   @PlatformAuth('SUPER_ADMIN')
+  @ApiHeader(TENANT_IF_MATCH)
   @ApiOkResponse({ type: SubscriptionCouponDto })
   async rejectCoupon(
     @Param('id') id: string,
     @Param('couponRowId') rowId: string,
     @Body() body: CouponDecisionDto,
+    @Req() req: Request,
   ): Promise<SubscriptionCouponDto> {
     const t = await this.tenant(id);
     const r = await this.row(t.id, rowId);
+    if (r.status !== 'pending') throw new ProblemException('invalid_state_transition');
     const staff = requestContext.require().platformUser!.id;
     await this.prisma.platform.$transaction(async (tx) => {
+      await bumpTenantVersion(tx, t.id, tenantIfMatch(req));
       const n = await tx.subscriptionCoupon.updateMany({
         where: { id: r.id, status: 'pending' },
         data: {
@@ -428,6 +472,47 @@ export class PlatformTenantAddOnsController {
       if (n.count !== 1) throw new ProblemException('invalid_state_transition');
       await platformAudit(tx, {
         action: 'platform.coupon_rejected',
+        entityType: 'tenant',
+        entityId: encodeId('tenant', t.id),
+        reason: body.reason,
+        after: { requestId: encodeId('subscriptionCoupon', r.id) },
+      });
+    });
+    return this.couponDto(r.id);
+  }
+
+  /** ผู้ขอถอนคำขอคูปองที่ยังรออนุมัติของตัวเอง (เหตุผล ≥ 10 + platform_audit_log) — owner ใช้ "ปฏิเสธ" แทน */
+  @Post(':id/coupons/:couponRowId/withdraw')
+  @HttpCode(200)
+  @PlatformAuth('SUPER_ADMIN', 'BILLING')
+  @ApiHeader(TENANT_IF_MATCH)
+  @ApiOkResponse({ type: SubscriptionCouponDto })
+  async withdrawCoupon(
+    @Param('id') id: string,
+    @Param('couponRowId') rowId: string,
+    @Body() body: CouponDecisionDto,
+    @Req() req: Request,
+  ): Promise<SubscriptionCouponDto> {
+    const t = await this.tenant(id);
+    const r = await this.row(t.id, rowId);
+    if (r.status !== 'pending') throw new ProblemException('invalid_state_transition');
+    const staff = requestContext.require().platformUser!.id;
+    if (staff !== r.requestedBy)
+      throw new ProblemException('forbidden', 'only the requester can withdraw');
+    await this.prisma.platform.$transaction(async (tx) => {
+      await bumpTenantVersion(tx, t.id, tenantIfMatch(req));
+      const n = await tx.subscriptionCoupon.updateMany({
+        where: { id: r.id, status: 'pending' },
+        data: {
+          status: 'withdrawn',
+          decidedBy: staff,
+          decidedAt: this.clock.now(),
+          decisionReason: body.reason,
+        },
+      });
+      if (n.count !== 1) throw new ProblemException('invalid_state_transition');
+      await platformAudit(tx, {
+        action: 'platform.coupon_withdrawn',
         entityType: 'tenant',
         entityId: encodeId('tenant', t.id),
         reason: body.reason,
@@ -460,8 +545,12 @@ export class PlatformTenantAddOnsController {
     await this.prisma.platform.$transaction(async (tx) => {
       await bumpTenantVersion(tx, t.id, tenantIfMatch(req));
       const from = await this.firstOpenPeriod(tx, t.id);
+      // มีผลครบรอบแล้ว → ปิดเป็น ended (ไม่ตัดอะไรเพิ่ม)
+      if (r.toPeriod! < from) {
+        await this.closeFinished(tx, r.subscriptionId, from);
+        return;
+      }
       const started = r.fromPeriod! < from;
-      if (started && r.toPeriod! < from) throw new ProblemException('invalid_state_transition');
       const n = await tx.subscriptionCoupon.updateMany({
         where: { id: r.id, status: 'active' },
         data: {
@@ -501,7 +590,7 @@ export class PlatformTenantAddOnsController {
   /** นับการใช้ 1 ครั้ง แบบมีเงื่อนไขในคำสั่งเดียว (สองคนใช้ใบสุดท้ายพร้อมกัน → คนที่สองได้ 422) */
   private async consume(tx: Prisma.TransactionClient, c: Coupon, now: Date) {
     const n = await tx.$executeRaw`
-      UPDATE coupon SET used_count = used_count + 1, updated_at = now()
+      UPDATE coupon SET used_count = used_count + 1, updated_at = ${now}
        WHERE id = ${c.id}::uuid AND status = 'active'
          AND (max_uses IS NULL OR used_count < max_uses)
          AND (expires_at IS NULL OR expires_at > ${now})`;
@@ -517,7 +606,10 @@ export class PlatformTenantAddOnsController {
   }
 
   /** เดือนแรกที่ยังไม่ปิดยอด (เดือนนี้ตามเวลาไทย · ปิดยอดแล้ว = เดือนถัดไป — แบบส่วนลด P1-ST4-T02) */
-  private async firstOpenPeriod(tx: Prisma.TransactionClient, tenantId: string) {
+  private async firstOpenPeriod(
+    tx: Pick<Prisma.TransactionClient, 'usageRecord'>,
+    tenantId: string,
+  ) {
     const cur = bangkokPeriod(this.clock.now());
     const closed = await tx.usageRecord.findFirst({
       where: { tenantId, metric: ACTIVE_VEHICLES_METRIC, period: cur, status: { not: 'open' } },

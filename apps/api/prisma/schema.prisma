@@ -5039,7 +5039,7 @@ model Coupon {
 /// P1-ST4-T04 คูปองที่ใช้กับ subscription (PLT-111: 1 ใบต่อ subscription ที่รอ/มีผลอยู่) — tenant_id + RLS (แอปอ่านของตัวเอง)
 /// billing (sales) ให้ส่วนลด ≤ 20% มีผลทันที · เกิน 20% หรือคูปองจำนวนเงิน → pending รอ owner อนุมัติ (spec/01 §10.5 สิทธิ์)
 /// fromPeriod..toPeriod (YYYY-MM เวลาไทย) ตั้งตอนมีผล = เดือนแรกที่ยังไม่ปิดยอด + cycles − 1 · ค่า kind/value คัดลอกจากคูปอง ณ ตอนใช้
-/// pending → active | rejected · active → cancelled (เริ่มเดือนที่ยังไม่ปิดยอด) | ended (มีผลครบ/ตัดก่อนเดือนที่ยังไม่ปิดยอด) · ไม่มีลบ
+/// pending → active | rejected | withdrawn (ผู้ขอถอน) · active → cancelled (เริ่มเดือนที่ยังไม่ปิดยอด) | ended (มีผลครบ/ตัดก่อนเดือนที่ยังไม่ปิดยอด) · ไม่มีลบ
 model SubscriptionCoupon {
   id             String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   tenantId       String       @map("tenant_id") @db.Uuid
@@ -5050,7 +5050,7 @@ model SubscriptionCoupon {
   cycles         Int
   fromPeriod     String?      @map("from_period") @db.Char(7)
   toPeriod       String?      @map("to_period") @db.Char(7)
-  /// pending | active | rejected | cancelled | ended (CHECK)
+  /// pending | active | rejected | withdrawn | cancelled | ended (CHECK)
   status         String       @db.VarChar(10)
   reason         String
   requestedBy    String       @map("requested_by") @db.Uuid

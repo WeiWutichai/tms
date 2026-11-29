@@ -109,10 +109,10 @@ CREATE TABLE "subscription_coupon" (
 
     CONSTRAINT "subscription_coupon_pkey" PRIMARY KEY ("id"),
     CONSTRAINT "subscription_coupon_kind_chk" CHECK ("kind" IN ('percent', 'amount')),
-    CONSTRAINT "subscription_coupon_status_chk" CHECK ("status" IN ('pending', 'active', 'rejected', 'cancelled', 'ended')),
-    -- มีผลแล้ว (active/ended) ต้องมีช่วงเดือน · pending/rejected ยังไม่มี
+    CONSTRAINT "subscription_coupon_status_chk" CHECK ("status" IN ('pending', 'active', 'rejected', 'withdrawn', 'cancelled', 'ended')),
+    -- มีผลแล้ว (active/ended/cancelled) ต้องมีช่วงเดือน · pending/rejected/withdrawn (ผู้ขอถอนคำขอ) ยังไม่มี
     CONSTRAINT "subscription_coupon_period_chk" CHECK (
-      ("status" IN ('pending', 'rejected')) = ("from_period" IS NULL) AND ("from_period" IS NULL) = ("to_period" IS NULL)),
+      ("status" IN ('pending', 'rejected', 'withdrawn')) = ("from_period" IS NULL) AND ("from_period" IS NULL) = ("to_period" IS NULL)),
     CONSTRAINT "subscription_coupon_decided_chk" CHECK (("decided_at" IS NULL) = ("decided_by" IS NULL))
 );
 

@@ -185,13 +185,15 @@ type SubCoupon = components['schemas']['SubscriptionCouponDto'];
 /** rows "Add-on" + คูปองของลูกค้า + การกระทำ (owner/billing ใส่ · owner อนุมัติคูปองเกิน 20%) — P1-ST4-T04 */
 function AddOnSection({ x, onToast }: { x: TenantDetail; onToast: (m: string) => void }) {
   const { t, lang } = useI18n();
-  const role = useStaff().data?.role as StaffRole | undefined;
+  const me = useStaff().data;
+  const role = me?.role as StaffRole | undefined;
   const [dlg, setDlg] = useState<
     | { k: 'add' }
     | { k: 'end'; a: SubAddOn }
     | { k: 'cp' }
     | { k: 'decide'; c: SubCoupon; ok: boolean }
     | { k: 'cancel'; c: SubCoupon }
+    | { k: 'withdraw'; c: SubCoupon }
     | null
   >(null);
   const addOns = useQuery({
@@ -236,10 +238,15 @@ function AddOnSection({ x, onToast }: { x: TenantDetail; onToast: (m: string) =>
             <Row
               key={a.id}
               a={a.nameTh}
-              s={a.quantity > 1 ? t('con.addon.qty', { u: a.unit, n: a.quantity }) : a.unit}
+              s={[
+                a.quantity > 1 ? t('con.addon.qty', { u: a.unit, n: a.quantity }) : a.unit,
+                ...(a.billing === 'one_time'
+                  ? [t('con.addon.once', { m: ym(a.period, lang) })]
+                  : []),
+              ].join(' · ')}
               b={t('con.fin.baht', { n: formatMoney(a.amount) })}
               end={
-                manage ? (
+                manage && a.endable ? (
                   <button
                     type="button"
                     className="con-rowbtn con-rowbtn--danger"
@@ -301,6 +308,14 @@ function AddOnSection({ x, onToast }: { x: TenantDetail; onToast: (m: string) =>
                       {t('con.cp.cancel')}
                     </button>
                   )
+                ) : c.status === 'pending' && me?.id && c.requestedBy?.id === me.id ? (
+                  <button
+                    type="button"
+                    className="con-rowbtn con-rowbtn--danger"
+                    onClick={() => setDlg({ k: 'withdraw', c })}
+                  >
+                    {t('con.cp.withdraw')}
+                  </button>
                 ) : undefined
               }
             />
@@ -435,10 +450,30 @@ function AddOnSection({ x, onToast }: { x: TenantDetail; onToast: (m: string) =>
                   })
                 : consoleApi.POST('/v1/platform/tenants/{id}/coupons/{couponRowId}/reject', {
                     params: { path },
+                    headers: ifMatch(x),
                     body: { reason },
                   }),
             );
             done(t(dlg.ok ? 'con.toast.cpApplied' : 'con.toast.cpRejected', { c: dlg.c.code }));
+          }}
+        />
+      )}
+      {dlg?.k === 'withdraw' && (
+        <ActionDialog
+          title={t('con.cp.withdrawT', { c: dlg.c.code })}
+          desc={t('con.cp.withdrawD')}
+          okL={t('con.cp.withdraw')}
+          danger
+          onClose={() => setDlg(null)}
+          onOk={async (_v, reason) => {
+            await cunwrap(
+              consoleApi.POST('/v1/platform/tenants/{id}/coupons/{couponRowId}/withdraw', {
+                params: { path: { id: x.id, couponRowId: dlg.c.id } },
+                headers: ifMatch(x),
+                body: { reason },
+              }),
+            );
+            done(t('con.toast.cpWithdrawn', { c: dlg.c.code }));
           }}
         />
       )}

@@ -5,7 +5,7 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { signPlatformToken } from '../src/auth/tokens';
 import { Clock } from '../src/common/clock';
-import { encodeId } from '../src/common/ids';
+import { encodeId, tryDecodeId } from '../src/common/ids';
 import { EntitlementService } from '../src/modules/entitlements/entitlement.service';
 import { ensureSubscription } from '../src/modules/entitlements/subscription';
 import { billingEstimates } from '../src/platform/platform-billing.controller';
@@ -25,8 +25,12 @@ describe('Add-on และคูปอง (P1-ST4-T04)', () => {
   const staff: Record<string, string> = {};
   const staffId: Record<string, string> = {};
   const srv = () => app.getHttpServer();
-  const as = (role: string) => {
-    const h = (r: request.Test) => r.set('Authorization', `Bearer ${staff[role]!}`);
+  const as = (role: string, ifMatch?: number) => {
+    const h = (r: request.Test) => {
+      r.set('Authorization', `Bearer ${staff[role]!}`);
+      if (ifMatch !== undefined) r.set('If-Match', `"${ifMatch}"`);
+      return r;
+    };
     return {
       get: (p: string) => h(request(srv()).get(p)),
       post: (p: string, b: object) => h(request(srv()).post(p)).send(b),
@@ -442,5 +446,205 @@ describe('Add-on และคูปอง (P1-ST4-T04)', () => {
     } finally {
       await app2.$disconnect();
     }
+  });
+  const version = async (key: string) =>
+    (await as('SUPPORT').get(`/v1/platform/tenants/${key}`).expect(200)).body.version as number;
+  const coupon = (code: string, value: string, cycles = 1, kind = 'percent') =>
+    as('SUPER_ADMIN')
+      .post('/v1/platform/coupons', { code, kind, value, cycles, reason: R })
+      .expect(201);
+
+  it('ส่วนลดทีมงาน + คูปอง รวมกันไม่เกินค่าบริการรายเดือน — ไม่กินค่า add-on', async () => {
+    const t = await tenant('บริษัท ลดซ้อน จำกัด', 'std');
+    await as('SUPER_ADMIN')
+      .post(`/v1/platform/tenants/${t.key}/add-ons`, { addOnId: connAddOn, reason: R })
+      .expect(201);
+    await as('SUPER_ADMIN')
+      .post(`/v1/platform/tenants/${t.key}/discount`, { percent: '50', months: 1, reason: R })
+      .expect(200);
+    await coupon('STACK60', '60');
+    await as('SUPER_ADMIN')
+      .post(`/v1/platform/tenants/${t.key}/coupons`, { code: 'STACK60', reason: R })
+      .expect(201);
+    const est = await estimate(t.id);
+    // ขั้นต่ำ 4,500 · ลด 50% (2,250) + 60% (2,700) = 4,950 → ตัดที่ 4,500 · add-on 2,500 (ราคาที่แก้ในเคสก่อน) คงอยู่
+    expect(est).toMatchObject({ discounts: '4500.00' });
+    expect(est.subtotal).toBe(est.addons);
+    expect(Number(est.addons)).toBeGreaterThan(0);
+  });
+
+  it('add-on ครั้งเดียว: ซื้อซ้ำเดือนเดียวกัน 409 · ยกเลิกได้เฉพาะเดือนที่ซื้อ (ไม่คิดเงิน) · หลังจากนั้นคงยอดเดือนที่ซื้อ', async () => {
+    const t = await tenant('บริษัท ตั้งค่าครั้งเดียว จำกัด', 'std');
+    const a = await as('BILLING')
+      .post(`/v1/platform/tenants/${t.key}/add-ons`, { addOnId: setupAddOn, reason: R })
+      .expect(201);
+    expect(a.body).toMatchObject({
+      billing: 'one_time',
+      active: true,
+      endable: true,
+      period: PERIOD,
+    });
+    await as('BILLING')
+      .post(`/v1/platform/tenants/${t.key}/add-ons`, { addOnId: setupAddOn, reason: R })
+      .expect(409);
+    await as('BILLING')
+      .post(`/v1/platform/tenants/${t.key}/add-ons/${a.body.id}/end`, { reason: R })
+      .expect(200);
+    expect((await estimate(t.id)).addons).toBe('0.00');
+    const b = await as('BILLING')
+      .post(`/v1/platform/tenants/${t.key}/add-ons`, { addOnId: setupAddOn, reason: R })
+      .expect(201);
+    app.get(Clock).set(new Date('2026-12-03T10:00:00+07:00'));
+    try {
+      const rows = (await as('SUPPORT').get(`/v1/platform/tenants/${t.key}/add-ons`).expect(200))
+        .body as { id: string; active: boolean; endable: boolean }[];
+      expect(rows.find((r) => r.id === b.body.id)).toMatchObject({ active: false, endable: false });
+      await as('BILLING')
+        .post(`/v1/platform/tenants/${t.key}/add-ons/${b.body.id}/end`, { reason: R })
+        .expect(409);
+      expect((await estimate(t.id)).addons).toBe('5000.00');
+      expect((await billingEstimates(db, '2026-12', t.id))[0]!.addons).toBe('0.00');
+    } finally {
+      app.get(Clock).set(NOW);
+    }
+  });
+
+  it('อนุมัติตรวจซ้ำ: รอบบิลรายปี 422 · ลูกค้ายกเลิก 409 · ไม่นับการใช้เมื่อล้ม', async () => {
+    await coupon('RECHECK30', '30', 2);
+    const t = await tenant('บริษัท ตรวจซ้ำ จำกัด', 'std');
+    const p = await as('BILLING')
+      .post(`/v1/platform/tenants/${t.key}/coupons`, { code: 'RECHECK30', reason: R })
+      .expect(201);
+    await owner.subscription.update({
+      where: { tenantId: t.id },
+      data: { billingCycle: 'annual', committedVehicles: 10 },
+    });
+    const a = await as('SUPER_ADMIN')
+      .post(`/v1/platform/tenants/${t.key}/coupons/${p.body.id}/approve`, { reason: R })
+      .expect(422);
+    expect(a.body.errors[0].code).toBe('annual_cycle');
+    await owner.subscription.update({
+      where: { tenantId: t.id },
+      data: { billingCycle: 'monthly', committedVehicles: null },
+    });
+    await owner.tenant.update({ where: { id: t.id }, data: { status: 'CANCELLED' } });
+    await as('SUPER_ADMIN')
+      .post(`/v1/platform/tenants/${t.key}/coupons/${p.body.id}/approve`, { reason: R })
+      .expect(409);
+    expect((await db.coupon.findUniqueOrThrow({ where: { code: 'RECHECK30' } })).usedCount).toBe(0);
+    expect(
+      (
+        await db.subscriptionCoupon.findUniqueOrThrow({
+          where: { id: tryDecodeId('subscriptionCoupon', p.body.id)! },
+        })
+      ).status,
+    ).toBe('pending');
+  });
+
+  it('ผู้ขอถอนคำขอของตัวเองได้ · คนอื่นถอนไม่ได้ · ถอนแล้วขอใหม่ได้', async () => {
+    await coupon('WD40', '40', 1);
+    const t = await tenant('บริษัท ถอนคำขอ จำกัด', 'std');
+    const p = await as('BILLING')
+      .post(`/v1/platform/tenants/${t.key}/coupons`, { code: 'WD40', reason: R })
+      .expect(201);
+    await as('SUPPORT')
+      .post(`/v1/platform/tenants/${t.key}/coupons/${p.body.id}/withdraw`, { reason: R })
+      .expect(403);
+    await as('SUPER_ADMIN')
+      .post(`/v1/platform/tenants/${t.key}/coupons/${p.body.id}/withdraw`, { reason: R })
+      .expect(403);
+    const w = await as('BILLING')
+      .post(`/v1/platform/tenants/${t.key}/coupons/${p.body.id}/withdraw`, { reason: R })
+      .expect(200);
+    expect(w.body).toMatchObject({ status: 'withdrawn', decisionReason: R, fromPeriod: null });
+    expect(
+      await db.platformAuditLog.count({ where: { action: 'platform.coupon_withdrawn' } }),
+    ).toBe(1);
+    await as('BILLING')
+      .post(`/v1/platform/tenants/${t.key}/coupons`, { code: 'WD40', reason: R })
+      .expect(201);
+  });
+
+  it('อนุมัติคำขอของตัวเองไม่ได้ (ผู้ขอที่ภายหลังเป็น owner) → 403', async () => {
+    await coupon('SELF35', '35', 1);
+    const u = await db.platformUser.create({
+      data: {
+        email: `self-${randomUUID().slice(0, 6)}@innovera.test`,
+        name: 'ทีม เปลี่ยนบทบาท',
+        role: 'BILLING',
+        passwordHash: 'x',
+        totpSecret: 'x',
+      },
+    });
+    staff.SELF = await signPlatformToken({ sub: u.id, role: 'BILLING', tv: u.tokenVersion });
+    const t = await tenant('บริษัท อนุมัติเอง จำกัด', 'std');
+    const p = await as('SELF')
+      .post(`/v1/platform/tenants/${t.key}/coupons`, { code: 'SELF35', reason: R })
+      .expect(201);
+    await db.platformUser.update({ where: { id: u.id }, data: { role: 'SUPER_ADMIN' } });
+    staff.SELF = await signPlatformToken({ sub: u.id, role: 'SUPER_ADMIN', tv: u.tokenVersion });
+    await as('SELF')
+      .post(`/v1/platform/tenants/${t.key}/coupons/${p.body.id}/approve`, { reason: R })
+      .expect(403);
+  });
+
+  it('ยกเลิกคูปองที่มีผลครบรอบแล้ว → ปิดเป็น ended (ไม่ 409)', async () => {
+    await coupon('ONEMONTH', '10', 1);
+    const t = await tenant('บริษัท ครบรอบ จำกัด', 'std');
+    const r = await as('SUPER_ADMIN')
+      .post(`/v1/platform/tenants/${t.key}/coupons`, { code: 'ONEMONTH', reason: R })
+      .expect(201);
+    app.get(Clock).set(new Date('2026-12-03T10:00:00+07:00'));
+    try {
+      const c = await as('SUPER_ADMIN')
+        .post(`/v1/platform/tenants/${t.key}/coupons/${r.body.id}/cancel`, { reason: R })
+        .expect(200);
+      expect(c.body).toMatchObject({ status: 'ended', toPeriod: PERIOD });
+    } finally {
+      app.get(Clock).set(NOW);
+    }
+  });
+
+  it('id ของแถวบริษัทอื่นใต้ path บริษัทนี้ → 404 · If-Match เก่า → 412 (ลูกค้า / add-on / คูปอง) · ปฏิเสธเพิ่ม version', async () => {
+    await coupon('XTEN50', '50', 1);
+    const a = await tenant('บริษัท เอ จำกัด', 'std');
+    const b = await tenant('บริษัท บี จำกัด', 'std');
+    const row = await as('BILLING')
+      .post(`/v1/platform/tenants/${a.key}/add-ons`, { addOnId: setupAddOn, reason: R })
+      .expect(201);
+    const cp = await as('BILLING')
+      .post(`/v1/platform/tenants/${a.key}/coupons`, { code: 'XTEN50', reason: R })
+      .expect(201);
+    await as('BILLING')
+      .post(`/v1/platform/tenants/${b.key}/add-ons/${row.body.id}/end`, { reason: R })
+      .expect(404);
+    for (const act of ['approve', 'reject', 'cancel'])
+      await as('SUPER_ADMIN')
+        .post(`/v1/platform/tenants/${b.key}/coupons/${cp.body.id}/${act}`, { reason: R })
+        .expect(404);
+    await as('BILLING')
+      .post(`/v1/platform/tenants/${b.key}/coupons/${cp.body.id}/withdraw`, { reason: R })
+      .expect(404);
+    const v = await version(a.key);
+    const stale = await as('BILLING', v - 1)
+      .post(`/v1/platform/tenants/${a.key}/add-ons`, { addOnId: connAddOn, reason: R })
+      .expect(412);
+    expect(stale.body.changedBy).toBe('ทีม BILLING');
+    await as('SUPER_ADMIN', v)
+      .post(`/v1/platform/tenants/${a.key}/coupons/${cp.body.id}/reject`, { reason: R })
+      .expect(200);
+    expect(await version(a.key)).toBe(v + 1);
+    const ad = (await as('SUPPORT').get('/v1/platform/add-ons').expect(200)).body as {
+      id: string;
+      version: number;
+    }[];
+    const cur = ad.find((x) => x.id === connAddOn)!;
+    await as('SUPER_ADMIN', cur.version + 5)
+      .patch(`/v1/platform/add-ons/${connAddOn}`, { unit: 'ต่อตัว/เดือน', reason: R })
+      .expect(412);
+    const cpRow = await db.coupon.findUniqueOrThrow({ where: { code: 'XTEN50' } });
+    await as('SUPER_ADMIN', cpRow.version + 5)
+      .patch(`/v1/platform/coupons/${encodeId('coupon', cpRow.id)}`, { maxUses: 9, reason: R })
+      .expect(412);
   });
 });

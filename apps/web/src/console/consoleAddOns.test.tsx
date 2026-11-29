@@ -108,6 +108,8 @@ vi.mock('./session', async (orig) => {
           startAt: '2026-11-02T00:00:00Z',
           endAt: null,
           active: true,
+          period: '2026-11',
+          endable: true,
           reason: 'ลูกค้าใช้ PEAK เพิ่มอีกบริษัท',
           createdBy: { id: 'stf_s', name: 'วรวุฒิ' },
           endReason: null,
@@ -169,7 +171,7 @@ describe('Add-on และคูปอง (P1-ST4-T04)', () => {
     ]);
     expect(row.textContent).toContain('฿2,000.00');
     expect(row.textContent).toContain('4 บริษัท');
-    expect(row.textContent).toContain('Growth, Business, Enterprise');
+    expect(row.textContent).toContain('Growth ขึ้นไป');
     expect(screen.getByText('Setup connector บัญชี').closest('tr')!.textContent).toContain(
       'ทุกแพ็กเกจ',
     );
@@ -189,9 +191,7 @@ describe('Add-on และคูปอง (P1-ST4-T04)', () => {
       'สถานะ',
     ]);
     expect(row.textContent).toContain('ลด 20% 3 เดือน');
-    expect(row.textContent).toContain(
-      'แพ็กเกจ Growth, Business, Enterprise · ใช้ได้ถึง 31 ธ.ค. 2569',
-    );
+    expect(row.textContent).toContain('แพ็กเกจ Growth ขึ้นไป · ใช้ได้ถึง 31 ธ.ค. 2569');
     expect(row.textContent).toContain('6 ครั้ง');
     expect(row.textContent).toContain('ใช้งาน');
     expect(screen.getByText('EARLY25').closest('tr')!.textContent).toContain('ยกเลิก');
@@ -295,5 +295,26 @@ describe('Add-on และคูปอง (P1-ST4-T04)', () => {
     expect(screen.getByText('รอ owner อนุมัติ')).toBeTruthy();
     expect(screen.getByRole('button', { name: 'อนุมัติ' })).toBeTruthy();
     expect(screen.getByRole('button', { name: 'ปฏิเสธ' })).toBeTruthy();
+  });
+
+  it('owner แก้คูปอง + ยกเลิกในกล่องเดียว → PATCH (เฉพาะช่องที่เปลี่ยน) แล้วค่อย disable', async () => {
+    mount('/console/add-ons?tab=cp');
+    fireEvent.click((await screen.findByText('FLEET20')).closest('tr')!);
+    const dlg = await screen.findByRole('dialog', { name: 'แก้ไขคูปอง · FLEET20' });
+    fireEvent.change(within(dlg).getByLabelText('ใช้ได้สูงสุด (ครั้ง)'), {
+      target: { value: '50' },
+    });
+    fireEvent.change(within(dlg).getByLabelText('สถานะ'), { target: { value: '1' } });
+    fireEvent.change(within(dlg).getByLabelText('เหตุผล'), { target: { value: REASON } });
+    fireEvent.click(within(dlg).getByRole('button', { name: 'บันทึก' }));
+    await waitFor(() =>
+      expect(calls.some((c) => c.path === '/v1/platform/coupons/{id}/disable')).toBe(true),
+    );
+    const w = calls.filter((c) => c.method !== 'GET');
+    expect(w.map((c) => c.path)).toEqual([
+      '/v1/platform/coupons/{id}',
+      '/v1/platform/coupons/{id}/disable',
+    ]);
+    expect(w[0]!.opts!.body).toEqual({ reason: REASON, maxUses: 50 });
   });
 });

@@ -7575,6 +7575,15 @@
             }
           },
           {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag = `version` ของลูกค้า (GET /v1/platform/tenants/{id}) — ไม่ตรง → 412 `precondition_failed` + `changedBy` (P1-ST4-T02)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "$ref": "#/components/parameters/ApiVersion"
           }
         ],
@@ -7609,6 +7618,91 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "platform-console"
+        ]
+      }
+    },
+    "/v1/platform/tenants/{id}/coupons/{couponRowId}/withdraw": {
+      "post": {
+        "operationId": "PlatformTenantAddOns_withdrawCoupon",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "couponRowId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag = `version` ของลูกค้า (GET /v1/platform/tenants/{id}) — ไม่ตรง → 412 `precondition_failed` + `changedBy` (P1-ST4-T02)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CouponDecisionDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SubscriptionCouponDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -85843,7 +85937,17 @@
             "format": "date-time"
           },
           "active": {
-            "type": "boolean"
+            "type": "boolean",
+            "description": "รายเดือน: ยังมีผล · ครั้งเดียว: ยังไม่ยกเลิกและเดือนที่ซื้อยังไม่ปิดยอด (หลังจากนั้น = เรียกเก็บแล้ว ไม่แสดงในรายการที่ใช้อยู่)"
+          },
+          "period": {
+            "type": "string",
+            "example": "2026-11",
+            "description": "เดือนที่ซื้อ (เวลาไทย)"
+          },
+          "endable": {
+            "type": "boolean",
+            "description": "ยกเลิกได้ — รายเดือน: ยังมีผล · ครั้งเดียว: เฉพาะในเดือนที่ซื้อที่ยังไม่ปิดยอด (แก้ใส่ผิด)"
           },
           "reason": {
             "type": "string"
@@ -85870,6 +85974,8 @@
           "startAt",
           "endAt",
           "active",
+          "period",
+          "endable",
           "reason",
           "createdBy",
           "endReason"
@@ -85957,6 +86063,7 @@
               "pending",
               "active",
               "rejected",
+              "withdrawn",
               "cancelled",
               "ended"
             ]

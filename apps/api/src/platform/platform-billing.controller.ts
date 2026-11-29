@@ -307,17 +307,20 @@ export async function billingEstimates(
     let e = estimateMonthlyBill({ ...input, addons: addOnLines });
     const rate = discounts.get(t.id);
     const coupon = coupons.get(t.id);
+    // [DECISION — lead 29 พ.ย. 2569, ย้อนได้] ส่วนลดของทีมงาน (tenant_discount) + คูปอง คิดจาก baseCharge แยกกัน (ไม่ทบต่อกัน)
+    // แล้วรวมกันไม่เกิน baseCharge — ส่วนลดไม่กินค่า add-on (spec/12 §3 แถว P1-ST4-T04)
     if (e.baseCharge !== null && (rate || coupon)) {
-      const off: string[] = [];
-      if (rate) {
-        const d = mulRateHalfUp(satangFromDecimal(e.baseCharge), rate);
-        if (d > 0n) off.push(decimalFromSatang(d));
-      }
-      if (coupon) {
-        const d = couponDiscount(coupon, e.baseCharge);
-        if (d !== '0.00') off.push(d);
-      }
-      if (off.length) e = estimateMonthlyBill({ ...input, addons: addOnLines, discounts: off });
+      const base = satangFromDecimal(e.baseCharge);
+      let off = 0n;
+      if (rate) off += mulRateHalfUp(base, rate);
+      if (coupon) off += satangFromDecimal(couponDiscount(coupon, e.baseCharge));
+      if (off > base) off = base;
+      if (off > 0n)
+        e = estimateMonthlyBill({
+          ...input,
+          addons: addOnLines,
+          discounts: [decimalFromSatang(off)],
+        });
     }
     return {
       tenantId: encodeId('tenant', t.id),
