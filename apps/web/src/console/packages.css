@@ -1,0 +1,219 @@
+/* P1-ST4-T03 Console แพ็กเกจ — ค่าจาก design/prototype/TMS Platform Console.dc.html (is.pkg / pk.*) */
+.pkg-bar {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+.pkg-pill {
+  height: 34px;
+  padding: 0 14px;
+  border: 1px solid #cdd1c8;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #101418;
+  font-weight: 500;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pkg-pill[aria-selected='true'] {
+  border-color: #2257c4;
+  background: #e9f0fa;
+  color: #2257c4;
+  font-weight: 600;
+}
+.pkg-flag {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: #8f5500;
+  font-weight: 500;
+}
+.pkg-flag__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #8f5500;
+}
+.pkg-mx {
+  background: #ffffff;
+  border: 1px solid #cdd1c8;
+  border-radius: 12px;
+  box-shadow:
+    0 1px 2px rgba(16, 20, 24, 0.06),
+    0 2px 6px rgba(16, 20, 24, 0.04);
+  overflow: hidden;
+}
+.pkg-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1.6fr) repeat(var(--n, 3), minmax(0, 1fr));
+  border-bottom: 1px solid #ebede8;
+}
+.pkg-row--head {
+  background: #f4f5f2;
+  border-bottom-color: #e4e6e0;
+}
+.pkg-head0 {
+  padding: 14px 20px;
+  font-size: 12.5px;
+  font-weight: 500;
+  color: #3b424c;
+}
+.pkg-head {
+  padding: 12px 14px;
+  border-left: 1px solid #e4e6e0;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+.pkg-head__n {
+  font-weight: 600;
+  color: #13213f;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.pkg-head__v {
+  font-size: 12px;
+  color: #59606b;
+  white-space: nowrap;
+}
+.pkg-price {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+}
+.pkg-price__c {
+  color: #59606b;
+}
+.pkg-price__u {
+  font-size: 12px;
+  color: #59606b;
+  white-space: nowrap;
+}
+.pkg-in {
+  width: 100%;
+  height: 32px;
+  padding: 0 8px;
+  border: 1px solid #cdd1c8;
+  border-radius: 8px;
+  font-variant-numeric: tabular-nums;
+  background: #ffffff;
+  font: inherit;
+  box-sizing: border-box;
+  min-width: 0;
+}
+.pkg-in--r {
+  text-align: right;
+}
+.pkg-in--c {
+  max-width: 140px;
+  text-align: center;
+}
+.pkg-in[aria-invalid='true'] {
+  border-color: #b3322a;
+}
+.pkg-in:disabled {
+  background: #f7f8f5;
+  color: #3b424c;
+}
+.pkg-chk {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 12.5px;
+  color: #3b424c;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.pkg-chk input {
+  accent-color: #2257c4;
+  margin: 0;
+}
+.pkg-cat {
+  padding: 10px 20px 4px;
+  font-size: 12.5px;
+  font-weight: 600;
+  color: #59606b;
+  border-bottom: 1px solid #ebede8;
+}
+.pkg-lbl {
+  padding: 8px 20px;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+.pkg-cell {
+  padding: 6px 14px;
+  border-left: 1px solid #ebede8;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  min-width: 0;
+}
+.pkg-cell[data-changed='true'] {
+  background: #fcf0dc;
+}
+.pkg-tog {
+  height: 30px;
+  min-width: 96px;
+  padding: 0 10px;
+  border: 1px solid #d9dcd4;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #59606b;
+  font-weight: 600;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  font-size: 13px;
+}
+.pkg-tog[data-mode='included'] {
+  color: #17733f;
+  border-color: #b9dbc6;
+}
+.pkg-tog[data-mode='addon'] {
+  color: #2257c4;
+  border-color: #9db6e3;
+}
+.pkg-tog:disabled {
+  cursor: default;
+}
+.pkg-cyc {
+  width: 30px;
+  height: 30px;
+  flex-shrink: 0;
+  border: 1px solid #d9dcd4;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #59606b;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+}
+.pkg-note {
+  padding: 12px 20px;
+  border-bottom: 1px solid #e4e6e0;
+  color: #3b424c;
+  font-size: 13px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.pkg-diff {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px 14px;
+  border-radius: 10px;
+  background: #f4f5f2;
+  color: #3b424c;
+  font-size: 13px;
+}

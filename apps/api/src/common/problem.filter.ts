@@ -135,7 +135,8 @@ export class ProblemFilter implements ExceptionFilter {
       status: def.status,
       code,
       ...(detail ? { detail } : {}),
-      instance: req.originalUrl,
+      // P1-ST4-T03 review: ไม่สะท้อน token ใน query (`?preview=` ของหน้าราคา) กลับใน problem
+      instance: req.originalUrl.replace(/([?&]preview=)[^&]*/g, '$1…'),
       requestId: ctx?.requestId,
       ...(errors?.length ? { errors } : {}),
       ...extraRest,

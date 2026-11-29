@@ -97,6 +97,8 @@ export const ID_PREFIX = {
   activeVehicleUsage: 'avu',
   /** P1-ST3-T02 ใบแจ้งหนี้/ใบกำกับค่าบริการที่ออกจากระบบบัญชีของ Innovera (platform_invoice — Console การเงิน) */
   platformInvoice: 'pinv',
+  /** P1-ST4-T03 การย้ายลูกค้าเดิมไปเวอร์ชันราคาใหม่ (plan_migration — Platform Console) */
+  planMigration: 'pmg',
   /** P1-ST2-T06 คำขอเข้าร่วมบริษัทเดิม (tenant_join_request — PLT-107) */
   joinRequest: 'jrq',
 } as const;

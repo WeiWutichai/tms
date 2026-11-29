@@ -236,3 +236,95 @@ export function vatEstimate(amountBeforeVat: string): { rate: string; vat: strin
   const vat = mulRateHalfUp(base, VAT_RATE_7);
   return { rate: VAT_RATE_7, vat: decimalFromSatang(vat), total: decimalFromSatang(base + vat) };
 }
+
+// ───────────────────────── ย้ายลูกค้าเดิมไปเวอร์ชันใหม่ (P1-ST4-T03 — PLT-109) ─────────────────────────
+
+const MAX_VEHICLES = 1_000_000;
+
+/** ยอดต่อเดือน (สตางค์) ณ n คัน — ตกลงราคา = null */
+function monthlySatang(p: PlanChargeInput, n: number, cycle: BillingCycle): bigint | null {
+  const e = estimatePlanCharge(p, n, cycle);
+  return e ? satangFromDecimal(e.monthly) : null;
+}
+
+/** จำนวนรถน้อยสุดที่ยอดตามรถ (หลังส่วนลดจำนวนรถ) ≥ ขั้นต่ำ — จุดหักของ max(ยอดตามรถ, ขั้นต่ำ) */
+function minimumCrossing(p: PlanChargeInput): number | null {
+  if (p.pricePerVehicleMonthly === null || p.minimumMonthly === null) return null;
+  const min = satangFromDecimal(p.minimumMonthly);
+  const usage = (n: number) => satangFromDecimal(estimatePlanCharge(p, n, 'monthly')!.usageMonthly);
+  if (usage(MAX_VEHICLES) < min) return null;
+  let lo = 0;
+  let hi = MAX_VEHICLES;
+  while (lo < hi) {
+    const mid = Math.floor((lo + hi) / 2);
+    if (usage(mid) >= min) hi = mid;
+    else lo = mid + 1;
+  }
+  return lo;
+}
+
+/**
+ * การย้ายจากเวอร์ชัน `from` ไป `to` ทำให้ลูกค้า "จ่ายแพงขึ้น" ที่จำนวนรถใดจำนวนหนึ่งหรือไม่ (PLT-109 — ต้องแจ้งล่วงหน้า
+ * ≥ `planMigration.noticeDays`; ลดราคาย้ายทันทีได้) · เทียบยอดต่อเดือนก่อน VAT ด้วย `estimatePlanCharge` ตัวเดียวกับหน้าราคา
+ * ทุกจุดหักของทั้งสองเวอร์ชัน (ขอบ tier ส่วนลดจำนวนรถ, จุดที่ยอดตามรถเท่าขั้นต่ำ) ± 1 คัน + ปลายช่วง — ยอดเป็นเส้นตรงเป็นช่วง
+ * ผลต่างจึงสูงสุดที่จุดหักหรือปลาย · `cycles` = รอบบิลของลูกค้าที่จะย้าย (ส่วนลดรายปีลด = ขึ้นราคาเฉพาะลูกค้ารายปี)
+ *
+ * [DECISION — lead 28 พ.ย. 2569, ย้อนได้] ตกลงราคา (null) ฝั่งใดฝั่งหนึ่ง = ถือว่าขึ้นราคา (เทียบไม่ได้ → แจ้งล่วงหน้าไว้ก่อน)
+ * ทั้งสองฝั่งตกลงราคา = ไม่ขึ้น (ราคาตามสัญญาแยก)
+ */
+export function planPriceIncreases(
+  from: PlanChargeInput,
+  to: PlanChargeInput,
+  cycles: readonly BillingCycle[] = ['monthly', 'annual'],
+): boolean {
+  const a = from.pricePerVehicleMonthly === null;
+  const b = to.pricePerVehicleMonthly === null;
+  if (a || b) return a !== b;
+  const pts = new Set<number>([0, 1, 2]);
+  const add = (n: number) => {
+    for (const x of [n - 1, n, n + 1]) if (x >= 0 && x <= MAX_VEHICLES) pts.add(x);
+  };
+  for (const p of [from, to]) {
+    for (const t of p.volumeTiers) add(t.fromVehicle);
+    const c = minimumCrossing(p);
+    if (c !== null) add(c);
+  }
+  const top = Math.max(...pts);
+  add(top + 1);
+  add(Math.min(MAX_VEHICLES - 1, top + 1000));
+  add(MAX_VEHICLES - 1);
+  for (const cycle of cycles)
+    for (const n of pts) {
+      const x = monthlySatang(from, n, cycle)!;
+      const y = monthlySatang(to, n, cycle)!;
+      if (y > x) return true;
+    }
+  return false;
+}
+
+const MODE_RANK: Record<EntitlementMode, number> = { included: 2, addon: 1, not_available: 0 };
+
+/**
+ * ฟีเจอร์ที่ "สิทธิ์ลดลง" เมื่อย้ายจากเวอร์ชัน `from` ไป `to` (P1-ST4-T03 review — PLT-060 ไม่มีเงื่อนไข, PLT-109 ยกเว้นเฉพาะลดราคา
+ * → ลดสิทธิ์ต้องแจ้งล่วงหน้าเหมือนขึ้นราคา): included → addon/not_available, addon → not_available, หรือ included ทั้งคู่แต่ limit ลด
+ * (null = ไม่จำกัด) · ไม่มีแถว = not_available · คืน featureKey เรียงตามตัวอักษร
+ */
+export function planEntitlementsReduced(
+  from: readonly { featureKey: string; mode: EntitlementMode; limit: number | null }[],
+  to: readonly { featureKey: string; mode: EntitlementMode; limit: number | null }[],
+): string[] {
+  const t = new Map(to.map((c) => [c.featureKey, c]));
+  const out: string[] = [];
+  for (const a of from) {
+    const b = t.get(a.featureKey) ?? { mode: 'not_available' as const, limit: null };
+    if (MODE_RANK[b.mode] < MODE_RANK[a.mode]) out.push(a.featureKey);
+    else if (
+      a.mode === 'included' &&
+      b.mode === 'included' &&
+      b.limit !== null &&
+      (a.limit === null || b.limit < a.limit)
+    )
+      out.push(a.featureKey);
+  }
+  return out.sort();
+}

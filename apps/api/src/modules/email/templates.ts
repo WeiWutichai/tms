@@ -98,6 +98,34 @@ export interface TemplateVars {
     minutes: number;
     at: string;
   };
+  /**
+   * P1-ST4-T03 (PLT-060/109) แจ้ง owner ว่าจะย้ายไปราคาเวอร์ชันใหม่ — ราคาก่อน VAT จัดรูปแบบแล้ว (null = ตกลงราคา)
+   * message = ข้อความจากทีม Innovera (ผ่าน safeName แล้ว)
+   */
+  plan_migration_scheduled: {
+    tenantName: string;
+    planName: string;
+    fromVersion: number;
+    toVersion: number;
+    effectiveDate: string;
+    /** จำนวนรถที่ใช้คำนวณยอดตัวอย่าง */
+    vehicles: number;
+    /** ยอดต่อเดือนก่อน VAT (จัดรูปแบบแล้ว) — null = ตกลงราคา */
+    monthlyBefore: string | null;
+    monthlyAfter: string | null;
+    priceIncrease: boolean;
+    /** สิทธิ์บางฟีเจอร์ลดลง — ห้ามบอกว่า "ไม่ต้องดำเนินการ" */
+    entitlementsReduced: boolean;
+    message?: string;
+  };
+  /** P1-ST4-T03 แจ้งยกเลิกการย้ายเวอร์ชันราคาที่เคยแจ้งไว้ */
+  plan_migration_cancelled: {
+    tenantName: string;
+    planName: string;
+    fromVersion: number;
+    toVersion: number;
+    effectiveDate: string;
+  };
   /** P1-ST4-T05 (PLT-115 / PLT-103) แจ้ง owner เมื่อทีมผู้ให้บริการปิด/เปิด Open API ของบริษัท */
   api_access_changed: {
     tenantName: string;
@@ -301,6 +329,80 @@ const TEMPLATES: { [K in TemplateName]: Record<EmailLocale, Renderer<K>> } = {
       ];
       return {
         subject: `${title} — ${v.issuerName}`,
+        text: `${title}\n\n${paras.join('\n\n')}\n`,
+        html: layout('en', title, paras),
+      };
+    },
+  },
+  plan_migration_scheduled: {
+    th: (v) => {
+      const title = `แจ้งเปลี่ยนเวอร์ชันแพ็กเกจ ${v.planName}`;
+      const amt = (p: string | null) => (p === null ? 'ตามที่ตกลงกับฝ่ายขาย' : `฿${p}`);
+      const paras = [
+        `บัญชี ${v.tenantName} จะย้ายจากแพ็กเกจ ${v.planName} เวอร์ชัน ${v.fromVersion} ไปเวอร์ชัน ${v.toVersion} ตั้งแต่ ${v.effectiveDate}`,
+        `ยอดค่าบริการต่อเดือนก่อน VAT ที่ ${v.vehicles} คัน: เดิม ${amt(v.monthlyBefore)} · ใหม่ ${amt(v.monthlyAfter)}`,
+        ...(v.priceIncrease ? ['ค่าบริการก่อนวันดังกล่าวยังเป็นราคาเดิม'] : []),
+        ...(v.entitlementsReduced
+          ? [
+              'สิทธิ์การใช้งานบางรายการในแพ็กเกจจะลดลง ดูรายละเอียดได้ที่หน้าแพ็กเกจในแอป หรือติดต่อทีมงาน TMS',
+            ]
+          : []),
+        ...(!v.priceIncrease && !v.entitlementsReduced
+          ? ['ค่าบริการไม่สูงกว่าเดิมและสิทธิ์ไม่ลดลง ไม่ต้องดำเนินการใด ๆ']
+          : []),
+        ...(v.message ? [`ข้อความจากทีมงาน TMS: ${v.message}`] : []),
+      ];
+      return {
+        subject: `${title} — TMS`,
+        text: `${title}\n\n${paras.join('\n\n')}\n`,
+        html: layout('th', title, paras),
+      };
+    },
+    en: (v) => {
+      const title = `${v.planName} plan version update`;
+      const amt = (p: string | null) => (p === null ? 'as agreed with sales' : `THB ${p}`);
+      const paras = [
+        `${v.tenantName} will move from ${v.planName} version ${v.fromVersion} to version ${v.toVersion} on ${v.effectiveDate}.`,
+        `Monthly fee excluding VAT for ${v.vehicles} vehicles: current ${amt(v.monthlyBefore)} · new ${amt(v.monthlyAfter)}.`,
+        ...(v.priceIncrease ? ['Your current price applies until that date.'] : []),
+        ...(v.entitlementsReduced
+          ? [
+              'Some plan entitlements will be reduced. See the plan page in the app or contact the TMS team.',
+            ]
+          : []),
+        ...(!v.priceIncrease && !v.entitlementsReduced
+          ? ['Your price is not higher and no entitlement is reduced — no action is needed.']
+          : []),
+        ...(v.message ? [`Message from the TMS team: ${v.message}`] : []),
+      ];
+      return {
+        subject: `${title} — TMS`,
+        text: `${title}\n\n${paras.join('\n\n')}\n`,
+        html: layout('en', title, paras),
+      };
+    },
+  },
+  plan_migration_cancelled: {
+    th: (v) => {
+      const title = `ยกเลิกการเปลี่ยนเวอร์ชันแพ็กเกจ ${v.planName}`;
+      const paras = [
+        `การย้ายบัญชี ${v.tenantName} จากแพ็กเกจ ${v.planName} เวอร์ชัน ${v.fromVersion} ไปเวอร์ชัน ${v.toVersion} ที่แจ้งไว้ว่าจะมีผล ${v.effectiveDate} ถูกยกเลิกแล้ว`,
+        'บัญชีของคุณยังใช้ราคาและสิทธิ์ของเวอร์ชันเดิมต่อไป ไม่ต้องดำเนินการใด ๆ',
+      ];
+      return {
+        subject: `${title} — TMS`,
+        text: `${title}\n\n${paras.join('\n\n')}\n`,
+        html: layout('th', title, paras),
+      };
+    },
+    en: (v) => {
+      const title = `${v.planName} plan version update cancelled`;
+      const paras = [
+        `The move of ${v.tenantName} from ${v.planName} version ${v.fromVersion} to version ${v.toVersion}, announced for ${v.effectiveDate}, has been cancelled.`,
+        'Your account keeps the current price and entitlements — no action is needed.',
+      ];
+      return {
+        subject: `${title} — TMS`,
         text: `${title}\n\n${paras.join('\n\n')}\n`,
         html: layout('en', title, paras),
       };

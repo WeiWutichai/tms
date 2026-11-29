@@ -95,9 +95,13 @@ export function purgeText(
 }
 
 /** ข้อความ error จาก problem+json (field error ที่รู้จัก → ข้อความของ field) */
+/** ข้อความถึงผู้ใช้ที่หน้าจอสร้างเอง (แปลแล้ว) — ActionDialog แสดงตรง ๆ (P1-ST4-T03) */
+export class UserFacingError extends Error {}
+
 export function useProblemText() {
   const { t } = useI18n();
   return (e: unknown) => {
+    if (e instanceof UserFacingError) return e.message;
     const p = e instanceof ApiError ? e.problem : undefined;
     const f = p?.errors?.[0]?.code;
     if (f && `field.${f}` in th) return t(`field.${f}` as MessageKey);
