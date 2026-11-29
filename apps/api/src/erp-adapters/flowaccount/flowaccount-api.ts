@@ -72,6 +72,8 @@ export const HEAD_OFFICE_CODE = '00000';
 
 /**
  * [SPEC `searchString` ของ GET /contacts] "Query contact name or code" — เอกสาร**ไม่บอก**ว่าค้นเลขผู้เสียภาษีได้
+ * และ SPEC ประกาศ `searchString` ของ /contacts เป็น **`type: integer`** (ของ /product-masters เป็น string) — ส่งสตริง (เลขภาษีที่ขึ้นต้น 0 / ชื่อ)
+ * = [UNVERIFIED — รอ sandbox X-02] · ค้นแล้วถูกปฏิเสธ (4xx ที่ไม่ใช่เรื่องสิทธิ์) adapter ไล่ทุกหน้าแทน
  * [UNVERIFIED — รอ sandbox X-02] adapter ลองค้นด้วยเลขภาษีก่อน (ถ้าได้จะเร็ว) แล้วกรองตรงตัวเอง; ไม่พบ = ไล่ทุกหน้า (ถูกต้องเสมอ)
  * — ตั้งเป็น false เมื่อ sandbox ยืนยันว่าไม่ได้ผล (ลดคำขอ 1 ครั้ง)
  */

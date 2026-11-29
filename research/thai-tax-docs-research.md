@@ -238,11 +238,11 @@
 
 **[UNVERIFIED — รอ sandbox X-02]** (ทำไว้เป็นค่าคงที่ที่มีป้ายใน `flowaccount-api.ts` — แก้จุดเดียวเมื่อได้ sandbox):
 1. รูปคำตอบเมื่อ **แพ็กเกจไม่รองรับ API** — เอกสารไม่มีรหัส/ข้อความ · ระหว่างรอ: HTTP 403 หรือข้อความที่มีคำว่า package/plan/Pro Business/แพ็กเกจ/upgrade = `plan_unsupported` (R-18)
-2. `searchString` ของ `/contacts` ค้นเลขผู้เสียภาษีได้ไหม — เอกสารบอกแค่ชื่อ/รหัส · adapter ลองค้นด้วยเลขภาษีก่อน แล้วไล่ทุกหน้า (≤ 10,000 ราย) ถ้าไม่พบ — ถูกต้องทั้งสองกรณี
+2. `searchString` ของ `/contacts` ค้นเลขผู้เสียภาษีได้ไหม — เอกสารบอกแค่ชื่อ/รหัส และ **SPEC ประกาศ `searchString` ของ /contacts เป็น `type: integer`** (ของ /product-masters เป็น string) จึงไม่ยืนยันว่าส่งสตริง (เลขภาษีขึ้นต้น 0 / ชื่อ) ได้ · adapter ลองค้นก่อน ถ้าไม่พบ**หรือถูกปฏิเสธ** (4xx ที่ไม่ใช่เรื่องสิทธิ์) ไล่ทุกหน้า (≤ 100 หน้า) — ถูกต้องทุกกรณี
 3. คำตอบของ `POST /contacts` / `PUT /contacts/{id}` — SPEC ให้ `ContactResponse` (`data.list`) · adapter อ่าน `data.list[0].id` หรือ `data.id`
 4. `PUT /contacts/{id}` แทนทั้งรายการหรือแก้บางช่อง — adapter ส่ง body เต็มของรายเดิม (ปลอดภัยทั้งสองแบบ)
 5. `contactCode` — SPEC ประกาศ `integer` แต่ตัวอย่างเป็น `"C0001"` (ขัดกันเอง) · adapter ไม่ส่ง (ให้ FlowAccount ออกเอง — ยังไม่ยืนยันว่าออกให้)
-6. เพดาน `pageSize` — SPEC ไม่ระบุ · adapter ใช้ 100
+6. เพดาน `pageSize` — SPEC ไม่ระบุ (ค่าเริ่ม 20) · adapter ขอ 100 และ**ไม่ถือหน้าสั้นเป็นหน้าสุดท้าย**เมื่อมี `total` (อ่านจนครบ `total` หรือหน้าว่าง)
 7. HTTP 2xx + `status:false` = ถูกปฏิเสธ · rate limit (SPEC/DEV ไม่ระบุ — 429 ถือเป็น TRANSIENT ตามตารางกลาง)
 
 ### 4.2 PEAK

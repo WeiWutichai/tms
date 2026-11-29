@@ -68,6 +68,13 @@ export interface MockEnvironmentOptions {
 export interface MockFlowAccountOptions {
   sandbox?: MockEnvironmentOptions;
   production?: MockEnvironmentOptions;
+  /** จำลองปลายทางที่จำกัด pageSize ต่ำกว่าที่ขอ (เช่น 20 = ค่าเริ่มใน SPEC) — [UNVERIFIED] ไม่ทราบเพดานจริง */
+  pageSizeCap?: number;
+  /**
+   * จำลอง SPEC ที่ประกาศ `searchString` ของ /contacts เป็น `type: integer`: ค่าที่ไม่ใช่จำนวนเต็มบวก (มีตัวอักษร / ขึ้นต้น 0) = 400
+   * — [UNVERIFIED] ไม่ทราบว่าตัวจริงทำแบบนี้ไหม
+   */
+  rejectNonIntegerContactSearch?: boolean;
   /** อายุ token (วินาที) ที่ตอบใน `expires_in` — ค่าเริ่ม 3600 (ค่าเริ่มเดียวกับ MCP `body.get("expires_in", 3600)`) */
   expiresIn?: number;
 }
@@ -103,12 +110,16 @@ export class MockFlowAccount {
   readonly envs: Record<FlowAccountEnvironment, EnvState>;
   readonly requests: MockRequestLog[] = [];
   expiresIn: number;
+  pageSizeCap: number;
+  rejectNonIntegerContactSearch: boolean;
   private failQueue: (number | 'reset')[] = [];
   private failRules: { method: string; path: string; f: number | 'reset' }[] = [];
   private nowMs: () => number = () => Date.now();
 
   constructor(opts: MockFlowAccountOptions = {}) {
     this.expiresIn = opts.expiresIn ?? 3600;
+    this.pageSizeCap = opts.pageSizeCap ?? PAGE_MAX;
+    this.rejectNonIntegerContactSearch = opts.rejectNonIntegerContactSearch ?? false;
     this.envs = {
       sandbox: this.makeEnv('sandbox', opts.sandbox),
       production: this.makeEnv('production', opts.production),
@@ -316,10 +327,17 @@ export class MockFlowAccount {
     if (method === 'GET' && !id) {
       const page = Math.max(1, Number(u.searchParams.get('currentPage') ?? 1) || 1);
       const size = Math.min(
-        PAGE_MAX,
+        this.pageSizeCap,
         Math.max(1, Number(u.searchParams.get('pageSize') ?? 20) || 20),
       );
-      const q = (u.searchParams.get('searchString') ?? '').trim().toLowerCase();
+      const raw = u.searchParams.get('searchString');
+      if (this.rejectNonIntegerContactSearch && raw !== null && !/^[1-9]\d*$/.test(raw))
+        return this.json(res, 400, {
+          status: false,
+          code: 400,
+          message: 'searchString must be an integer',
+        });
+      const q = (raw ?? '').trim().toLowerCase();
       // SPEC: searchString = "Query contact name or code" — ไม่ค้นเลขผู้เสียภาษี
       const all = [...env.contacts.values()]
         .filter(
@@ -375,7 +393,7 @@ export class MockFlowAccount {
   private productMasters(env: EnvState, u: URL, res: ServerResponse) {
     const page = Math.max(1, Number(u.searchParams.get('currentPage') ?? 1) || 1);
     const size = Math.min(
-      PAGE_MAX,
+      this.pageSizeCap,
       Math.max(1, Number(u.searchParams.get('pageSize') ?? 20) || 20),
     );
     const list = env.products.slice((page - 1) * size, page * size).map((p) => ({

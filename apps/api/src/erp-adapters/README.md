@@ -86,6 +86,7 @@ adapter ตัวเดียวใช้ร่วมทุก tenant — ห้
 | demo          | `refused`                               | ข้าม                        | ERP จำลองในโปรเซส ไม่มีปลายทางเครือข่าย (TRANSIENT ตรวจผ่าน `failMode` แล้ว)                                                                                            |
 | demo          | healthCheck ภายใต้ fault ที่ไม่ใช่ AUTH | ไม่ตรวจ                     | `failMode` จำลองความล้มเฉพาะคำสั่ง (สาธิต retry โดย connector ยัง ACTIVE) — healthCheck ล้มเฉพาะ key ผิด                                                                |
 | flowaccount   | `duplicate`, `periodClosed`, `notFound404` | ข้าม                    | ยังไม่มี push (T03/T04) / fetchDocument (T05) — ทุก capability อยู่ใน `pendingCapabilities` (ตรวจข้อ CAPABILITY แทน) · ขาเขียนผู้ติดต่อตรวจใน `flowaccount-adapter.test.ts` |
+| flowaccount   | ผู้ติดต่อซ้อนกันข้าม process            | ยังแข่งกันได้                | ใน process เดียวกัน upsert ของคู่ค้าเดียวกัน (ทุกบทบาท) เข้าคิวทีละคำขอ · หลาย worker ยังสร้างซ้ำได้ — T03/T04 ต้องถือ advisory lock ต่อ connector+คู่ค้าก่อนเรียก `upsertContact` · สายหลุดหลัง POST/PUT = AMBIGUOUS ตามตาราง |
 | flowaccount   | ชุด pipeline                            | ไม่อยู่ในชุด                | ยังไม่ลงทะเบียน (COMING_SOON) และไม่มี push — เพิ่มเมื่อ T03 |
 | standalone    | ทุกข้อ                                  | ข้าม                        | ไม่มี capability และไม่ติดต่อภายนอก                                                                                                                                     |
 

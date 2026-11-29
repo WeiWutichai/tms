@@ -81,6 +81,21 @@ export function isPlanUnsupported(status: number | null, text: string): boolean 
   );
 }
 
+/**
+ * จบการอ่านแบบแบ่งหน้าหรือยัง — [SPEC] ไม่ระบุเพดาน `pageSize` (ปลายทางอาจตอบน้อยกว่าที่ขอ เช่น ค่าเริ่ม 20) จึง**ไม่ถือหน้าสั้นเป็นหน้าสุดท้าย**
+ * เมื่อ `total` ใช้ได้: จบเมื่อหน้าว่าง หรืออ่านครบ `total` · ไม่มี `total`: จบเมื่อหน้าว่าง หรือหน้าสั้นกว่าที่ขอ
+ */
+export function pagingDone(
+  listLen: number,
+  seen: number,
+  total: number,
+  requested: number,
+): boolean {
+  if (!listLen) return true;
+  if (Number.isFinite(total) && total >= 0) return seen >= total;
+  return listLen < requested;
+}
+
 interface CachedToken {
   token: string;
   expiresAt: number;
@@ -162,7 +177,8 @@ export class FlowAccountHttp {
     try {
       ctx.onHttpCall?.({
         method,
-        url,
+        // ไม่ส่ง query (เช่น `searchString` = เลขผู้เสียภาษี/เลขบัตร) — core ตัด query อีกชั้น (`scrubUrl`)
+        url: url.split('?')[0] ?? url,
         requestBody: logBody,
         status: r.status,
         responseBody: r.status === null ? null : logResponse(r.body),
@@ -176,7 +192,20 @@ export class FlowAccountHttp {
     return r;
   }
 
-  private networkFail(errorCode: string | undefined, msg: string | undefined, timeoutMs: number) {
+  private networkFail(
+    errorCode: string | undefined,
+    msg: string | undefined,
+    timeoutMs: number,
+    write = false,
+    notSent = false,
+  ) {
+    // คำขอเขียนที่อาจถึงปลายทางแล้ว (timeout / สายหลุดหลังต่อติด) = AMBIGUOUS — core ค้นก่อนส่งซ้ำ (connector kit README §3)
+    if (write && !notSent && (errorCode === 'timeout' || errorCode === 'network'))
+      return fail(
+        'AMBIGUOUS',
+        errorCode === 'timeout' ? 'timeout' : 'unreachable',
+        `FlowAccount may have saved the request before the connection failed (${errorCode}) — search before sending again`,
+      );
     switch (errorCode) {
       case 'timeout':
         return fail('TRANSIENT', 'timeout', `FlowAccount did not answer within ${timeoutMs} ms`);
@@ -259,14 +288,17 @@ export class FlowAccountHttp {
   }
 
   /** token จาก cache หรือขอใหม่ (คำขอซ้อนกันของ key เดียวกันรอผลเดียว) */
-  private async token(ctx: ErpContext, base: string, timeoutMs: number, fresh: boolean) {
+  private async token(ctx: ErpContext, base: string, timeoutMs: number, stale: string | null) {
     const key = this.cacheKey(ctx, base);
     const hit = this.tokens.get(key);
-    if (!fresh && hit && hit.expiresAt > this.now()) return hit;
-    if (fresh) this.tokens.delete(key);
+    // ได้ 401 ด้วย token `stale` = ทิ้งเฉพาะ token นั้น (คำขออื่นอาจต่ออายุไปแล้ว — ใช้ตัวใหม่ได้เลย)
+    if (hit && stale !== null && hit.token === stale) this.tokens.delete(key);
+    else if (hit && hit.expiresAt > this.now()) return hit;
     let p = this.inflight.get(key);
     if (!p) {
-      p = this.requestToken(ctx, base, timeoutMs).finally(() => this.inflight.delete(key));
+      // คำขอ token ใช้ร่วมหลายผู้เรียก — ไม่ผูก abort signal ของผู้เรียกคนแรก (timeout ของคำขอเองยังมี)
+      const shared: ErpContext = { ...ctx, signal: undefined };
+      p = this.requestToken(shared, base, timeoutMs).finally(() => this.inflight.delete(key));
       this.inflight.set(key, p);
     }
     const t = await p;
@@ -284,7 +316,7 @@ export class FlowAccountHttp {
   async authenticate(ctx: ErpContext, timeoutMs = FA_TIMEOUT_MS): Promise<{ ok: true } | FaFail> {
     const pre = this.precheck(ctx);
     if ('ok' in pre) return pre;
-    const t = await this.token(ctx, pre.base, timeoutMs, false);
+    const t = await this.token(ctx, pre.base, timeoutMs, null);
     return 'token' in t ? { ok: true } : t;
   }
 
@@ -303,8 +335,9 @@ export class FlowAccountHttp {
     if ('ok' in pre) return pre;
     const url = `${pre.base}${path}`;
     let retried = false;
+    let stale: string | null = null;
     for (;;) {
-      const t = await this.token(ctx, pre.base, timeoutMs, retried);
+      const t = await this.token(ctx, pre.base, timeoutMs, stale);
       if (!('token' in t)) return t;
       const payload = body === undefined ? '' : JSON.stringify(body);
       const r = await this.send(
@@ -320,10 +353,18 @@ export class FlowAccountHttp {
         body,
         timeoutMs,
       );
-      if (r.status === null) return this.networkFail(r.errorCode, r.errorMessage, timeoutMs);
+      if (r.status === null)
+        return this.networkFail(
+          r.errorCode,
+          r.errorMessage,
+          timeoutMs,
+          method !== 'GET',
+          !!r.notSent,
+        );
       // [MCP async_auth_flow] 401 = token หมด/ถูกเพิกถอน → ขอใหม่แล้วลองซ้ำครั้งเดียว
       if (r.status === 401 && !retried) {
         retried = true;
+        stale = t.token;
         continue;
       }
       const text = messageOf(r.body);
@@ -338,12 +379,16 @@ export class FlowAccountHttp {
           return fail('TRANSIENT', 'invalid_response', 'FlowAccount returned an empty response');
         // [UNVERIFIED] HTTP 2xx + status:false = ถูกปฏิเสธ
         if (j.status === false) {
-          if (isPlanUnsupported(null, text))
-            return fail('AUTH', 'plan_unsupported', `${PLAN_MESSAGE} ${text}`);
           return fail('VALIDATION', 'rejected', text || 'FlowAccount rejected the request');
         }
         return { ok: true, status: r.status, json: j };
       }
+      // [UNVERIFIED] "แพ็กเกจไม่รองรับ API" ตรวจเฉพาะ 401/403 (และที่ endpoint token) — 4xx อื่นไม่ใช่เรื่องสิทธิ์
+      if (
+        r.status === PLAN_UNSUPPORTED_STATUS_UNVERIFIED ||
+        (r.status === 401 && isPlanUnsupported(null, text))
+      )
+        return fail('AUTH', 'plan_unsupported', `${PLAN_MESSAGE} (HTTP ${r.status}) ${text}`);
       if (r.status === 401)
         return fail(
           'AUTH',
@@ -352,8 +397,6 @@ export class FlowAccountHttp {
         );
       if (r.status === 429 || r.status >= 500)
         return fail('TRANSIENT', `http_${r.status}`, `FlowAccount answered HTTP ${r.status}`);
-      if (isPlanUnsupported(r.status, text))
-        return fail('AUTH', 'plan_unsupported', `${PLAN_MESSAGE} (HTTP ${r.status}) ${text}`);
       if (r.status === 404)
         return fail('NOT_FOUND', 'not_found', text || `FlowAccount: ${method} ${path} not found`);
       return fail(

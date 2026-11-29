@@ -11,7 +11,7 @@ import {
   HEAD_OFFICE_NAME,
   SEARCH_STRING_MATCHES_TAX_ID_UNVERIFIED,
 } from './flowaccount-api';
-import { fail, type FaFail, type FlowAccountHttp } from './flowaccount-http';
+import { fail, type FaFail, type FlowAccountHttp, pagingDone } from './flowaccount-http';
 
 /**
  * P1-ST5-T02 upsert ผู้ติดต่อใน FlowAccount (R-01 ข้อ 1: "ลูกค้า/รถร่วม จับคู่ด้วยเลขผู้เสียภาษี + สาขา") — ใช้โดย pushInvoice/pushSettlement
@@ -30,8 +30,10 @@ import { fail, type FaFail, type FlowAccountHttp } from './flowaccount-http';
  * 4. พบแล้ว: [DECISION — lead 29 พ.ย. 2569, ย้อนได้] **ไม่ทับ**ข้อมูลที่ฝั่งบัญชีกรอกไว้ — แก้เฉพาะ `contactType` ให้ครอบคลุมบทบาท
  *    (ลูกค้า 3 + ผู้จำหน่าย 5 = 7) และเติมที่อยู่/รหัสไปรษณีย์ที่ยังว่าง · ส่ง body เต็มของรายเดิมไปกับ PUT
  *    ([UNVERIFIED] PUT แทนทั้งรายการหรือแก้บางช่อง — ส่งเต็มปลอดภัยทั้งสองแบบ)
- * - เรียกซ้ำกับรายเดิม = ไม่สร้างซ้ำ (ข้อ 1/2 หาเจอ) · เรียกซ้อนกันใน process เดียวกัน = รอผลเดียวกัน (กันสร้างซ้ำจาก race)
- * - ข้อผิดพลาดเครือข่ายหลังส่ง POST = TRANSIENT (ไม่ใช่ AMBIGUOUS): รอบถัดไปค้นก่อนสร้างเสมอ จึงไม่เกิดรายซ้ำ
+ * - เลขภาษีตรงแต่สาขาฝั่ง FlowAccount อ่านเป็นรหัสไม่ได้ = "ไม่แน่ใจ" → `contact_ambiguous` (ไม่สร้างใหม่)
+ * - เรียกซ้ำกับรายเดิม = ไม่สร้างซ้ำ (ข้อ 1/2 หาเจอ) · เรียกซ้อนกันใน process เดียวกัน (ทุกบทบาท) = เข้าคิวทีละคำขอ ·
+ *   **ข้าม process ยังแข่งกันได้** — ผู้เรียก (T03/T04) ต้องถือ lock ต่อ connector+คู่ค้าก่อนเรียก
+ * - ข้อผิดพลาดเครือข่ายหลังส่ง POST/PUT = AMBIGUOUS (อาจบันทึกแล้ว) — รอบถัดไปค้นก่อนสร้างเสมอ จึงไม่เกิดรายซ้ำ
  * - adapter ไม่เขียนฐาน TMS — ผล (`contactId`) ให้ผู้เรียกคืนใน PushResult/raw (core บันทึก mapping ใน T03)
  */
 
@@ -71,18 +73,23 @@ export function normalizeBranch(
 const normName = (v: string | null | undefined) =>
   (v ?? '').normalize('NFC').replace(/\s+/g, ' ').trim().toLowerCase();
 
-/** ผู้ติดต่อฝั่ง FlowAccount ตรงกับคู่ค้านี้ไหม (กติกาข้อ 1/2) */
-export function contactMatches(c: FlowAccountContact, p: FlowAccountParty): boolean {
+/**
+ * ผู้ติดต่อฝั่ง FlowAccount ตรงกับคู่ค้านี้ไหม (กติกาข้อ 1/2) — `unsure` = เลขภาษีตรงแต่สาขาฝั่ง FlowAccount อ่านเป็นรหัสไม่ได้
+ * (เช่น `contactBranch` "สาขาบางนา" ไม่มีรหัส) → ผู้เรียกถือเป็น "ไม่แน่ใจ" ไม่สร้างใหม่ ไม่เลือกเอง (`contact_ambiguous`)
+ */
+export function contactMatch(c: FlowAccountContact, p: FlowAccountParty): 'yes' | 'no' | 'unsure' {
   const tax = digits(p.taxId);
   if (tax) {
-    if (digits(c.contactTaxId) !== tax) return false;
-    return (
-      normalizeBranch(c.contactBranchCode, c.contactBranch) ===
-      (normalizeBranch(p.branchCode) ?? HEAD_OFFICE_CODE)
-    );
+    if (digits(c.contactTaxId) !== tax) return 'no';
+    const theirs = normalizeBranch(c.contactBranchCode, c.contactBranch);
+    if (theirs === null) return 'unsure';
+    return theirs === (normalizeBranch(p.branchCode) ?? HEAD_OFFICE_CODE) ? 'yes' : 'no';
   }
-  return normName(c.contactName) === normName(p.legalName);
+  return normName(c.contactName) === normName(p.legalName) ? 'yes' : 'no';
 }
+
+export const contactMatches = (c: FlowAccountContact, p: FlowAccountParty) =>
+  contactMatch(c, p) === 'yes';
 
 const neededType = (role: FlowAccountPartyRole) =>
   role === 'customer' ? CONTACT_TYPE.customer : CONTACT_TYPE.vendor;
@@ -140,6 +147,17 @@ function listOf(data: unknown): FlowAccountContact[] {
   return Array.isArray(l) ? l.filter((x) => x && typeof x === 'object') : [];
 }
 
+/** id ของผู้ติดต่อ (ตัวเลขหรือสตริงไม่ว่าง) — ไม่มี = null */
+function idOf(c: FlowAccountContact | undefined): string | null {
+  const id = c?.id;
+  return (typeof id === 'number' && Number.isFinite(id)) || (typeof id === 'string' && id.trim())
+    ? String(id).trim()
+    : null;
+}
+
+/** error ระหว่างค้นที่คืนทันที (ไล่ทุกหน้าก็จะล้มเหมือนกัน) — อื่น ๆ = ค้นแบบนี้ไม่ได้ → ไล่ทุกหน้า */
+const RAISE_DURING_SEARCH: ReadonlySet<string> = new Set(['TRANSIENT', 'AMBIGUOUS', 'AUTH']);
+
 /** [UNVERIFIED] id ของผู้ติดต่อที่ POST/PUT บันทึก — `data.list[0].id` หรือ `data.id` */
 function savedId(data: unknown): string | null {
   const first = listOf(data)[0] ?? (data as FlowAccountContact | undefined);
@@ -171,53 +189,89 @@ export class FlowAccountContacts {
     return { ok: true as const, list: listOf(d), total: Number(d?.total ?? NaN) };
   }
 
-  /** ผู้ติดต่อที่ตรงกับคู่ค้า (อ่านทีละหน้าจนครบ `total` / หน้าว่าง / เพดาน) */
+  /**
+   * ผู้ติดต่อที่ตรงกับคู่ค้า — ลองค้นด้วย `searchString` ก่อน (เลขภาษี หรือชื่อเมื่อไม่มีเลขภาษี) แล้วไล่ทุกหน้า (`search=null`)
+   * เมื่อค้นไม่พบ **หรือค้นแล้ว FlowAccount ปฏิเสธ** (เช่น 400 เพราะ SPEC ประกาศ `searchString` เป็น integer — [UNVERIFIED]) ·
+   * error ที่เป็นเรื่องเครือข่าย/สิทธิ์ (TRANSIENT / AMBIGUOUS / AUTH) คืนทันที (ไล่หน้าก็ล้มเหมือนกัน)
+   * แบ่งหน้าด้วย `pagingDone` (หน้าสั้นไม่ใช่หน้าสุดท้ายเมื่อมี `total`)
+   */
   async find(
     ctx: ErpContext,
     p: FlowAccountParty,
-  ): Promise<{ ok: true; matches: FlowAccountContact[] } | FaFail> {
+  ): Promise<{ ok: true; matches: FlowAccountContact[]; unsure: FlowAccountContact[] } | FaFail> {
     const tax = digits(p.taxId);
-    const searches: (string | null)[] = tax
-      ? [...(SEARCH_STRING_MATCHES_TAX_ID_UNVERIFIED ? [tax] : []), null]
-      : [p.legalName.trim().slice(0, 100)];
+    const searches: (string | null)[] = [
+      ...(tax
+        ? SEARCH_STRING_MATCHES_TAX_ID_UNVERIFIED
+          ? [tax]
+          : []
+        : [p.legalName.trim().slice(0, 100)]),
+      null,
+    ];
     for (const search of searches) {
       const found = new Map<string, FlowAccountContact>();
+      const unsure = new Map<string, FlowAccountContact>();
       let seen = 0;
+      let rejected = false;
       for (let page = 1; ; page++) {
         if (page > FLOWACCOUNT_MAX_PAGES)
           return fail(
             'VALIDATION',
             'contact_scan_limit',
-            `more than ${FLOWACCOUNT_MAX_PAGES * FLOWACCOUNT_PAGE_SIZE} FlowAccount contacts to search — set the contact code of ${p.code} manually`,
+            `more than ${FLOWACCOUNT_MAX_PAGES} pages of FlowAccount contacts to search — set the contact code of ${p.code} manually`,
           );
         const r = await this.page(ctx, page, search);
-        if (!r.ok) return r;
-        for (const c of r.list) if (contactMatches(c, p)) found.set(String(c.id), c);
+        if (!r.ok) {
+          if (search !== null && !RAISE_DURING_SEARCH.has(r.errorClass)) {
+            rejected = true; // ค้นแบบนี้ไม่ได้ → ไล่ทุกหน้าแทน
+            break;
+          }
+          return r;
+        }
+        for (const c of r.list) {
+          const m = contactMatch(c, p);
+          if (m === 'no') continue;
+          const id = idOf(c);
+          if (!id)
+            return fail(
+              'TRANSIENT',
+              'invalid_response',
+              'FlowAccount returned a matching contact without id',
+            );
+          (m === 'yes' ? found : unsure).set(id, c);
+        }
         seen += r.list.length;
-        if (!r.list.length || r.list.length < FLOWACCOUNT_PAGE_SIZE) break;
-        if (Number.isFinite(r.total) && seen >= r.total) break;
+        if (pagingDone(r.list.length, seen, r.total, FLOWACCOUNT_PAGE_SIZE)) break;
       }
-      if (found.size) return { ok: true, matches: [...found.values()] };
+      if (!rejected && (found.size || unsure.size))
+        return { ok: true, matches: [...found.values()], unsure: [...unsure.values()] };
     }
-    return { ok: true, matches: [] };
+    return { ok: true, matches: [], unsure: [] };
   }
 
-  /** upsert 1 ราย — เรียกซ้อนกันด้วยคู่ค้าเดียวกัน (credential เดียวกัน) รอผลเดียว */
+  /**
+   * upsert 1 ราย — คำขอของคู่ค้าเดียวกัน (เลขภาษี+สาขา หรือชื่อ — **ไม่แยกบทบาท**) ใน process เดียวกันเข้าคิวทีละคำขอ:
+   * คำขอที่สองเริ่มหลังคำขอแรกจบ จึงหาเจอรายที่เพิ่งสร้างและรวม contactType (ลูกค้า + ผู้จำหน่าย = 7) แทนการสร้างซ้ำ
+   * ข้าม process (หลาย worker) ยังแข่งกันได้ — T03 ต้องกันด้วย lock ฝั่ง core (advisory lock ต่อ connector+คู่ค้า) ก่อนเรียก
+   */
   upsert(ctx: ErpContext, p: FlowAccountParty): Promise<UpsertContactResult> {
     const key = [
       ctx.tenantId,
       ctx.connectorId ?? '-',
       ctx.config.environment ?? '',
-      p.role,
       digits(p.taxId)
         ? `${digits(p.taxId)}/${normalizeBranch(p.branchCode) ?? HEAD_OFFICE_CODE}`
         : `n:${normName(p.legalName)}`,
     ].join('|');
-    let run = this.inflight.get(key);
-    if (!run) {
-      run = this.doUpsert(ctx, p).finally(() => this.inflight.delete(key));
-      this.inflight.set(key, run);
-    }
+    const prev = this.inflight.get(key);
+    const run: Promise<UpsertContactResult> = (
+      prev ? prev.catch(() => null) : Promise.resolve(null)
+    )
+      .then(() => this.doUpsert(ctx, p))
+      .finally(() => {
+        if (this.inflight.get(key) === run) this.inflight.delete(key);
+      });
+    this.inflight.set(key, run);
     return run;
   }
 
@@ -229,19 +283,20 @@ export class FlowAccountContacts {
       return fail('VALIDATION', 'contact_invalid', `party ${p.code}: tax id must have 13 digits`);
     const f = await this.find(ctx, p);
     if (!f.ok) return f;
-    if (f.matches.length > 1)
+    // หลายราย หรือมีรายที่เลขภาษีตรงแต่สาขาเทียบไม่ได้ = ไม่เดา ไม่สร้างเพิ่ม
+    const all = [...f.matches, ...f.unsure];
+    if (f.matches.length > 1 || f.unsure.length)
       return fail(
         'VALIDATION',
         'contact_ambiguous',
-        `${f.matches.length} FlowAccount contacts match ${p.code} (ids ${f.matches
+        `${all.length} FlowAccount contacts may match ${p.code} (ids ${all
           .map((c) => String(c.id))
           .slice(0, 5)
           .join(', ')}) — set the contact code manually`,
       );
     const cur = f.matches[0];
     if (cur) {
-      const id = String(cur.id ?? '').trim();
-      if (!id) return fail('TRANSIENT', 'invalid_response', 'FlowAccount contact has no id');
+      const id = idOf(cur)!;
       const patch = contactPatch(cur, p);
       if (!patch) return { ok: true, contactId: id, created: false, updated: false };
       const u = await this.http.call(

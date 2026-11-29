@@ -245,6 +245,26 @@ describe('healthCheck + แปลง error เป็น ErrorClass / ข้อ�
     if (!r.ok) expect(r.retryable).toBe(cls === 'TRANSIENT');
   });
 
+  it('ข้อความเรื่องแพ็กเกจใน 400 / status:false ไม่ใช่ plan_unsupported (ตรวจเฉพาะ 401/403/token) ', async () => {
+    const a = make();
+    await a.healthCheck(ctx());
+    m.failWhen('GET', '/company/info', 400);
+    const r = await a.http.call(ctx(), 'GET', '/company/info');
+    expect(r).toMatchObject({ ok: false, errorClass: 'VALIDATION' });
+  });
+
+  it('คำขอ token ที่ใช้ร่วมไม่ผูก abort signal ของผู้เรียกคนแรก', async () => {
+    const a = make();
+    const ctl = new AbortController();
+    ctl.abort();
+    const [first, second] = await Promise.all([
+      a.healthCheck({ ...ctx(), signal: ctl.signal }),
+      a.healthCheck(ctx()),
+    ]);
+    expect(first.ok).toBe(false);
+    expect(second.ok).toBe(true);
+  });
+
   it('ตัดสาย = TRANSIENT unreachable · token endpoint 503 = TRANSIENT (ไม่หยุด connector)', async () => {
     const a = make();
     m.failNext('reset');
@@ -430,11 +450,71 @@ describe('ผู้ติดต่อ: จับคู่เลขผู้เ�
       branchCode: '00000',
     };
     const rs = await Promise.all([a.upsertContact(ctx(), p), a.upsertContact(ctx(), p)]);
-    expect(rs[0]).toEqual(rs[1]);
+    expect(rs[0]).toMatchObject({ ok: true, created: true });
+    expect(rs[1]).toMatchObject({ ok: true, created: false });
+    expect(rs[1].ok && rs[1].contactId).toBe(rs[0].ok && rs[0].contactId);
     expect(m.contacts('sandbox').filter((c) => c.contactTaxId === p.taxId)).toHaveLength(1);
   });
 
-  it('ข้อมูลไม่ครบ = VALIDATION ก่อนยิง · POST ถูกปฏิเสธ (400) = VALIDATION · ตัดสายตอนสร้าง = TRANSIENT (รอบหน้าค้นก่อน)', async () => {
+  it('upsert พร้อมกันคนละบทบาท (ลูกค้า + รถร่วม) ของคู่ค้าเดียวกัน = ผู้ติดต่อเดียว contactType 7', async () => {
+    const a = make();
+    const p: FlowAccountParty = {
+      role: 'customer',
+      code: 'C-BOTH',
+      legalName: 'สองบทบาท จำกัด',
+      taxId: '0105555007772',
+      branchCode: '00000',
+    };
+    const rs = await Promise.all([
+      a.upsertContact(ctx(), p),
+      a.upsertContact(ctx(), { ...p, role: 'vendor', code: 'V-BOTH' }),
+    ]);
+    expect(rs.every((r) => r.ok)).toBe(true);
+    const rows = m.contacts('sandbox').filter((c) => c.contactTaxId === p.taxId);
+    expect(rows).toHaveLength(1);
+    expect(rows[0]!.contactType).toBe(7);
+  });
+
+  it('เลขภาษีตรงแต่สาขาฝั่ง FlowAccount อ่านเป็นรหัสไม่ได้ ("สาขาบางนา") = contact_ambiguous (ไม่สร้างใหม่)', async () => {
+    const tax = '0105555005551';
+    m.addContact('sandbox', {
+      contactName: 'ไม่มีรหัสสาขา',
+      contactTaxId: tax,
+      contactBranch: 'สาขาบางนา',
+    });
+    const n = m.contacts('sandbox').length;
+    const r = await make().upsertContact(ctx(), {
+      role: 'customer',
+      code: 'C-UNSURE',
+      legalName: 'ไม่มีรหัสสาขา',
+      taxId: tax,
+      branchCode: '00000',
+    });
+    expect(r).toMatchObject({
+      ok: false,
+      errorClass: 'VALIDATION',
+      problem: { code: 'contact_ambiguous' },
+    });
+    expect(m.contacts('sandbox').length).toBe(n);
+  });
+
+  it('sync log ไม่มีเลขผู้เสียภาษีใน URL (searchString ถูกตัด query ออก)', async () => {
+    const calls: ErpHttpCall[] = [];
+    const tax = '0105555004441';
+    const r = await make().upsertContact(ctx({}, calls), {
+      role: 'customer',
+      code: 'C-LOG',
+      legalName: 'บันทึก จำกัด',
+      taxId: tax,
+      branchCode: '00000',
+    });
+    expect(r.ok).toBe(true);
+    expect(m.requests.some((q) => q.query.searchString === tax)).toBe(true);
+    expect(calls.filter((c) => c.method === 'GET').length).toBeGreaterThan(0);
+    for (const c of calls) expect(c.url).not.toContain(tax);
+  });
+
+  it('ข้อมูลไม่ครบ = VALIDATION ก่อนยิง · POST ถูกปฏิเสธ (400) = VALIDATION · ตัดสายตอนสร้าง = AMBIGUOUS (รอบหน้าค้นก่อน)', async () => {
     const a = make();
     expect(
       await a.upsertContact(ctx(), {
@@ -469,9 +549,10 @@ describe('ผู้ติดต่อ: จับคู่เลขผู้เ�
       problem: { code: 'rejected' },
     });
     m.failWhen('POST', '/contacts', 'reset');
+    // สายหลุดหลังส่งคำขอเขียน = AMBIGUOUS (อาจบันทึกแล้ว — รอบหน้าค้นก่อนสร้าง)
     expect(await a.upsertContact(ctx(), p)).toMatchObject({
       ok: false,
-      errorClass: 'TRANSIENT',
+      errorClass: 'AMBIGUOUS',
       retryable: true,
     });
     expect(m.contacts('sandbox').filter((c) => c.contactTaxId === p.taxId)).toHaveLength(0);
@@ -549,6 +630,56 @@ describe('ผังรหัสสินค้า/บริการ (ITEM) → 
       expect(err).toBeInstanceOf(ErpAdapterError);
       expect((err as ErpAdapterError).errorClass).toBe('AUTH');
       expect(String((err as Error).message)).not.toContain('nope');
+    } finally {
+      await mm.stop();
+    }
+  });
+});
+
+describe('แบ่งหน้าเมื่อปลายทางจำกัด pageSize และ searchString ที่ถูกปฏิเสธ (review M1/M2)', () => {
+  it('pageSize ถูกจำกัดที่ 20 (หน้าสั้นกว่าที่ขอ) → ยังอ่านครบตาม total ทั้งผู้ติดต่อและสินค้า · searchString ถูกปฏิเสธ (integer) → ไล่ทุกหน้า', async () => {
+    const tax = '0105555003331';
+    const mm = await startMockFlowAccount({
+      pageSizeCap: 20,
+      rejectNonIntegerContactSearch: true,
+      sandbox: {
+        ...SB,
+        contacts: [
+          ...Array.from({ length: 45 }, (_, i) => ({ contactName: `เติม ${i}` })),
+          { contactName: 'หน้าสาม จำกัด', contactTaxId: tax, contactBranchCode: '00000' },
+          { contactName: 'ชื่ออย่างเดียว' },
+        ],
+        products: Array.from({ length: 55 }, (_, i) => ({ id: 7000 + i, name: `บริการ ${i}` })),
+      },
+    });
+    try {
+      const a = new FlowAccountAdapter({
+        allowPrivate: true,
+        baseUrls: { sandbox: mm.baseUrl('sandbox') },
+      });
+      const before = mm.contacts('sandbox').length;
+      const r = await a.upsertContact(ctx(), {
+        role: 'customer',
+        code: 'C-P3',
+        legalName: 'ชื่อ TMS',
+        taxId: tax,
+        branchCode: '00000',
+      });
+      expect(r).toMatchObject({ ok: true, created: false });
+      // เลขภาษีขึ้นต้น 0 ถูกปฏิเสธ (400) → ไล่ทุกหน้า 20 รายต่อหน้า
+      const scans = mm.requests.filter((q) => q.path === '/test/contacts' && !q.query.searchString);
+      expect(scans.length).toBe(3);
+      const named = await a.upsertContact(ctx(), {
+        role: 'vendor',
+        code: 'V-N',
+        legalName: 'ชื่ออย่างเดียว',
+        taxId: null,
+        branchCode: null,
+      });
+      expect(named).toMatchObject({ ok: true, created: false });
+      expect(mm.contacts('sandbox').length).toBe(before);
+      const items = await a.fetchMasterCodes(ctx(), 'ITEM');
+      expect(items).toHaveLength(55);
     } finally {
       await mm.stop();
     }

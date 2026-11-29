@@ -29,6 +29,7 @@ import {
 } from './flowaccount-contacts';
 import {
   FA_HEALTH_TIMEOUT_MS,
+  pagingDone,
   fail,
   FlowAccountHttp,
   type FlowAccountHttpOptions,
@@ -147,9 +148,9 @@ export class FlowAccountAdapter implements ErpAdapter {
         }
       }
       seen += list.length;
-      const total = Number(r.json.data?.total ?? NaN);
-      if (!list.length || list.length < FLOWACCOUNT_PAGE_SIZE) return out;
-      if (Number.isFinite(total) && seen >= total) return out;
+      // หน้าสั้นไม่ใช่หน้าสุดท้ายเมื่อมี total (ปลายทางอาจจำกัด pageSize ต่ำกว่าที่ขอ — SPEC ค่าเริ่ม 20)
+      if (pagingDone(list.length, seen, Number(r.json.data?.total ?? NaN), FLOWACCOUNT_PAGE_SIZE))
+        return out;
     }
     throw new ErpAdapterError('VALIDATION', {
       code: 'catalogue_too_large',
