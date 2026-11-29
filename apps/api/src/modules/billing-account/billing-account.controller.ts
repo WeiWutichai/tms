@@ -1,4 +1,15 @@
-import { Body, Controller, Get, Param, Put, Req, Res, StreamableFile } from '@nestjs/common';
+import {
+  Body,
+  Controller,
+  Get,
+  HttpCode,
+  Param,
+  Post,
+  Put,
+  Req,
+  Res,
+  StreamableFile,
+} from '@nestjs/common';
 import {
   ApiBearerAuth,
   ApiHeader,
@@ -18,6 +29,15 @@ import {
   PutBillingContactDto,
 } from './billing-account.dto';
 import { BillingAccountService } from './billing-account.service';
+import {
+  CancelResultDto,
+  CancelSubscriptionDto,
+  ChangePlanDto,
+  PlanChangeResultDto,
+  PlanOptionsDto,
+  UndoCancelDto,
+} from './plan-change.dto';
+import { PlanChangeService } from './plan-change.service';
 
 /**
  * แพ็กเกจและการเรียกเก็บเงินค่าบริการ TMS ของบริษัท (P1-ST3-T03; spec/01 §8 · docs/02 §5) — API เดียวกับหน้าเว็บ (API-first)
@@ -30,7 +50,10 @@ import { BillingAccountService } from './billing-account.service';
 @ApiBearerAuth()
 @Controller('billing')
 export class BillingAccountController {
-  constructor(private readonly svc: BillingAccountService) {}
+  constructor(
+    private readonly svc: BillingAccountService,
+    private readonly plans: PlanChangeService,
+  ) {}
 
   @Get('summary')
   @RequireScope('billing:read')
@@ -109,5 +132,63 @@ export class BillingAccountController {
     const r = await this.svc.putContact(body, expectedVersion(req));
     setEtag(res, r.version);
     return r.dto;
+  }
+
+  @Get('plan-options')
+  @RequireScope('billing:read')
+  @ApiOperation({
+    summary:
+      'ตัวเลือกใน dialog "เปลี่ยนแพ็กเกจ" — ทุกแพ็กเกจพร้อมผลของการเปลี่ยน (P1-ST3-T05 · PLT-092)',
+    description:
+      'อัปเกรด = มีผลทันที + ประมาณการแบ่งตามวัน (`proration` — วันที่ d ของเดือน: แพ็กเกจเดิม d−1 วัน, แพ็กเกจใหม่ วันที่ d ถึงสิ้นเดือน) · ' +
+      'ดาวน์เกรด = มีผลต้นรอบบิลถัดไป + ฟีเจอร์/โควตาที่จะเสีย (`lostFeatures`) + รายการที่เกินโควตาใหม่ (`overQuota`) · ' +
+      'ทดลองใช้ = เลือกแพ็กเกจมีผลทันที ยังไม่คิดเงิน · ยอดทั้งหมดเป็นประมาณการก่อน VAT (ไม่ใช่เอกสารภาษี)',
+  })
+  @ApiOkResponse({ type: PlanOptionsDto })
+  planOptions(): Promise<PlanOptionsDto> {
+    return this.plans.options();
+  }
+
+  @Post('plan-change')
+  @HttpCode(200)
+  @RequireScope('billing:write')
+  @ApiOperation({
+    summary: 'เปลี่ยนแพ็กเกจ (อัปเกรดทันที / ดาวน์เกรดรอบถัดไป / เลือกแพ็กเกจระหว่างทดลองใช้)',
+    description:
+      'อัปเกรด: `tenant.planCode` + subscription เปลี่ยนทันที ฟีเจอร์ใหม่ใช้ได้ทันที · ดาวน์เกรด: ตั้ง `nextPlanVersion` มีผลต้นเดือนถัดไป (เวลาไทย) · ' +
+      'ส่งแพ็กเกจปัจจุบัน = ยกเลิกดาวน์เกรดที่รอ (หรือยืนยันแพ็กเกจระหว่างทดลองใช้) · ' +
+      'ทดลองใช้: เลือกแพ็กเกจ = ครบทดลองใช้แล้วเริ่มรอบบิล (active — รอชำระงวดแรก) · ' +
+      '409 `plan_change_unavailable` (`reason`: status / annual / contact_sales / price_migration_pending) · 409 `subscription_cancel_pending` · ลง audit log',
+  })
+  @ApiOkResponse({ type: PlanChangeResultDto })
+  changePlan(@Body() body: ChangePlanDto): Promise<PlanChangeResultDto> {
+    return this.plans.changePlan(body.planCode);
+  }
+
+  @Post('cancel')
+  @HttpCode(200)
+  @RequireScope('billing:write')
+  @ApiOperation({
+    summary: 'ยกเลิกเมื่อครบรอบ (PLT-093)',
+    description:
+      'มีผลสิ้นรอบที่จ่ายแล้ว (รายเดือน = ต้นเดือนถัดไปเวลาไทย · ทดลองใช้ = วันหมดทดลอง · รายปี = สิ้นสัญญา) ใช้งานได้ตามปกติจนถึงวันนั้น · ' +
+      'ไม่มีค่าปรับ · หลังยกเลิกเก็บข้อมูล `retentionDays` วัน (ส่งออกข้อมูลทั้งบริษัทได้ตลอดช่วงนั้น) · เหตุผลบังคับ (`other` ต้องมีข้อความ) · ' +
+      'เฉพาะสถานะ active / trialing (อื่น ๆ → 409 `invalid_state_transition`) · ลง audit log',
+  })
+  @ApiOkResponse({ type: CancelResultDto })
+  cancel(@Body() body: CancelSubscriptionDto): Promise<CancelResultDto> {
+    return this.plans.cancel(body.reasonCode, body.reason || undefined);
+  }
+
+  @Post('cancel/undo')
+  @HttpCode(200)
+  @RequireScope('billing:write')
+  @ApiOperation({
+    summary: 'ยกเลิกการยกเลิก — แพ็กเกจต่ออายุตามปกติ',
+    description: 'ไม่มีคำขอยกเลิก → 409 `invalid_state_transition` · ลง audit log พร้อมเหตุผล',
+  })
+  @ApiOkResponse({ type: CancelResultDto })
+  undoCancel(@Body() body: UndoCancelDto): Promise<CancelResultDto> {
+    return this.plans.undoCancel(body.reason || undefined);
   }
 }
