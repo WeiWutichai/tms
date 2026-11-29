@@ -191,7 +191,9 @@ describe('หน้าราคาสาธารณะ GET /v1/public/plans (P1
     expect(cell('settle', 'start')).toEqual({ kind: 'yes', limit: null }); // พื้นฐานทุกแพ็กเกจ (R-07)
     expect(cell('multi', 'std')).toEqual({ kind: 'no', limit: null });
     expect(cell('api', 'std')).toEqual({ kind: 'limit', limit: 300 });
-    expect(cell('conn', 'ent')).toEqual({ kind: 'unlimited', limit: null });
+    // P1-ST5-T06 (0216/0217): connector บัญชี = ซื้อเพิ่ม · `conn` ไม่แสดงบนหน้าราคา
+    expect(cell('conn_acct', 'ent')).toEqual({ kind: 'addon', limit: null });
+    expect(cell('conn_acct', 'start')).toEqual({ kind: 'no', limit: null });
     // แพ็กเกจทดสอบ
     expect(cell('portal', P.shown)).toEqual({ kind: 'addon', limit: null });
     expect(cell('webhook', P.shown)).toEqual({ kind: 'limit', limit: 7 });

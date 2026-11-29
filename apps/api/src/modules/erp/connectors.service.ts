@@ -1231,8 +1231,17 @@ export class ConnectorsService {
     await this.audit(tx, {
       action: 'connector.credentials_changed',
       entityId: id,
-      before: { credentialKeys: cur.credentialKeys },
-      after: { credentialKeys: keys },
+      // P1-ST5-T06 (re-review m3) environment + capability ที่เปลี่ยนไปพร้อมกัน (ไม่มีค่า credential)
+      before: {
+        credentialKeys: cur.credentialKeys,
+        environment: environmentOf(cur),
+        capabilitiesEnabled: cur.capabilitiesEnabled,
+      },
+      after: {
+        credentialKeys: keys,
+        environment: nextEnv,
+        capabilitiesEnabled: nextCaps ?? cur.capabilitiesEnabled,
+      },
       reason: body.reason ?? null,
     });
     return this.get(id);

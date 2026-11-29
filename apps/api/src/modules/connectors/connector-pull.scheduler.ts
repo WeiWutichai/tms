@@ -82,6 +82,11 @@ export class ConnectorPullScheduler {
       let n = 0;
       for (const r of pullable) {
         if (!allowed.has(r.tenantId) || busy.has(r.id)) continue;
+        // P1-ST5-T06 add-on connector บัญชีถูกยกเลิก
+        if (
+          !(await this.entitlements.connectorEnabled(r.tenantId, this.adapters.get(r.adapterKey)))
+        )
+          continue;
         await this.intake.enqueueConnector(db as unknown as Tx, r.tenantId, r.id);
         n += 1;
       }

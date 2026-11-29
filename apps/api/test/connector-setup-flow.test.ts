@@ -9,6 +9,12 @@ import { EntitlementService } from '../src/modules/entitlements/entitlement.serv
 import { ensureSubscription } from '../src/modules/entitlements/subscription';
 import type { ConnectorConfigField, MasterCodeReadiness } from '../src/modules/erp/erp-adapter';
 import { ErpAdapterRegistry } from '../src/modules/erp/erp-adapter.registry';
+import { ERP_SINK } from '../src/modules/erp/erp-adapter.sink';
+import { DocumentReconcileService } from '../src/modules/erp/document-reconcile.service';
+import { PaymentStatusPullService } from '../src/modules/erp/payment-status-pull.service';
+import { DbService } from '../src/db/db.service';
+import { OutboxDispatcher } from '../src/modules/integration/outbox.dispatcher';
+import { OutboxService } from '../src/modules/integration/outbox.service';
 import { FakeErpAdapter, GOOD_KEY } from './fake-erp-adapter';
 import { api, bootApp, platform, tokenFor, truncateAll } from './helpers';
 
@@ -479,6 +485,84 @@ describe('ขั้นตั้งค่า connector บัญชี (P1-ST5-T0
       .set('If-Match', `"${c.version}"`)
       .send({})
       .expect(200);
+  });
+
+  it('re-review M1: ยกเลิก add-on ขณะเปิดใช้อยู่ → คำสั่งส่งพัก `feature_off` · รอบดึงสถานะ/เทียบเอกสารข้าม', async () => {
+    const id = tryDecodeId('connector', conId)!;
+    expect((await get(conId)).status).toBe('ACTIVE');
+    const rows = (await as('SUPPORT').get(`/v1/platform/tenants/${tenantKey}/add-ons`).expect(200))
+      .body as { id: string; code: string; active: boolean }[];
+    const row = rows.find((x) => x.code === 'accounting_connector' && x.active)!;
+    await as('BILLING')
+      .post(`/v1/platform/tenants/${tenantKey}/add-ons/${row.id}/end`, {
+        reason: 'ลูกค้ายกเลิก add-on',
+      })
+      .expect(200);
+    const ent = app.get(EntitlementService);
+    expect(await ent.connectorEnabled(tenantId, adapter)).toBe(false);
+    expect(await ent.connectorEnabled(tenantId, plain)).toBe(true);
+    const localId = randomUUID();
+    const { id: cmdId } = await app.get(DbService).withTenant(tenantId, (tx) =>
+      app.get(OutboxService).enqueueCommand(tx, {
+        tenantId,
+        kind: 'ADAPTER',
+        sink: ERP_SINK,
+        targetId: id,
+        operation: 'PUSH_INVOICE',
+        entityType: 'invoice',
+        localId,
+        payload: { document: { id: localId, number: 'INV-00000-2611-0009' } },
+      }),
+    );
+    await plat.$executeRaw`UPDATE integration_outbox SET next_run_at = now() - interval '1 second' WHERE id = ${cmdId}::uuid`;
+    adapter.calls = [];
+    await app.get(OutboxDispatcher).drain();
+    const cmd = await plat.integrationOutbox.findUniqueOrThrow({ where: { id: cmdId } });
+    expect(cmd.status).not.toBe('DONE');
+    expect(cmd.lastError).toMatchObject({ code: 'feature_off' });
+    expect(adapter.calls).toHaveLength(0);
+    // รอบดึงสถานะรับชำระ / เทียบเอกสาร: ข้ามด้วยเหตุ feature_off (scheduler ใช้ตัวตรวจเดียวกัน)
+    const conRow = await plat.connector.findUniqueOrThrow({ where: { id } });
+    expect(await app.get(PaymentStatusPullService).whyNot(tenantId, conRow)).toBe('feature_off');
+    expect(await app.get(DocumentReconcileService).whyNot(tenantId, conRow)).toBe('feature_off');
+    // ซื้อ add-on ใหม่ไว้สำหรับ test ถัดไป
+    await as('BILLING')
+      .post(`/v1/platform/tenants/${tenantKey}/add-ons`, { addOnId: connAddOn, reason: R })
+      .expect(201);
+  });
+
+  it('re-review m4: override grant `conn_acct` ไม่ระบุ limit = 1 (ไม่ใช่ไม่จำกัด) · m2 หน้าแพ็กเกจนับ connector บัญชีเทียบ `conn_acct`', async () => {
+    const t3 = await tenant('บริษัท ได้สิทธิ์พิเศษ จำกัด', 'std');
+    await owner.tenantEntitlementOverride.create({
+      data: {
+        tenantId: t3,
+        featureKey: 'conn_acct',
+        mode: 'grant',
+        limit: null,
+        reason: 'ทดลองให้ลูกค้า',
+      },
+    });
+    const ent = app.get(EntitlementService);
+    ent.invalidate(t3);
+    expect((await ent.resolve(t3)).conn_acct).toEqual({ enabled: true, limit: 1 });
+    // ผู้เช่าหลัก: add-on 1 ตัว + connector บัญชี 1 ตัว ACTIVE → 1/1
+    const b = (await api(app, token).get('/v1/billing/summary').expect(200)).body;
+    expect(b.usage).toMatchObject({ connectors: 1, connectorEnabled: true, connectorLimit: 1 });
+  });
+
+  it('re-review m3: audit การเปลี่ยน credential บอก environment + capability ก่อน/หลัง (ไม่มีค่า credential)', async () => {
+    const id = tryDecodeId('connector', conId)!;
+    const a = await plat.auditLog.findFirstOrThrow({
+      where: {
+        entityId: id,
+        action: 'connector.credentials_changed',
+        after: { path: ['environment'], equals: 'sandbox' },
+      },
+      orderBy: { at: 'desc' },
+    });
+    expect(a.before).toMatchObject({ environment: 'production', credentialKeys: ['apiKey'] });
+    expect(a.after).toMatchObject({ environment: 'sandbox', capabilitiesEnabled: [] });
+    expect(JSON.stringify([a.before, a.after])).not.toContain(GOOD_KEY);
   });
 
   it('adapter เดิม (ไม่ประกาศ entitlement) ไม่เปลี่ยนพฤติกรรม: เปิดใช้ได้โดยไม่มี syncFromDate', async () => {

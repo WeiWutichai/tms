@@ -12,6 +12,7 @@ import { AuditService } from '../../audit/audit.service';
 import { Clock } from '../../common/clock';
 import { encodeId } from '../../common/ids';
 import { ProblemException, type FieldError } from '../../common/problem';
+import { ErpAdapterRegistry } from '../erp/erp-adapter.registry';
 import { requestContext } from '../../common/request-context';
 import { DbService } from '../../db/db.service';
 import { PrismaService } from '../../db/prisma.service';
@@ -73,7 +74,23 @@ export class BillingAccountService {
     private readonly vehicles: VehiclesService,
     private readonly audit: AuditService,
     private readonly plans: PlanChangeService,
+    private readonly adapters: ErpAdapterRegistry,
   ) {}
+
+  /**
+   * P1-ST5-T06 (re-review m2) แถว "connector บัญชี" ของหน้าแพ็กเกจ = connector โปรแกรมบัญชี (adapter ที่ประกาศ `conn_acct`)
+   * ที่เปิดใช้อยู่ เทียบกับ limit ของ `conn_acct` (จำนวน add-on ที่ซื้อ — migration 0216)
+   */
+  private async accountingConnectors(tenantId: string): Promise<number> {
+    const keys = this.adapters
+      .list()
+      .filter((a) => a.entitlement?.feature === 'conn_acct')
+      .map((a) => a.key);
+    if (!keys.length) return 0;
+    return this.prisma.platform.connector.count({
+      where: { tenantId, status: 'ACTIVE', adapterKey: { in: keys } },
+    });
+  }
 
   private tenantId(): string {
     return requestContext.require().tenantId!;
@@ -174,9 +191,11 @@ export class BillingAccountService {
         subcontractVehicles: usage.subcontract,
         vehicleLimit,
         podStorageGb: metrics.podStorageGb,
-        connectors: metrics.connectors,
-        connectorEnabled: !!ent.beforeStatus.conn?.enabled,
-        connectorLimit: ent.beforeStatus.conn?.enabled ? (ent.beforeStatus.conn.limit ?? null) : 0,
+        connectors: await this.accountingConnectors(tenantId),
+        connectorEnabled: !!ent.beforeStatus.conn_acct?.enabled,
+        connectorLimit: ent.beforeStatus.conn_acct?.enabled
+          ? (ent.beforeStatus.conn_acct.limit ?? null)
+          : 0,
         apiCalls: metrics.apiCalls.total,
         // ก่อนตัดตามสถานะ (เหมือนแถว connector และ 🔒 ของเมนู) — สถานะบริษัทบอกด้วยแถบสถานะ ไม่ใช่ "ไม่รวมในแพ็กเกจ"
         apiEnabled: !!ent.beforeStatus.api?.enabled,

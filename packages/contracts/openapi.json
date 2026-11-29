@@ -123933,16 +123933,16 @@
           "connectors": {
             "type": "number",
             "example": 1,
-            "description": "connector ระบบบัญชีที่ใช้งาน"
+            "description": "connector โปรแกรมบัญชีที่เปิดใช้อยู่ (adapter ที่ใช้ add-on `conn_acct` — P1-ST5-T06)"
           },
           "connectorEnabled": {
             "type": "boolean",
-            "description": "แพ็กเกจรวม connector ระบบบัญชี (entitlement `conn`)"
+            "description": "มีสิทธิ์ connector โปรแกรมบัญชี (entitlement `conn_acct` — ซื้อ add-on แล้ว)"
           },
           "connectorLimit": {
             "type": "number",
             "nullable": true,
-            "description": "จำนวน connector สูงสุด · null = ไม่จำกัด"
+            "description": "จำนวน connector โปรแกรมบัญชีสูงสุด (= จำนวน add-on) · null = ไม่จำกัด"
           },
           "apiCalls": {
             "type": "number",

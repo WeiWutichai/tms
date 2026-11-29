@@ -794,6 +794,11 @@ export class ErpAdapterSink implements OutboxSink, OnModuleInit {
         code: 'adapter_unavailable',
         adapterKey: connector.adapterKey,
       });
+    // P1-ST5-T06 connector บัญชี: add-on (`conn_acct`) ถูกยกเลิก = พักคิว (ปลุกเมื่อเปิดใหม่) แบบเดียวกับ `conn`
+    if (!(await this.entitlements.connectorEnabled(d.tenantId, adapter)))
+      throw new OutboxSinkError('connector add-on not active — paused', 'AUTH', {
+        code: 'feature_off',
+      });
     if (!isErpOperation(d.operation))
       throw new OutboxSinkError(`unknown operation ${d.operation}`, 'VALIDATION', {
         code: 'unknown_operation',

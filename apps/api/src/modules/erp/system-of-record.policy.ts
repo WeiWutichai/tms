@@ -70,7 +70,7 @@ export class SystemOfRecordPolicy {
   /** ผลของ connector ที่ resolve แล้ว (ใช้ร่วมกับ `GET /connectors/effective`) */
   async describe(r: ResolvedConnector): Promise<EffectiveSystemOfRecord> {
     const entitled = r.connector
-      ? await this.entitlements.enabled(r.connector.tenantId, 'conn')
+      ? await this.entitlements.connectorEnabled(r.connector.tenantId, r.adapter)
       : false;
     // แพ็กเกจไม่มี `conn` = ไม่มี connector ที่ใช้ได้ → Standalone (TMS/TMS) แบบเดียวกับ `GET /connectors/effective`
     const sor = sorOf(entitled ? r.connector : null);
