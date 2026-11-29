@@ -46,6 +46,8 @@ export function useOverview() {
   return useQuery({
     queryKey: ['console', 'overview'],
     queryFn: () => cunwrap(consoleApi.GET('/v1/platform/overview')),
+    // snapshot ใหม่ทุกชั่วโมง — หน้าที่เปิดค้างไว้ดึงใหม่ทุก 5 นาที ให้ "ข้อมูล ณ" เดินตาม
+    refetchInterval: 5 * 60_000,
   });
 }
 
@@ -100,7 +102,7 @@ export function OverviewPage() {
           v: String(x.trialsEnding7d),
           c: '#8F5500',
           s: t('con.ov.kpi.trial7Sub'),
-          to: '/console/tenants?status=trialing',
+          to: '/console/tenants?status=trialing&trialEnds=7d',
           bar: '#8F5500',
         },
         {
@@ -148,6 +150,7 @@ export function OverviewPage() {
   });
 
   const pend = (queue.data?.data ?? []).filter((r) => r.status === 'pending');
+  const qErr = queue.isError;
   const dup = pend.filter((r) => r.check === 'duplicate').length;
   const nf = pend.filter((r) => r.check === 'not_found').length;
   const names = (l: { name: string }[]) =>
@@ -163,14 +166,15 @@ export function OverviewPage() {
     ? [
         {
           i: 'user-check',
-          t: t('con.ov.todo.q', { n: pend.length }),
-          d:
-            [
-              dup ? t('con.ov.todo.qDup', { n: dup }) : '',
-              nf ? t('con.ov.todo.qNf', { n: nf }) : '',
-            ]
-              .filter(Boolean)
-              .join(' · ') || (pend.length ? '' : t('con.ov.todo.none')),
+          t: t('con.ov.todo.q', { n: qErr ? '—' : pend.length }),
+          d: qErr
+            ? t('con.ov.todo.qErr')
+            : [
+                dup ? t('con.ov.todo.qDup', { n: dup }) : '',
+                nf ? t('con.ov.todo.qNf', { n: nf }) : '',
+              ]
+                .filter(Boolean)
+                .join(' · ') || (pend.length ? '' : t('con.ov.todo.none')),
           to: '/console/queue',
           bg: '#E9F0FA',
           c: '#2257C4',
@@ -188,7 +192,7 @@ export function OverviewPage() {
           i: 'flask-conical',
           t: t('con.ov.todo.trial', { n: x.todo.trialsTomorrow.length }),
           d: names(x.todo.trialsTomorrow),
-          to: '/console/tenants?status=trialing',
+          to: '/console/tenants?status=trialing&trialEnds=tomorrow',
           bg: '#E9F0FA',
           c: '#2257C4',
         },
@@ -253,7 +257,9 @@ export function OverviewPage() {
                 <span className="con-kpi__v" style={{ color: k.c }}>
                   {k.v}
                 </span>
-                <span className="con-kpi__s">{k.s}</span>
+                <span className="con-kpi__s" title={k.s}>
+                  {k.s}
+                </span>
               </button>
             ))}
           </div>
@@ -319,7 +325,9 @@ export function OverviewPage() {
                     <span className="con-ov__tt">{a.t}</span>
                     <span className="con-ov__td">{a.d}</span>
                   </span>
-                  <Icon n="chevron-right" s={16} strokeWidth={1.8} style={{ color: '#59606B' }} />
+                  {a.to && (
+                    <Icon n="chevron-right" s={16} strokeWidth={1.8} style={{ color: '#59606B' }} />
+                  )}
                 </button>
               ))}
             </section>

@@ -6,7 +6,12 @@ import { signPlatformToken } from '../src/auth/tokens';
 import { Clock } from '../src/common/clock';
 import { encodeId } from '../src/common/ids';
 import { createTenantWithDefaults } from '../src/modules/tenants/bootstrap';
-import { changePct, PlatformOverviewService } from '../src/platform/platform-overview.service';
+import {
+  changePct,
+  hourStart,
+  KPI_SNAPSHOT_VERSION,
+  PlatformOverviewService,
+} from '../src/platform/platform-overview.service';
 import { api, bootApp, createTenant, platform, tokenFor, truncateAll } from './helpers';
 
 /**
@@ -60,6 +65,7 @@ describe('Console ภาพรวม (P1-ST4-T01)', () => {
       data: {
         isInternal: !!o.internal,
         statusChangedAt: o.statusChangedAt ?? at(-60 * D),
+        createdAt: at(-200 * D),
       },
     });
     await db.subscription.update({
@@ -73,12 +79,17 @@ describe('Console ภาพรวม (P1-ST4-T01)', () => {
     return t.id;
   }
   /** ประวัติ → active (Console "เปิดใช้งาน (ชำระแล้ว)" / รับชำระ) */
-  const activated = (key: string, when: Date) =>
+  const activated = (
+    key: string,
+    when: Date,
+    from: TenantStatus = 'TRIALING',
+    to: TenantStatus = 'ACTIVE',
+  ) =>
     db.tenantStatusHistory.create({
       data: {
         tenantId: ids[key]!,
-        fromStatus: 'TRIALING',
-        toStatus: 'ACTIVE',
+        fromStatus: from,
+        toStatus: to,
         reason: 'ชำระค่าบริการแล้ว',
         actorType: 'platform_user',
         at: when,
@@ -101,7 +112,7 @@ describe('Console ภาพรวม (P1-ST4-T01)', () => {
         : paid.gt(0)
           ? 'partially_paid'
           : 'open';
-    await db.platformInvoice.create({
+    const row = await db.platformInvoice.create({
       data: {
         tenantId: ids[key]!,
         number: `OV-${++invSeq}`,
@@ -117,7 +128,20 @@ describe('Console ภาพรวม (P1-ST4-T01)', () => {
         ...(o.void ? { voidedAt: at(-D), voidReason: 'บันทึกยอดผิด ออกใบใหม่แทน' } : {}),
       },
     });
+    return row.id;
   }
+  /** audit "บันทึกรับชำระ" ของใบ (ทางที่ 3 ของการนับว่าจ่าย) */
+  const paymentAudit = (key: string, invoiceId: string, when: Date) =>
+    db.auditLog.create({
+      data: {
+        tenantId: ids[key]!,
+        actorId: 'platform:test',
+        action: 'platform.invoice_payment_recorded',
+        entityType: 'platform_invoice',
+        entityId: invoiceId,
+        at: when,
+      },
+    });
   const vehicle = (key: string, period: string, plate: string, excluded = false) =>
     db.activeVehicleUsage.create({
       data: {
@@ -151,13 +175,14 @@ describe('Console ภาพรวม (P1-ST4-T01)', () => {
     }
 
     // ── ตารางกรณีอัตราเปลี่ยน trial → paid (spec/01 §10.1: ชำระ ≤ 14 วันหลัง trialEndsAt ÷ trial ที่จบในช่วง) ──
-    // A: จบ −10 วัน · active +3 วันหลังจบ → จ่าย (30, 90)
-    await mk('A', { status: 'ACTIVE', trialEndsAt: at(-10 * D) });
-    await activated('A', at(-7 * D));
-    // B: จบ −10 วัน · ไม่จ่าย (เข้า read_only เมื่อ 2 ชม.ก่อน = "read_only ใหม่")
+    // ตัวหาร = trial จบใน [ตอนนี้ − N วัน, ตอนนี้ − 14 วัน] (ยังอยู่ในช่วงผ่อนผัน = ยังไม่นับ) · การชำระต้องหลังเริ่ม trial
+    // A: จบ −16 วัน · active 3 วันหลังจบ → จ่าย (30, 90)
+    await mk('A', { status: 'ACTIVE', trialEndsAt: at(-16 * D) });
+    await activated('A', at(-13 * D));
+    // B: จบ −16 วัน · ไม่จ่าย (เข้า read_only เมื่อ 2 ชม.ก่อน = "read_only ใหม่")
     await mk('B', {
       status: 'READ_ONLY',
-      trialEndsAt: at(-10 * D),
+      trialEndsAt: at(-16 * D),
       statusChangedAt: at(-2 * 3600_000),
     });
     // C: จบ −40 วัน · ใบชำระครบ 14 วันหลังจบ − 1 ชม. (ขอบ) → จ่าย (90) · รอบรายปี
@@ -171,8 +196,8 @@ describe('Console ภาพรวม (P1-ST4-T01)', () => {
     // F: ยังทดลอง หมดอีก 2 วัน → ไม่อยู่ในตัวหาร · นับ "ทดลองใกล้หมด 7 วัน"
     await mk('F', { status: 'TRIALING', trialEndsAt: at(2 * D) });
     // G1–G3: isInternal 3 ราย (เกณฑ์ตรวจรับ) — ทั้ง trial ที่จ่าย, ใบรายเดือน, ใบค้างชำระ ต้องไม่ถูกนับ
-    await mk('G1', { status: 'ACTIVE', trialEndsAt: at(-5 * D), internal: true });
-    await activated('G1', at(-4 * D));
+    await mk('G1', { status: 'ACTIVE', trialEndsAt: at(-20 * D), internal: true });
+    await activated('G1', at(-19 * D));
     await mk('G2', { status: 'ACTIVE', trialEndsAt: at(-50 * D), internal: true });
     await activated('G2', at(-49 * D));
     await mk('G3', { status: 'PAST_DUE', trialEndsAt: at(-20 * D), internal: true });
@@ -185,8 +210,26 @@ describe('Console ภาพรวม (P1-ST4-T01)', () => {
     await mk('J', { status: 'TRIALING', trialEndsAt: new Date('2026-11-16T15:00:00+07:00') });
     // K: read_only มา 3 วันแล้ว (ไม่ใช่ "ใหม่") · ไม่มี trial
     await mk('K', { status: 'READ_ONLY', statusChangedAt: at(-3 * D) });
+    // Q: ACTIVE ก่อนเริ่ม trial รอบนี้ (−150 วัน) → trial ใหม่เริ่ม −50 วัน จบ −20 วัน ไม่จ่าย → ไม่นับว่าจ่าย (30, 90)
+    await mk('Q', { status: 'READ_ONLY', trialEndsAt: at(-20 * D), statusChangedAt: at(-3 * D) });
+    await activated('Q', at(-150 * D), 'PENDING_VERIFICATION', 'ACTIVE');
+    await activated('Q', at(-50 * D), 'ACTIVE', 'TRIALING');
+    // R: จบ −5 วัน ยังไม่จ่าย → ยังอยู่ในช่วงผ่อนผัน 14 วัน ไม่อยู่ในตัวหาร
+    await mk('R', { status: 'PAST_DUE', trialEndsAt: at(-5 * D) });
+    // S: จบ −20 วัน · audit รับชำระของใบที่ถูก void ทีหลัง → ไม่นับ (30, 90)
+    await mk('S', { status: 'READ_ONLY', trialEndsAt: at(-20 * D), statusChangedAt: at(-3 * D) });
+    // T: จบ −20 วัน · audit รับชำระบางส่วน (ใบยังใช้อยู่) 10 วันหลังจบ → จ่าย (30, 90)
+    await mk('T', { status: 'ACTIVE', trialEndsAt: at(-20 * D) });
+    // U: trial หมด 17 พ.ย. 09:00 เวลาไทย (ทดสอบขอบวันเวลาไทยของ "หมดพรุ่งนี้")
+    await mk('U', { status: 'TRIALING', trialEndsAt: new Date('2026-11-17T09:00:00+07:00') });
+    // M: รายปี ใบรายปี มี.ค. + ใบครั้งเดียว ก.ย. (ค่าติดตั้ง) → MRR ใช้ใบรายปี (1,000) ไม่ใช่ใบล่าสุด
+    await mk('M', { status: 'ACTIVE', annual: true });
+    // N: รายปี ใบ พ.ย. 2568 → คุ้ม พ.ย. 68 – ต.ค. 69 แล้วออกจากกราฟ (ยังไม่ต่ออายุ)
+    await mk('N', { status: 'ACTIVE', annual: true });
+    // O: รายเดือน ใบล่าสุด ส.ค. → นับ ส.ค.–ก.ย. (ยกยอด 1 เดือน) แล้วไม่นับ (เก่าเกิน 2 งวด)
+    await mk('O', { status: 'ACTIVE' });
 
-    // ── ใบแจ้งหนี้ค่าบริการ (MRR = subtotal ก่อน VAT ของงวดล่าสุด · รายปี ÷ 12) ──
+    // ── ใบแจ้งหนี้ค่าบริการ ──
     await inv('A', '2026-09', '1000.00', { paid: 'all' });
     await inv('A', '2026-10', '1200.00', { dueDate: '2026-11-10', paid: '100.00' }); // ค้าง 1,184.00
     await inv('A', '2026-10', '5000.00', { void: true }); // void ไม่นับ
@@ -194,8 +237,16 @@ describe('Console ภาพรวม (P1-ST4-T01)', () => {
     await inv('D', '2026-10', '500.50', { dueDate: '2026-11-08' }); // ค้าง 535.54
     await inv('G2', '2026-10', '9999.00', { paid: 'all' });
     await inv('G3', '2026-10', '777.00', { dueDate: '2026-11-01' });
-    await inv('I', '2026-08', '700.00', { paid: 'all' }); // ยกเลิกแล้ว: ไม่อยู่ใน MRR แต่อยู่ในกราฟย้อนหลัง
+    await inv('I', '2026-08', '700.00', { paid: 'all' }); // ยกเลิกแล้ว: ไม่อยู่ใน MRR/กราฟ (ชุด tenant เดียวกับการ์ด)
     await inv('E', '2026-11', '300.00', { dueDate: '2026-11-20' }); // งวดเดือนนี้: ใบล่าสุดของ E
+    await inv('M', '2026-03', '12000.00', { paid: 'all' });
+    await inv('M', '2026-09', '5000.00', { paid: 'all' }); // ครั้งเดียว
+    await inv('N', '2025-11', '6000.00', { paid: 'all' }); // ÷ 12 = 500
+    await inv('O', '2026-08', '800.00', { paid: 'all' });
+    const sVoid = await inv('S', '2026-04', '100.00', { void: true });
+    await paymentAudit('S', sVoid, at(-18 * D));
+    const tInv = await inv('T', '2026-04', '100.00', { paid: '50.00' }); // งวดเก่า: ไม่อยู่ในกราฟ
+    await paymentAudit('T', tInv, at(-10 * D));
 
     // ── รถ active เดือนนี้ ──
     await vehicle('A', '2026-11', '1กข1234');
@@ -216,55 +267,80 @@ describe('Console ภาพรวม (P1-ST4-T01)', () => {
 
   it('อัตราเปลี่ยน trial → paid ตรงตารางกรณี · isInternal 3 รายไม่ถูกนับ', async () => {
     const k = await svc.compute(NOW);
-    // 30 วัน: A, B, H จบในช่วง · จ่าย A, H (G1 internal ไม่นับ)
-    expect(k.conversion.d30).toEqual({ ended: 3, paid: 2 });
-    // 90 วัน: A, B, C, D, H, I · จ่าย A, C, H (D เลย 14 วัน · E นอกช่วง · G1/G2/G3 internal)
-    expect(k.conversion.d90).toEqual({ ended: 6, paid: 3 });
+    // 30 วัน (จบ −30…−14 วัน): A, B, H, Q, S, T · จ่าย A, H, T — G1/G3 internal · R ยังในช่วงผ่อนผัน
+    expect(k.conversion.d30).toEqual({ ended: 6, paid: 3 });
+    // 90 วัน: + C, D, I · จ่าย + C (D เลย 14 วัน · Q active ก่อนเริ่ม trial · S ใบ void · E นอกช่วง)
+    expect(k.conversion.d90).toEqual({ ended: 9, paid: 4 });
   });
 
-  it('MRR = subtotal งวดล่าสุดของ active/past_due (รายปี ÷ 12) ไม่รวม isInternal/void/ยกเลิก', async () => {
+  it('MRR: รายเดือน = ใบงวดล่าสุดใน [m−1, m] · รายปี = ใบรายปีที่ยังคุ้ม ÷ 12 (ใบครั้งเดียวไม่แทน) · ไม่รวม isInternal/void/ยกเลิก', async () => {
     const k = await svc.compute(NOW);
-    // A 1,200 (งวด ต.ค.) + C 12,000 ÷ 12 + D 500.50 + E 300 (งวด พ.ย.) — G2/G3 internal · I ยกเลิก · void ไม่นับ
-    expect(k.mrr).toBe('3000.50');
+    // A 1,200 (ต.ค. ยกยอด) + C 1,000 + D 500.50 + E 300 + M 1,000 (ไม่ใช่ 5,000 ÷ 12) — N หมดคุ้ม · O เก่าเกิน
+    expect(k.mrr).toBe('4000.50');
   });
 
-  it('กราฟ MRR 6 งวด จนถึงงวดล่าสุดที่มีใบ · รายปีกระจาย 12 งวด · % เปลี่ยนจากงวดก่อน', async () => {
+  it('กราฟ MRR 6 เดือนจนถึงเดือนนี้ = สูตรเดียวกับการ์ด (แท่งสุดท้าย = การ์ด) · รายปีออกจากกราฟหลัง 12 งวด · % เทียบเดือนก่อน', async () => {
     const k = await svc.compute(NOW);
     expect(k.mrrSeries).toEqual([
-      { period: '2026-06', amount: '1000.00' },
-      { period: '2026-07', amount: '1000.00' },
-      { period: '2026-08', amount: '1700.00' },
-      { period: '2026-09', amount: '2000.00' },
-      { period: '2026-10', amount: '2700.50' },
-      { period: '2026-11', amount: '1300.00' },
+      { period: '2026-06', amount: '2500.00' }, // C 1,000 + M 1,000 + N 500
+      { period: '2026-07', amount: '2500.00' },
+      { period: '2026-08', amount: '3300.00' }, // + O 800
+      { period: '2026-09', amount: '4300.00' }, // + A 1,000 · O ยกยอด
+      { period: '2026-10', amount: '4200.50' }, // A 1,200 + D 500.50 · O เก่าเกิน · N งวดสุดท้าย
+      { period: '2026-11', amount: '4000.50' }, // N ออก · E 300 · A/D ยกยอด ต.ค.
     ]);
-    expect(k.mrrChangePct).toBe('-51.9');
+    expect(k.mrrSeries[5]!.amount).toBe(k.mrr);
+    expect(k.mrrChangePct).toBe('-4.8');
+    // รอบบิลอ่านจาก subscription ปัจจุบัน (ใบไม่มีชนิด — OPEN): เปลี่ยน C เป็นรายเดือน = ใบ มิ.ย. เก่าเกิน → ไม่นับ
+    await db.subscription.update({
+      where: { tenantId: ids.C! },
+      data: { billingCycle: 'monthly' },
+    });
+    expect((await svc.mrrAt(['2026-11']))[0]!.amount).toBe('3000.50');
+    await db.subscription.update({ where: { tenantId: ids.C! }, data: { billingCycle: 'annual' } });
   });
 
   it('ลูกค้าตามสถานะ (ชุดเดียวกับตารางลูกค้า) · trial ใกล้หมด 7 วัน · รถ active · ค้างชำระรวม', async () => {
     const k = await svc.compute(NOW);
+    expect(k.v).toBe(KPI_SNAPSHOT_VERSION);
     expect(k.tenantsByStatus).toEqual({
       pending_verification: 0,
-      trialing: 2,
-      active: 6,
-      past_due: 2,
-      read_only: 2,
+      trialing: 3,
+      active: 10,
+      past_due: 3,
+      read_only: 4,
       suspended: 0,
       cancelled: 1,
     });
-    expect(k.tenantsTotal).toBe(13);
-    expect(k.trialsEnding7d).toBe(2); // F, J
+    expect(k.tenantsTotal).toBe(21);
+    expect(k.trialsEnding7d).toBe(3); // F, J, U
     expect(k.activeVehicles).toBe(2); // A 1 คัน (อีกคันตัดออก) + C — G2 internal ไม่นับ
     // A 1,284.00 − 100 + D 535.54 — G3 internal ไม่นับ · E ยังไม่ถึงกำหนด
     expect(k.overdue).toEqual({ amount: '1719.54', tenants: 2 });
   });
 
-  it('ต้องจัดการวันนี้: trial หมดพรุ่งนี้ · read_only ใหม่ (24 ชม.) · connector ล้มเหลว', async () => {
+  it('ตารางลูกค้า ?trialEnds= ให้ผลชุดเดียวกับ KPI/รายการ (คลิกแล้วตัวเลขตรง)', async () => {
+    const ref = (k: string) => encodeId('tenant', ids[k]!);
+    const w = await as('SUPPORT').get('/v1/platform/tenants?trialEnds=7d&limit=200').expect(200);
+    expect(w.body.map((t: { id: string }) => t.id).sort()).toEqual(
+      [ref('F'), ref('J'), ref('U')].sort(),
+    );
+    const tm = await as('SUPPORT').get('/v1/platform/tenants?trialEnds=tomorrow').expect(200);
+    expect(tm.body.map((t: { id: string }) => t.id)).toEqual([ref('J')]);
+    await as('SUPPORT').get('/v1/platform/tenants?trialEnds=30d').expect(422);
+  });
+
+  it('ต้องจัดการวันนี้: trial หมดพรุ่งนี้ (ตามวันเวลาไทย) · read_only ใหม่ (24 ชม.) · connector ล้มเหลว', async () => {
     const todo = await svc.todo(NOW);
     expect(todo.trialsTomorrow.map((t) => t.id)).toEqual([ids.J]);
     expect(todo.readOnlyNew.map((t) => t.id)).toEqual([ids.B]);
     expect(todo.connectorsFailed.count).toBe(1);
     expect(todo.connectorsFailed.tenants).toHaveLength(1);
+    // 23:30 น. ของ 15 พ.ย. → พรุ่งนี้ = 16 (J) · 00:30 น. ของ 16 พ.ย. (UTC ยังเป็นวันที่ 15) → พรุ่งนี้ = 17 (F, U — ไม่ใช่ J)
+    const late = await svc.todo(new Date('2026-11-15T23:30:00+07:00'));
+    expect(late.trialsTomorrow.map((t) => t.id)).toEqual([ids.J]);
+    const early = await svc.todo(new Date('2026-11-16T00:30:00+07:00'));
+    expect(early.trialsTomorrow.map((t) => t.id).sort()).toEqual([ids.F!, ids.U!].sort()); // F หมด 17 พ.ย. 10:00
   });
 
   it('PLT-100: KPI จาก snapshot รายชั่วโมง (ไม่ query สด) + เวลา "ข้อมูล ณ" · ล้ม/ยังไม่ถึงรอบ = ค่าล่าสุด', async () => {
@@ -272,9 +348,10 @@ describe('Console ภาพรวม (P1-ST4-T01)', () => {
     const r1 = await as('SUPER_ADMIN').get('/v1/platform/overview').expect(200);
     expect(r1.body.asOf).toBe(NOW.toISOString());
     expect(r1.body.stale).toBe(false);
-    expect(r1.body.mrr).toBe('3000.50');
-    expect(r1.body.conversion30).toEqual({ ended: 3, paid: 2 });
-    expect(r1.body.tenantsTotal).toBe(13);
+    expect(r1.body.mrr).toBe('4000.50');
+    expect(r1.body.mrrChangePct).toBe('-4.8');
+    expect(r1.body.conversion30).toEqual({ ended: 6, paid: 3 });
+    expect(r1.body.tenantsTotal).toBe(21);
     expect(r1.body.todo.trialsTomorrow).toEqual([
       { id: encodeId('tenant', ids.J!), name: expect.any(String) },
     ]);
@@ -285,7 +362,7 @@ describe('Console ภาพรวม (P1-ST4-T01)', () => {
     await mk('L', { status: 'TRIALING', trialEndsAt: at(30 * D) });
     clock.set(at(30 * 60_000));
     const r2 = await as('BILLING').get('/v1/platform/overview').expect(200);
-    expect(r2.body.tenantsTotal).toBe(13);
+    expect(r2.body.tenantsTotal).toBe(21);
     expect(r2.body.asOf).toBe(NOW.toISOString());
 
     // ชั่วโมงถัดไป → snapshot ใหม่
@@ -294,7 +371,7 @@ describe('Console ภาพรวม (P1-ST4-T01)', () => {
     expect(s?.computedAt.toISOString()).toBe(next.toISOString());
     clock.set(at(3600_000 + 60_000));
     const r3 = await as('BILLING').get('/v1/platform/overview').expect(200);
-    expect(r3.body.tenantsTotal).toBe(14);
+    expect(r3.body.tenantsTotal).toBe(22);
     expect(r3.body.asOf).toBe(next.toISOString());
 
     // worker ล้มหลายรอบ → ค่าล่าสุด + stale
@@ -303,6 +380,23 @@ describe('Console ภาพรวม (P1-ST4-T01)', () => {
     expect(r4.body.asOf).toBe(next.toISOString());
     expect(r4.body.stale).toBe(true);
     expect(await db.platformKpiSnapshot.count()).toBe(2);
+
+    // หลาย process สร้างพร้อมกันในชั่วโมงเดียว → 1 แถว
+    const h5 = at(5 * 3600_000);
+    const [x1, x2] = await Promise.all([svc.snapshot(h5), svc.snapshot(h5)]);
+    expect(x1.id).toBe(x2.id);
+    expect(await db.platformKpiSnapshot.count()).toBe(3);
+
+    // snapshot รูปแบบเก่า (version ไม่ตรง) → คำนวณสดแทน
+    const h7 = at(7 * 3600_000);
+    await db.platformKpiSnapshot.create({
+      data: { hour: hourStart(h7), computedAt: h7, data: { tenantsTotal: 1 } },
+    });
+    clock.set(at(7 * 3600_000 + 60_000));
+    const r5 = await as('BILLING').get('/v1/platform/overview').expect(200);
+    expect(r5.body.tenantsTotal).toBe(22);
+    expect(r5.body.asOf).toBe(at(7 * 3600_000 + 60_000).toISOString());
+    expect(r5.body.stale).toBe(false);
     clock.set(NOW);
   });
 

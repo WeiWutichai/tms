@@ -57,13 +57,14 @@ function initials(name: string): string {
     .toUpperCase();
 }
 
-export function useTenantList(q: string) {
+/** `trialEnds` (P1-ST4-T01) = เฉพาะ trial ที่หมดภายใน 7 วัน / พรุ่งนี้ — ชุดเดียวกับ KPI ภาพรวม */
+export function useTenantList(q: string, trialEnds?: '7d' | 'tomorrow') {
   return useQuery({
-    queryKey: ['console', 'tenants', q],
+    queryKey: ['console', 'tenants', q, trialEnds ?? ''],
     queryFn: () =>
       cunwrap(
         consoleApi.GET('/v1/platform/tenants', {
-          params: { query: { limit: 200, q: q || undefined } },
+          params: { query: { limit: 200, q: q || undefined, trialEnds } },
         }),
       ),
   });

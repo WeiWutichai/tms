@@ -10,6 +10,7 @@ const ok = (data: unknown) =>
   Promise.resolve({ data, response: new Response(null, { status: 200 }) });
 
 let overview: Record<string, unknown> = {};
+let queueFails = false;
 const base = () => ({
   asOf: '2026-11-15T03:24:00.000Z',
   stale: false,
@@ -60,7 +61,11 @@ vi.mock('./session', async (orig) => {
       { id: 'ten_c', status: 'info_requested', check: 'match' },
     ],
   };
-  return { ...real, consoleApi: { GET }, useSignupQueue: () => ({ data: queue }) };
+  return {
+    ...real,
+    consoleApi: { GET },
+    useSignupQueue: () => (queueFails ? { isError: true } : { data: queue }),
+  };
 });
 
 const { OverviewPage, bahtRounded, thousands, rate } = await import('./Overview');
@@ -107,7 +112,7 @@ describe('Console ภาพรวม (P1-ST4-T01)', () => {
     expect(screen.getByText('ก่อน VAT · +8.4% จากเดือนก่อน')).toBeTruthy();
     expect(screen.getByText('จาก 14 บริษัท')).toBeTruthy();
     expect(screen.getByText('42.9%')).toBeTruthy();
-    expect(screen.getByText('ทดลอง 90 วันล่าสุด 14 → จ่าย 6 · 30 วัน 50.0%')).toBeTruthy();
+    expect(screen.getByText('90 วัน 14 → จ่าย 6 · 30 วัน 50.0%')).toBeTruthy();
     expect(screen.getByText('1,234')).toBeTruthy();
     expect(screen.getByText('฿12,840.00')).toBeTruthy();
     expect(screen.getByText('MRR 6 เดือน')).toBeTruthy();
@@ -127,7 +132,9 @@ describe('Console ภาพรวม (P1-ST4-T01)', () => {
     overview = base();
     mount();
     fireEvent.click(await screen.findByText('ทดลองใกล้หมด 7 วัน'));
-    expect(screen.getByTestId('where').textContent).toBe('/console/tenants?status=trialing');
+    expect(screen.getByTestId('where').textContent).toBe(
+      '/console/tenants?status=trialing&trialEnds=7d',
+    );
   });
 
   it('คลิกป้ายสถานะใต้กราฟ → กรองตามสถานะนั้น', async () => {
@@ -145,12 +152,32 @@ describe('Console ภาพรวม (P1-ST4-T01)', () => {
     expect(await screen.findByText('1 รายเลขผู้เสียภาษีซ้ำ · 1 รายไม่พบในกรมสรรพากร')).toBeTruthy();
     const slip = screen.getByText('สลิปโอนรอตรวจ 0 ใบ').closest('button')!;
     expect(slip.disabled).toBe(true);
+    expect(slip.querySelectorAll('svg')).toHaveLength(1); // ไม่มีลูกศร (กดไม่ได้)
+    fireEvent.click(screen.getByText('ทดลองใช้หมดพรุ่งนี้ 1 ราย'));
+    expect(screen.getByTestId('where').textContent).toBe(
+      '/console/tenants?status=trialing&trialEnds=tomorrow',
+    );
     expect(within(slip).getByText('ยังไม่เปิดใช้ในเฟสนี้')).toBeTruthy();
-    expect(screen.getByText('ทดลองใช้หมดพรุ่งนี้ 1 ราย')).toBeTruthy();
+  });
+
+  it('ต้องจัดการวันนี้: trial พรุ่งนี้ (ชื่อ) · read_only ใหม่ · connector → หน้า connector', async () => {
+    queueFails = false;
+    overview = base();
+    mount();
+    expect(await screen.findByText('ทดลองใช้หมดพรุ่งนี้ 1 ราย')).toBeTruthy();
     expect(screen.getByText('บจก. ทดลองขนส่ง')).toBeTruthy();
     expect(screen.getByText('อ่านอย่างเดียวใหม่ 0 ราย')).toBeTruthy();
     fireEvent.click(screen.getByText('Connector ล้มเหลว 1 รายการ'));
     expect(screen.getByTestId('where').textContent).toBe('/console/connectors');
+  });
+
+  it('คิวอนุมัติโหลดไม่ได้ (เช่น 403) → แสดงว่าโหลดไม่สำเร็จ ไม่ใช่ "0 ราย"', async () => {
+    queueFails = true;
+    overview = base();
+    mount();
+    expect(await screen.findByText('คำขอสมัครรออนุมัติ — ราย')).toBeTruthy();
+    expect(screen.getByText('โหลดคิวไม่สำเร็จ')).toBeTruthy();
+    queueFails = false;
   });
 
   it('SUPPORT (API ไม่ส่ง MRR) → ไม่มีการ์ด MRR และกราฟ · snapshot ล้ม → ป้ายค่าล่าสุด', async () => {

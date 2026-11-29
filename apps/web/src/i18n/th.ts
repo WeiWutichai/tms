@@ -7127,7 +7127,7 @@ export const th = {
   'con.ov.kpi.trial7': 'ทดลองใกล้หมด 7 วัน',
   'con.ov.kpi.trial7Sub': 'ติดตามก่อนหมดทดลอง',
   'con.ov.kpi.conv': 'เปลี่ยนเป็นจ่ายจริง',
-  'con.ov.kpi.convSub': 'ทดลอง 90 วันล่าสุด {e} → จ่าย {p} · 30 วัน {r}',
+  'con.ov.kpi.convSub': '90 วัน {e} → จ่าย {p} · 30 วัน {r}',
   'con.ov.kpi.veh': 'รถ active รวม',
   'con.ov.kpi.vehSub': 'ทุก tenant เดือนนี้',
   'con.ov.kpi.due': 'ค้างชำระรวม',
@@ -7144,6 +7144,10 @@ export const th = {
   'con.ov.todo.ro': 'อ่านอย่างเดียวใหม่ {n} ราย',
   'con.ov.todo.conn': 'Connector ล้มเหลว {n} รายการ',
   'con.ov.todo.none': 'ไม่มีรายการ',
+  'con.ov.todo.qErr': 'โหลดคิวไม่สำเร็จ',
+  'con.ten.trialEnds.7d': 'ทดลองหมดภายใน 7 วัน',
+  'con.ten.trialEnds.tomorrow': 'ทดลองหมดพรุ่งนี้',
+  'con.ten.trialEnds.clear': 'ล้างตัวกรองวันหมดทดลอง',
 } as const;
 
 export type MessageKey = keyof typeof th;

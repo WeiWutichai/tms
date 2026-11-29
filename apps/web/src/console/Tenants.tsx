@@ -116,16 +116,37 @@ export function TenantsPage() {
   const nav = useNavigate();
   const loc = useLocation();
   const { id } = useParams();
-  const [params] = useSearchParams();
+  const [params, setParams] = useSearchParams();
   const q = params.get('q') ?? '';
   const staff = useStaff();
   const role = staff.data?.role;
-  const list = useTenantList(q);
-  // P1-ST4-T01 ภาพรวม → คลิก KPI/สถานะ = เปิดตารางที่กรองแล้ว (?status=)
-  const initial = params.get('status');
-  const [tab, setTab] = useState<'all' | Status>(
-    initial && initial in STATUS ? (initial as Status) : 'all',
-  );
+  // P1-ST4-T01 ภาพรวม → คลิก KPI/สถานะ = เปิดตารางที่กรองแล้ว: แท็บสถานะอยู่ใน URL (?status=) · ?trialEnds=7d|tomorrow
+  // = เฉพาะ trial ที่หมดในช่วงเดียวกับ KPI (ป้ายตัวกรองกดล้างได้)
+  const st = params.get('status');
+  const tab: 'all' | Status = st && Object.hasOwn(STATUS, st) ? (st as Status) : 'all';
+  const te = params.get('trialEnds');
+  const trialEnds = te === '7d' || te === 'tomorrow' ? te : undefined;
+  const list = useTenantList(q, trialEnds);
+  const setTab = (k: 'all' | Status) =>
+    setParams(
+      (p) => {
+        const n = new URLSearchParams(p);
+        if (k === 'all') n.delete('status');
+        else n.set('status', k);
+        n.delete('trialEnds');
+        return n;
+      },
+      { replace: true },
+    );
+  const clearTrialEnds = () =>
+    setParams(
+      (p) => {
+        const n = new URLSearchParams(p);
+        n.delete('trialEnds');
+        return n;
+      },
+      { replace: true },
+    );
   const [creating, setCreating] = useState(false);
   const [toast, setToast] = useState('');
 
@@ -173,6 +194,17 @@ export function TenantsPage() {
             {n ? <span className="con-tab__n">{n}</span> : null}
           </button>
         ))}
+        {trialEnds && (
+          <button
+            type="button"
+            className="con-filterchip"
+            onClick={clearTrialEnds}
+            aria-label={t('con.ten.trialEnds.clear')}
+          >
+            {t(`con.ten.trialEnds.${trialEnds}`)}
+            <Icon n="x" s={14} strokeWidth={1.8} />
+          </button>
+        )}
       </div>
       <section className="con-card">
         <table className="con-tbl">

@@ -4199,6 +4199,19 @@
             }
           },
           {
+            "name": "trialEnds",
+            "required": false,
+            "in": "query",
+            "description": "P1-ST4-T01 เฉพาะ trialing ที่ trial หมด: `7d` = ภายใน 7 วันนับจากตอนนี้ · `tomorrow` = วันพรุ่งนี้ (เวลาไทย) — ชุดเดียวกับ KPI ภาพรวม",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "7d",
+                "tomorrow"
+              ]
+            }
+          },
+          {
             "$ref": "#/components/parameters/ApiVersion"
           }
         ],
