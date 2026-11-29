@@ -182,9 +182,11 @@ export class TenantLifecycleService {
         // review R-M1: ยกเลิกแล้วใช้กติกาของ cancelled (ส่งออกได้ถึงวันครบระยะเก็บ) — ล้างธงหมดอายุ
         ...(input.serviceExpiry === 'expire'
           ? { serviceExpiredAt: now }
-          : input.serviceExpiry === 'renew' || input.to === 'CANCELLED'
-            ? { serviceExpiredAt: null }
-            : {}),
+          : input.serviceExpiry === 'renew'
+            ? { serviceExpiredAt: null, serviceRenewedAt: now }
+            : input.to === 'CANCELLED'
+              ? { serviceExpiredAt: null }
+              : {}),
         // P1-ST4-T02 optimistic lock ของ drawer ลูกค้า — ทุกการเปลี่ยนสถานะ (รวม cron) ทำให้ข้อมูลที่ Console เปิดค้างไว้ล้าสมัย
         version: { increment: 1 },
         versionBy: input.actor.type === 'platform_user' ? input.actor.id : null,
@@ -479,9 +481,8 @@ export class TenantLifecycleService {
     const rows = await this.db.$queryRaw<{ tenant_id: string; since: string }[]>`
       SELECT i.tenant_id::text AS tenant_id,
              to_char(min(greatest(i.due_date, (i.created_at AT TIME ZONE 'Asia/Bangkok')::date,
-                                  coalesce(r.day, i.due_date))), 'YYYY-MM-DD') AS since
+                                  ${RENEWED_DAY('t', 'i.due_date')})), 'YYYY-MM-DD') AS since
         FROM platform_invoice i JOIN tenant t ON t.id = i.tenant_id
-        LEFT JOIN LATERAL (${renewedDaySql('i.tenant_id')}) r ON true
        WHERE i.status IN ('open', 'partially_paid') AND i.due_date < ${day}::date
          AND t.status = 'ACTIVE' AND t.mode = 'live'
        GROUP BY i.tenant_id, t.created_at
@@ -500,11 +501,10 @@ export class TenantLifecycleService {
     day: string,
   ): Promise<string | null> {
     const r = await tx.$queryRaw<{ since: string | null }[]>`
-      SELECT to_char(min(greatest(due_date, (created_at AT TIME ZONE 'Asia/Bangkok')::date,
-                                  coalesce(r.day, due_date))), 'YYYY-MM-DD') AS since
-        FROM platform_invoice
-        LEFT JOIN LATERAL (${renewedDaySql('platform_invoice.tenant_id')}) r ON true
-       WHERE tenant_id = ${tenantId}::uuid AND status IN ('open', 'partially_paid') AND due_date < ${day}::date`;
+      SELECT to_char(min(greatest(i.due_date, (i.created_at AT TIME ZONE 'Asia/Bangkok')::date,
+                                  ${RENEWED_DAY('t', 'i.due_date')})), 'YYYY-MM-DD') AS since
+        FROM platform_invoice i JOIN tenant t ON t.id = i.tenant_id
+       WHERE i.tenant_id = ${tenantId}::uuid AND i.status IN ('open', 'partially_paid') AND i.due_date < ${day}::date`;
     return r[0]?.since ?? null;
   }
 
@@ -730,7 +730,5 @@ const ymd = (d: Date) => d.toISOString().slice(0, 10);
  * P1-ST3-T09 review ข้อ 2 [DECISION — lead 29 พ.ย. 2569, ย้อนได้]: เก็บเงินนอกระบบ (D-84) — ทีมงานต่อวันใช้งานได้ถึงแล้ว
  * = วัน 0 ของ dunning เริ่มนับใหม่ไม่ก่อนวันที่ต่อ (ใบค้างเก่าไม่ดันบริษัทไป read_only/suspended ทันทีหลังต่ออายุ)
  */
-function renewedDaySql(tenantCol: string) {
-  return Prisma.sql`SELECT (max(a.at) AT TIME ZONE 'Asia/Bangkok')::date AS day FROM audit_log a
-                     WHERE a.tenant_id = ${Prisma.raw(tenantCol)} AND a.action = 'platform.tenant_service_renewed'`;
-}
+const RENEWED_DAY = (t: string, fallback: string) =>
+  Prisma.raw(`coalesce((${t}.service_renewed_at AT TIME ZONE 'Asia/Bangkok')::date, ${fallback})`);

@@ -184,12 +184,13 @@ export class ServiceUntilService {
         // review ข้อ 1: กลับสถานะก่อนหมดอายุ — ทดลองใช้/รอยืนยันที่ยังไม่ครบทดลอง = คืนเดิม · นอกนั้น active
         // (ค้างชำระ/อ่านอย่างเดียวล้าง dunning ไปแล้วตอนหมดอายุ — เริ่มนับใหม่จากวันต่อ: renewedDaySql)
         const prev = last!.fromStatus;
+        // re-review ข้อ 4: รอยืนยันบริษัท = คืนรอยืนยันเสมอ (ไม่ข้ามการตรวจของทีมงาน)
         const to =
-          (prev === 'TRIALING' || prev === 'PENDING_VERIFICATION') &&
-          next.trialEndsAt &&
-          next.trialEndsAt > now
+          prev === 'PENDING_VERIFICATION'
             ? prev
-            : 'ACTIVE';
+            : prev === 'TRIALING' && next.trialEndsAt && next.trialEndsAt > now
+              ? prev
+              : 'ACTIVE';
         await this.lifecycle.transition(
           {
             tenantId,
@@ -202,7 +203,10 @@ export class ServiceUntilService {
           tx,
         );
       } else {
-        await tx.tenant.update({ where: { id: tenantId }, data: { serviceExpiredAt: null } });
+        await tx.tenant.update({
+          where: { id: tenantId },
+          data: { serviceExpiredAt: null, serviceRenewedAt: now },
+        });
       }
       return 'renewed';
     }

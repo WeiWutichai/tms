@@ -6,6 +6,8 @@
 
 ALTER TABLE "subscription" ADD COLUMN "service_until" DATE;
 ALTER TABLE "tenant" ADD COLUMN "service_expired_at" TIMESTAMPTZ(6);
+-- เวลาที่ทีมงานต่ออายุล่าสุด — dunning เริ่มนับวัน 0 ไม่ก่อนวันนี้ (ใบค้างเก่าไม่ดันไป read_only/suspended ทันที)
+ALTER TABLE "tenant" ADD COLUMN "service_renewed_at" TIMESTAMPTZ(6);
 
 -- worker กวาดหา subscription ที่เลยวัน (เฉพาะแถวที่ตั้งไว้)
 CREATE INDEX "subscription_service_until_idx" ON "subscription"("service_until") WHERE "service_until" IS NOT NULL;

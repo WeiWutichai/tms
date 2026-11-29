@@ -78,17 +78,24 @@ export function expiredRow(x: ExpiryRow | null | undefined, now: Date): boolean 
   return !!eff && serviceDayPassed(eff.day, now);
 }
 
-/** tenant (หรือบริษัทจริงของ sandbox) หมดวันใช้งานได้ถึงแล้ว — ด่าน login / ทุกคำขอ / API key (query เดียว) */
-export async function serviceExpiredNow(
-  db: { tenant: { findUnique: (a: never) => Promise<unknown> } },
-  tenantId: string,
-  now: Date,
-): Promise<boolean> {
+type TenantReader = { tenant: { findUnique: (a: never) => Promise<unknown> } };
+
+/** แถวสถานะ + วันใช้งานได้ถึงของ tenant (sandbox = บริษัทจริง) — query เดียว ใช้ทั้งด่านวันใช้งานได้ถึงและด่านสถานะ */
+export async function serviceRowOf(db: TenantReader, tenantId: string): Promise<ExpiryRow | null> {
   const t = (await db.tenant.findUnique({
     where: { id: tenantId },
     select: { ...ROW_SELECT, liveTenant: { select: ROW_SELECT } },
   } as never)) as (ExpiryRow & { liveTenant: ExpiryRow | null }) | null;
-  return expiredRow(t?.liveTenant ?? t, now);
+  return t?.liveTenant ?? t;
+}
+
+/** tenant (หรือบริษัทจริงของ sandbox) หมดวันใช้งานได้ถึงแล้ว — ด่าน login / ทุกคำขอ / API key (query เดียว) */
+export async function serviceExpiredNow(
+  db: TenantReader,
+  tenantId: string,
+  now: Date,
+): Promise<boolean> {
+  return expiredRow(await serviceRowOf(db, tenantId), now);
 }
 
 /** วันที่แบบไทย (พ.ศ.) สำหรับเหตุผล/ข้อความที่ผู้ใช้เห็น เช่น "31 ธ.ค. 2569" (review ข้อ 11) */

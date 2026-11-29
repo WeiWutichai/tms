@@ -23,6 +23,7 @@ const ok = (data: unknown) =>
 
 let detail: Record<string, unknown>;
 let listRows: Record<string, unknown>[] = [];
+let activateFailOnce = false;
 const base = () => ({
   id: 'ten_1',
   name: 'ขนส่งดี',
@@ -139,6 +140,23 @@ vi.mock('./session', async (orig) => {
         hasMore: false,
       });
     if (path === '/v1/platform/api-usage') return ok({ rows: [] });
+    if (path === '/v1/platform/tenants/{id}/activate' && activateFailOnce) {
+      activateFailOnce = false;
+      return Promise.resolve({
+        error: { code: 'internal_error', status: 500, title: '', type: '' },
+        response: new Response(null, { status: 500 }),
+      });
+    }
+    if (path === '/v1/platform/tenants/{id}/service-until')
+      return ok({
+        tenantId: 'ten_1',
+        serviceUntil: '2027-02-28',
+        effectiveServiceUntil: '2027-02-28',
+        serviceExpired: false,
+        status: 'trialing',
+        effect: 'none',
+        version: 9,
+      });
     if (conflict && method !== 'GET')
       return Promise.resolve({
         error: {
@@ -193,6 +211,7 @@ describe('Console drawer ลูกค้า 8 แท็บ (P1-ST4-T02)', () => 
     conflict = false;
     detail = base();
     listRows = [];
+    activateFailOnce = false;
   });
 
   it('8 แท็บตามต้นแบบ + ภาพรวม: เลขผู้เสียภาษี / MRR / ยอดค้าง / Sales ผู้ดูแล + แถบค้างชำระ', async () => {
@@ -517,6 +536,40 @@ describe('Console drawer ลูกค้า 8 แท็บ (P1-ST4-T02)', () => 
       expect(i).toBeGreaterThanOrEqual(0);
       expect(i).toBeLessThan(j);
       expect(calls[i]!.opts?.body).toEqual({ serviceUntil: '2027-02-28', reason: REASON });
+    });
+
+    it('re-review: ตั้งวันสำเร็จแต่เปิดใช้งานล้ม → ลองใหม่ไม่ตั้งวันซ้ำ และส่ง version ใหม่', async () => {
+      activateFailOnce = true;
+      detail = {
+        ...base(),
+        status: 'trialing',
+        trialEndsAt: '2026-12-10T00:00:00+07:00',
+        serviceUntil: '2026-12-10',
+        serviceUntilSet: null,
+        serviceExpired: false,
+      };
+      mount();
+      await screen.findByText('0105551234567');
+      fireEvent.click(screen.getByRole('button', { name: 'เปิดใช้งาน (ชำระแล้ว)' }));
+      const dlg = await screen.findByRole('dialog', { name: 'เปิดใช้งาน · ขนส่งดี' });
+      fireEvent.change(within(dlg).getByLabelText('เหตุผล'), { target: { value: REASON } });
+      fireEvent.change(within(dlg).getByLabelText('ใช้งานได้ถึงวันที่'), {
+        target: { value: '2027-02-28' },
+      });
+      const ok = within(dlg).getByRole('button', { name: 'เปิดใช้งาน (ชำระแล้ว)' });
+      fireEvent.click(ok);
+      await waitFor(() => expect(within(dlg).getByRole('alert')).toBeTruthy());
+      await waitFor(() => expect(ok).toBeEnabled());
+      fireEvent.click(ok);
+      await waitFor(() =>
+        expect(calls.filter((c) => c.path === '/v1/platform/tenants/{id}/activate').length).toBe(2),
+      );
+      expect(calls.filter((c) => c.path === '/v1/platform/tenants/{id}/service-until').length).toBe(
+        1,
+      );
+      expect(
+        calls.filter((c) => c.path === '/v1/platform/tenants/{id}/activate')[1]!.opts?.headers,
+      ).toEqual({ 'If-Match': '"9"' });
     });
 
     it('review: ขยายทดลองใช้เมื่อตั้งวันใช้งานได้ถึงแล้ว → บอกว่าการเข้าระบบใช้วันนั้น', async () => {

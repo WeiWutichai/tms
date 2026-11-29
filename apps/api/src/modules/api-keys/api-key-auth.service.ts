@@ -68,9 +68,9 @@ export class ApiKeyAuthService {
     // P1-ST4-T05: นับสถิติ Console ตั้งแต่ตรงนี้ (รวมคำขอที่ถูกปฏิเสธด้านล่าง — 403/401 ของ key) · sandbox ไม่นับ
     const rc = requestContext.get();
     if (rc && own.mode === 'live') rc.trafficTenantId = k.tenantId;
-    // P1-ST3-T09 review ข้อ 13: บริษัทหมดวันใช้งานได้ถึง → 403 บอกเหตุ (ไม่ใช่ 401) ให้ผู้เชื่อมต่อรู้
-    if (await serviceExpiredNow(this.db, k.tenantId, this.clock.now()))
-      throw new ProblemException('tenant_service_expired');
+    // P1-ST3-T09 review ข้อ 13: บริษัทหมดวันใช้งานได้ถึง → 403 บอกเหตุ (ไม่ใช่ 401) — ตอบหลังตรวจ key (เพิกถอน/หมดอายุ/IP)
+    // แล้วเท่านั้น ไม่บอกสถานะบริษัทกับ key ที่ใช้ไม่ได้อยู่แล้ว (re-review ข้อ 1)
+    const serviceExpired = await serviceExpiredNow(this.db, k.tenantId, this.clock.now());
     const t = await this.db.tenant.findFirst({
       where: {
         id: own.mode === 'test' ? own.liveTenantId! : k.tenantId,
@@ -79,9 +79,9 @@ export class ApiKeyAuthService {
       },
       select: { id: true, apiDisabledAt: true },
     });
-    if (!t) throw new ProblemException('unauthorized');
+    if (!t && !serviceExpired) throw new ProblemException('unauthorized');
     // P1-ST4-T05 (PLT-115): Console ปิด Open API ของบริษัท (sandbox ตามบริษัทจริง) — มีผลคำขอถัดไปทันที ไม่ลบ key
-    if (t.apiDisabledAt) throw new ProblemException('api_disabled_by_platform');
+    if (t?.apiDisabledAt) throw new ProblemException('api_disabled_by_platform');
     const st = apiKeyStatus(k);
     if (st === 'revoked') throw new ProblemException('key_revoked');
     if (st === 'expired') throw new ProblemException('key_expired');
@@ -92,6 +92,7 @@ export class ApiKeyAuthService {
          WHERE id = ${k.id}::uuid`.catch(() => undefined);
       throw new ProblemException('ip_not_allowed');
     }
+    if (serviceExpired) throw new ProblemException('tenant_service_expired');
     if (!(await this.entitlements.enabled(k.tenantId, 'api')))
       throw new ProblemException('feature_not_in_plan', undefined, undefined, {
         featureKey: 'api',

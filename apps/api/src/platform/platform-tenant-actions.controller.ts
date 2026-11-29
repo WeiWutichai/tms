@@ -35,7 +35,7 @@ import { RateLimitService } from '../http/rate-limit/rate-limit.service';
 import { EmailService } from '../modules/email/email.service';
 import { EntitlementService } from '../modules/entitlements/entitlement.service';
 import { ACTIVE_VEHICLES_METRIC, bangkokPeriod } from '../modules/usage/active-vehicles';
-import { dateOnly, effectiveServiceUntil } from '../modules/tenants/service-until';
+import { dateOnly, effectiveServiceUntil, expiredRow } from '../modules/tenants/service-until';
 import { ServiceUntilService } from '../modules/tenants/service-until.service';
 import { tenantStatusOut } from '../modules/tenants/tenant-status';
 import { isRealDate } from '../modules/vehicle-documents/expiry';
@@ -228,7 +228,10 @@ export class PlatformTenantActionsController {
       tenantId: encodeId('tenant', t.id),
       serviceUntil: sub?.serviceUntil ? dateOnly(sub.serviceUntil) : null,
       effectiveServiceUntil: effectiveServiceUntil({ status: cur.status, sub })?.day ?? null,
-      serviceExpired: !!cur.serviceExpiredAt,
+      serviceExpired: expiredRow(
+        { status: cur.status, serviceExpiredAt: cur.serviceExpiredAt, subscription: sub },
+        this.clock.now(),
+      ),
       status: tenantStatusOut(cur.status),
       effect,
       version: cur.version,

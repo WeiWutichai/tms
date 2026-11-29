@@ -632,7 +632,22 @@ describe('วันใช้งานได้ถึง (P1-ST3-T09)', () => {
       const viaJwt = () => request(srv()).get('/v1/orders').set('Authorization', `Bearer ${jwt}`);
       await viaJwt().expect(200);
 
+      // key ที่จะถูกเพิกถอน (สร้างก่อนหมดอายุ)
+      const k2 = await api(app, admin)
+        .post('/v1/api-keys')
+        .send({ name: 'เพิกถอนแล้ว', scopes: ['orders:read'] });
+      expect(k2.status).toBe(201);
+      await db.apiKey.updateMany({
+        where: { prefix: (k2.body.secret as string).slice(0, 12) },
+        data: { revokeAt: new Date(Date.now() - 1000), revokeReason: 'ทดสอบเพิกถอน key' },
+      });
       await put(tn.id, key, '2026-11-01');
+      // re-review ข้อ 1: key ที่เพิกถอนแล้วตอบ key_revoked (ไม่บอกสถานะบริษัท)
+      const rv = await request(srv())
+        .get('/v1/orders')
+        .set('Authorization', `Bearer ${k2.body.secret as string}`);
+      expect(rv.status).toBe(401);
+      expect(rv.body.code).toBe('key_revoked');
       for (const r of [await viaKey(), await viaJwt(), await cc()]) {
         expect(r.status, JSON.stringify(r.body)).toBe(403);
         expect(r.body.code).toBe('tenant_service_expired');
@@ -643,6 +658,24 @@ describe('วันใช้งานได้ถึง (P1-ST3-T09)', () => {
       await viaKey().expect(200);
       await viaJwt().expect(200);
       await cc().expect(200);
+    });
+
+    it('re-review: ต่อวัน → serviceRenewedAt · รอยืนยันบริษัทคืนรอยืนยันแม้ครบทดลอง · key ที่เพิกถอนไม่บอกสถานะบริษัท · ลิงก์ใช้ไม่ได้', async () => {
+      clock.set(bkk('2026-11-29 10:00'));
+      const pv = await tenant('PENDING_VERIFICATION', { trialEndsAt: bkk('2026-11-20 10:00') });
+      await svc.expireDue(clock.now());
+      expect((await db.tenant.findUniqueOrThrow({ where: { id: pv.id } })).status).toBe(
+        'SUSPENDED',
+      );
+      const r = await put(pv.id, pv.key, '2027-01-31');
+      expect(r.body).toMatchObject({ effect: 'renewed', status: 'pending_verification' });
+      expect(
+        (await db.tenant.findUniqueOrThrow({ where: { id: pv.id } })).serviceRenewedAt,
+      ).not.toBeNull();
+      // Console แสดงหมดอายุแบบคำนวณสด (ไม่รอ worker)
+      const live = await tenant('ACTIVE', { serviceUntil: new Date('2026-11-01T00:00:00Z') });
+      const d = await as('SUPPORT').get(`/v1/platform/tenants/${live.key}`).expect(200);
+      expect(d.body.serviceExpired).toBe(true);
     });
   });
 });

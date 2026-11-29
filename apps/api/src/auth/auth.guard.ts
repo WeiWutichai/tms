@@ -26,7 +26,7 @@ import { looksLikeApiKey } from '../modules/api-keys/key-material';
 import { MODE_HEADER, SandboxService } from '../modules/sandbox/sandbox.service';
 import { isRs256, verifyClientToken } from './signing-keys';
 import { canWrite, tenantStatusOut } from '../modules/tenants/tenant-status';
-import { serviceExpiredNow } from '../modules/tenants/service-until';
+import { expiredRow, serviceRowOf } from '../modules/tenants/service-until';
 import { Clock } from '../common/clock';
 import {
   signAccessToken,
@@ -302,20 +302,14 @@ export class AuthGuard implements CanActivate {
     // review R-M2: คำนวณจากวันที่มีผลสดทุกคำขอ (ไม่รอ worker) · review Q-M1: ออกจากการเข้าใช้งานแทนได้เสมอ
     const authPath = SERVICE_EXPIRY_EXEMPT.test(req.path) || req.path === END_IMPERSONATION_PATH;
     const exempt = TENANT_STATUS_EXEMPT.test(req.path);
-    if (
-      !authPath &&
-      !(safe && principal === 'imp') &&
-      (await serviceExpiredNow(this.prisma.platform, tenantId, this.clock.now()))
-    )
+    // re-review ข้อ 2: query เดียวสำหรับวันใช้งานได้ถึง + สถานะ
+    const row = await serviceRowOf(this.prisma.platform, tenantId);
+    if (!authPath && !(safe && principal === 'imp') && expiredRow(row, this.clock.now()))
       throw new ProblemException('tenant_service_expired', undefined, undefined, {
         tenantStatus: 'service_expired',
       });
     if (exempt) return;
-    const t = await this.prisma.platform.tenant.findUnique({
-      where: { id: tenantId },
-      select: { status: true, liveTenant: { select: { status: true } } },
-    });
-    const status = t?.liveTenant?.status ?? t?.status;
+    const status = row?.status;
     if (!status || canWrite(status)) return;
     if (status === 'READ_ONLY') {
       if (safe || this.reflector.getAllAndOverride<boolean>(ALLOW_READ_ONLY_TENANT, targets))

@@ -5,6 +5,7 @@ import { PrismaService } from '../../db/prisma.service';
 import type { Tx } from '../../db/db.service';
 import { requestContext } from '../../common/request-context';
 import { canAccess } from '../tenants/tenant-status';
+import { expiredRow, serviceRowOf } from '../tenants/service-until';
 
 /**
  * Magic link (ST1-T06; docs/04 A1 "เข้าถึงโดยไม่ login", J "Magic link"; docs/01 §5.5 M10)
@@ -175,13 +176,11 @@ export class MagicLinkService {
     // token ต้องตรงกับอายุในแถว (กันเอาลายเซ็นของอายุอื่นมาใช้)
     if (Math.floor(row.expiresAt.getTime() / 1000) !== t.exp) return null;
     // tenant ถูกระงับ/ยกเลิก → ลิงก์ใช้ไม่ได้ (เหมือนผู้ใช้ — spec/01 PLT-001)
-    const t0 = await this.prisma.platform.tenant.findUnique({
-      where: { id: row.tenantId },
-      select: { status: true, liveTenant: { select: { status: true } } },
-    });
-    // ST7-T09: ลิงก์ของ sandbox ตามสถานะบริษัทจริง
-    const tenant = t0 ? { status: t0.liveTenant?.status ?? t0.status } : null;
+    // ST7-T09: ลิงก์ของ sandbox ตามสถานะบริษัทจริง (serviceRowOf อ่านบริษัทจริงให้)
+    const tenant = await serviceRowOf(this.prisma.platform, row.tenantId);
     if (!tenant || !canAccess(tenant.status)) return null;
+    // P1-ST3-T09 (re-review ข้อ 6): บริษัทหมดวันใช้งานได้ถึง (คำนวณสด) → ลิงก์ใช้ไม่ได้
+    if (expiredRow(tenant, new Date())) return null;
     // บันทึกการใช้ล่าสุดไม่เกินนาทีละครั้ง (ไม่เขียนฐานทุก request)
     if (!row.lastUsedAt || Date.now() - row.lastUsedAt.getTime() > 60_000)
       void this.prisma.platform.magicLink

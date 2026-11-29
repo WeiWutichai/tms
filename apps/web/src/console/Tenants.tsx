@@ -15,6 +15,7 @@ import {
   ApiTab,
   DiscountDialog,
   ifMatch,
+  refreshTenant,
   LogTab,
   OverridesTab,
   ProfileDialog,
@@ -406,7 +407,9 @@ export function TenantDrawer({
   if (x && can.profile(role))
     actions.push({ l: 'con.act.profile', i: 'user-pen', fn: () => setDlg('profile') });
   const canImp = !!x && can.impersonate(role) && x.status !== 'cancelled';
-  const needSvc = !!x && x.status === 'trialing' && !x.serviceUntilSet;
+  // ตั้งวันในกล่อง "เปิดใช้งาน" สำเร็จแล้ว (version ใหม่) — null = ยังไม่ได้ตั้ง
+  const [svcVersion, setSvcVersion] = useState<number | null>(null);
+  const needSvc = !!x && x.status === 'trialing' && !x.serviceUntilSet && svcVersion === null;
 
   return (
     <>
@@ -660,10 +663,14 @@ export function TenantDrawer({
               : []
           }
           block={(v) => needSvc && !/^\d{4}-\d{2}-\d{2}$/.test(v.d ?? '')}
-          onClose={() => setDlg(null)}
+          onClose={() => {
+            setSvcVersion(null);
+            setDlg(null);
+          }}
           onOk={async (v, reason) => {
-            let version = x.version;
-            if (needSvc) {
+            // re-review ข้อ 5: ตั้งวันสำเร็จแต่เปิดใช้งานล้ม → ลองใหม่ไม่ตั้งวันซ้ำ และใช้ version ใหม่
+            let version = svcVersion !== null ? Math.max(svcVersion, x.version) : x.version;
+            if (needSvc && svcVersion === null) {
               const r = await cunwrap(
                 consoleApi.PUT('/v1/platform/tenants/{id}/service-until', {
                   params: { path: { id: x.id } },
@@ -672,6 +679,8 @@ export function TenantDrawer({
                 }),
               );
               version = r.version;
+              setSvcVersion(r.version);
+              refreshTenant(x.id);
             }
             const n = await cunwrap(
               consoleApi.POST('/v1/platform/tenants/{id}/activate', {

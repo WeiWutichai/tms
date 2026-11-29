@@ -67,7 +67,7 @@ import { billingEstimates } from './platform-billing.controller';
 import { bumpTenantVersion, TENANT_IF_MATCH, tenantIfMatch } from './tenant-lock';
 import { decimalFromSatang, satangFromDecimal } from '@tms/domain';
 import { bangkokPeriod } from '../modules/usage/active-vehicles';
-import { dateOnly, effectiveServiceUntil } from '../modules/tenants/service-until';
+import { dateOnly, effectiveServiceUntil, expiredRow } from '../modules/tenants/service-until';
 import { TenantLifecycleService } from '../modules/tenants/tenant-lifecycle.service';
 import {
   TENANT_STATUS_ENUM_DOC,
@@ -571,7 +571,15 @@ export class PlatformTenantsController {
       firstPaymentPending: unpaid.has(t.id),
       serviceUntil:
         effectiveServiceUntil({ status: t.status, sub: subs.get(t.id) ?? null })?.day ?? null,
-      serviceExpired: !!t.serviceExpiredAt,
+      // re-review ข้อ 6: คำนวณสด (ไม่รอ worker)
+      serviceExpired: expiredRow(
+        {
+          status: t.status,
+          serviceExpiredAt: t.serviceExpiredAt,
+          subscription: subs.get(t.id) ?? null,
+        },
+        this.clock.now(),
+      ),
     }));
   }
 
@@ -616,7 +624,10 @@ export class PlatformTenantsController {
       ...this.toDto(t, users.length),
       firstPaymentPending: unpaid.has(t.id),
       serviceUntil: effectiveServiceUntil({ status: t.status, sub })?.day ?? null,
-      serviceExpired: !!t.serviceExpiredAt,
+      serviceExpired: expiredRow(
+        { status: t.status, serviceExpiredAt: t.serviceExpiredAt, subscription: sub },
+        this.clock.now(),
+      ),
       serviceUntilSet: sub?.serviceUntil ? dateOnly(sub.serviceUntil) : null,
       planSelectedAt: sub?.planSelectedAt?.toISOString() ?? null,
       trialEndsAt: sub?.trialEndsAt?.toISOString() ?? null,
