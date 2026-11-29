@@ -546,7 +546,7 @@ export function TenantDrawer({
               <StatusHistory x={x} />
             </>
           )}
-          {x && tab === 'sub' && <SubscriptionTab x={x} />}
+          {x && tab === 'sub' && <SubscriptionTab x={x} onToast={onToast} />}
           {x && tab === 'use' && <TenantUsage x={x} onToast={onToast} />}
           {x && tab === 'ovr' && <OverridesTab x={x} onToast={onToast} />}
           {x && tab === 'api' && <ApiTab x={x} onToast={onToast} />}

@@ -18,7 +18,7 @@ describe('help center (P1-ST6-T01)', () => {
 
   it('flow ที่ยังไม่มีในระบบเป็นบทความ "เร็ว ๆ นี้" ไม่ใช่ขั้นตอนใช้งาน', () => {
     const soon = articles.filter((a) => a.status === 'soon').map((a) => a.slug);
-    expect(soon.sort()).toEqual(['connect-flowaccount-peak', 'plans-billing', 'signup-trial']);
+    expect(soon.sort()).toEqual(['connect-flowaccount-peak', 'signup-trial']);
     expect(files.get('signup-trial.html')).toContain('เร็ว ๆ นี้');
     // ไม่มีขั้นตอนใช้งาน (รายการลำดับเลข) สำหรับ UI ที่ยังไม่มี
     for (const a of articles.filter((x) => x.status === 'soon')) {

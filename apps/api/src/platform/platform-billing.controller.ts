@@ -22,6 +22,7 @@ import { Clock } from '../common/clock';
 import { PlatformAuth, RateLimitClass } from '../common/decorators';
 import { encodeId } from '../common/ids';
 import { PrismaService } from '../db/prisma.service';
+import { addOnChargesFor, couponDiscount, couponsFor } from '../modules/entitlements/add-ons';
 import { csvCell } from '../modules/master/export';
 import type { Month } from '../modules/depreciation/depreciation-policy';
 import {
@@ -275,6 +276,11 @@ export async function billingEstimates(
       })
     ).map((d) => [d.tenantId, d.percent.div(100).toFixed(4)]),
   );
+  const ids = tenants.map((t) => t.id);
+  const [charges, coupons] = await Promise.all([
+    addOnChargesFor(db, ids, period),
+    couponsFor(db, ids, period),
+  ]);
   return tenants.map((t) => {
     const s = t.subscription!;
     const v = s.planVersion;
@@ -296,11 +302,25 @@ export async function billingEstimates(
       subcontractVehicles: sub,
       subconWeight,
     };
-    let e = estimateMonthlyBill(input);
+    // P1-ST4-T04 add-on ที่ซื้อ (priceSnapshot × จำนวน) + คูปองที่มีผลในเดือน — คิดก่อน VAT (PLT-111)
+    const addOnLines = charges.get(t.id) ?? [];
+    let e = estimateMonthlyBill({ ...input, addons: addOnLines });
     const rate = discounts.get(t.id);
-    if (rate && e.baseCharge !== null) {
-      const off = mulRateHalfUp(satangFromDecimal(e.baseCharge), rate);
-      if (off > 0n) e = estimateMonthlyBill({ ...input, discounts: [decimalFromSatang(off)] });
+    const coupon = coupons.get(t.id);
+    // [DECISION — lead 29 พ.ย. 2569, ย้อนได้] ส่วนลดของทีมงาน (tenant_discount) + คูปอง คิดจาก baseCharge แยกกัน (ไม่ทบต่อกัน)
+    // แล้วรวมกันไม่เกิน baseCharge — ส่วนลดไม่กินค่า add-on (spec/12 §3 แถว P1-ST4-T04)
+    if (e.baseCharge !== null && (rate || coupon)) {
+      const base = satangFromDecimal(e.baseCharge);
+      let off = 0n;
+      if (rate) off += mulRateHalfUp(base, rate);
+      if (coupon) off += satangFromDecimal(couponDiscount(coupon, e.baseCharge));
+      if (off > base) off = base;
+      if (off > 0n)
+        e = estimateMonthlyBill({
+          ...input,
+          addons: addOnLines,
+          discounts: [decimalFromSatang(off)],
+        });
     }
     return {
       tenantId: encodeId('tenant', t.id),

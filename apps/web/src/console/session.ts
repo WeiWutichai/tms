@@ -125,6 +125,12 @@ export const can = {
   profile: (r?: StaffRole) => r === 'SUPER_ADMIN',
   /** P1-ST4-T02 ขอตั้ง/ลบสิทธิ์พิเศษ (owner อนุมัติ) — billing (A6 "แพ็กเกจ/quota") */
   overrideRequest: (r?: StaffRole) => r === 'BILLING',
+  /** P1-ST4-T04 แคตตาล็อก add-on/คูปอง — สร้าง/แก้ owner (spec/01 §10.5) */
+  catalog: (r?: StaffRole) => r === 'SUPER_ADMIN',
+  /** P1-ST4-T04 ใส่/ยกเลิก add-on + ใช้คูปองกับลูกค้า — owner + billing (sales → BILLING: ≤ 20% มีผลทันที เกินรอ owner) */
+  addOn: (r?: StaffRole) => r === 'SUPER_ADMIN' || r === 'BILLING',
+  /** P1-ST4-T04 อนุมัติ/ปฏิเสธ/ยกเลิกคูปอง — owner */
+  couponApprove: (r?: StaffRole) => r === 'SUPER_ADMIN',
   /** P1-ST2-T06 อนุมัติ/ปฏิเสธ/ขอข้อมูลเพิ่มในคิวสมัคร — owner + support (spec/01 §11.4; sales ยังไม่มีบทบาทใน Console) */
   approveSignup: (r?: StaffRole) => r === 'SUPER_ADMIN' || r === 'SUPPORT',
 };
