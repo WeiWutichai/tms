@@ -8,7 +8,7 @@ import type { ConnectorDefinition } from '../../modules/erp/connector-definition
  *   (ไม่มีช่องที่ไม่ลับ — base URL / sandbox ตัดสินตอนทำ adapter หลังได้ X-03) [DECISION — lead 27 พ.ย. 2569, ย้อนได้]
  * - capabilities ตาม R-01 / D-55: ใบแจ้งหนี้ → Invoices **ร่าง** (`pushInvoice` — e-Tax เป็น action ใน PEAK ไม่เรียกจาก TMS, R-13) ·
  *   ใบสำคัญจ่าย → Expenses **ร่าง** (`pushSettlement`) · ดึงเลข/สถานะกลับ (`fetchDocument`) · สถานะรับชำระ (`fetchPaymentStatus`)
- * - `taxDocumentOwner = ERP` ตายตัว (R-01) · gating `conn` + แพ็กเกจ Growth (docs/02 §3.1)
+ * - `taxDocumentOwner = ERP` ตายตัว (R-01) · gating `conn` + `conn_acct` (add-on — P1-ST5-T06 migration 0216) + แพ็กเกจ Growth (docs/02 §3.1)
  * - ชนิดเอกสารปลายทาง / การส่งยอด VAT = [OPEN — นักบัญชี X-07] **ไม่เดา**
  */
 export const PEAK_DEFINITION: ConnectorDefinition = Object.freeze({
@@ -26,7 +26,7 @@ export const PEAK_DEFINITION: ConnectorDefinition = Object.freeze({
     'fetchPaymentStatus',
   ] as const),
   fixedSystemOfRecord: Object.freeze({ taxDocumentOwner: 'ERP' as const }),
-  entitlement: Object.freeze({ feature: 'conn' as const, minTier: 'growth' as const }),
+  entitlement: Object.freeze({ feature: 'conn_acct' as const, minTier: 'growth' as const }),
   availability: 'COMING_SOON' as const,
   blockedBy: Object.freeze(['X-03', 'X-07']),
 });

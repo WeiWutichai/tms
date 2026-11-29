@@ -930,7 +930,7 @@ describe('P1-ST5-T06 ขั้นตั้งค่า connector บัญชี
     const box = await screen.findByTestId('connector-setup');
     expect(within(box).getByText('ทดสอบกับ Sandbox')).toBeInTheDocument();
     expect(box.querySelector('li[data-state="warn"]')!.textContent).toContain(
-      'ออกเอกสารได้ตามปกติ',
+      'การส่งเอกสารเข้าโปรแกรมบัญชีจะปิดไว้จนจับคู่ครบ',
     );
     expect(box.textContent).toContain('ต้องทดสอบกับ Sandbox ให้ผ่านก่อนเปิดใช้ Production');
   });
@@ -964,6 +964,64 @@ describe('P1-ST5-T06 ขั้นตั้งค่า connector บัญชี
       params: { header: { 'If-Match': '"3"' } },
       body: { credentials: { apiKey: 'k-prod' }, environment: 'production' },
     });
+  });
+
+  it('QA: เชื่อมต่อครั้งแรกด้วย Production = บันทึกไว้ก่อน ไม่เรียก resume · คำอธิบายเปลี่ยนตาม environment', async () => {
+    wrap();
+    const card = await screen.findByRole('group', { name: 'Acct' });
+    fireEvent.click(within(card).getByRole('button', { name: 'เชื่อมต่อ' }));
+    const dlg = await screen.findByRole('dialog');
+    expect(dlg.textContent).toContain('ยังไม่ส่งเอกสาร');
+    fireEvent.change(within(dlg).getByLabelText(/ระบบที่เชื่อม/), {
+      target: { value: 'production' },
+    });
+    expect(dlg.textContent).toContain('ระบบจะบันทึกไว้ก่อน');
+    fireEvent.change(within(dlg).getByLabelText(/API key/), { target: { value: 'k-prod' } });
+    fireEvent.change(within(dlg).getByLabelText(/วันที่เริ่มซิงก์/), {
+      target: { value: '2026-11-01' },
+    });
+    fireEvent.click(within(dlg).getByRole('button', { name: 'เชื่อมต่อ' }));
+    expect(await screen.findByText(/ทดสอบกับ Sandbox ให้ผ่านก่อนเปิดใช้ Production/)).toBeTruthy();
+    expect(POST).toHaveBeenCalledWith('/v1/connectors', expect.anything());
+    expect(POST).not.toHaveBeenCalledWith('/v1/connectors/{id}/resume', expect.anything());
+  });
+
+  it('QA: ขั้น "วันที่เริ่มซิงก์" แสดงวันที่', async () => {
+    GET.mockImplementation(async (path: string) => {
+      if (path === '/v1/connectors') return { data: { data: conns } };
+      if (path === '/v1/connectors/adapters') return { data: { data: adapters } };
+      if (path === '/v1/connectors/{id}/setup')
+        return {
+          data: {
+            ...SETUP,
+            steps: SETUP.steps.map((x) =>
+              x.key === 'sync_from_date' ? { ...x, at: '2026-11-01T00:00:00.000Z' } : x,
+            ),
+          },
+        };
+      return { data: { data: [] } };
+    });
+    conns = [{ ...conn('PAUSED'), adapterKey: 'acct', displayName: 'Acct' }];
+    wrap();
+    const box = await screen.findByTestId('connector-setup');
+    expect(box.querySelector('li')!.parentElement!.textContent).toContain('1 พ.ย. 2569');
+  });
+
+  it('QA: เข้าใช้งานแทน (impersonation) = อ่านอย่างเดียว — ไม่มีปุ่มเชื่อมต่อ/ทดสอบ', async () => {
+    adapters = [{ ...ADAPTER, availability: 'AVAILABLE', entitled: true }];
+    conns = [conn('ACTIVE')];
+    GET.mockImplementation(async (path: string) => {
+      if (path === '/v1/me')
+        return { data: { scopes: ['*'], impersonation: { expiresAt: '2026-12-01T00:00:00Z' } } };
+      if (path === '/v1/connectors') return { data: { data: conns } };
+      if (path === '/v1/connectors/adapters') return { data: { data: adapters } };
+      return { data: { data: [] } };
+    });
+    wrap();
+    const card = await screen.findByRole('group', { name: 'ERP จำลอง (Demo)' });
+    await waitFor(() => expect(within(card).queryByRole('button', { name: 'ทดสอบ' })).toBeNull());
+    expect(within(card).queryByRole('button', { name: 'ตัดการเชื่อมต่อ' })).toBeNull();
+    expect(within(card).getByRole('button', { name: 'ดู log' })).toBeTruthy();
   });
 
   it('adapter เดิม (ไม่ใช้ขั้นตั้งค่า) ไม่มีกล่องขั้นตั้งค่า และไม่มีช่องวันที่ในฟอร์มเชื่อมต่อ', async () => {

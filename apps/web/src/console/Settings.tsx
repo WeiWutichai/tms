@@ -178,6 +178,8 @@ export function SettingsPage() {
             setToast(t('con.toast.setting', { n: label(`con.set.k.${edit.key}`) }));
             setEdit(null);
             void queryClient.invalidateQueries({ queryKey: ['console', 'settings'] });
+            // P1-ST5-T06 ปฏิทินวันหยุดเปลี่ยน "เวลาตั้งค่า" ในหน้า Connector
+            void queryClient.invalidateQueries({ queryKey: ['console', 'connectors'] });
           }}
         />
       )}
@@ -191,6 +193,11 @@ export function SettingsPage() {
 }
 
 const DEC_RE = /^\d{1,3}(\.\d{1,2})?$/;
+/** P1-ST5-T06 YYYY-MM-DD ที่มีจริงในปฏิทิน (server ตรวจซ้ำ) */
+const isDate = (d: string) =>
+  /^\d{4}-\d{2}-\d{2}$/.test(d) &&
+  !Number.isNaN(Date.parse(`${d}T00:00:00Z`)) &&
+  new Date(`${d}T00:00:00Z`).toISOString().slice(0, 10) === d;
 const listOf = (s: string) =>
   s
     .split(',')
@@ -215,7 +222,7 @@ function parse(s: Setting, v: Record<string, string>): SettingValue | null {
       return listOf(x).length ? listOf(x) : null;
     case 'dates':
       // P1-ST5-T06 ปฏิทินวันหยุด — ว่างได้ · server ตรวจวันที่จริง/ซ้ำอีกชั้น
-      return listOf(x).every((d) => /^\d{4}-\d{2}-\d{2}$/.test(d)) ? listOf(x) : null;
+      return listOf(x).every(isDate) ? listOf(x) : null;
     case 'dayLists': {
       const out: Record<string, number[]> = {};
       for (const k of s.keys ?? []) {
@@ -289,11 +296,17 @@ function SettingDialog({
   return (
     <ActionDialog
       title={t('con.set.dlgT', { n: label(`con.set.k.${s.key}`) })}
-      desc={`${s.description} · ${t('con.set.dlgD')}`}
+      desc={`${s.description} · ${t(s.type === 'dates' ? 'con.set.dlgDDates' : 'con.set.dlgD')}`}
       fields={fields}
       init={init}
       okL={t('con.set.save')}
-      check={(v) => (parse(s, v) === null ? t('con.set.bad') : '')}
+      check={(v) => {
+        if (s.type === 'dates') {
+          const bad = listOf(v.value ?? '').find((d) => !isDate(d));
+          if (bad) return t('con.set.badDate', { v: bad });
+        }
+        return parse(s, v) === null ? t('con.set.bad') : '';
+      }}
       onClose={onClose}
       onOk={async (v, reason) => {
         await cunwrap(

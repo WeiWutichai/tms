@@ -97,8 +97,10 @@ const OPT_IN_CAPABILITIES: readonly string[] = ['fetchPaymentStatus'];
  *   "ใครออกเลขเอกสาร" = `taxDocumentOwner` ของ system-of-record (ST7-T17; D-27 TMS ออกเลขของตัวเองเสมอ) — เปลี่ยนต้องมีเหตุผล
  * - แพ็กเกจไม่มีการเชื่อมต่อ (403) = การ์ด "ไม่เชื่อม" อย่างเดียว + ข้อความแพ็กเกจ
  */
-export function ConnectorSettingsSection({ canWrite }: { canWrite: boolean }) {
+export function ConnectorSettingsSection({ canWrite: canWriteScope }: { canWrite: boolean }) {
   const { t } = useI18n();
+  // P1-ST5-T06 (QA) เข้าใช้งานแทน = อ่านอย่างเดียว (API ตอบ impersonation_read_only) — ไม่แสดงปุ่มเปลี่ยนแปลง/ทดสอบ
+  const canWrite = canWriteScope && !useMe().data?.impersonation;
   const go = useNavigate();
   const qc = useQueryClient();
   const [toastMsg, setToastMsg] = useState<{ m: string; err: boolean } | null>(null);
@@ -787,7 +789,11 @@ function SetupChecklist({ c }: { c: Connector }) {
               {x.state === 'warn' ? (
                 <span className="cnx-setup__h">{t('cnx.setup.mappingWarn')}</span>
               ) : x.at && x.state === 'done' ? (
-                <span className="cnx-setup__h">{formatDateTime(x.at, lang)}</span>
+                <span className="cnx-setup__h">
+                  {x.key === 'sync_from_date'
+                    ? thDate(x.at.slice(0, 10), lang)
+                    : formatDateTime(x.at, lang)}
+                </span>
               ) : null}
             </li>
           );
@@ -1459,6 +1465,11 @@ function ConnectDialog({
         ),
       );
       void qc.invalidateQueries({ queryKey: ['connectors'] });
+      // P1-ST5-T06 production ครั้งแรก = ยังไม่เคยผ่าน sandbox → บันทึกไว้ก่อน ไม่พยายามเปิดใช้ (API 409 sandbox_test_required)
+      if (adapter.sandboxFirst && v.environment === 'production') {
+        onDone(t('cnx.toast.savedNeedSandbox', { n }));
+        return;
+      }
       try {
         await unwrap(
           api.POST('/v1/connectors/{id}/resume', {
@@ -1494,7 +1505,17 @@ function ConnectDialog({
             <h2 id={`${id}-t`} className="tms-dialog__title">
               {t(rotate ? 'cnx.dlg.rotT' : 'cnx.dlg.conT', { n })}
             </h2>
-            <p className="tms-dialog__desc">{t(rotate ? 'cnx.dlg.rotD' : 'cnx.dlg.conD')}</p>
+            <p className="tms-dialog__desc">
+              {t(
+                rotate
+                  ? 'cnx.dlg.rotD'
+                  : adapter.sandboxFirst
+                    ? v.environment === 'production'
+                      ? 'cnx.dlg.conDProd'
+                      : 'cnx.dlg.conDSandbox'
+                    : 'cnx.dlg.conD',
+              )}
+            </p>
           </div>
           <button
             type="button"

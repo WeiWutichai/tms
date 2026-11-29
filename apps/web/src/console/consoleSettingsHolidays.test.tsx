@@ -57,6 +57,9 @@ describe('Console: ปฏิทินวันหยุด (P1-ST5-T06)', () => 
     const dlg = await screen.findByRole('dialog');
     const input = within(dlg).getAllByRole('textbox')[0]!;
     expect(input).toHaveValue('2026-10-23, 2026-12-07');
+    fireEvent.change(input, { target: { value: '2026-10-23, 2026-02-30' } });
+    expect(dlg.textContent).toContain('รวมช่วงที่ผ่านมาแล้ว');
+    expect(dlg.textContent).not.toContain('ไม่ย้อนหลัง');
     fireEvent.change(input, { target: { value: '2026-10-23, 2026-12-31' } });
     const reason = within(dlg).getAllByRole('textbox').at(-1)!;
     fireEvent.change(reason, { target: { value: 'วันหยุดตามประกาศ ครม. ปี 2569' } });

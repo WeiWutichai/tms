@@ -5,7 +5,6 @@ import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { signPlatformToken } from '../src/auth/tokens';
 import { encodeId, tryDecodeId } from '../src/common/ids';
-import { ProblemException } from '../src/common/problem';
 import { EntitlementService } from '../src/modules/entitlements/entitlement.service';
 import { ensureSubscription } from '../src/modules/entitlements/subscription';
 import type { ConnectorConfigField, MasterCodeReadiness } from '../src/modules/erp/erp-adapter';
@@ -19,7 +18,7 @@ import { api, bootApp, platform, tokenFor, truncateAll } from './helpers';
  * เกณฑ์ตรวจรับ: ลูกค้าเปิดใช้ได้เองโดยไม่ต้องให้ Innovera ใส่ credential · Console แสดงเวลาตั้งค่าเป็นวันทำการ (ปฏิทินวันหยุด)
  */
 class SetupAdapter extends FakeErpAdapter {
-  readonly entitlement = { feature: 'conn', minTier: 'growth' as const };
+  readonly entitlement = { feature: 'conn_acct', minTier: 'growth' as const };
   override readonly configFields: readonly ConnectorConfigField[] = [
     {
       key: 'environment',
@@ -129,6 +128,22 @@ describe('ขั้นตั้งค่า connector บัญชี (P1-ST5-T0
 
   it('การ์ด: แพ็กเกจที่ไม่มีการเชื่อมต่อ = 403 (ไม่มีการ์ด) · ทีมงานเปิด add-on แล้วลูกค้าเห็นการ์ด + ป้ายขั้นตั้งค่า · COMING_SOON คงเดิม', async () => {
     await api(app, starterToken).get('/v1/connectors/adapters').expect(403);
+    // QA MAJOR-1 (docs/02 §3.1): Growth ไม่รวม connector โปรแกรมบัญชี — ยังไม่ซื้อ add-on = ไม่มีการ์ด · สร้างไม่ได้
+    const before = (await api(app, token).get('/v1/connectors/adapters').expect(200)).body.data as {
+      key: string;
+      entitled: boolean;
+    }[];
+    expect(before.find((a) => a.key === 'fake-acct')!.entitled).toBe(false);
+    expect(before.find((a) => a.key === 'fake-plain')!.entitled).toBe(true);
+    const denied = await api(app, token)
+      .post('/v1/connectors')
+      .send({
+        adapterKey: 'fake-acct',
+        settings: { environment: 'sandbox' },
+        credentials: { apiKey: GOOD_KEY },
+      });
+    expect(denied.status, JSON.stringify(denied.body)).toBe(403);
+    expect(denied.body.code).toBe('feature_not_in_plan');
     await as('BILLING')
       .post(`/v1/platform/tenants/${tenantKey}/add-ons`, { addOnId: connAddOn, reason: R })
       .expect(201);
@@ -153,31 +168,6 @@ describe('ขั้นตั้งค่า connector บัญชี (P1-ST5-T0
     expect(list.find((a) => a.key === 'demo')).toMatchObject({ setupFlow: false });
     for (const k of ['flowaccount', 'peak'])
       expect(list.find((a) => a.key === k)).toMatchObject({ availability: 'COMING_SOON' });
-  });
-
-  it('สิทธิ์ไม่พอตาม entitlement ของ adapter → `entitled: false` (หน้าจอซ่อนการ์ด) · สร้างไม่ได้ 403', async () => {
-    const ent = app.get(EntitlementService);
-    const spy = vi
-      .spyOn(ent, 'assertConnector')
-      .mockRejectedValue(new ProblemException('feature_not_in_plan'));
-    try {
-      const list = (await api(app, token).get('/v1/connectors/adapters').expect(200)).body.data as {
-        key: string;
-        entitled: boolean;
-      }[];
-      expect(list.find((a) => a.key === 'fake-acct')!.entitled).toBe(false);
-      expect(list.find((a) => a.key === 'fake-plain')!.entitled).toBe(true);
-      await api(app, token)
-        .post('/v1/connectors')
-        .send({
-          adapterKey: 'fake-acct',
-          settings: { environment: 'sandbox' },
-          credentials: { apiKey: GOOD_KEY },
-        })
-        .expect(403);
-    } finally {
-      spy.mockRestore();
-    }
   });
 
   let conId: string;
@@ -265,7 +255,15 @@ describe('ขั้นตั้งค่า connector บัญชี (P1-ST5-T0
       .patch(`/v1/connectors/${conId}`)
       .set('If-Match', `"${c.version}"`)
       .send({ settings: { environment: 'sandbox' } })
-      .expect(200);
+      .expect(200)
+      .expect((x) => expect(x.body.capabilitiesEnabled).toEqual([])); // QA MAJOR-2: sandbox ไม่ส่ง/ไม่ดึงเอกสาร
+    c = await get(conId);
+    const off = await api(app, token)
+      .patch(`/v1/connectors/${conId}`)
+      .set('If-Match', `"${c.version}"`)
+      .send({ capabilitiesEnabled: ['fetchDocument'] });
+    expect(off.status).toBe(422);
+    expect(off.body.errors[0]).toMatchObject({ code: 'sandbox_capabilities_off' });
     // sandbox key ผิด → ไม่ผ่าน ไม่จำ
     c = await get(conId);
     await api(app, token)
@@ -314,7 +312,9 @@ describe('ขั้นตั้งค่า connector บัญชี (P1-ST5-T0
       .patch(`/v1/connectors/${conId}`)
       .set('If-Match', `"${c.version}"`)
       .send({ settings: { environment: 'production' } })
-      .expect(200);
+      .expect(200)
+      // กลับ production = capability ค่าเริ่มต้น (การส่งเอกสารปิดไว้จนผังรหัสครบ — ST8-T06)
+      .expect((x) => expect(x.body.capabilitiesEnabled).toEqual(['fetchDocument']));
     c = await get(conId);
     const r = await api(app, token)
       .post(`/v1/connectors/${conId}/resume`)
@@ -421,6 +421,9 @@ describe('ขั้นตั้งค่า connector บัญชี (P1-ST5-T0
       .send({})
       .expect(200);
     expect((await get(conId)).sandboxVerifiedAt).not.toBeNull();
+    // เปิดใช้กับ sandbox ไม่นับเป็นขั้น "เปิดใช้"
+    const sx = (await api(app, token).get(`/v1/connectors/${conId}/setup`).expect(200)).body;
+    expect(sx.steps.find((x: { key: string }) => x.key === 'enabled').state).toBe('todo');
     c = await get(conId);
     r = await api(app, token)
       .patch(`/v1/connectors/${conId}`)
@@ -436,32 +439,40 @@ describe('ขั้นตั้งค่า connector บัญชี (P1-ST5-T0
     expect((await get(conId)).status).toBe('ACTIVE');
   });
 
-  it('review: add-on ถูกถอน → เปิดใช้ใหม่/ตั้ง credential ไม่ได้ (403 feature_not_in_plan)', async () => {
-    const ent = app.get(EntitlementService);
+  it('review: add-on ถูกถอน → เปิดใช้ใหม่/ตั้ง credential ไม่ได้ (403 feature_not_in_plan) · ซื้อใหม่ = ใช้ได้', async () => {
     let c = await get(conId);
     await api(app, token)
       .post(`/v1/connectors/${conId}/pause`)
       .set('If-Match', `"${c.version}"`)
       .send({})
       .expect(200);
-    const spy = vi
-      .spyOn(ent, 'assertConnector')
-      .mockRejectedValue(new ProblemException('feature_not_in_plan'));
-    try {
-      c = await get(conId);
-      const r = await api(app, token)
-        .post(`/v1/connectors/${conId}/resume`)
-        .set('If-Match', `"${c.version}"`)
-        .send({});
-      expect(r.status, JSON.stringify(r.body)).toBe(403);
-      await api(app, token)
-        .put(`/v1/connectors/${conId}/credentials`)
-        .set('If-Match', `"${c.version}"`)
-        .send({ credentials: { apiKey: GOOD_KEY } })
-        .expect(403);
-    } finally {
-      spy.mockRestore();
-    }
+    const rows = (await as('SUPPORT').get(`/v1/platform/tenants/${tenantKey}/add-ons`).expect(200))
+      .body as { id: string; code: string; active: boolean }[];
+    const row = rows.find((x) => x.code === 'accounting_connector' && x.active)!;
+    await as('BILLING')
+      .post(`/v1/platform/tenants/${tenantKey}/add-ons/${row.id}/end`, {
+        reason: 'ลูกค้ายกเลิก add-on',
+      })
+      .expect((x) => expect(x.status, JSON.stringify(x.body)).toBeLessThan(300));
+    c = await get(conId);
+    const r = await api(app, token)
+      .post(`/v1/connectors/${conId}/resume`)
+      .set('If-Match', `"${c.version}"`)
+      .send({});
+    expect(r.status, JSON.stringify(r.body)).toBe(403);
+    await api(app, token)
+      .put(`/v1/connectors/${conId}/credentials`)
+      .set('If-Match', `"${c.version}"`)
+      .send({ credentials: { apiKey: GOOD_KEY } })
+      .expect(403);
+    const cat = (await api(app, token).get('/v1/connectors/adapters').expect(200)).body.data as {
+      key: string;
+      entitled: boolean;
+    }[];
+    expect(cat.find((a) => a.key === 'fake-acct')!.entitled).toBe(false);
+    await as('BILLING')
+      .post(`/v1/platform/tenants/${tenantKey}/add-ons`, { addOnId: connAddOn, reason: R })
+      .expect(201);
     c = await get(conId);
     await api(app, token)
       .post(`/v1/connectors/${conId}/resume`)

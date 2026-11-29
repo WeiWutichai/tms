@@ -132,7 +132,7 @@ export class PlatformSetupTimeDto {
   @ApiProperty({
     format: 'date-time',
     description:
-      'จุดเริ่มนับ — ทีมงานเปิด add-on การเชื่อมต่อบัญชี (`conn`) · ไม่มี add-on = เวลาสร้าง connector',
+      'จุดเริ่มนับ — ทีมงานเปิด add-on ของ connector นี้ (`conn_acct` สำหรับ connector บัญชี · อื่น ๆ `conn`) · ไม่มี add-on = เวลาสร้าง connector',
   })
   startedAt!: string;
   @ApiProperty({ enum: ['add_on', 'connector_created'] }) startSource!: string;
@@ -611,7 +611,9 @@ export class PlatformConnectorsController {
   private async setupOf(rows: Connector[]): Promise<Map<string, SetupTime>> {
     const db = this.prisma.platform;
     const holidays = await this.settings.get<string[]>('ops.holidays', db);
-    return connectorSetupTimes(db, rows, holidays, new Date());
+    return connectorSetupTimes(db, rows, holidays, new Date(), (k) =>
+      this.connectors.entitlementFeature(k),
+    );
   }
 
   private toDto(

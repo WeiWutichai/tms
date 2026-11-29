@@ -14,7 +14,7 @@ import { bootApp, platform, truncateAll } from './helpers';
 
 /**
  * P1-ST4-T04 Add-on และคูปอง (spec/01 §10.5 PLT-110/111 · docs/02 §3.1 · plan/13)
- * เกณฑ์ตรวจรับ: add-on connector ใส่ให้ tenant → entitlement `connectors.accounting` (feature `conn`) +1 ·
+ * เกณฑ์ตรวจรับ: add-on connector ใส่ให้ tenant → entitlement connector บัญชี (feature `conn_acct` — P1-ST5-T06 migration 0216) +1 ·
  * คูปอง 25% โดย sales (BILLING) → รออนุมัติ owner (SUPER_ADMIN)
  */
 describe('Add-on และคูปอง (P1-ST4-T04)', () => {
@@ -110,7 +110,7 @@ describe('Add-on และคูปอง (P1-ST4-T04)', () => {
           code: 'accounting_connector',
           price: '2000.00',
           billing: 'monthly',
-          featureKey: 'conn',
+          featureKey: 'conn_acct', // P1-ST5-T06 migration 0216 (docs/02 §3.1)
           planCodes: ['std', 'biz', 'ent'],
         }),
         expect.objectContaining({
@@ -139,11 +139,10 @@ describe('Add-on และคูปอง (P1-ST4-T04)', () => {
       .expect(422);
   });
 
-  it('เกณฑ์ตรวจรับ: add-on connector ให้ tenant → `conn` limit +1 ทันที · ยกเลิก → กลับเท่าเดิม · ราคา snapshot', async () => {
+  it('เกณฑ์ตรวจรับ: add-on connector ให้ tenant → `conn_acct` +1 ทันที · ยกเลิก → กลับเท่าเดิม · ราคา snapshot', async () => {
     const t = await tenant('บริษัท ต่อบัญชี จำกัด', 'std');
-    const before = (await ent().resolve(t.id)).conn!;
-    expect(before.enabled).toBe(true);
-    const base = before.limit!;
+    // P1-ST5-T06 (migration 0216 — docs/02 §3.1): connector โปรแกรมบัญชีไม่รวมในแพ็กเกจ = ซื้อเพิ่ม (Growth ขึ้นไป)
+    expect((await ent().resolve(t.id)).conn_acct).toEqual({ enabled: false, limit: null });
     await as('SUPPORT')
       .post(`/v1/platform/tenants/${t.key}/add-ons`, { addOnId: connAddOn, reason: R })
       .expect(403);
@@ -155,7 +154,7 @@ describe('Add-on และคูปอง (P1-ST4-T04)', () => {
       priceSnapshot: '2000.00',
       active: true,
     });
-    expect((await ent().resolve(t.id)).conn).toEqual({ enabled: true, limit: base + 1 });
+    expect((await ent().resolve(t.id)).conn_acct).toEqual({ enabled: true, limit: 1 });
     // usage metric `connectors.accounting` อ่าน limit จาก entitlement `conn` (P1-ST1-T07)
     const audit = await db.auditLog.findFirstOrThrow({
       where: { tenantId: t.id, action: 'platform.addon_added' },
@@ -192,7 +191,7 @@ describe('Add-on และคูปอง (P1-ST4-T04)', () => {
       .post(`/v1/platform/tenants/${t.key}/add-ons/${row.id}/end`, { reason: R })
       .expect(200);
     expect(end.body).toMatchObject({ active: false, endReason: R });
-    expect((await ent().resolve(t.id)).conn).toEqual({ enabled: true, limit: base });
+    expect((await ent().resolve(t.id)).conn_acct).toEqual({ enabled: false, limit: null });
     await as('BILLING')
       .post(`/v1/platform/tenants/${t.key}/add-ons/${row.id}/end`, { reason: R })
       .expect(409);
@@ -201,7 +200,7 @@ describe('Add-on และคูปอง (P1-ST4-T04)', () => {
       .post(`/v1/platform/tenants/${t.key}/add-ons`, { addOnId: connAddOn, quantity: 2, reason: R })
       .expect(201);
     expect(again.body).toMatchObject({ priceSnapshot: '2500.00', quantity: 2, amount: '5000.00' });
-    expect((await ent().resolve(t.id)).conn).toEqual({ enabled: true, limit: base + 2 });
+    expect((await ent().resolve(t.id)).conn_acct).toEqual({ enabled: true, limit: 2 });
   });
 
   it('add-on นอกแพ็กเกจที่ซื้อได้ → 422 addon_not_in_plan', async () => {
@@ -674,7 +673,7 @@ describe('Add-on และคูปอง (P1-ST4-T04)', () => {
     const dec = (await billingEstimates(db, '2026-12', t.id))[0]!;
     expect(Number(dec.addons)).toBe(5000 + Number(m1.body.amount));
     // สิทธิ์จาก add-on รายเดือนมีผลทันที
-    expect((await ent().resolve(t.id)).conn!.limit).toBe(2);
+    expect((await ent().resolve(t.id)).conn_acct!.limit).toBe(1); // P1-ST5-T06 migration 0216
     await as('BILLING')
       .post(`/v1/platform/tenants/${t.key}/add-ons/${s1.body.id}/end`, { reason: R })
       .expect(200);

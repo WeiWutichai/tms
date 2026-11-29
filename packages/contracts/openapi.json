@@ -89344,7 +89344,7 @@
           "startedAt": {
             "type": "string",
             "format": "date-time",
-            "description": "จุดเริ่มนับ — ทีมงานเปิด add-on การเชื่อมต่อบัญชี (`conn`) · ไม่มี add-on = เวลาสร้าง connector"
+            "description": "จุดเริ่มนับ — ทีมงานเปิด add-on ของ connector นี้ (`conn_acct` สำหรับ connector บัญชี · อื่น ๆ `conn`) · ไม่มี add-on = เวลาสร้าง connector"
           },
           "startSource": {
             "type": "string",

@@ -12,7 +12,7 @@ import type { ConnectorDefinition } from '../../modules/erp/connector-definition
  * - capabilities ตาม R-01 / D-55 (plan/13): ใบแจ้งหนี้ → เอกสารขาย**ร่าง** (`pushInvoice`) · ใบสำคัญจ่ายที่จ่ายแล้ว → ค่าใช้จ่าย**ร่าง**
  *   (`pushSettlement`) · ดึงเลขเอกสาร/สถานะกลับ (`fetchDocument`) · สถานะรับชำระ (`fetchPaymentStatus` — D-70)
  *   **ไม่มี** pushCreditNote (TMS ไม่ส่งใบลดหนี้/ใบเสร็จในเฟสนี้)
- * - `taxDocumentOwner = ERP` ตายตัว (R-01) · gating `conn` + แพ็กเกจ Growth (docs/02 §3.1 — ดู `CONNECTOR_TIERS`)
+ * - `taxDocumentOwner = ERP` ตายตัว (R-01) · gating `conn` + `conn_acct` (add-on — P1-ST5-T06 migration 0216) + แพ็กเกจ Growth (docs/02 §3.1 — ดู `CONNECTOR_TIERS`)
  * - ชนิดเอกสารปลายทาง / การส่งยอด VAT = [OPEN — นักบัญชี X-07] **ไม่เดา** — ไม่มี payload builder ในไฟล์นี้
  */
 export const FLOWACCOUNT_DEFINITION: ConnectorDefinition = Object.freeze({
@@ -37,7 +37,7 @@ export const FLOWACCOUNT_DEFINITION: ConnectorDefinition = Object.freeze({
     'fetchPaymentStatus',
   ] as const),
   fixedSystemOfRecord: Object.freeze({ taxDocumentOwner: 'ERP' as const }),
-  entitlement: Object.freeze({ feature: 'conn' as const, minTier: 'growth' as const }),
+  entitlement: Object.freeze({ feature: 'conn_acct' as const, minTier: 'growth' as const }),
   availability: 'COMING_SOON' as const,
   blockedBy: Object.freeze(['X-02', 'X-07']),
 });
