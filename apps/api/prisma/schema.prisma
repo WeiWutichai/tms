@@ -70,6 +70,15 @@ model Tenant {
   liveTenantId     String?               @unique @map("live_tenant_id") @db.Uuid
   /// P1-ST3-T01 tenant ทดสอบ/demo ของ Innovera (spec/01 §2) — ไม่คิดเงิน ไม่อยู่ใน usage CSV · ตั้งจาก Console (P1-ST4-T02)
   isInternal       Boolean               @default(false) @map("is_internal")
+  /// P1-ST4-T02 optimistic lock ของ drawer ลูกค้าใน Console (If-Match: "<version>" → 412 + ชื่อผู้เปลี่ยน) — เพิ่มทุกการกระทำของทีมงาน
+  version          Int                   @default(1)
+  /// ทีมงาน (platform_user) ที่ทำให้ version เปลี่ยนล่าสุด — ใช้แสดง "ข้อมูลถูกเปลี่ยนโดย …"
+  versionBy        String?               @map("version_by") @db.Uuid
+  /// P1-ST4-T02 sales ผู้ดูแล (spec/01 §10.2) — ทีมงานคนใดก็ได้ (ยังไม่มีบทบาท sales — docs/04 A6)
+  salesOwnerId     String?               @map("sales_owner_id") @db.Uuid
+  salesOwner       PlatformUser?         @relation("TenantSalesOwner", fields: [salesOwnerId], references: [id], onDelete: SetNull)
+  discounts        TenantDiscount[]
+  overrideRequests EntitlementOverrideRequest[]
   liveTenant       Tenant?               @relation("TenantSandbox", fields: [liveTenantId], references: [id], onDelete: Restrict)
   sandbox          Tenant?               @relation("TenantSandbox")
   /// P1-ST1-T01 (สร้างใน bootstrapTenant — guard 0177)
@@ -3453,6 +3462,7 @@ model PlatformUser {
   createdAt       DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt       DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   impersonations  ImpersonationSession[]
+  salesTenants    Tenant[]               @relation("TenantSalesOwner")
 
   @@map("platform_user")
 }
@@ -4878,4 +4888,53 @@ model TenantJoinRequest {
   @@index([tenantId, status])
   @@index([status, createdAt])
   @@map("tenant_join_request")
+}
+
+/// P1-ST4-T02 ส่วนลดที่ทีมงานให้ลูกค้า (ต้นแบบ Console `disc`: 1–50% ของค่าบริการรายเดือนก่อน VAT · 1/3/6/12 เดือน)
+/// มีผลในประมาณการค่าบริการ (P1-ST3-T01) ทุกเดือน fromPeriod..toPeriod (เวลาไทย) · ให้ใหม่ = ยกเลิกอันเดิม (cancelledAt) · ไม่มี hard delete
+model TenantDiscount {
+  id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId    String    @map("tenant_id") @db.Uuid
+  percent     Decimal   @db.Decimal(5, 2)
+  /// เดือนแรก/เดือนสุดท้ายที่มีผล YYYY-MM (รวมทั้งสองเดือน)
+  fromPeriod  String    @map("from_period") @db.Char(7)
+  toPeriod    String    @map("to_period") @db.Char(7)
+  months      Int
+  reason      String
+  createdBy   String    @map("created_by") @db.Uuid
+  createdAt   DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  cancelledAt DateTime? @map("cancelled_at") @db.Timestamptz(6)
+  cancelledBy String?   @map("cancelled_by") @db.Uuid
+  tenant      Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, cancelledAt])
+  @@map("tenant_discount")
+}
+
+/// P1-ST4-T02 คำขอตั้ง/ลบสิทธิ์พิเศษจากทีมงานที่ไม่ใช่ owner (spec/01 §11.4 "ตั้ง override: sales/support ขอ (owner อนุมัติ)")
+/// อนุมัติ = ตั้ง/ลบ override จริง (approvedBy = owner ที่อนุมัติ) · ปฏิเสธต้องมีเหตุผล · append-only ยกเว้นการตัดสิน
+model EntitlementOverrideRequest {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String    @map("tenant_id") @db.Uuid
+  featureKey     String    @map("feature_key")
+  /// set | remove (CHECK)
+  action         String    @db.VarChar(8)
+  /// set: grant | revoke | set_limit (CHECK) · remove: null
+  mode           String?   @db.VarChar(10)
+  limit          Int?
+  expiresAt      DateTime? @map("expires_at") @db.Timestamptz(6)
+  reason         String
+  requestedBy    String    @map("requested_by") @db.Uuid
+  /// owner (SUPER_ADMIN) ที่ผู้ขอเลือกเป็นผู้อนุมัติ (ต้นแบบ `ov` ช่อง "ผู้อนุมัติ") — owner คนอื่นอนุมัติแทนได้
+  approverId     String    @map("approver_id") @db.Uuid
+  /// pending | approved | rejected (CHECK)
+  status         String    @default("pending") @db.VarChar(10)
+  decidedBy      String?   @map("decided_by") @db.Uuid
+  decidedAt      DateTime? @map("decided_at") @db.Timestamptz(6)
+  decisionReason String?   @map("decision_reason")
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  tenant         Tenant    @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, status])
+  @@map("entitlement_override_request")
 }

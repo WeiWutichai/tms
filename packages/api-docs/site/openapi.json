@@ -97570,6 +97570,11 @@
       "title": "กรอกรหัสยืนยันตัวตน 2 ชั้นจากแอป Authenticator",
       "titleEn": "Enter the code from your authenticator app"
     },
+    "next_plan_pending": {
+      "status": 409,
+      "title": "ลูกค้ารายนี้มีการเปลี่ยนแพ็กเกจที่รอมีผลรอบบิลถัดไปอยู่แล้ว — ให้ owner เป็นผู้เปลี่ยน",
+      "titleEn": "A plan change is already scheduled for the next billing period — only an owner can override it"
+    },
     "not_found": {
       "status": 404,
       "title": "ไม่พบข้อมูล",

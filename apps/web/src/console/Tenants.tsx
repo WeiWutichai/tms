@@ -4,12 +4,23 @@ import { Icon } from '@tms/ui';
 import { useEffect, useState, type ReactNode } from 'react';
 import { useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApiError, queryClient } from '../api';
-import { useI18n, type Lang } from '../i18n';
+import { formatMoney, useI18n, type Lang } from '../i18n';
 import { th, type MessageKey } from '../i18n/th';
 import { useTenantList } from './ConsoleShell';
 import { StepUpBox } from '../features/settings/OrgSections';
 import { TenantInvoices } from './PlatformInvoices';
 import { TenantUsage } from './TenantUsage';
+import {
+  ApiRateDialog,
+  ApiTab,
+  DiscountDialog,
+  ifMatch,
+  LogTab,
+  OverridesTab,
+  ProfileDialog,
+  SubscriptionTab,
+  TrialDialog,
+} from './TenantDrawerTabs';
 import {
   can,
   consoleApi,
@@ -103,6 +114,10 @@ export function useProblemText() {
   return (e: unknown) => {
     if (e instanceof UserFacingError) return e.message;
     const p = e instanceof ApiError ? e.problem : undefined;
+    // P1-ST4-T02 optimistic lock: 412 + ชื่อทีมงานที่เปลี่ยนล่าสุด
+    const by = (p as { changedBy?: unknown } | undefined)?.changedBy;
+    if (p?.code === 'precondition_failed' && typeof by === 'string')
+      return t('con.err.changedBy', { n: by });
     const f = p?.errors?.[0]?.code;
     if (f && `field.${f}` in th) return t(`field.${f}` as MessageKey);
     const c = p?.code ?? 'internal_error';
@@ -251,6 +266,10 @@ export function TenantsPage() {
 
 type Dlg =
   | 'plan'
+  | 'trial'
+  | 'disc'
+  | 'apiRate'
+  | 'profile'
   | 'suspend'
   | 'reactivate'
   | 'activate'
@@ -272,7 +291,9 @@ function TenantDrawer({
 }) {
   const { t, lang } = useI18n();
   const role = useStaff().data?.role;
-  const [tab, setTab] = useState<'ov' | 'use' | 'usr' | 'inv'>('ov');
+  const [tab, setTab] = useState<'ov' | 'sub' | 'use' | 'usr' | 'ovr' | 'inv' | 'api' | 'log'>(
+    'ov',
+  );
   const [dlg, setDlg] = useState<Dlg>(null);
   const d = useQuery({
     queryKey: ['console', 'tenant', id],
@@ -291,9 +312,25 @@ function TenantDrawer({
     void queryClient.invalidateQueries({ queryKey: ['console', 'tenant', id] });
   };
 
+  const done = (m: string) => {
+    setDlg(null);
+    onToast(m);
+  };
+
   const actions: { l: MessageKey; i: string; fn: () => void; danger?: boolean }[] = [];
   if (x && can.plan(role))
     actions.push({ l: 'con.act.plan', i: 'repeat', fn: () => setDlg('plan') });
+  // P1-ST4-T02 ปุ่มตามต้นแบบ ov: ขยายทดลองใช้ · ให้ส่วนลด · ปิด API · rate limit (AI นอกเฟส — D-48)
+  if (x && can.trial(role) && x.status === 'trialing')
+    actions.push({ l: 'con.act.trial', i: 'calendar-plus', fn: () => setDlg('trial') });
+  if (x && can.discount(role) && x.status !== 'cancelled')
+    actions.push({ l: 'con.act.disc', i: 'percent', fn: () => setDlg('disc') });
+  if (x && (can.api(role) || can.rateLimit(role)))
+    actions.push({
+      l: x.apiDisabled ? 'con.act.apiRateOn' : 'con.act.apiRate',
+      i: 'gauge',
+      fn: () => setDlg('apiRate'),
+    });
   // P1-ST1-T03 บันทึกว่าชำระแล้ว → ใช้งาน (owner + finance) [DECISION — lead 27 พ.ย. 2569: ต้นแบบไม่มีปุ่มนี้ ประกอบจาก btns + vAct]
   if (x && can.activate(role) && ACTIVATABLE.includes(x.status))
     actions.push({ l: 'con.act.activate', i: 'circle-check', fn: () => setDlg('activate') });
@@ -302,6 +339,9 @@ function TenantDrawer({
     actions.push({ l: 'con.act.reactivate', i: 'ban', fn: () => setDlg('reactivate') });
   if (x && can.suspend(role) && x.status !== 'suspended' && x.status !== 'cancelled')
     actions.push({ l: 'con.act.suspend', i: 'ban', fn: () => setDlg('suspend'), danger: true });
+  // P1-ST4-T02 isInternal + sales ผู้ดูแล (spec/01 §10.2 — ต้นแบบไม่มีปุ่มนี้: ประกอบจาก btns + vAct) [DECISION spec/12 §3]
+  if (x && can.profile(role))
+    actions.push({ l: 'con.act.profile', i: 'user-pen', fn: () => setDlg('profile') });
   const canImp = !!x && can.impersonate(role) && x.status !== 'cancelled';
 
   return (
@@ -318,7 +358,13 @@ function TenantDrawer({
               </div>
               {x && (
                 <span style={{ color: '#3B424C' }}>
-                  {t('con.ten.dsub', { plan: planName(t, x.planCode), n: x.users })}
+                  {typeof x.activeVehicles === 'number'
+                    ? t('con.ten.dsubV', {
+                        plan: planName(t, x.planCode),
+                        v: x.activeVehicles,
+                        n: x.users,
+                      })
+                    : t('con.ten.dsub', { plan: planName(t, x.planCode), n: x.users })}
                 </span>
               )}
             </div>
@@ -336,9 +382,13 @@ function TenantDrawer({
             {(
               [
                 ['ov', 'con.dtab.ov'],
+                ['sub', 'con.dtab.sub'],
                 ['use', 'con.dtab.use'],
                 ['usr', 'con.dtab.usr'],
+                ['ovr', 'con.dtab.ovr'],
                 ['inv', 'con.dtab.inv'],
+                ['api', 'con.dtab.api'],
+                ['log', 'con.dtab.log'],
               ] as const
             ).map(([k, l]) => (
               <button
@@ -356,6 +406,17 @@ function TenantDrawer({
         </div>
         <div className="con-drawer__body">
           {d.isError && <span style={{ color: '#59606B' }}>{t('con.loadFailed')}</span>}
+          {x && Number(x.outstanding) > 0 && (
+            <div className="con-warn" style={{ background: '#FCF0DC', color: '#8F5500' }}>
+              <Icon
+                n="triangle-alert"
+                s={16}
+                strokeWidth={1.8}
+                style={{ marginTop: 3, flexShrink: 0 }}
+              />
+              <span>{t('con.ten.dueWarn', { n: formatMoney(x.outstanding) })}</span>
+            </div>
+          )}
           {x && tab === 'ov' && (
             <>
               <section className="con-sec">
@@ -363,11 +424,21 @@ function TenantDrawer({
                 <div className="con-kv">
                   {(
                     [
+                      ['con.kv.tax', x.taxId ?? '—'],
                       ['con.kv.plan', planName(t, x.planCode)],
                       [
                         'con.kv.veh',
                         t('con.ten.vehOf', { q: x.vehicleQuota ?? t('con.unlimited') }),
                       ],
+                      // P1-ST4-T02 ต้นแบบ ov: MRR (ประมาณการเดือนนี้ก่อน VAT) · ยอดค้าง · Sales ผู้ดูแล
+                      ['con.kv.mrr', x.mrr ? t('con.fin.baht', { n: formatMoney(x.mrr) }) : '—'],
+                      [
+                        'con.kv.due',
+                        Number(x.outstanding) > 0
+                          ? t('con.fin.baht', { n: formatMoney(x.outstanding) })
+                          : '—',
+                      ],
+                      ['con.kv.sales', x.salesOwner?.name ?? '—'],
                       ['con.kv.since', monthYear(x.createdAt, lang)],
                       ['con.kv.users', String(x.users)],
                       // ต้นแบบ ov: "ต่ออายุ / ทดลองถึง" — วันหมดทดลองใช้จาก subscription (P1-ST1-T03)
@@ -392,12 +463,27 @@ function TenantDrawer({
                           ]
                         : []),
                     ] as [MessageKey, string][]
-                  ).map(([k, v]) => (
-                    <div key={k} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
-                      <span className="con-kv__k">{t(k)}</span>
-                      <span className="con-kv__v">{v}</span>
-                    </div>
-                  ))}
+                  )
+                    .concat(
+                      x.isInternal
+                        ? [['con.kv.internal', t('con.kv.internalV')] as [MessageKey, string]]
+                        : [],
+                    )
+                    .map(([k, v]) => (
+                      <div key={k} style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
+                        <span className="con-kv__k">{t(k)}</span>
+                        <span
+                          className="con-kv__v"
+                          style={
+                            k === 'con.kv.due' && Number(x.outstanding) > 0
+                              ? { color: '#B3322A' }
+                              : undefined
+                          }
+                        >
+                          {v}
+                        </span>
+                      </div>
+                    ))}
                 </div>
               </section>
               {actions.length > 0 && (
@@ -421,7 +507,11 @@ function TenantDrawer({
               <StatusHistory x={x} />
             </>
           )}
+          {x && tab === 'sub' && <SubscriptionTab x={x} />}
           {x && tab === 'use' && <TenantUsage x={x} onToast={onToast} />}
+          {x && tab === 'ovr' && <OverridesTab x={x} onToast={onToast} />}
+          {x && tab === 'api' && <ApiTab x={x} onToast={onToast} />}
+          {x && tab === 'log' && <LogTab x={x} />}
           {x && tab === 'inv' && <TenantInvoices tenantId={x.id} />}
           {x && tab === 'usr' && (
             <Members
@@ -462,6 +552,10 @@ function TenantDrawer({
           }}
         />
       )}
+      {x && dlg === 'trial' && <TrialDialog x={x} onClose={() => setDlg(null)} onDone={done} />}
+      {x && dlg === 'disc' && <DiscountDialog x={x} onClose={() => setDlg(null)} onDone={done} />}
+      {x && dlg === 'apiRate' && <ApiRateDialog x={x} onClose={() => setDlg(null)} onDone={done} />}
+      {x && dlg === 'profile' && <ProfileDialog x={x} onClose={() => setDlg(null)} onDone={done} />}
       {x && dlg === 'activate' && (
         <ActionDialog
           title={t('con.dlg.actT', { n: x.name })}
@@ -472,6 +566,7 @@ function TenantDrawer({
             const n = await cunwrap(
               consoleApi.POST('/v1/platform/tenants/{id}/activate', {
                 params: { path: { id: x.id } },
+                headers: ifMatch(x),
                 body: { reason },
               }),
             );
@@ -574,6 +669,20 @@ function Members({
   const { t } = useI18n();
   const roleName = (c: string) =>
     (ROLE_CODES as readonly string[]).includes(c) ? t(`con.trole.${c}` as MessageKey) : c;
+  // ต้นแบบ usr: "เข้าใช้ล่าสุดวันนี้ / เมื่อวาน / N วันก่อน" (นับวันตามเวลาไทย — P1-ST4-T02)
+  const bkkDay = (ms: number) => Math.floor((ms + 7 * 3_600_000) / 86_400_000);
+  const lastLogin = (iso?: string | null) => {
+    if (!iso) return t('con.usr.never');
+    const d = bkkDay(Date.now()) - bkkDay(Date.parse(iso));
+    return t('con.usr.last', {
+      d:
+        d <= 0
+          ? t('con.usr.lastToday')
+          : d === 1
+            ? t('con.usr.lastYesterday')
+            : t('con.usr.lastDays', { n: d }),
+    });
+  };
   return (
     <section className="con-sec">
       <span className="con-sec__t">{t('con.usr.title', { n: x.members.length })}</span>
@@ -587,7 +696,7 @@ function Members({
             <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
               <span style={{ fontWeight: 500 }}>{m.name}</span>
               <span style={{ fontSize: 12.5, color: '#59606B' }}>
-                {m.roles.map(roleName).join(', ') || '—'}
+                {m.roles.map(roleName).join(', ') || '—'} · {lastLogin(m.lastLoginAt)}
               </span>
             </div>
             <span
@@ -711,6 +820,9 @@ export function ActionDialog({
       await onOk(v, r);
     } catch (e) {
       setBusy(false);
+      // P1-ST4-T02 optimistic lock: ข้อมูลลูกค้าเปลี่ยนโดยคนอื่น → โหลดข้อมูลล่าสุด (ข้อความ "ข้อมูลถูกเปลี่ยนโดย …")
+      if (e instanceof ApiError && e.problem.code === 'precondition_failed')
+        void queryClient.invalidateQueries({ queryKey: ['console', 'tenant'] });
       if (e instanceof ApiError && e.problem.code === 'step_up_required') {
         dropConsoleStepUp();
         setStepUp(true);
@@ -888,26 +1000,61 @@ function PlanDialog({
   onClose: () => void;
   onDone: (n: Tenant) => void;
 }) {
-  const { t } = useI18n();
-  const fields = usePlanFields();
+  const { t, lang } = useI18n();
+  const base = usePlanFields();
+  // PLT-102: เลือก "มีผลทันที / รอบบิลถัดไป" ได้เมื่อมีรอบบิล (ไม่ใช่ทดลองใช้)
+  const sub = x.subscription;
+  // สิ้นรอบที่ผ่านไปแล้ว (worker ยังไม่ต่อรอบ) = ไม่มีตัวเลือก "รอบถัดไป"
+  const end =
+    sub &&
+    ['active', 'past_due'].includes(sub.status) &&
+    x.currentPeriodEnd &&
+    Date.parse(x.currentPeriodEnd) > Date.now()
+      ? x.currentPeriodEnd
+      : null;
+  const fields: Field[] = end
+    ? [
+        ...base,
+        {
+          k: 'eff',
+          l: 'con.f.effective',
+          type: 'sel',
+          opts: [
+            { v: 'now', l: t('con.f.effNow') },
+            { v: 'next_period', l: t('con.f.effNext', { d: dayMonthYear(end, lang) }) },
+          ],
+        },
+      ]
+    : base;
+  const quota = x.vehicleQuota == null ? '' : String(x.vehicleQuota);
   return (
     <ActionDialog
       title={t('con.dlg.planT', { n: x.name })}
-      desc={t('con.dlg.planD')}
+      desc={t(end ? 'con.dlg.planDNext' : 'con.dlg.planD')}
       fields={fields}
-      init={{ plan: x.planCode, quota: x.vehicleQuota == null ? '' : String(x.vehicleQuota) }}
+      init={{ plan: x.planCode, quota, eff: 'now' }}
       okL={t('con.act.plan')}
-      check={(v) => (quotaOf(v.quota ?? '') === 'bad' ? t('con.f.quotaBad') : '')}
+      check={(v) =>
+        quotaOf(v.quota ?? '') === 'bad'
+          ? t('con.f.quotaBad')
+          : v.eff === 'next_period' && (v.quota ?? '') !== quota
+            ? t('con.f.effQuota')
+            : ''
+      }
       onClose={onClose}
       onOk={async (v, reason) => {
+        const next = v.eff === 'next_period';
         const n = await cunwrap(
           consoleApi.PATCH('/v1/platform/tenants/{id}/plan', {
             params: { path: { id: x.id } },
-            body: {
-              planCode: v.plan,
-              vehicleQuota: quotaOf(v.quota ?? '') as number | null,
-              reason,
-            },
+            headers: ifMatch(x),
+            body: next
+              ? { planCode: v.plan, effective: 'next_period', reason }
+              : {
+                  planCode: v.plan,
+                  vehicleQuota: quotaOf(v.quota ?? '') as number | null,
+                  reason,
+                },
           }),
         );
         onDone(n);
@@ -937,7 +1084,7 @@ function StatusDialog({
       danger={susp}
       onClose={onClose}
       onOk={async (_v, reason) => {
-        const opts = { params: { path: { id: x.id } }, body: { reason } };
+        const opts = { params: { path: { id: x.id } }, headers: ifMatch(x), body: { reason } };
         const n = await cunwrap(
           susp
             ? consoleApi.POST('/v1/platform/tenants/{id}/suspend', opts)
