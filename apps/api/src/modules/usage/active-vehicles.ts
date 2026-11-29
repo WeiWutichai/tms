@@ -1,4 +1,4 @@
-import type { Prisma } from '@prisma/client';
+import { Prisma } from '@prisma/client';
 import { encodeId } from '../../common/ids';
 import { addMonths, MONTH_RE, type Month } from '../depreciation/depreciation-policy';
 
@@ -82,13 +82,14 @@ interface Row {
 
 /**
  * รายการรถ active ของเดือน + จำนวนเที่ยวที่เข้าเงื่อนไขต่อทะเบียน (ตามกติกาที่ใช้นับแถวนั้น)
- * `includeExcluded` = Console เห็นแถวที่ตัดออกด้วย
+ * `includeExcluded` = Console เห็นแถวที่ตัดออกด้วย · `tripCounts: false` = ไม่นับเที่ยวต่อทะเบียน (`items[].trips` = 0) —
+ * ผู้เรียกที่ใช้แค่จำนวนรถ (สรุปบิล / dialog ดาวน์เกรด) — P1-ST6-T06: นับเที่ยวของ tenant 15,000 เที่ยว/เดือน ≈ 200 ms
  */
 export async function readActiveVehicles(
   db: Db,
   tenantId: string,
   period: Month,
-  o: { includeExcluded?: boolean } = {},
+  o: { includeExcluded?: boolean; tripCounts?: boolean } = {},
 ): Promise<ActiveVehicleUsage> {
   const rows = await db.$queryRaw<Row[]>`
     SELECT a.id, a.plate_normalized, a.plate, a.plate_missing, a.subcontract, a.rule, a.source, a.excluded_at,
@@ -98,20 +99,7 @@ export async function readActiveVehicles(
       LEFT JOIN trip t ON t.id = a.first_trip_id AND t.tenant_id = a.tenant_id
      WHERE a.tenant_id = ${tenantId}::uuid AND a.period = ${period}
      ORDER BY a.first_counted_at, a.plate_normalized`;
-  const { start, end } = periodRange(period);
-  // จำนวนเที่ยวที่เข้าเงื่อนไขต่อทะเบียน (กติกาเดียวกับ trigger — tms_trip_usage_at / tms_trip_usage_key)
-  const counts = await db.$queryRaw<{ k: string; rule: string; n: number }[]>`
-    SELECT x.k, x.rule, count(*)::int AS n FROM (
-      SELECT tms_trip_usage_key(t.vehicle_plate_snapshot, t.carrier_id, t.driver_id, t.driver_name_snapshot, t.id) AS k,
-             r.rule
-        FROM trip t CROSS JOIN (VALUES ('trip_started'), ('doc_closed')) AS r(rule)
-       WHERE t.tenant_id = ${tenantId}::uuid
-         AND NOT tms_trip_is_sample(t.tenant_id, t.vehicle_id, t.carrier_id,
-               tms_trip_usage_at(r.rule, t.status::text, t.dispatched_at, t.completed_at))
-         AND (t.dispatched_at >= ${start} OR t.completed_at >= ${start})
-         AND tms_trip_usage_at(r.rule, t.status::text, t.dispatched_at, t.completed_at) >= ${start}
-         AND tms_trip_usage_at(r.rule, t.status::text, t.dispatched_at, t.completed_at) < ${end}
-    ) x GROUP BY x.k, x.rule`;
+  const counts = o.tripCounts === false ? [] : await tripCountsByKey(db, tenantId, period);
   const n = new Map(counts.map((c) => [`${c.rule}|${c.k}`, c.n]));
   const rec = await db.usageRecord.findUnique({
     where: {
@@ -143,6 +131,42 @@ export async function readActiveVehicles(
     subcontract: counted.filter((r) => r.subcontract).length,
     items,
   };
+}
+
+/**
+ * จำนวนเที่ยวที่เข้าเงื่อนไขในเดือนต่อทะเบียน × กติกา (นิยามเดียวกับ trigger — tms_trip_usage_at / tms_trip_usage_key)
+ * P1-ST6-T06: คำนวณ key ครั้งเดียวต่อเที่ยว (เดิมต่อเที่ยว × กติกา) · ตรวจเที่ยวตัวอย่างต่อแถวเฉพาะ tenant ที่มีรถ/รถร่วมตัวอย่าง
+ * (tms_trip_is_sample เป็นเท็จเสมอเมื่อไม่มี sample_record ของรถ/รถร่วม — ตรวจครั้งเดียวแทนทุกแถว)
+ */
+async function tripCountsByKey(
+  db: Db,
+  tenantId: string,
+  period: Month,
+): Promise<{ k: string; rule: string; n: number }[]> {
+  const { start, end } = periodRange(period);
+  const [s] = await db.$queryRaw<{ any: boolean }[]>`
+    SELECT EXISTS (SELECT 1 FROM sample_record WHERE tenant_id = ${tenantId}::uuid
+                      AND entity_type IN ('vehicle', 'carrier')) AS any`;
+  const real = (at: Prisma.Sql) =>
+    s?.any
+      ? Prisma.sql`AND NOT tms_trip_is_sample(x.tenant_id, x.vehicle_id, x.carrier_id, ${at})`
+      : Prisma.empty;
+  const rows = await db.$queryRaw<{ k: string; started: number; closed: number }[]>`
+    SELECT x.k,
+           count(*) FILTER (WHERE x.a1 >= ${start} AND x.a1 < ${end} ${real(Prisma.sql`x.a1`)})::int AS started,
+           count(*) FILTER (WHERE x.a2 >= ${start} AND x.a2 < ${end} ${real(Prisma.sql`x.a2`)})::int AS closed
+      FROM (SELECT tms_trip_usage_key(t.vehicle_plate_snapshot, t.carrier_id, t.driver_id, t.driver_name_snapshot, t.id) AS k,
+                   t.tenant_id, t.vehicle_id, t.carrier_id,
+                   tms_trip_usage_at('trip_started', t.status::text, t.dispatched_at, t.completed_at) AS a1,
+                   tms_trip_usage_at('doc_closed', t.status::text, t.dispatched_at, t.completed_at) AS a2
+              FROM trip t
+             WHERE t.tenant_id = ${tenantId}::uuid
+               AND (t.dispatched_at >= ${start} OR t.completed_at >= ${start})) x
+     GROUP BY x.k`;
+  return rows.flatMap((r) => [
+    ...(r.started ? [{ k: r.k, rule: 'trip_started', n: r.started }] : []),
+    ...(r.closed ? [{ k: r.k, rule: 'doc_closed', n: r.closed }] : []),
+  ]);
 }
 
 /** ค่า + รายละเอียดของยอดปิดจากแถวรถ (ใช้ตอนปิดยอดและตอน Console ปรับหลังปิดยอด) */
