@@ -53,13 +53,20 @@ export class BillingUsageDto {
   vehicleLimit!: number | null;
   @ApiProperty({ example: 1.25, description: 'พื้นที่ POD + ไฟล์แนบ (GB) — ไม่มีโควตาในเฟส 1' })
   podStorageGb!: number;
-  @ApiProperty({ example: 1, description: 'connector ระบบบัญชีที่ใช้งาน' }) connectors!: number;
-  @ApiProperty({ description: 'แพ็กเกจรวม connector ระบบบัญชี (entitlement `conn`)' })
+  @ApiProperty({
+    example: 1,
+    description:
+      'connector โปรแกรมบัญชีที่เปิดใช้อยู่ (adapter ที่ใช้ add-on `conn_acct` — P1-ST5-T06)',
+  })
+  connectors!: number;
+  @ApiProperty({
+    description: 'มีสิทธิ์ connector โปรแกรมบัญชี (entitlement `conn_acct` — ซื้อ add-on แล้ว)',
+  })
   connectorEnabled!: boolean;
   @ApiProperty({
     type: Number,
     nullable: true,
-    description: 'จำนวน connector สูงสุด · null = ไม่จำกัด',
+    description: 'จำนวน connector โปรแกรมบัญชีสูงสุด (= จำนวน add-on) · null = ไม่จำกัด',
   })
   connectorLimit!: number | null;
   @ApiProperty({ example: 1840, description: 'คำขอ Open API เดือนนี้ (REST + MCP)' })

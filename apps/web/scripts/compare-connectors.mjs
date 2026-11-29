@@ -92,7 +92,7 @@ const c0 = await W.screenshot();
 await W.getByRole('group', { name: 'ERP จำลอง (Demo)' })
   .getByRole('button', { name: 'เชื่อมต่อ' })
   .click();
-await W.getByLabel('apiKey').fill('demo-compare-key-0001');
+await W.getByLabel(/API key/).fill('demo-compare-key-0001');
 await W.getByRole('dialog').getByRole('button', { name: 'เชื่อมต่อ' }).click();
 await W.waitForTimeout(2000);
 const c1 = await W.screenshot({ fullPage: true });

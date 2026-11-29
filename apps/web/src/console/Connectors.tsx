@@ -52,6 +52,27 @@ function StatusPill({ s }: { s: string }) {
   return <Pill l={t(b.k)} tone={b.tone} i={b.i} />;
 }
 
+/**
+ * P1-ST5-T06 เวลาตั้งค่า connector (เกณฑ์ ข — เปิด add-on → ส่งสำเร็จใบแรก) เป็นวันทำการ (ไม่นับเสาร์–อาทิตย์ + ปฏิทินวันหยุด `ops.holidays`)
+ * ต้นแบบไม่มีคอลัมน์นี้ — ประกอบจากเซลล์สองบรรทัดของตารางเดียวกัน [DECISION — lead 30 พ.ย. 2569, ย้อนได้ — spec/12 §3]
+ */
+function SetupTime({ s }: { s: Conn['setupTime'] }) {
+  const { t, lang } = useI18n();
+  const d = s.businessDays.toFixed(1);
+  return (
+    <div className="con-cell" data-testid="setup-time">
+      <span style={{ fontVariantNumeric: 'tabular-nums', whiteSpace: 'nowrap' }}>
+        {s.firstPushAt ? t('con.conn.setupDays', { d }) : t('con.conn.setupRunning', { d })}
+      </span>
+      <span className="con-cell__sub">
+        {t(`con.conn.setupFrom.${s.startSource}` as MessageKey, {
+          d: formatDateTime(s.startedAt, lang),
+        })}
+      </span>
+    </div>
+  );
+}
+
 /** สิทธิ์ (docs/04 A6): ดู = ทุก role · เปิด/หมุน key/ทดสอบ/เปิด-หยุด = SUPER_ADMIN (ตรงกับ @PlatformAuth ของ API) */
 const canManage = can.create;
 
@@ -165,6 +186,7 @@ export function ConnectorsPage() {
                 <th>{t('con.conn.col.status')}</th>
                 <th>{t('con.conn.col.cred')}</th>
                 <th>{t('con.conn.col.health')}</th>
+                <th>{t('con.conn.col.setup')}</th>
                 <th style={{ textAlign: 'right' }}>{t('con.conn.col.queue')}</th>
               </tr>
             </thead>
@@ -203,6 +225,9 @@ export function ConnectorsPage() {
                     ) : (
                       '—'
                     )}
+                  </td>
+                  <td style={{ color: '#3B424C' }}>
+                    <SetupTime s={r.setupTime} />
                   </td>
                   <td style={{ textAlign: 'right', fontVariantNumeric: 'tabular-nums' }}>
                     {t('con.conn.queueOf', { o: r.queue.open, f: r.queue.failed })}

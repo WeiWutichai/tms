@@ -97,8 +97,10 @@ const OPT_IN_CAPABILITIES: readonly string[] = ['fetchPaymentStatus'];
  *   "ใครออกเลขเอกสาร" = `taxDocumentOwner` ของ system-of-record (ST7-T17; D-27 TMS ออกเลขของตัวเองเสมอ) — เปลี่ยนต้องมีเหตุผล
  * - แพ็กเกจไม่มีการเชื่อมต่อ (403) = การ์ด "ไม่เชื่อม" อย่างเดียว + ข้อความแพ็กเกจ
  */
-export function ConnectorSettingsSection({ canWrite }: { canWrite: boolean }) {
+export function ConnectorSettingsSection({ canWrite: canWriteScope }: { canWrite: boolean }) {
   const { t } = useI18n();
+  // P1-ST5-T06 (QA) เข้าใช้งานแทน = อ่านอย่างเดียว (API ตอบ impersonation_read_only) — ไม่แสดงปุ่มเปลี่ยนแปลง/ทดสอบ
+  const canWrite = canWriteScope && !useMe().data?.impersonation;
   const go = useNavigate();
   const qc = useQueryClient();
   const [toastMsg, setToastMsg] = useState<{ m: string; err: boolean } | null>(null);
@@ -128,7 +130,12 @@ export function ConnectorSettingsSection({ canWrite }: { canWrite: boolean }) {
   const refresh = () => void qc.invalidateQueries({ queryKey: ['connectors'] });
 
   const conns = list.data?.data ?? [];
-  const adapters = [...(catalog.data?.data ?? [])].sort((a, b) =>
+  // P1-ST5-T06 การ์ดขึ้นเมื่อ tenant มีสิทธิ์ (ทีมงานเปิด add-on/แพ็กเกจ) — `entitled: false` = ไม่แสดง (มี connector อยู่แล้วยังแสดง)
+  const adapters = [
+    ...(catalog.data?.data ?? []).filter(
+      (a) => a.entitled !== false || conns.some((c) => c.adapterKey === a.key),
+    ),
+  ].sort((a, b) =>
     adapterName(t, a.key, a.displayName, a.demo).localeCompare(
       adapterName(t, b.key, b.displayName, b.demo),
       'th',
@@ -507,6 +514,7 @@ function errorOf(c: Connector): { code: string; down: boolean } {
 /** ST8-T03 ชื่อช่องค่าตั้งของ adapter เป็นภาษาไทย (ไม่รู้จัก = ชื่อช่อง) */
 const FIELD_LABELS: Record<string, MessageKey> = {
   apiKey: 'cnx.fl.apiKey',
+  environment: 'cnx.fl.environment',
   baseUrl: 'cnx.fl.baseUrl',
   healthTransactionNo: 'cnx.fl.healthTransactionNo',
   salePerson: 'cnx.fl.salePerson',
@@ -716,6 +724,7 @@ function Detail({
           ))}
         </div>
       </div>
+      {adapter.setupFlow && <SetupChecklist c={c} />}
       {tab === 'map' && (
         <MapTab c={c} n={n} adapter={adapter} canWrite={canWrite} onToast={onToast} />
       )}
@@ -741,6 +750,59 @@ function Detail({
             }}
           />
         </div>
+      )}
+    </div>
+  );
+}
+
+const SETUP_ICON: Record<string, { i: string; c: string }> = {
+  done: { i: 'circle-check', c: '#17733F' },
+  todo: { i: 'circle', c: '#6B7280' },
+  warn: { i: 'triangle-alert', c: '#8F5500' },
+  not_needed: { i: 'minus', c: '#6B7280' },
+};
+
+/**
+ * P1-ST5-T06 ขั้นตั้งค่า connector บัญชี (credential → ทดสอบ sandbox → ทดสอบ → ผังรหัส → วันที่เริ่มซิงก์ → เปิดใช้) —
+ * ต้นแบบไม่มีส่วนนี้: ประกอบจากรายการ/ป้ายของกล่อง "ตั้งค่า {ระบบ}" [DECISION — lead 30 พ.ย. 2569, ย้อนได้ — spec/12 §3]
+ * ผังรหัสไม่ครบ = เตือน (ไม่ขวางการเปิดใช้/ออกเอกสาร — docs/04 G3)
+ */
+function SetupChecklist({ c }: { c: Connector }) {
+  const { t, lang } = useI18n();
+  const q = useQuery({
+    queryKey: ['connectors', c.id, 'setup', c.version],
+    queryFn: () => unwrap(api.GET('/v1/connectors/{id}/setup', { params: { path: { id: c.id } } })),
+    retry: false,
+  });
+  if (!q.data) return null;
+  const steps = q.data.steps.filter((x) => x.state !== 'not_needed');
+  return (
+    <div className="cnx-setup" data-testid="connector-setup">
+      <span className="cnx-f__l">{t('cnx.setup.title')}</span>
+      <ol className="cnx-setup__list">
+        {steps.map((x) => {
+          const ic = SETUP_ICON[x.state] ?? SETUP_ICON.todo!;
+          return (
+            <li key={x.key} data-state={x.state}>
+              <Icon n={ic.i} s={16} style={{ color: ic.c }} />
+              <span>{t(`cnx.setup.s.${x.key}` as MessageKey)}</span>
+              {x.state === 'warn' ? (
+                <span className="cnx-setup__h">{t('cnx.setup.mappingWarn')}</span>
+              ) : x.at && x.state === 'done' ? (
+                <span className="cnx-setup__h">
+                  {x.key === 'sync_from_date'
+                    ? thDate(x.at.slice(0, 10), lang)
+                    : formatDateTime(x.at, lang)}
+                </span>
+              ) : null}
+            </li>
+          );
+        })}
+      </ol>
+      {q.data.blockers.length > 0 && (
+        <span className="cnx-f__h">
+          {q.data.blockers.map((b) => t(`cnx.setup.b.${b}` as MessageKey)).join(' · ')}
+        </span>
       )}
     </div>
   );
@@ -1328,13 +1390,26 @@ function ConnectDialog({
   const qc = useQueryClient();
   const n = adapterName(t, adapter.key, adapter.displayName, adapter.demo);
   // เชื่อมต่อใหม่ = ทุกช่อง (ช่องลับ + ค่าตั้ง เช่น base URL ของ KRS — ST8-T03) · เปลี่ยน key = ช่องลับเท่านั้น
-  const fields = adapter.configFields.filter((f) => f.secret || !rotate);
-  const [v, setV] = useState<Record<string, string>>({});
+  // P1-ST5-T06 ระบบที่มี sandbox/production: เปลี่ยน key เลือก "ระบบที่เชื่อม" ได้ด้วย (sandbox → production ใช้ credential คนละชุด)
+  const envSwitch = !!rotate && adapter.sandboxFirst;
+  const fields = adapter.configFields.filter(
+    (f) => f.secret || !rotate || (envSwitch && f.key === 'environment'),
+  );
+  const curEnv = ((rotate?.settings ?? {}) as Record<string, string | undefined>).environment;
+  // P1-ST5-T06 ระบบที่มี sandbox/production เริ่มที่ sandbox (ต้องทดสอบ sandbox ผ่านก่อนเปิด production)
+  const [v, setV] = useState<Record<string, string>>(
+    adapter.sandboxFirst ? { environment: rotate ? (curEnv ?? 'sandbox') : 'sandbox' } : {},
+  );
+  // P1-ST5-T06 connector บัญชีต้องมีวันที่เริ่มซิงก์ก่อนเปิดใช้
+  const needFrom = adapter.setupFlow && !rotate;
+  const [from, setFrom] = useState('');
+  const badFrom = !!from && from > todayTh();
   const [reason, setReason] = useState('');
   const [err, setErr] = useState<string | null>(null);
   const [limit, setLimit] = useState<ReturnType<typeof limitProblem>>(null);
   const [busy, setBusy] = useState(false);
-  const missing = fields.some((f) => f.required && !v[f.key]?.trim());
+  const missing =
+    fields.some((f) => f.required && !v[f.key]?.trim()) || (needFrom && (!from || badFrom));
   const ok = !missing && !busy && (!rotate || reason.trim().length >= 10);
 
   async function submit() {
@@ -1349,6 +1424,12 @@ function ConnectDialog({
       );
     try {
       if (rotate) {
+        // P1-ST5-T06 เปลี่ยนระบบที่เชื่อม (sandbox ↔ production) ไปพร้อม credential ในคำขอเดียว —
+        // connector ที่เปิดอยู่จะหยุดรอเปิดใช้ใหม่ (ทดสอบกับปลายทางใหม่)
+        const env =
+          envSwitch && v.environment && v.environment !== curEnv
+            ? (v.environment as 'sandbox' | 'production')
+            : undefined;
         // D-67: ตั้ง/หมุน credential ต้องยืนยัน 2FA
         await withStepUp((su) =>
           unwrap(
@@ -1358,7 +1439,11 @@ function ConnectDialog({
                 header: { 'If-Match': `"${rotate.version}"` } as never,
               },
               headers: stepUpHeaders(su),
-              body: { credentials: pick(true), reason: reason.trim() },
+              body: {
+                credentials: pick(true),
+                reason: reason.trim(),
+                ...(env ? { environment: env } : {}),
+              },
             }),
           ),
         );
@@ -1370,11 +1455,21 @@ function ConnectDialog({
         unwrap(
           api.POST('/v1/connectors', {
             headers: stepUpHeaders(su),
-            body: { adapterKey: adapter.key, credentials: pick(true), settings: pick(false) },
+            body: {
+              adapterKey: adapter.key,
+              credentials: pick(true),
+              settings: pick(false),
+              ...(needFrom ? { syncFromDate: from } : {}),
+            },
           }),
         ),
       );
       void qc.invalidateQueries({ queryKey: ['connectors'] });
+      // P1-ST5-T06 production ครั้งแรก = ยังไม่เคยผ่าน sandbox → บันทึกไว้ก่อน ไม่พยายามเปิดใช้ (API 409 sandbox_test_required)
+      if (adapter.sandboxFirst && v.environment === 'production') {
+        onDone(t('cnx.toast.savedNeedSandbox', { n }));
+        return;
+      }
       try {
         await unwrap(
           api.POST('/v1/connectors/{id}/resume', {
@@ -1410,7 +1505,17 @@ function ConnectDialog({
             <h2 id={`${id}-t`} className="tms-dialog__title">
               {t(rotate ? 'cnx.dlg.rotT' : 'cnx.dlg.conT', { n })}
             </h2>
-            <p className="tms-dialog__desc">{t(rotate ? 'cnx.dlg.rotD' : 'cnx.dlg.conD')}</p>
+            <p className="tms-dialog__desc">
+              {t(
+                rotate
+                  ? 'cnx.dlg.rotD'
+                  : adapter.sandboxFirst
+                    ? v.environment === 'production'
+                      ? 'cnx.dlg.conDProd'
+                      : 'cnx.dlg.conDSandbox'
+                    : 'cnx.dlg.conD',
+              )}
+            </p>
           </div>
           <button
             type="button"
@@ -1455,6 +1560,27 @@ function ConnectDialog({
               )}
             </label>
           ))}
+          {needFrom && (
+            <label className="tms-field" htmlFor={`${id}-from`}>
+              <span className="tms-label">
+                {t('cnx.f.syncFrom')} <span style={{ color: '#B3322A' }}>*</span>
+              </span>
+              <input
+                id={`${id}-from`}
+                className="tms-input"
+                type="date"
+                max={todayTh()}
+                value={from}
+                onChange={(e) => setFrom(e.target.value)}
+              />
+              <span className={badFrom ? 'tms-field-error' : 'tms-field-hint'}>
+                {t(badFrom ? 'cnx.f.syncFromFuture' : 'cnx.f.syncFromHint')}
+              </span>
+            </label>
+          )}
+          {adapter.sandboxFirst && !rotate && (
+            <span className="tms-field-hint">{t('cnx.setup.sandboxHint')}</span>
+          )}
           {rotate && (
             <label className="tms-field" htmlFor={`${id}-reason`}>
               <span className="tms-label">

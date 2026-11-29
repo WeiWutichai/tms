@@ -260,6 +260,11 @@ export class PaymentStatusPullService implements OnModuleInit {
       let n = 0;
       for (const r of rows) {
         if (!allowed.has(r.tenantId) || !usable(r) || done.has(r.id)) continue;
+        // P1-ST5-T06 add-on connector บัญชีถูกยกเลิก
+        if (
+          !(await this.entitlements.connectorEnabled(r.tenantId, this.adapters.get(r.adapterKey)))
+        )
+          continue;
         if (await this.hasOpenJob(db as unknown as Tx, r.tenantId, r.id)) continue;
         await this.queue.enqueue(db as unknown as Tx, {
           tenantId: r.tenantId,
@@ -303,6 +308,8 @@ export class PaymentStatusPullService implements OnModuleInit {
     if (row.status !== 'ACTIVE') return 'connector_not_active';
     const r = this.resolver.describe(row, null, undefined, sandbox);
     if (!r.adapter || !this.adapters.get(row.adapterKey)) return 'adapter_unavailable';
+    // P1-ST5-T06 add-on connector บัญชีถูกยกเลิก
+    if (!(await this.entitlements.connectorEnabled(tenantId, r.adapter))) return 'feature_off';
     if (!r.capabilities.includes(CAPABILITY) || typeof r.adapter.fetchPaymentStatus !== 'function')
       return 'capability_not_enabled';
     return null;

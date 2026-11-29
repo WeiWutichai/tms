@@ -202,7 +202,7 @@ describe('เปลี่ยนแพ็กเกจ/ยกเลิก — /v1/
     const lost = Object.fromEntries(
       (start.lostFeatures as { key: string }[]).map((x) => [x.key, x]),
     );
-    expect(lost.conn).toMatchObject({ kind: 'removed' });
+    expect(lost.conn).toBeUndefined(); // P1-ST5-T06 (0217) ฟีเจอร์รวม ไม่แสดง
     expect(lost.api).toMatchObject({ kind: 'removed' });
     expect(lost.veh).toMatchObject({ kind: 'limit', fromLimit: 80, toLimit: 20 });
     expect(start.overQuota).toEqual(

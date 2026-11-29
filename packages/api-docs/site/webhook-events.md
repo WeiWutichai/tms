@@ -68,6 +68,7 @@
 | `lastHealthOk` | ใช่ | `boolean` | null ได้ |   |   |
 | `lastHealthError` | ใช่ | `object` | null ได้ | {errorClass, code, message} ของ healthCheck ล่าสุดที่ล้ม |   |
 | `activatedAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
+| `sandboxVerifiedAt` | ใช่ | `string (date-time)` | null ได้ | P1- ทดสอบการเชื่อมต่อผ่านครั้งแรกขณะตั้ง environment = sandbox (null = ยังไม่เคย/ไม่มีช่อง environment) |   |
 | `disconnectedAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
 | `inbound` | ใช่ | `ConnectorInboundDto` |   |   |   |
 | `version` | ใช่ | `number` |   |   |   |
