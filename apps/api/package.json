@@ -53,6 +53,7 @@
     "@swc/core": "^1.9.3",
     "@tms/api-docs": "workspace:*",
     "@tms/mock-accountsystem": "workspace:*",
+    "@tms/mock-flowaccount": "workspace:*",
     "@tms/mock-krs": "workspace:*",
     "@tms/mock-peak": "workspace:*",
     "@tms/sdk": "workspace:*",

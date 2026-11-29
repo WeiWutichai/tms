@@ -109,6 +109,9 @@ importers:
       '@tms/mock-accountsystem':
         specifier: workspace:*
         version: link:../../packages/mock-accountsystem
+      '@tms/mock-flowaccount':
+        specifier: workspace:*
+        version: link:../../packages/mock-flowaccount
       '@tms/mock-krs':
         specifier: workspace:*
         version: link:../../packages/mock-krs
@@ -292,6 +295,18 @@ importers:
         version: 4.1.12(@types/node@22.20.7)(jsdom@25.0.1)(vite@6.4.6(@types/node@22.20.7)(jiti@2.7.0))
 
   packages/mock-accountsystem:
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.0
+        version: 22.20.7
+      typescript:
+        specifier: ^5.6.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.7)(jsdom@25.0.1)(vite@6.4.6(@types/node@22.20.7)(jiti@2.7.0))
+
+  packages/mock-flowaccount:
     devDependencies:
       '@types/node':
         specifier: ^22.10.0

@@ -30,6 +30,7 @@ COPY packages/api-docs/package.json packages/api-docs/
 COPY packages/mock-krs/package.json packages/mock-krs/
 COPY packages/mock-accountsystem/package.json packages/mock-accountsystem/
 COPY packages/mock-peak/package.json packages/mock-peak/
+COPY packages/mock-flowaccount/package.json packages/mock-flowaccount/
 COPY apps/api/prisma/schema.prisma apps/api/prisma/
 RUN --mount=type=cache,id=tms-pnpm,target=/pnpm/store \
     pnpm install --frozen-lockfile --filter "@tms/api..."

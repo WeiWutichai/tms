@@ -40,6 +40,8 @@ export const ERP_ADAPTER_FACTORIES: ReadonlyArray<() => ErpAdapter> = [
 /**
  * P1-ST5-T01b connector ที่ประกาศใน catalog ล่วงหน้าแต่ยังเชื่อมต่อไม่ได้ (การ์ด "ยังไม่เปิดให้เชื่อมต่อ") —
  * adapter ตัวจริงมาแล้ว = ย้าย key นั้นไป `ERP_ADAPTER_FACTORIES` และลบออกจากรายการนี้ (key เดียวกันลงทะเบียนสองแบบไม่ได้)
+ * P1-ST5-T02: `FlowAccountAdapter` (`./flowaccount/flowaccount.adapter.ts`) ทำแล้วตามเอกสารสาธารณะ แต่**ตั้งใจยังไม่ย้าย**มา
+ * `ERP_ADAPTER_FACTORIES` — tenant ยังเชื่อมต่อไม่ได้จนกว่าทดสอบ sandbox จริง (X-02) + pushInvoice (T03)
  */
 export const CONNECTOR_DEFINITIONS: readonly ConnectorDefinition[] = [
   FLOWACCOUNT_DEFINITION,

@@ -1,9 +1,11 @@
 import { type MockAccountSystem, startMockAccountSystem } from '@tms/mock-accountsystem';
+import { type MockFlowAccount, startMockFlowAccount } from '@tms/mock-flowaccount';
 import { type MockKrs, startMockKrs } from '@tms/mock-krs';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { ERP_ADAPTER_FACTORIES } from '../src/erp-adapters';
 import { AccountSystemAdapter } from '../src/erp-adapters/accountsystem/accountsystem.adapter';
 import { DemoAdapter } from '../src/erp-adapters/demo/demo.adapter';
+import { FlowAccountAdapter } from '../src/erp-adapters/flowaccount/flowaccount.adapter';
 import { KrsAdapter } from '../src/erp-adapters/krs/krs.adapter';
 import { STANDALONE_ADAPTER } from '../src/modules/erp/erp-adapter';
 import { allFaultsSkipped, describeConnectorConformance } from './connector-kit/conformance';
@@ -23,7 +25,8 @@ import { docOf } from './erp-demo-fixtures';
 
 describe('ทะเบียน adapter (P1-ST5-T01)', () => {
   it('adapter ทุกตัวใน ERP_ADAPTER_FACTORIES มีชุด conformance ในไฟล์นี้', () => {
-    const covered = new Set(['demo', 'krs', 'accountsystem']);
+    // flowaccount มีชุดด้านล่างแล้ว (ยังไม่ลงทะเบียน — P1-ST5-T02)
+    const covered = new Set(['demo', 'krs', 'accountsystem', 'flowaccount']);
     for (const make of ERP_ADAPTER_FACTORIES) expect(covered).toContain(make().key);
   });
 });
@@ -179,5 +182,46 @@ describeConnectorConformance('krs (KrsAdapter)', {
   isolation: {
     config: () => ({ ...krsGood, baseUrl: krs.b!.apiBaseUrl }),
     label: 'tenant B ชี้ mock KRS ตัวที่สอง — เอกสารของ tenant A ต้องไม่พบ',
+  },
+});
+
+// ---------- FlowAccount (P1-ST5-T02) — mock ตามเอกสารสาธารณะ + FaultProxy · ยังไม่ลงทะเบียน (catalog = COMING_SOON) ----------
+// ทุก capability ยังค้าง (push T03/T04, อ่านกลับ T05) → ชุดนี้ตรวจรูป, R-01, healthCheck/token ภายใต้ fault, CAPABILITY not_implemented,
+// credential ไม่รั่ว และไม่ค้างข้าม tenant · ขาเขียน (ผู้ติดต่อ) ตรวจ ErrorClass ใน flowaccount-adapter.test.ts
+const fa: { m?: MockFlowAccount } = {};
+const FA_URL_KEY = 'testBaseUrl';
+const faGood: Record<string, string> = { environment: 'sandbox', clientId: '', clientSecret: '' };
+const faBad: Record<string, string> = {
+  environment: 'sandbox',
+  clientId: 'fa-wrong-client',
+  clientSecret: 'fa-wrong-secret',
+};
+beforeAll(async () => {
+  fa.m = await startMockFlowAccount({
+    sandbox: { clientId: 'fa-conformance-client', clientSecret: 'fa-conformance-secret-7d1' },
+  });
+  Object.assign(faGood, fa.m.credentials('sandbox'));
+  faGood[FA_URL_KEY] = faBad[FA_URL_KEY] = fa.m.baseUrl('sandbox');
+});
+afterAll(async () => {
+  await fa.m?.stop();
+});
+const FA_NO_PUSH =
+  'FlowAccount ยังไม่มี push (pushInvoice T03 / pushSettlement T04 รอ sandbox X-02 + ชนิดเอกสาร X-07) — ไม่มีรูปคำตอบ';
+describeConnectorConformance('flowaccount (FlowAccountAdapter — mock ตามเอกสารสาธารณะ)', {
+  profile: 'accounting',
+  make: () => new FlowAccountAdapter({ allowPrivate: true, baseUrlConfigKey: FA_URL_KEY }),
+  config: faGood,
+  badConfig: faBad,
+  notImplemented: ['pushInvoice', 'pushSettlement', 'fetchDocument', 'fetchPaymentStatus'],
+  http: { upstream: () => fa.m!.baseUrl('sandbox'), urlKey: FA_URL_KEY },
+  exceptions: {
+    duplicate: { expect: 'skip', reason: `${FA_NO_PUSH} "เลขอ้างอิงซ้ำ"` },
+    periodClosed: { expect: 'skip', reason: `${FA_NO_PUSH} "งวดบัญชีปิด"` },
+    notFound404: {
+      expect: 'skip',
+      reason:
+        'fetchDocument ยังค้าง (P1-ST5-T05) — ตอบ CAPABILITY not_implemented แทน (ตรวจในข้อ CAPABILITY)',
+    },
   },
 });
