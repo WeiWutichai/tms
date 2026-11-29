@@ -43,38 +43,49 @@ export interface PublicPlans {
   subconWeight: string;
   /** วันทดลองใช้ที่ใช้จริงตอนสมัคร (ค่าตั้ง trial.days) */
   trialDays: number;
+  /** P1-ST4-T03 ตัวอย่างจากร่าง (`?preview=` จาก Console — PLT-108) */
+  preview?: boolean;
   plans: PublicPlan[];
   features: PublicFeature[];
 }
 
-/** สถานะการโหลด: undefined = กำลังโหลด · null = ปิดหน้าราคา (404) · 'error' = โหลดไม่สำเร็จ */
-export type PlansState = PublicPlans | null | 'error' | undefined;
+/**
+ * สถานะการโหลด: undefined = กำลังโหลด · null = ปิดหน้าราคา (404) · 'error' = โหลดไม่สำเร็จ
+ * 'expired' = token preview ผิด/หมดอายุ (401 — P1-ST4-T03)
+ */
+export type PlansState = PublicPlans | null | 'error' | 'expired' | undefined;
 
 export const plansApi = {
-  async fetch(): Promise<PublicPlans | null> {
-    const r = await fetch('/v1/public/plans', { headers: { Accept: 'application/json' } });
+  /** preview = token จาก "Preview หน้าราคา" ของ Console (P1-ST4-T03) — endpoint เดียวกันอ่านร่าง */
+  async fetch(preview?: string): Promise<PublicPlans | null | 'expired'> {
+    const q = preview ? `?preview=${encodeURIComponent(preview)}` : '';
+    const r = await fetch(`/v1/public/plans${q}`, { headers: { Accept: 'application/json' } });
     if (r.status === 404) return null;
+    if (preview && r.status === 401) return 'expired';
     if (!r.ok) throw new Error(`plans ${r.status}`);
     return (await r.json()) as PublicPlans;
   },
 };
 
 /** โหลดแพ็กเกจครั้งเดียว (enabled = false → ไม่โหลด เช่นเมื่อ test ส่งข้อมูลมาเอง) · reload() = ลองใหม่ */
-export function usePublicPlans(enabled = true): { state: PlansState; reload: () => void } {
+export function usePublicPlans(
+  enabled = true,
+  preview?: string,
+): { state: PlansState; reload: () => void } {
   const [state, setState] = useState<PlansState>(undefined);
   const [n, setN] = useState(0);
   useEffect(() => {
     if (!enabled) return;
     let live = true;
     setState(undefined);
-    plansApi.fetch().then(
+    plansApi.fetch(preview).then(
       (v) => live && setState(v),
       () => live && setState('error'),
     );
     return () => {
       live = false;
     };
-  }, [enabled, n]);
+  }, [enabled, n, preview]);
   return { state, reload: () => setN((x) => x + 1) };
 }
 

@@ -60,6 +60,8 @@ import { PlatformAuthController } from './platform/platform-auth.controller';
 import { PlatformConnectorsController } from './platform/platform-connectors.controller';
 import { PublicPlansController } from './modules/entitlements/public-plans.controller';
 import { PlatformPlansController } from './platform/platform-plans.controller';
+import { PlatformPlanMigrationsController } from './platform/platform-plan-migrations.controller';
+import { PlanMigrationService } from './platform/plan-migration.service';
 import { PlatformSettingsController } from './platform/platform-settings.controller';
 import { PlatformSettingsService } from './platform/platform-settings.service';
 import { TenantLifecycleService } from './modules/tenants/tenant-lifecycle.service';
@@ -358,6 +360,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     PlatformBillingController,
     PlatformApiUsageController,
     PlatformPlansController,
+    PlatformPlanMigrationsController,
     PublicPlansController,
     PlatformSettingsController,
     PlatformConnectorsController,
@@ -472,6 +475,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     OtpChannelService,
     InvitationAcceptService,
     EmailService,
+    PlanMigrationService,
     EmailDispatcher,
     NotificationService,
     NotificationEvents,

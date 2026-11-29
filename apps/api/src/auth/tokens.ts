@@ -182,6 +182,33 @@ export async function verifyPlatformStepUpToken(
   }
 }
 
+/**
+ * P1-ST4-T03 (PLT-108) token ดูตัวอย่างหน้าราคาจากร่าง — Console ออกให้ทีมงาน แล้วเปิด `/pricing?preview=<token>` ในแท็บใหม่
+ * (token Console อยู่ในหน่วยความจำของแท็บเดิม) · ใช้ได้กับ `GET /v1/public/plans?preview=` อย่างเดียว · อายุ 30 นาที
+ * `tv` = tokenVersion ของทีมงาน → ปิดทีมงาน/ออกจากระบบทุกเครื่อง = token ใช้ไม่ได้ทันที
+ */
+export const PRICING_PREVIEW_TTL_SECONDS = 30 * 60;
+export async function signPricingPreviewToken(sub: string, tv: number): Promise<string> {
+  return new SignJWT({ pur: 'pricing_preview', tv })
+    .setProtectedHeader({ alg: 'HS256' })
+    .setSubject(sub)
+    .setIssuedAt()
+    .setExpirationTime(Math.floor(Date.now() / 1000) + PRICING_PREVIEW_TTL_SECONDS)
+    .sign(secret());
+}
+export async function verifyPricingPreviewToken(
+  token: string,
+): Promise<{ sub: string; tv: number } | null> {
+  try {
+    const { payload } = await jwtVerify(token, secret(), { algorithms: ['HS256'] });
+    if (payload.pur !== 'pricing_preview' || !payload.sub || typeof payload.tv !== 'number')
+      return null;
+    return { sub: payload.sub, tv: payload.tv };
+  } catch {
+    return null;
+  }
+}
+
 /** ขั้นกลางของ login Console (รหัสผ่านผ่านแล้ว รอ TOTP) — อายุ 5 นาที ใช้แทน token อื่นไม่ได้ */
 export async function signPlatformChallenge(sub: string) {
   return new SignJWT({ pur: 'platform_mfa' })
