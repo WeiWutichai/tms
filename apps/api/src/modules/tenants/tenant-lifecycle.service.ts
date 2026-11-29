@@ -42,6 +42,11 @@ export interface TransitionInput {
   effectiveAt?: Date;
   /** ส่งอีเมลแจ้ง owner (ค่าเริ่มต้น true — cron รันย้อนหลายขั้นส่งเฉพาะขั้นสุดท้าย — review N1) */
   notify?: boolean;
+  /**
+   * P1-ST3-T02 review B1: ตรวจซ้ำหลัง row lock (เช่น ยังมีใบค้างเลยกำหนดจริงไหม) — false = ข้าม (คืน null)
+   * การชำระที่เกิดพร้อม cron ชนะ (spec/01 §1.8)
+   */
+  guard?: (tx: Tx) => Promise<boolean>;
 }
 
 /** ผลของการกวาดรายวัน */
@@ -113,6 +118,7 @@ export class TenantLifecycleService {
     const cur = await tx.tenant.findUnique({ where: { id: input.tenantId } });
     if (!cur || cur.mode !== 'live') throw new ProblemException('not_found');
     if (input.expectFrom && cur.status !== input.expectFrom) return null;
+    if (input.guard && !(await input.guard(tx))) return null;
     // review N2: cron คำนวณขั้นจากแถวที่อ่านก่อน lock — วัน 0/ชนิดของ dunning เปลี่ยนไปแล้ว (ชำระแล้วค้างใหม่) = ข้าม
     if (
       input.expectFrom &&
@@ -309,6 +315,23 @@ export class TenantLifecycleService {
       select: { id: true, subscription: { select: { trialEndsAt: true } } },
       orderBy: { createdAt: 'asc' },
     });
+    // P1-ST3-T02: ใบแจ้งหนี้ค่าบริการ (platform_invoice) เลยวันครบกำหนดและยังชำระไม่ครบ → active → past_due
+    // วัน 0 = วันครบกำหนดของใบที่เก่าสุดที่ค้าง · tenant สถานะอื่นไม่เปลี่ยน (trial/read_only/… มีเส้นทางของตัวเอง)
+    const overdue = await this.overdueInvoices(day);
+    for (const o of overdue) {
+      try {
+        const n = await this.pastDueFromInvoice(o.tenantId, o.since, day);
+        if (n) {
+          res.tenants += 1;
+          res.transitions += n;
+        }
+      } catch (e) {
+        res.failed += 1;
+        this.logger.warn(
+          `tenant ${o.tenantId} ${day}: invoice past_due failed — retry next run: ${String(e)}`,
+        );
+      }
+    }
     const dunning = await this.db.tenant.findMany({
       where: {
         status: { in: ['PAST_DUE', 'READ_ONLY', 'SUSPENDED'] },
@@ -322,7 +345,9 @@ export class TenantLifecycleService {
       ...trials.map((t) => ({ id: t.id, trialEnd: t.subscription!.trialEndsAt! })),
       ...dunning.map((t) => ({ id: t.id })),
     ];
+    const already = new Set(overdue.map((o) => o.tenantId));
     for (const w of work) {
+      if (already.has(w.id)) continue; // เดินถึงวันนี้แล้วใน pastDueFromInvoice
       try {
         const n = await this.advance(w.id, day, s, w.trialEnd);
         if (n) {
@@ -363,6 +388,17 @@ export class TenantLifecycleService {
       since = bangkokToday(trialEnd);
     }
     if (!kind || !since) return 0;
+    // ค้างชำระที่มาจาก platform_invoice (P1-ST3-T02) — tenant ที่ไม่มีใบในตาราง (markPastDue ตรง ๆ) เดินตามวันอย่างเดียว
+    const fromInvoices =
+      kind === 'invoice' &&
+      !!(await this.db.platformInvoice.findFirst({ where: { tenantId }, select: { id: true } }));
+    if (fromInvoices) {
+      // review B1/S4: ใบที่เคยค้างถูกชำระ/ยกเลิกไปแล้ว → active · วัน 0 เลื่อนตามใบค้างที่เหลือ
+      const r = await this.reconcileInvoices(tenantId, day, { type: 'system' });
+      if (r === 'released') return 1;
+      if (r === 'resynced') return this.advance(tenantId, day, settings);
+      if (r === 'none' && !(await this.overdueSince(this.db, tenantId, day))) return 0;
+    }
     const target = dunningStage(kind, daysBetween(since, day), settings);
     let n = 0;
     const steps = dunningSteps(status, kind, target);
@@ -391,12 +427,143 @@ export class TenantLifecycleService {
         dunning: { kind, since },
         effectiveAt: at,
         notify: i === steps.length - 1,
+        ...(fromInvoices
+          ? { guard: async (tx: Tx) => !!(await this.overdueSince(tx, tenantId, day)) }
+          : {}),
       });
       if (!done) break; // มีคนเปลี่ยนสถานะพร้อมกัน (เช่น ชำระแล้ว) — หยุด
       status = done.status;
       n += 1;
     }
     return n;
+  }
+
+  /**
+   * tenant (live, active) ที่มีใบแจ้งหนี้ค่าบริการค้าง (open / partially_paid) เลยวันครบกำหนดแล้ว ณ `day` (เวลาไทย)
+   * — ครบกำหนดวันนี้ยังไม่เลย (ชำระได้ถึงสิ้นวัน) · คืนวัน 0 ของ dunning (ดู `overdueSince`)
+   */
+  async overdueInvoices(day: string): Promise<{ tenantId: string; since: string }[]> {
+    const rows = await this.db.$queryRaw<{ tenant_id: string; since: string }[]>`
+      SELECT i.tenant_id::text AS tenant_id,
+             to_char(min(greatest(i.due_date, (i.created_at AT TIME ZONE 'Asia/Bangkok')::date)), 'YYYY-MM-DD') AS since
+        FROM platform_invoice i JOIN tenant t ON t.id = i.tenant_id
+       WHERE i.status IN ('open', 'partially_paid') AND i.due_date < ${day}::date
+         AND t.status = 'ACTIVE' AND t.mode = 'live'
+       GROUP BY i.tenant_id, t.created_at
+       ORDER BY t.created_at`;
+    return rows.map((r) => ({ tenantId: r.tenant_id, since: r.since }));
+  }
+
+  /**
+   * วัน 0 ของ dunning จากใบค้างที่เลยกำหนด ณ `day` — null = ไม่มีใบค้างเลยกำหนด
+   * [DECISION — lead 28 พ.ย. 2569, ย้อนได้] review B2: วัน 0 = max(วันครบกำหนด, วันที่บันทึกใบตามเวลาไทย) ของใบที่เก่าสุด
+   * → ใบที่บันทึกย้อนหลัง/นำเข้า CSV เริ่มที่ past_due เสมอ แล้วเดินตามตาราง dunning ปกติ (ไม่ข้ามขั้น ได้อีเมลเตือนครบ)
+   */
+  async overdueSince(
+    tx: Pick<Tx, '$queryRaw'>,
+    tenantId: string,
+    day: string,
+  ): Promise<string | null> {
+    const r = await tx.$queryRaw<{ since: string | null }[]>`
+      SELECT to_char(min(greatest(due_date, (created_at AT TIME ZONE 'Asia/Bangkok')::date)), 'YYYY-MM-DD') AS since
+        FROM platform_invoice
+       WHERE tenant_id = ${tenantId}::uuid AND status IN ('open', 'partially_paid') AND due_date < ${day}::date`;
+    return r[0]?.since ?? null;
+  }
+
+  /** active → past_due ด้วยใบที่เลยกำหนด (วัน 0 = `since`) แล้วเดินต่อถึง `day` — คืนจำนวนขั้น */
+  private async pastDueFromInvoice(tenantId: string, since: string, day: string) {
+    const s = await this.dunningSettings();
+    const target = dunningStage('invoice', daysBetween(since, day), s);
+    // review S1: cron หยุดไปหลายวัน → ประทับเวลาวันแรกที่เลยจริง (00:30 ของวันถัดจากวัน 0) + เหตุผลบันทึกย้อนหลัง
+    const effDay = addDays(since, 1);
+    const late = effDay < day;
+    const base = SYSTEM_REASON.invoice_PAST_DUE!;
+    const done = await this.transition({
+      notify: target === 'PAST_DUE',
+      tenantId,
+      to: 'PAST_DUE',
+      reason: late ? `${base} (มีผลวันที่ ${effDay} — บันทึกย้อนหลัง)` : base,
+      actor: { type: 'system' },
+      expectFrom: 'ACTIVE',
+      dunning: { kind: 'invoice', since },
+      ...(late
+        ? {
+            effectiveAt: new Date(
+              bangkokDayStart(effDay).getTime() + LIFECYCLE_RUN_FROM_MINUTE_BKK * 60_000,
+            ),
+          }
+        : {}),
+      // review B1: ใบถูกชำระ/ยกเลิกระหว่างที่ cron อ่าน → ข้าม
+      guard: async (tx) => !!(await this.overdueSince(tx, tenantId, day)),
+    });
+    if (!done) return 0;
+    return 1 + (await this.advance(tenantId, day, s));
+  }
+
+  /**
+   * P1-ST3-T02 (review B1/S2/S4): ปรับสถานะ tenant ให้ตรงกับใบแจ้งหนี้ค่าบริการที่ค้างเลยกำหนดจริง ณ `day`
+   * - ไม่มีใบค้างเลยกำหนด + tenant อยู่ในช่วงค้างชำระแบบใบแจ้งหนี้ (past_due/read_only/ระงับโดยระบบ หรือ cancelled เพราะค้างชำระ
+   *   ที่ยังไม่ถึง dataPurgeAt — PLT-018) → active · `includeTrial` (มีการรับชำระ) = รวมช่วงค้างหลังหมด trial ด้วย (PLT-013)
+   * - ยังค้างแต่ใบเก่าสุดถูกชำระ → เลื่อนวัน 0 (`pastDueSince`) ตามใบค้างที่เหลือ
+   * - ทุกการเปลี่ยนตรวจซ้ำหลัง row lock · แข่งกันแล้วเปลี่ยนไม่ได้ = คืน 'none' (ไม่ error)
+   */
+  async reconcileInvoices(
+    tenantId: string,
+    day: string,
+    actor: StatusActor,
+    opts: { includeTrial?: boolean; reason?: string; auditAction?: string } = {},
+  ): Promise<'released' | 'resynced' | 'none'> {
+    const t = await this.db.tenant.findUnique({ where: { id: tenantId } });
+    if (!t || t.mode !== 'live') return 'none';
+    let eligible = false;
+    if (['PAST_DUE', 'READ_ONLY', 'SUSPENDED'].includes(t.status) && t.dunningKind)
+      eligible = t.dunningKind === 'invoice' || !!opts.includeTrial;
+    if (t.status === 'SUSPENDED' && eligible && (await this.manuallySuspended(t.id)))
+      eligible = false;
+    if (t.status === 'CANCELLED' && opts.includeTrial) {
+      const last = await this.db.tenantStatusHistory.findFirst({
+        where: { tenantId, toStatus: 'CANCELLED' },
+        orderBy: { seq: 'desc' },
+        select: { actorType: true },
+      });
+      eligible =
+        last?.actorType === 'system' && !!t.dataPurgeAt && t.dataPurgeAt > this.clock.now();
+    }
+    if (!eligible) return 'none';
+    const since = await this.overdueSince(this.db, tenantId, day);
+    if (!since) {
+      try {
+        const done = await this.transition({
+          tenantId,
+          to: 'ACTIVE',
+          reason: opts.reason ?? 'ไม่มีใบแจ้งหนี้ค่าบริการค้างเลยกำหนดแล้ว',
+          actor,
+          expectFrom: t.status,
+          auditAction: opts.auditAction,
+          guard: async (tx) => !(await this.overdueSince(tx, tenantId, day)),
+        });
+        return done ? 'released' : 'none';
+      } catch (e) {
+        if (e instanceof ProblemException && e.code === 'invalid_state_transition') return 'none';
+        throw e;
+      }
+    }
+    if (t.dunningKind !== 'invoice' || !t.pastDueSince || since <= ymd(t.pastDueSince))
+      return 'none';
+    const moved = await this.db.$transaction(async (tx) => {
+      await tx.$queryRaw`SELECT id FROM tenant WHERE id = ${tenantId}::uuid FOR UPDATE`;
+      const cur = await tx.tenant.findUnique({ where: { id: tenantId } });
+      const now = await this.overdueSince(tx, tenantId, day);
+      if (!cur || cur.dunningKind !== 'invoice' || !cur.pastDueSince || !now) return false;
+      if (now <= ymd(cur.pastDueSince)) return false;
+      await tx.tenant.update({
+        where: { id: tenantId },
+        data: { pastDueSince: new Date(`${now}T00:00:00Z`) },
+      });
+      return true;
+    });
+    return moved ? 'resynced' : 'none';
   }
 
   /**

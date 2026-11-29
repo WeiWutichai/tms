@@ -73,6 +73,8 @@ import {
   PlatformTeamController,
 } from './platform/platform-team.controller';
 import { PlatformUsageController } from './platform/platform-usage.controller';
+import { PlatformInvoicesController } from './platform/platform-invoices.controller';
+import { PlatformInvoiceService } from './modules/platform-invoices/platform-invoice.service';
 import { PlatformBillingController } from './platform/platform-billing.controller';
 import { PlatformApiUsageController } from './platform/platform-api-usage.controller';
 import { UsageController } from './modules/usage/usage.controller';
@@ -354,6 +356,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     PlatformAuthController,
     PlatformTenantsController,
     PlatformUsageController,
+    PlatformInvoicesController,
     PlatformBillingController,
     PlatformApiUsageController,
     PlatformPlansController,
@@ -490,6 +493,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     AccountingExportService,
     EntitlementService,
     PlatformSettingsService,
+    PlatformInvoiceService,
     TenantLifecycleService,
     ReadOnlyTripGate,
     MagicLinkService,

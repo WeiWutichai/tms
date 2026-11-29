@@ -95,6 +95,8 @@ export const ID_PREFIX = {
   platformAudit: 'pau',
   /** P1-ST1-T06 ทะเบียนที่ถูกนับรถ active 1 แถว/เดือน (active_vehicle_usage — Platform Console ปรับหลังปิดยอด) */
   activeVehicleUsage: 'avu',
+  /** P1-ST3-T02 ใบแจ้งหนี้/ใบกำกับค่าบริการที่ออกจากระบบบัญชีของ Innovera (platform_invoice — Console การเงิน) */
+  platformInvoice: 'pinv',
   /** P1-ST4-T03 การย้ายลูกค้าเดิมไปเวอร์ชันราคาใหม่ (plan_migration — Platform Console) */
   planMigration: 'pmg',
   /** P1-ST2-T06 คำขอเข้าร่วมบริษัทเดิม (tenant_join_request — PLT-107) */

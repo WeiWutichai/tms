@@ -21,6 +21,7 @@ import { assertNoDevKeys } from './common/crypto';
 import { isInboundWebhookRequest } from './modules/erp/inbound-webhook.controller';
 import { isSignupCertificateUpload } from './modules/signup/signup.controller';
 import { INBOUND_MAX_BYTES } from './modules/erp/inbound-webhook.service';
+import { isPlatformInvoicePdfUpload } from './platform/platform-invoices.controller';
 
 export function buildOpenApi(app: NestExpressApplication): OpenAPIObject {
   const config = new DocumentBuilder()
@@ -105,6 +106,12 @@ export async function createApp(module: unknown = AppModule): Promise<NestExpres
   app.useBodyParser('raw', {
     limit: INBOUND_MAX_BYTES,
     type: (req: { url?: string; method?: string }) => isInboundWebhookRequest(req),
+  });
+  // P1-ST3-T02 PDF ใบแจ้งหนี้ค่าบริการจาก Console (application/pdf ≤ 10 MB) — ต้องมี Bearer (สิทธิ์ตรวจใน guard)
+  app.useBodyParser('raw', {
+    limit: '10mb',
+    type: (req: { url?: string; method?: string; headers?: Record<string, unknown> }) =>
+      isPlatformInvoicePdfUpload(req),
   });
   // P1-ST2-T04 หนังสือรับรองบริษัทตอนสมัคร (raw ≤ 10 MB) — เฉพาะ PUT path นี้ที่มี header token การสมัคร
   app.useBodyParser('raw', {

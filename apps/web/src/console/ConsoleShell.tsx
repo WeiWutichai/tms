@@ -16,7 +16,7 @@ import {
 import './console.css';
 
 /**
- * เมนูตามต้นแบบ (NAV ใน TMS Platform Console) — เฟสนี้ใช้ได้ "ลูกค้า" (ST1-T24), "แพ็กเกจ" (P1-ST4-T03), "การใช้งาน API" (P1-ST4-T05), "Connector ระบบบัญชี" (ST7-T20), "ทีมงาน" + "Audit log" (P1-ST4-T06), "การเงิน" (P1-ST3-T01)
+ * เมนูตามต้นแบบ (NAV ใน TMS Platform Console) — เฟสนี้ใช้ได้ "ลูกค้า" (ST1-T24), "แพ็กเกจ" (P1-ST4-T03), "การใช้งาน API" (P1-ST4-T05), "Connector ระบบบัญชี" (ST7-T20), "ทีมงาน" + "Audit log" (P1-ST4-T06), "การเงิน" (P1-ST3-T01 + T02)
  * ต้นแบบไม่มีเมนู Connectors (docs/02 §5 มี) [DECISION spec/12 §3]: วางต่อจาก "การใช้งาน API และ AI" ไอคอน plug
  */
 const NAV: ({ k: string; i: string; path?: string } | 'sep')[] = [

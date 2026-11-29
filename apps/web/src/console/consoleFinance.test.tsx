@@ -86,7 +86,7 @@ function mount() {
   return render(
     <QueryClientProvider client={queryClient}>
       <I18nProvider lang="th">
-        <MemoryRouter>
+        <MemoryRouter initialEntries={['/console/finance?tab=est']}>
           <FinancePage />
         </MemoryRouter>
       </I18nProvider>

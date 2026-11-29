@@ -32,8 +32,13 @@ export const RETENTION_MAX = {
  */
 export const FINANCE_DOCUMENT_RETENTION = { minYears: 5, defaultYears: 7, maxYears: 20 } as const;
 
-/** entity_type ของ stored_document (kind PDF) ที่เป็น PDF ณ วันออกของเอกสารการเงิน — ฐานข้อมูลกันแก้/ลบ/PURGED (trigger `stored_document_guard`, migration 0160) */
-export const FINANCE_PDF_ENTITY_TYPES = ['invoice', 'billing_note', 'carrier_settlement'] as const;
+/** entity_type ของ stored_document (kind PDF) ที่เป็น PDF ณ วันออกของเอกสารการเงิน — ฐานข้อมูลกันแก้/ลบ/PURGED (trigger `stored_document_guard`, migration 0160 · `platform_invoice` 0197 — P1-ST3-T02) */
+export const FINANCE_PDF_ENTITY_TYPES = [
+  'invoice',
+  'billing_note',
+  'carrier_settlement',
+  'platform_invoice',
+] as const;
 
 /** [DECISION ST9-T10] ไฟล์ส่งออกดาวน์โหลดได้ 7 วัน แล้วลบไฟล์ — ไม่ใช่ค่าตั้งของ tenant (exports.service ใช้ค่าเดียวกัน) */
 export const EXPORT_RETENTION_DAYS = 7;

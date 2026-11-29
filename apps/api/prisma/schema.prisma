@@ -43,43 +43,43 @@ enum JobStatus {
 
 /// tenant = ลูกค้าของแพลตฟอร์ม 1 ราย (RLS: เห็นเฉพาะแถวของตัวเอง)
 model Tenant {
-  id               String        @id @default(uuid()) @db.Uuid
+  id               String                @id @default(uuid()) @db.Uuid
   name             String
-  status           TenantStatus  @default(TRIALING)
+  status           TenantStatus          @default(TRIALING)
   /// P1-ST1-T03 เวลา/เหตุผลของการเปลี่ยนสถานะล่าสุด (ประวัติเต็มอยู่ใน tenant_status_history)
-  statusChangedAt  DateTime?     @map("status_changed_at") @db.Timestamptz(6)
-  statusReason     String?       @map("status_reason")
+  statusChangedAt  DateTime?             @map("status_changed_at") @db.Timestamptz(6)
+  statusReason     String?               @map("status_reason")
   /// P1-ST1-T03 วัน 0 ของ dunning (วันที่ตามเวลาไทย): ใบครบกำหนด (`invoice`) หรือวันหมด trial (`trial`) — null = ไม่อยู่ในช่วงค้างชำระ
-  pastDueSince     DateTime?     @map("past_due_since") @db.Date
-  dunningKind      String?       @map("dunning_kind") @db.VarChar(8) /// invoice | trial (CHECK)
-  cancelledAt      DateTime?     @map("cancelled_at") @db.Timestamptz(6)
+  pastDueSince     DateTime?             @map("past_due_since") @db.Date
+  dunningKind      String?               @map("dunning_kind") @db.VarChar(8) /// invoice | trial (CHECK)
+  cancelledAt      DateTime?             @map("cancelled_at") @db.Timestamptz(6)
   /// = cancelledAt + retention.operationalDays (job purge ปิดอยู่ — R-12)
-  dataPurgeAt      DateTime?     @map("data_purge_at") @db.Timestamptz(6)
+  dataPurgeAt      DateTime?             @map("data_purge_at") @db.Timestamptz(6)
   statusHistory    TenantStatusHistory[]
-  yearStyle        String        @default("BE") @map("year_style") /// BE = พ.ศ., CE = ค.ศ. (D-30)
-  vehicleQuota     Int?          @map("vehicle_quota") /// ST1-T24 จำนวนรถตามสัญญา (ตั้งจาก Console; null = ยังไม่กำหนด) — บังคับใช้ใน ST2
-  planCode         String        @default("std") @map("plan_code") /// ST1-T18 แพ็กเกจ (FK → plan.code, migration 0017) — ตั้งจาก Platform Console (T24)
-  rateLimitProfile String?       @map("rate_limit_profile") @db.VarChar(20) /// ST7-T08 ทับโปรไฟล์ rate limit ของแพ็กเกจ (null = ตามแพ็กเกจ) — standard | high (CHECK)
+  yearStyle        String                @default("BE") @map("year_style") /// BE = พ.ศ., CE = ค.ศ. (D-30)
+  vehicleQuota     Int?                  @map("vehicle_quota") /// ST1-T24 จำนวนรถตามสัญญา (ตั้งจาก Console; null = ยังไม่กำหนด) — บังคับใช้ใน ST2
+  planCode         String                @default("std") @map("plan_code") /// ST1-T18 แพ็กเกจ (FK → plan.code, migration 0017) — ตั้งจาก Platform Console (T24)
+  rateLimitProfile String?               @map("rate_limit_profile") @db.VarChar(20) /// ST7-T08 ทับโปรไฟล์ rate limit ของแพ็กเกจ (null = ตามแพ็กเกจ) — standard | high (CHECK)
   /// P1-ST4-T05 (spec/01 PLT-115) ทีม Innovera ปิด Open API ของบริษัทชั่วคราว — ไม่ null = API key / OAuth client ทุกตัว (รวม sandbox)
   /// ได้ 403 `api_disabled_by_platform` (key ไม่ถูกลบ) · เหตุผลอยู่ใน audit_log ของบริษัท (`platform.api_disabled` / `platform.api_enabled`)
-  apiDisabledAt    DateTime?     @map("api_disabled_at") @db.Timestamptz(6)
-  apiDisabledBy    String?       @map("api_disabled_by") @db.Uuid /// platform_user ที่ปิด
-  plan             Plan          @relation(fields: [planCode], references: [code], onUpdate: Cascade, onDelete: Restrict)
+  apiDisabledAt    DateTime?             @map("api_disabled_at") @db.Timestamptz(6)
+  apiDisabledBy    String?               @map("api_disabled_by") @db.Uuid /// platform_user ที่ปิด
+  plan             Plan                  @relation(fields: [planCode], references: [code], onUpdate: Cascade, onDelete: Restrict)
   /// ST7-T09 live = บริษัทจริง · test = sandbox ของบริษัท `liveTenantId` (แถวแยก ข้อมูลแยกด้วย RLS — migration 0107; แก้ไม่ได้)
-  mode             String        @default("live") @db.VarChar(8)
-  liveTenantId     String?       @unique @map("live_tenant_id") @db.Uuid
+  mode             String                @default("live") @db.VarChar(8)
+  liveTenantId     String?               @unique @map("live_tenant_id") @db.Uuid
   /// P1-ST3-T01 tenant ทดสอบ/demo ของ Innovera (spec/01 §2) — ไม่คิดเงิน ไม่อยู่ใน usage CSV · ตั้งจาก Console (P1-ST4-T02)
-  isInternal       Boolean       @default(false) @map("is_internal")
-  liveTenant       Tenant?       @relation("TenantSandbox", fields: [liveTenantId], references: [id], onDelete: Restrict)
-  sandbox          Tenant?       @relation("TenantSandbox")
+  isInternal       Boolean               @default(false) @map("is_internal")
+  liveTenant       Tenant?               @relation("TenantSandbox", fields: [liveTenantId], references: [id], onDelete: Restrict)
+  sandbox          Tenant?               @relation("TenantSandbox")
   /// P1-ST1-T01 (สร้างใน bootstrapTenant — guard 0177)
   subscription     Subscription?
   /// P1-ST2-T05 ข้อมูลการสมัครเอง (เฉพาะ tenant ที่มาจากหน้าสมัคร)
   signup           TenantSignup?
   verification     TenantVerification?
   joinRequests     TenantJoinRequest[]
-  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt        DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt        DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("tenant")
 }
@@ -2580,16 +2580,16 @@ model LoginAttempt {
 
 /// authorization code ของ flow Auth Code + PKCE (T-04) — อายุ 60 วินาที ใช้ครั้งเดียว
 model AuthCode {
-  id            String    @id @default(uuid()) @db.Uuid
-  codeHash      String    @unique @map("code_hash") /// sha256 base64url
-  codeChallenge String    @map("code_challenge") /// S256
-  tenantId      String    @map("tenant_id") @db.Uuid
-  userId        String    @map("user_id") @db.Uuid
-  expiresAt     DateTime  @map("expires_at") @db.Timestamptz(6)
-  usedAt        DateTime? @map("used_at") @db.Timestamptz(6)
-  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  id                 String    @id @default(uuid()) @db.Uuid
+  codeHash           String    @unique @map("code_hash") /// sha256 base64url
+  codeChallenge      String    @map("code_challenge") /// S256
+  tenantId           String    @map("tenant_id") @db.Uuid
+  userId             String    @map("user_id") @db.Uuid
+  expiresAt          DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt             DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   /// P1-ST2-T07 code จากการสลับบริษัท: ผู้ใช้ (แถว app_user ต้นทาง) — แลก token แล้วเพิกถอน refresh family ของ cookie เดิมที่เป็นของผู้ใช้นี้
-  switchedFromUserId String? @map("switched_from_user_id") @db.Uuid
+  switchedFromUserId String?   @map("switched_from_user_id") @db.Uuid
 
   @@map("auth_code")
 }
@@ -2617,19 +2617,19 @@ model RefreshToken {
 
 /// ขั้นที่ 2 ของ login (ST1-T05) — ผ่านรหัสผ่านแล้ว รอ TOTP / ตั้ง TOTP (ตาราง platform เหมือน auth_code)
 model MfaChallenge {
-  id            String    @id @default(uuid()) @db.Uuid
-  tokenHash     String    @unique @map("token_hash")
-  tenantId      String    @map("tenant_id") @db.Uuid
-  userId        String    @map("user_id") @db.Uuid
-  purpose       String /// verify | enroll
-  codeChallenge String    @map("code_challenge") /// PKCE ของ login เดิม
-  pendingSecret String?   @map("pending_secret") /// enroll: secret ที่ยังไม่ยืนยัน (เข้ารหัส)
-  attempts      Int       @default(0)
-  expiresAt     DateTime  @map("expires_at") @db.Timestamptz(6)
-  usedAt        DateTime? @map("used_at") @db.Timestamptz(6)
-  createdAt     DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  id                 String    @id @default(uuid()) @db.Uuid
+  tokenHash          String    @unique @map("token_hash")
+  tenantId           String    @map("tenant_id") @db.Uuid
+  userId             String    @map("user_id") @db.Uuid
+  purpose            String /// verify | enroll
+  codeChallenge      String    @map("code_challenge") /// PKCE ของ login เดิม
+  pendingSecret      String?   @map("pending_secret") /// enroll: secret ที่ยังไม่ยืนยัน (เข้ารหัส)
+  attempts           Int       @default(0)
+  expiresAt          DateTime  @map("expires_at") @db.Timestamptz(6)
+  usedAt             DateTime? @map("used_at") @db.Timestamptz(6)
+  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
   /// P1-ST2-T07 challenge จากการสลับบริษัท — code ที่ออกหลังผ่าน 2FA ส่งต่อไปเพิกถอน refresh family เดิม
-  switchedFromUserId String? @map("switched_from_user_id") @db.Uuid
+  switchedFromUserId String?   @map("switched_from_user_id") @db.Uuid
 
   @@index([userId])
   @@map("mfa_challenge")
@@ -3130,61 +3130,61 @@ model SignupSession {
 
   // ── P1-ST2-T04 ขั้น 2 "ข้อมูลบริษัท" (spec/01 §2 ขั้น 2, PLT-020–023) ──
   /// เลขผู้เสียภาษี 13 หลัก (checksum PLT-020 ผ่านแล้ว)
-  taxId                String?             @map("tax_id") @db.Char(13)
+  taxId                 String?   @map("tax_id") @db.Char(13)
   /// รหัสสาขา 5 หลัก (สำนักงานใหญ่ = 00000)
-  branchCode           String?             @map("branch_code") @db.Char(5)
-  legalName            String?             @map("legal_name")
+  branchCode            String?   @map("branch_code") @db.Char(5)
+  legalName             String?   @map("legal_name")
   /// ที่อยู่แยกฟิลด์ {houseNo, moo, soi, street, subDistrict, district, province, postalCode}
-  address              Json?
-  fleetSizeOwn         Int?                @map("fleet_size_own")
-  fleetSizeSubcon      Int?                @map("fleet_size_subcon")
+  address               Json?
+  fleetSizeOwn          Int?      @map("fleet_size_own")
+  fleetSizeSubcon       Int?      @map("fleet_size_subcon")
   /// ข้อมูล lead เท่านั้น — ไม่เปิด connector เอง (none/express/flowaccount/krs/peak/sap_b1/other)
-  accountingSoftware   String?             @map("accounting_software")
+  accountingSoftware    String?   @map("accounting_software")
   /// auto_vat | pending_manual | pending_verification (ผลตรวจ ณ วันส่งขั้น 2 — ขั้น 3 ใช้ตัดสินสถานะ tenant)
-  verificationStatus   String?             @map("verification_status")
+  verificationStatus    String?   @map("verification_status")
   /// แหล่งข้อมูลที่ prefill: rd_vat | rd_tin | null (กรอกเอง)
-  verificationSource   String?             @map("verification_source")
+  verificationSource    String?   @map("verification_source")
   /// เหตุผลของผลตรวจ (name_mismatch, rd_unavailable, individual, rd_vat_not_found_tin_exists, not_found, …)
-  verificationReason   String?             @map("verification_reason")
+  verificationReason    String?   @map("verification_reason")
   /// ธงให้ทีมดู เช่น same_tax_other_branch
-  flags                String[]            @default([])
+  flags                 String[]  @default([])
   /// ผล lookup ที่ใช้ (company_lookup.id) — ไม่ผูก FK (แถว cache ถูกล้าง raw ได้)
-  companyLookupId      String?             @map("company_lookup_id") @db.Uuid
+  companyLookupId       String?   @map("company_lookup_id") @db.Uuid
   /// จำนวนครั้งที่ค้นหา/ส่งขั้น 2/ส่งคำขอเข้าร่วม ใน session นี้ (เพดาน 20 — กันใช้เป็นช่องทางไล่เลข)
-  lookupCount          Int                 @default(0) @map("lookup_count")
+  lookupCount           Int       @default(0) @map("lookup_count")
   /// เลข/สาขาที่กด "ค้นหา" ล่าสุด — ส่งขั้น 2/คำขอเข้าร่วมต้องใช้เลขนี้ (ไม่เปิดช่องค้นเลขใหม่ผ่าน submit)
-  lastLookupTaxId      String?             @map("last_lookup_tax_id") @db.Char(13)
-  lastLookupBranchCode String?             @map("last_lookup_branch_code") @db.Char(5)
+  lastLookupTaxId       String?   @map("last_lookup_tax_id") @db.Char(13)
+  lastLookupBranchCode  String?   @map("last_lookup_branch_code") @db.Char(5)
   /// หนังสือรับรองบริษัท (pending_manual) — key ใน FileStore (โฟลเดอร์ = id ของ session)
-  certificateFileKey   String?             @map("certificate_file_key")
-  certificateFilename  String?             @map("certificate_filename")
-  certificateMime      String?             @map("certificate_mime")
-  certificateBytes     Int?                @map("certificate_bytes")
-  certificateUploadedAt DateTime?          @map("certificate_uploaded_at") @db.Timestamptz(6)
+  certificateFileKey    String?   @map("certificate_file_key")
+  certificateFilename   String?   @map("certificate_filename")
+  certificateMime       String?   @map("certificate_mime")
+  certificateBytes      Int?      @map("certificate_bytes")
+  certificateUploadedAt DateTime? @map("certificate_uploaded_at") @db.Timestamptz(6)
   /// เวอร์ชันข้อกำหนด/นโยบายที่ยอมรับ + เวลา + IP (X-06 — เวอร์ชัน placeholder จนกว่าทนายส่งฉบับจริง)
-  termsVersion         String?             @map("terms_version")
-  privacyVersion       String?             @map("privacy_version")
-  termsAcceptedAt      DateTime?           @map("terms_accepted_at") @db.Timestamptz(6)
-  termsAcceptedIp      String?             @map("terms_accepted_ip")
-  marketingOptIn       Boolean             @default(false) @map("marketing_opt_in")
-  companySubmittedAt   DateTime?           @map("company_submitted_at") @db.Timestamptz(6)
+  termsVersion          String?   @map("terms_version")
+  privacyVersion        String?   @map("privacy_version")
+  termsAcceptedAt       DateTime? @map("terms_accepted_at") @db.Timestamptz(6)
+  termsAcceptedIp       String?   @map("terms_accepted_ip")
+  marketingOptIn        Boolean   @default(false) @map("marketing_opt_in")
+  companySubmittedAt    DateTime? @map("company_submitted_at") @db.Timestamptz(6)
   /// เลขซ้ำ tenant เดิม → join (ส่งคำขอเข้าร่วมบริษัท) | contact (ติดต่อเรา)
-  joinRequestKind      String?             @map("join_request_kind")
-  joinTenantId         String?             @map("join_tenant_id") @db.Uuid
-  joinRequestedAt      DateTime?           @map("join_requested_at") @db.Timestamptz(6)
+  joinRequestKind       String?   @map("join_request_kind")
+  joinTenantId          String?   @map("join_tenant_id") @db.Uuid
+  joinRequestedAt       DateTime? @map("join_requested_at") @db.Timestamptz(6)
 
   // ── P1-ST2-T05 ขั้น 3 "เลือกแพ็กเกจ" ──
   /// แพ็กเกจที่เลือก (ทดลองใช้) หรือแพ็กเกจที่ขอนัด demo
-  planCode             String?             @map("plan_code")
+  planCode        String?   @map("plan_code")
   /// ขอนัด demo (แพ็กเกจตกลงราคา) — ไม่สร้างบริษัท ฝ่ายขายติดต่อกลับ
-  demoRequestedAt      DateTime?           @map("demo_requested_at") @db.Timestamptz(6)
+  demoRequestedAt DateTime? @map("demo_requested_at") @db.Timestamptz(6)
   /// บริษัทที่สร้างจากการสมัครนี้ (completed) — ไม่ผูก FK (ตาราง platform)
-  createdTenantId      String?             @map("created_tenant_id") @db.Uuid
-  completedAt          DateTime?           @map("completed_at") @db.Timestamptz(6)
+  createdTenantId String?   @map("created_tenant_id") @db.Uuid
+  completedAt     DateTime? @map("completed_at") @db.Timestamptz(6)
 
   // ── P1-ST2-T07 ผู้ใช้เดิมสร้างบริษัทที่สอง (ข้ามขั้น 1) ──
   /// ผู้ใช้ (app_user ใน tenant เดิม) ที่เริ่มการสมัครนี้จากในแอป — null = สมัครใหม่จากหน้าสาธารณะ · ไม่ผูก FK (ตาราง platform)
-  existingUserId       String?             @map("existing_user_id") @db.Uuid
+  existingUserId String? @map("existing_user_id") @db.Uuid
 
   @@index([email, status])
   @@index([existingUserId])
@@ -3197,21 +3197,21 @@ model SignupSession {
 /// พบ = 24 ชม. · ไม่พบ = 1 ชม. (`expires_at`) · raw response เก็บ 90 วัน (job ล้าง `raw_response`)
 /// ความล้มเหลว (timeout/5xx) ไม่ถูก cache — นับใน company_lookup_log (circuit breaker)
 model CompanyLookup {
-  id           String    @id @default(uuid()) @db.Uuid
-  taxId        String    @map("tax_id") @db.Char(13)
-  branchCode   String    @map("branch_code") @db.Char(5)
+  id          String    @id @default(uuid()) @db.Uuid
+  taxId       String    @map("tax_id") @db.Char(13)
+  branchCode  String    @map("branch_code") @db.Char(5)
   /// vat_found | tin_exists | not_found
-  result       String
+  result      String
   /// rd_vat | rd_tin (บริการที่ให้คำตอบสุดท้าย)
-  source       String
+  source      String
   /// rd | mock
-  provider     String
+  provider    String
   /// ข้อมูล normalize (ชื่อ, ที่อยู่แยกฟิลด์, สาขา, วันจด VAT) — null เมื่อไม่พบ
-  data         Json?
-  rawResponse  String?   @map("raw_response")
-  rawPurgedAt  DateTime? @map("raw_purged_at") @db.Timestamptz(6)
-  fetchedAt    DateTime  @default(now()) @map("fetched_at") @db.Timestamptz(6)
-  expiresAt    DateTime  @map("expires_at") @db.Timestamptz(6)
+  data        Json?
+  rawResponse String?   @map("raw_response")
+  rawPurgedAt DateTime? @map("raw_purged_at") @db.Timestamptz(6)
+  fetchedAt   DateTime  @default(now()) @map("fetched_at") @db.Timestamptz(6)
+  expiresAt   DateTime  @map("expires_at") @db.Timestamptz(6)
 
   @@index([taxId, branchCode, provider, expiresAt])
   @@index([fetchedAt])
@@ -3432,27 +3432,27 @@ enum PlatformRole {
 }
 
 model PlatformUser {
-  id             String                 @id @default(uuid()) @db.Uuid
-  email          String                 @unique
-  name           String
-  role           PlatformRole
-  passwordHash   String                 @map("password_hash")
+  id              String                 @id @default(uuid()) @db.Uuid
+  email           String                 @unique
+  name            String
+  role            PlatformRole
+  passwordHash    String                 @map("password_hash")
   /// TOTP (เข้ารหัสด้วย FieldCipher) — บังคับทุกคน ตั้งตอนสร้างบัญชี
-  totpSecret     String                 @map("totp_secret")
-  totpLastStep   BigInt?                @map("totp_last_step")
-  status         String                 @default("ACTIVE") /// ACTIVE · INVITED (P1-ST4-T06) · DISABLED
-  tokenVersion   Int                    @default(0) @map("token_version")
-  failedLogins   Int                    @default(0) @map("failed_logins")
-  lockedUntil    DateTime?              @map("locked_until") @db.Timestamptz(6)
-  lastLoginAt    DateTime?              @map("last_login_at") @db.Timestamptz(6)
+  totpSecret      String                 @map("totp_secret")
+  totpLastStep    BigInt?                @map("totp_last_step")
+  status          String                 @default("ACTIVE") /// ACTIVE · INVITED (P1-ST4-T06) · DISABLED
+  tokenVersion    Int                    @default(0) @map("token_version")
+  failedLogins    Int                    @default(0) @map("failed_logins")
+  lockedUntil     DateTime?              @map("locked_until") @db.Timestamptz(6)
+  lastLoginAt     DateTime?              @map("last_login_at") @db.Timestamptz(6)
   /// P1-ST4-T06 คำเชิญทีมงาน: sha256 ของ token ในลิงก์ (ใช้ครั้งเดียว) + วันหมดอายุ — รับแล้ว/ปิดแล้ว = null
-  inviteTokenHash String?               @unique @map("invite_token_hash")
-  inviteExpiresAt DateTime?             @map("invite_expires_at") @db.Timestamptz(6)
-  invitedBy      String?                @map("invited_by") @db.Uuid
-  deactivatedAt  DateTime?              @map("deactivated_at") @db.Timestamptz(6)
-  createdAt      DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
-  impersonations ImpersonationSession[]
+  inviteTokenHash String?                @unique @map("invite_token_hash")
+  inviteExpiresAt DateTime?              @map("invite_expires_at") @db.Timestamptz(6)
+  invitedBy       String?                @map("invited_by") @db.Uuid
+  deactivatedAt   DateTime?              @map("deactivated_at") @db.Timestamptz(6)
+  createdAt       DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt       DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  impersonations  ImpersonationSession[]
 
   @@map("platform_user")
 }
@@ -4709,6 +4709,48 @@ model TenantStatusHistory {
   @@map("tenant_status_history")
 }
 
+/// P1-ST3-T02 ใบแจ้งหนี้/ใบกำกับค่าบริการ TMS ที่ออกจาก**ระบบบัญชีของ Innovera** แล้วบันทึกใน Console (plan/13 R-03 · docs/02 §5 · spec/01 §10.6)
+/// - TMS ไม่ออกเลขเอกสารของแพลตฟอร์ม (ไม่มี sequence) — `number` มาจากระบบบัญชีภายนอกเสมอ · ไม่ซ้ำในใบที่ยังไม่ void
+/// - ยอด/ลูกค้า/เลขที่/งวด/วันที่ แก้ไม่ได้หลังบันทึก (trigger `platform_invoice_guard`) — ผิด = void + เหตุผล แล้วบันทึกใหม่ (`replacesInvoiceId`)
+/// - ไม่มี hard delete · role แอปอ่านอย่างเดียว (RLS — ลูกค้าเห็นใน "เอกสารจากผู้ให้บริการระบบ" P1-ST3-T03) · เขียนผ่าน role platform
+/// - เลยวันครบกำหนดและยังไม่ชำระครบ → cron สถานะ tenant (P1-ST1-T03) เปลี่ยน active → past_due
+/// - `subtotal` = ยอดก่อน VAT ตามเอกสาร (ใช้คิด MRR — P1-ST4-T01) · TMS ไม่คำนวณภาษีของใบ ตรวจแค่ subtotal + vat = total
+model PlatformInvoice {
+  id                String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId          String    @map("tenant_id") @db.Uuid
+  /// เลขที่จากระบบบัญชีของ Innovera
+  number            String    @db.VarChar(40)
+  /// งวดค่าบริการ YYYY-MM
+  period            String    @db.Char(7)
+  description       String?
+  issueDate         DateTime  @map("issue_date") @db.Date
+  dueDate           DateTime  @map("due_date") @db.Date
+  subtotal          Decimal   @db.Decimal(14, 2)
+  vatAmount         Decimal   @map("vat_amount") @db.Decimal(14, 2)
+  total             Decimal   @db.Decimal(14, 2)
+  paidAmount        Decimal   @default(0) @map("paid_amount") @db.Decimal(14, 2)
+  /// open | partially_paid | paid | void (CHECK)
+  status            String    @default("open") @db.VarChar(16)
+  paidAt            DateTime? @map("paid_at") @db.Timestamptz(6)
+  voidReason        String?   @map("void_reason")
+  voidedAt          DateTime? @map("voided_at") @db.Timestamptz(6)
+  voidedBy          String?   @map("voided_by") @db.Uuid
+  /// บันทึกใหม่แทนใบที่ void (ใบเดิมต้อง void แล้ว และเป็นลูกค้าเดียวกัน)
+  replacesInvoiceId String?   @map("replaces_invoice_id") @db.Uuid
+  /// PDF จากระบบบัญชี (stored_document kind PDF · entity platform_invoice — แก้/ลบไม่ได้หลังแนบ)
+  pdfDocumentId     String?   @map("pdf_document_id") @db.Uuid
+  /// console | csv
+  source            String    @default("console") @db.VarChar(8)
+  createdBy         String?   @map("created_by") @db.Uuid
+  version           Int       @default(1)
+  createdAt         DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([tenantId, issueDate])
+  @@index([status, dueDate])
+  @@map("platform_invoice")
+}
+
 /// P1-ST4-T03 ย้ายลูกค้าเดิมไปเวอร์ชันราคาใหม่ (spec/01 §10.4 PLT-060/109) — ตั้งวันมีผล ≥ วันแจ้ง + planMigration.noticeDays เมื่อขึ้นราคา
 /// ตารางของแพลตฟอร์ม (ไม่มี tenant_id — tenantIds = ลูกค้าที่ได้รับแจ้ง ณ ตอนตั้ง) · worker ย้ายเมื่อถึงวันมีผล · ไม่ลบ (ยกเลิก = status cancelled + เหตุผล)
 model PlanMigration {
@@ -4781,23 +4823,23 @@ model TenantSignup {
 /// snapshot RD/DBD + ช่องที่ต่าง บันทึก ณ ตอนตัดสิน (ก่อนตัดสินคำนวณสดจาก company_lookup) · DBD = null เสมอในเฟส 1 (R-08)
 /// เขียนผ่าน role platform เท่านั้น (แอปอ่านได้ของ tenant ตัวเอง — RLS) · ไม่มีลบ
 model TenantVerification {
-  tenantId        String    @id @map("tenant_id") @db.Uuid
-  tenant          Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
+  tenantId     String    @id @map("tenant_id") @db.Uuid
+  tenant       Tenant    @relation(fields: [tenantId], references: [id], onDelete: Restrict)
   /// pending | approved | rejected | info_requested
-  status          String    @default("pending")
+  status       String    @default("pending")
   /// แหล่งที่ใช้เทียบ (rd_vat, rd_tin, dbd)
-  source          String[]  @default([])
-  snapshotRd      Json?     @map("snapshot_rd")
-  snapshotDbd     Json?     @map("snapshot_dbd")
+  source       String[]  @default([])
+  snapshotRd   Json?     @map("snapshot_rd")
+  snapshotDbd  Json?     @map("snapshot_dbd")
   /// ช่องที่ต่างระหว่างที่กรอกกับข้อมูลทางการ (name, address, branch)
-  diffFields      String[]  @default([]) @map("diff_fields")
-  reason          String?
-  decidedBy       String?   @map("decided_by") @db.Uuid
-  decidedAt       DateTime? @map("decided_at") @db.Timestamptz(6)
+  diffFields   String[]  @default([]) @map("diff_fields")
+  reason       String?
+  decidedBy    String?   @map("decided_by") @db.Uuid
+  decidedAt    DateTime? @map("decided_at") @db.Timestamptz(6)
   /// เริ่มนับเวลารอ (SLA 1 วันทำการ) — สร้างแถว / ตรวจต่อหลังขอข้อมูลเพิ่ม
-  waitingSince    DateTime  @default(now()) @map("waiting_since") @db.Timestamptz(6)
-  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  waitingSince DateTime  @default(now()) @map("waiting_since") @db.Timestamptz(6)
+  createdAt    DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@index([status, waitingSince])
   @@map("tenant_verification")

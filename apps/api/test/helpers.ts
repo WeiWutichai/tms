@@ -91,6 +91,8 @@ const D67_STEP_UP_ROUTES: [string, RegExp][] = [
   ['PUT', /^\/v1\/platform\/connectors\/[^/?]+\/credentials(\?|$)/],
   // ST9-T13 R2-M02: เข้าใช้งานแทนต้อง step-up ของ Console
   ['POST', /^\/v1\/platform\/tenants\/[^/?]+\/impersonate(\?|$)/],
+  // P1-ST3-T02 review S6: ยกเลิกใบแจ้งหนี้ค่าบริการต้อง step-up ของ Console
+  ['POST', /^\/v1\/platform\/invoices\/[^/?]+\/void(\?|$)/],
 ];
 
 const b64url = (v: string | Buffer) => Buffer.from(v).toString('base64url');
