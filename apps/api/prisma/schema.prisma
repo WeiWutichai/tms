@@ -4751,6 +4751,19 @@ model PlatformInvoice {
   @@map("platform_invoice")
 }
 
+/// P1-ST4-T01 KPI หน้า "ภาพรวม" ของ Console (spec/01 §10.1 PLT-100) — snapshot รายชั่วโมง (worker) · KPI ไม่ query สด
+/// ตารางของแพลตฟอร์ม (ไม่มี tenant_id) · role แอปเข้าไม่ได้ · append-only · snapshot ล้ม = แสดงแถวล่าสุด + "ข้อมูล ณ …"
+model PlatformKpiSnapshot {
+  id         String   @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  /// ต้นชั่วโมง (UTC) ที่ snapshot เป็นของ — 1 แถว/ชั่วโมง
+  hour       DateTime @unique @db.Timestamptz(6)
+  computedAt DateTime @map("computed_at") @db.Timestamptz(6)
+  /// OverviewKpis (เงิน = สตริงทศนิยม 2 ตำแหน่ง)
+  data       Json
+
+  @@map("platform_kpi_snapshot")
+}
+
 /// P1-ST4-T03 ย้ายลูกค้าเดิมไปเวอร์ชันราคาใหม่ (spec/01 §10.4 PLT-060/109) — ตั้งวันมีผล ≥ วันแจ้ง + planMigration.noticeDays เมื่อขึ้นราคา
 /// ตารางของแพลตฟอร์ม (ไม่มี tenant_id — tenantIds = ลูกค้าที่ได้รับแจ้ง ณ ตอนตั้ง) · worker ย้ายเมื่อถึงวันมีผล · ไม่ลบ (ยกเลิก = status cancelled + เหตุผล)
 model PlanMigration {

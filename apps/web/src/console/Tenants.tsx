@@ -121,7 +121,11 @@ export function TenantsPage() {
   const staff = useStaff();
   const role = staff.data?.role;
   const list = useTenantList(q);
-  const [tab, setTab] = useState<'all' | Status>('all');
+  // P1-ST4-T01 ภาพรวม → คลิก KPI/สถานะ = เปิดตารางที่กรองแล้ว (?status=)
+  const initial = params.get('status');
+  const [tab, setTab] = useState<'all' | Status>(
+    initial && initial in STATUS ? (initial as Status) : 'all',
+  );
   const [creating, setCreating] = useState(false);
   const [toast, setToast] = useState('');
 

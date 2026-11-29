@@ -20,7 +20,8 @@ import './console.css';
  * ต้นแบบไม่มีเมนู Connectors (docs/02 §5 มี) [DECISION spec/12 §3]: วางต่อจาก "การใช้งาน API และ AI" ไอคอน plug
  */
 const NAV: ({ k: string; i: string; path?: string } | 'sep')[] = [
-  { k: 'ov', i: 'layout-dashboard' },
+  // P1-ST4-T01 ภาพรวม (KPI + MRR 6 เดือน + ต้องจัดการวันนี้)
+  { k: 'ov', i: 'layout-dashboard', path: '/console/overview' },
   { k: 'ten', i: 'building-2', path: '/console/tenants' },
   // P1-ST2-T06 คิวอนุมัติการสมัคร — ตัวเลขสีรอ (n[4] ของต้นแบบ) = รายการที่รอ
   { k: 'q', i: 'user-check', path: '/console/queue' },
@@ -107,6 +108,7 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
   const onFin = loc.pathname.startsWith('/console/finance');
   const onUse = loc.pathname.startsWith('/console/api-usage');
   const onQueue = loc.pathname.startsWith('/console/queue');
+  const onOv = loc.pathname.startsWith('/console/overview');
 
   return (
     <div className="con">
@@ -117,25 +119,27 @@ export function ConsoleShell({ children }: { children: ReactNode }) {
         <span className="con-hd__brand">TMS</span>
         <span className="con-hd__pill">PLATFORM CONSOLE</span>
         <span className="con-hd__crumb">
-          {onTenants
-            ? t('con.nav.ten')
-            : onQueue
-              ? t('con.nav.q')
-              : onUse
-                ? t('con.nav.use')
-                : onConn
-                  ? t('con.nav.conn')
-                  : onTeam
-                    ? t('con.nav.team')
-                    : onAud
-                      ? t('con.nav.aud')
-                      : onSet
-                        ? t('con.nav.set')
-                        : onPkg
-                          ? t('con.nav.pkg')
-                          : onFin
-                            ? t('con.nav.fin')
-                            : ''}
+          {onOv
+            ? t('con.nav.ov')
+            : onTenants
+              ? t('con.nav.ten')
+              : onQueue
+                ? t('con.nav.q')
+                : onUse
+                  ? t('con.nav.use')
+                  : onConn
+                    ? t('con.nav.conn')
+                    : onTeam
+                      ? t('con.nav.team')
+                      : onAud
+                        ? t('con.nav.aud')
+                        : onSet
+                          ? t('con.nav.set')
+                          : onPkg
+                            ? t('con.nav.pkg')
+                            : onFin
+                              ? t('con.nav.fin')
+                              : ''}
         </span>
         <div style={{ flex: 1 }} />
         <label className="con-hd__search">
