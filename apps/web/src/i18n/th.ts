@@ -6518,6 +6518,7 @@ export const th = {
   'cnx.hc.timeout': 'ระบบปลายทางไม่ตอบภายในเวลา',
   'cnx.hc.service_unavailable': 'ระบบปลายทางขัดข้องชั่วคราว',
   'cnx.hc.unauthorized': 'key ไม่ถูกต้องหรือถูกเพิกถอน',
+  'cnx.hc.plan_unsupported': 'แพ็กเกจของโปรแกรมบัญชีไม่รองรับการเชื่อมต่อผ่าน API',
   'cnx.hc.credentials_missing': 'ยังไม่ได้กรอก key',
   'cnx.hc.config_missing': 'ค่าตั้งไม่ครบ',
   'cnx.hc.url_not_allowed': 'ไม่อนุญาตให้เชื่อมต่อปลายทางนี้',

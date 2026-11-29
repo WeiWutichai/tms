@@ -1,0 +1,27 @@
+{
+  "name": "@tms/mock-flowaccount",
+  "version": "0.0.1",
+  "private": true,
+  "description": "P1-ST5-T02 mock ของ FlowAccount Open API ตามเอกสารสาธารณะ (developers.flowaccount.com/swagger.yml) — ใช้ใน dev/test เท่านั้น ไม่เรียกระบบจริง",
+  "main": "dist/index.js",
+  "types": "dist/index.d.ts",
+  "files": [
+    "dist"
+  ],
+  "bin": {
+    "mock-flowaccount": "dist/cli.js"
+  },
+  "scripts": {
+    "build": "tsc -p tsconfig.json",
+    "typecheck": "tsc -p tsconfig.json --noEmit && tsc -p tsconfig.test.json --noEmit",
+    "test": "vitest run",
+    "lint": "prettier --check src",
+    "start": "node dist/cli.js",
+    "dev": "tsc -p tsconfig.json && node dist/cli.js"
+  },
+  "devDependencies": {
+    "@types/node": "^22.10.0",
+    "typescript": "^5.6.3",
+    "vitest": "^4.1.12"
+  }
+}

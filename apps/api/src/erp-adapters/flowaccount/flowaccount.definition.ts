@@ -2,6 +2,8 @@ import type { ConnectorDefinition } from '../../modules/erp/connector-definition
 
 /**
  * FlowAccount (P1-ST5-T01b) — ประกาศใน catalog ล่วงหน้า **ยังเชื่อมต่อไม่ได้** (adapter = P1-ST5-T02–T06 รอ X-02 sandbox)
+ * - P1-ST5-T02 (29 พ.ย. 2569): `FlowAccountAdapter` ใช้ credential schema นี้ตรง ๆ (`flowaccount.adapter.ts`) แต่ยังไม่ลงทะเบียน —
+ *   definition นี้คงไว้ให้ catalog เป็น COMING_SOON จนกว่าทดสอบ sandbox จริงผ่าน (X-02)
  *
  * - credential schema ตาม research/thai-tax-docs-research.md §4.1 [FACT]: Open API ใช้ OAuth2 `client_credentials`
  *   (client_id / client_secret แยก sandbox / production) → ช่อง `environment` (ไม่ลับ) + `clientId`, `clientSecret` (ลับ)

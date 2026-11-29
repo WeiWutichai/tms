@@ -485,6 +485,7 @@ const HEALTH_CODES: Record<string, MessageKey> = {
   timeout: 'cnx.hc.timeout',
   service_unavailable: 'cnx.hc.service_unavailable',
   unauthorized: 'cnx.hc.unauthorized',
+  plan_unsupported: 'cnx.hc.plan_unsupported',
   credentials_missing: 'cnx.hc.credentials_missing',
   config_missing: 'cnx.hc.config_missing',
   url_not_allowed: 'cnx.hc.url_not_allowed',
