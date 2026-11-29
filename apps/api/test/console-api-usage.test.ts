@@ -199,15 +199,16 @@ describe('Console การใช้งาน API + ปิด/เปิด API (
   it('ปิด API → key live/sandbox/OAuth ได้ 403 api_disabled_by_platform ทันที · key ไม่ถูกลบ · UI ใช้ได้ · เปิดกลับใช้ได้ · เหตุผล + audit + อีเมล', async () => {
     const id = encodeId('tenant', tenantId);
     const reason = 'ลูกค้ายิง API ผิดปกติจนกระทบระบบ';
-    // สิทธิ์: BILLING ไม่ได้ · เหตุผลสั้น = 422
+    // สิทธิ์: owner เท่านั้น (docs/04 A6 — SUPPORT อ่านอย่างเดียว · P1-ST4-T02 review) · เหตุผลสั้น = 422
     await con('BILLING').post(`/v1/platform/tenants/${id}/api/disable`, { reason }).expect(403);
-    await con('SUPPORT')
+    await con('SUPPORT').post(`/v1/platform/tenants/${id}/api/disable`, { reason }).expect(403);
+    await con('SUPER_ADMIN')
       .post(`/v1/platform/tenants/${id}/api/disable`, { reason: 'สั้น' })
       .expect(422);
-    await con('SUPPORT')
+    await con('SUPER_ADMIN')
       .post(`/v1/platform/tenants/${encodeId('tenant', randomUUID())}/api/disable`, { reason })
       .expect(404);
-    await con('SUPPORT').post(`/v1/platform/tenants/${id}/api/enable`, { reason }).expect(409);
+    await con('SUPER_ADMIN').post(`/v1/platform/tenants/${id}/api/enable`, { reason }).expect(409);
 
     // JWT ของ client credentials ที่ขอไว้ก่อนปิด
     const jwt = (
@@ -224,7 +225,7 @@ describe('Console การใช้งาน API + ปิด/เปิด API (
     await apiTrafficMeter.flush(db);
     await db.apiTrafficDaily.deleteMany({});
 
-    const d = await con('SUPPORT')
+    const d = await con('SUPER_ADMIN')
       .post(`/v1/platform/tenants/${id}/api/disable`, { reason })
       .expect(200);
     expect(d.body).toMatchObject({ tenantId: id, apiDisabled: true });
@@ -279,7 +280,7 @@ describe('Console การใช้งาน API + ปิด/เปิด API (
       orderBy: { seq: 'asc' },
     });
     expect(audit.map((a) => [a.action, a.actorId, a.reason])).toEqual([
-      ['platform.api_disabled', `platform:${staffId.SUPPORT}`, reason],
+      ['platform.api_disabled', `platform:${staffId.SUPER_ADMIN}`, reason],
       ['platform.api_enabled', `platform:${staffId.SUPER_ADMIN}`, 'ลูกค้าแก้ระบบที่เชื่อมแล้ว'],
     ]);
     const mails = await db.emailOutbox.findMany({

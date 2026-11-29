@@ -133,6 +133,25 @@ export interface TemplateVars {
     reason: string;
     at: string;
   };
+  /**
+   * P1-ST4-T02 (PLT-103) แจ้ง owner เมื่อทีมผู้ให้บริการเปลี่ยนแพ็กเกจ — `effective` = วันที่มีผล (แสดงผลแล้ว) ·
+   * `nextPeriod` = มีผลรอบบิลถัดไป
+   */
+  plan_changed_by_platform: {
+    tenantName: string;
+    fromPlan: string;
+    toPlan: string;
+    nextPeriod: boolean;
+    effective: string;
+    reason: string;
+  };
+  /** P1-ST4-T02 (PLT-103) แจ้ง owner เมื่อทีมผู้ให้บริการขยายช่วงทดลองใช้ — trialEnds = วันหมดทดลองใหม่ (แสดงผลแล้ว) */
+  trial_extended: {
+    tenantName: string;
+    days: number;
+    trialEnds: string;
+    reason: string;
+  };
   /** ST1-T23 ช่องอีเมลของแจ้งเตือน — title/body render ตามภาษาผู้รับแล้ว; link = URL เต็มของเว็บ */
   notification: { title: string; body: string; link?: string };
   /** ST9-T19 alert ถึงทีม Innovera (เปิด/ปิด) — ค่าเป็นตัวเลข/รหัส sink/connector เท่านั้น ไม่มีข้อมูลลูกค้า */
@@ -400,6 +419,64 @@ const TEMPLATES: { [K in TemplateName]: Record<EmailLocale, Renderer<K>> } = {
       const paras = [
         `The move of ${v.tenantName} from ${v.planName} version ${v.fromVersion} to version ${v.toVersion}, announced for ${v.effectiveDate}, has been cancelled.`,
         'Your account keeps the current price and entitlements — no action is needed.',
+      ];
+      return {
+        subject: `${title} — TMS`,
+        text: `${title}\n\n${paras.join('\n\n')}\n`,
+        html: layout('en', title, paras),
+      };
+    },
+  },
+  plan_changed_by_platform: {
+    th: (v) => {
+      const title = `เปลี่ยนแพ็กเกจของ ${v.tenantName} เป็น ${v.toPlan}`;
+      const paras = [
+        v.nextPeriod
+          ? `ทีมผู้ให้บริการ TMS เปลี่ยนแพ็กเกจของบริษัทจาก ${v.fromPlan} เป็น ${v.toPlan} โดยมีผลตั้งแต่รอบบิลถัดไป (${v.effective}) — ระหว่างนี้ใช้งานตามแพ็กเกจเดิม`
+          : `ทีมผู้ให้บริการ TMS เปลี่ยนแพ็กเกจของบริษัทจาก ${v.fromPlan} เป็น ${v.toPlan} มีผลทันทีเมื่อ ${v.effective}`,
+        `เหตุผล: ${v.reason}`,
+        'ดูรายละเอียดแพ็กเกจและค่าบริการได้ที่ ตั้งค่า → แพ็กเกจ · สอบถามได้ที่ทีมผู้ให้บริการ',
+      ];
+      return {
+        subject: `${title} — TMS`,
+        text: `${title}\n\n${paras.join('\n\n')}\n`,
+        html: layout('th', title, paras),
+      };
+    },
+    en: (v) => {
+      const title = `${v.tenantName} plan changed to ${v.toPlan}`;
+      const paras = [
+        v.nextPeriod
+          ? `The TMS team changed your company plan from ${v.fromPlan} to ${v.toPlan}, effective from the next billing period (${v.effective}). Your current plan applies until then.`
+          : `The TMS team changed your company plan from ${v.fromPlan} to ${v.toPlan}, effective immediately at ${v.effective}.`,
+        `Reason: ${v.reason}`,
+        'See plan and billing details under Settings → Plan. Contact our team with any questions.',
+      ];
+      return {
+        subject: `${title} — TMS`,
+        text: `${title}\n\n${paras.join('\n\n')}\n`,
+        html: layout('en', title, paras),
+      };
+    },
+  },
+  trial_extended: {
+    th: (v) => {
+      const title = `ขยายช่วงทดลองใช้ของ ${v.tenantName} อีก ${v.days} วัน`;
+      const paras = [
+        `ทีมผู้ให้บริการ TMS ขยายช่วงทดลองใช้ของบริษัทอีก ${v.days} วัน — ทดลองใช้ได้ถึง ${v.trialEnds}`,
+        `เหตุผล: ${v.reason}`,
+      ];
+      return {
+        subject: `${title} — TMS`,
+        text: `${title}\n\n${paras.join('\n\n')}\n`,
+        html: layout('th', title, paras),
+      };
+    },
+    en: (v) => {
+      const title = `${v.tenantName} trial extended by ${v.days} days`;
+      const paras = [
+        `The TMS team extended your company trial by ${v.days} days. Your trial now ends on ${v.trialEnds}.`,
+        `Reason: ${v.reason}`,
       ];
       return {
         subject: `${title} — TMS`,

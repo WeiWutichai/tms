@@ -4334,6 +4334,78 @@
         "tags": [
           "platform-console"
         ]
+      },
+      "patch": {
+        "operationId": "PlatformTenantActions_updateProfile",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag = `version` ของลูกค้า (GET /v1/platform/tenants/{id}) — ไม่ตรง → 412 `precondition_failed` + `changedBy` (P1-ST4-T02)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateTenantProfileDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformTenantDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "platform-console"
+        ]
       }
     },
     "/v1/platform/tenants/{id}/suspend": {
@@ -4344,6 +4416,15 @@
             "name": "id",
             "required": true,
             "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag = `version` ของลูกค้า (GET /v1/platform/tenants/{id}) — ไม่ตรง → 412 `precondition_failed` + `changedBy` (P1-ST4-T02)",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -4383,6 +4464,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -4411,63 +4495,10 @@
             }
           },
           {
-            "$ref": "#/components/parameters/ApiVersion"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TenantReasonDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/PlatformTenantDto"
-                }
-              }
-            },
-            "headers": {
-              "X-Api-Version": {
-                "$ref": "#/components/headers/X-Api-Version"
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "422": {
-            "$ref": "#/components/responses/ValidationFailed"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "tags": [
-          "platform-console"
-        ]
-      }
-    },
-    "/v1/platform/tenants/{id}/activate": {
-      "post": {
-        "operationId": "PlatformTenants_activate",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag = `version` ของลูกค้า (GET /v1/platform/tenants/{id}) — ไม่ตรง → 412 `precondition_failed` + `changedBy` (P1-ST4-T02)",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -4508,6 +4539,83 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "platform-console"
+        ]
+      }
+    },
+    "/v1/platform/tenants/{id}/activate": {
+      "post": {
+        "operationId": "PlatformTenants_activate",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag = `version` ของลูกค้า (GET /v1/platform/tenants/{id}) — ไม่ตรง → 412 `precondition_failed` + `changedBy` (P1-ST4-T02)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TenantReasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformTenantDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
           }
@@ -4530,6 +4638,15 @@
             "name": "id",
             "required": true,
             "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag = `version` ของลูกค้า (GET /v1/platform/tenants/{id}) — ไม่ตรง → 412 `precondition_failed` + `changedBy` (P1-ST4-T02)",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -4569,6 +4686,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -4857,6 +4977,15 @@
             }
           },
           {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag = `version` ของลูกค้า (GET /v1/platform/tenants/{id}) — ไม่ตรง → 412 `precondition_failed` + `changedBy` (P1-ST4-T02)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "$ref": "#/components/parameters/ApiVersion"
           }
         ],
@@ -4891,6 +5020,9 @@
           },
           "404": {
             "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
           },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
@@ -4927,6 +5059,15 @@
             }
           },
           {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag = `version` ของลูกค้า (GET /v1/platform/tenants/{id}) — ไม่ตรง → 412 `precondition_failed` + `changedBy` (P1-ST4-T02)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "$ref": "#/components/parameters/ApiVersion"
           }
         ],
@@ -4943,6 +5084,273 @@
         "responses": {
           "204": {
             "description": "",
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "platform-console"
+        ]
+      }
+    },
+    "/v1/platform/tenants/{id}/entitlement-override-requests": {
+      "get": {
+        "operationId": "PlatformTenants_overrideRequests",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "array",
+                  "items": {
+                    "$ref": "#/components/schemas/OverrideRequestDto"
+                  }
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "platform-console"
+        ]
+      },
+      "post": {
+        "operationId": "PlatformTenants_requestOverride",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/OverrideRequestInputDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverrideRequestDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "platform-console"
+        ]
+      }
+    },
+    "/v1/platform/tenants/{id}/entitlement-override-requests/{requestId}/approve": {
+      "post": {
+        "operationId": "PlatformTenants_approveOverride",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag = `version` ของลูกค้า (GET /v1/platform/tenants/{id}) — ไม่ตรง → 412 `precondition_failed` + `changedBy` (P1-ST4-T02)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TenantReasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverrideRequestDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "platform-console"
+        ]
+      }
+    },
+    "/v1/platform/tenants/{id}/entitlement-override-requests/{requestId}/reject": {
+      "post": {
+        "operationId": "PlatformTenants_rejectOverride",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "requestId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TenantReasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OverrideRequestDto"
+                }
+              }
+            },
             "headers": {
               "X-Api-Version": {
                 "$ref": "#/components/headers/X-Api-Version"
@@ -6075,64 +6483,10 @@
             }
           },
           {
-            "$ref": "#/components/parameters/ApiVersion"
-          }
-        ],
-        "requestBody": {
-          "required": true,
-          "content": {
-            "application/json": {
-              "schema": {
-                "$ref": "#/components/schemas/TenantReasonDto"
-              }
-            }
-          }
-        },
-        "responses": {
-          "200": {
-            "description": "",
-            "content": {
-              "application/json": {
-                "schema": {
-                  "$ref": "#/components/schemas/ApiAccessDto"
-                }
-              }
-            },
-            "headers": {
-              "X-Api-Version": {
-                "$ref": "#/components/headers/X-Api-Version"
-              }
-            }
-          },
-          "401": {
-            "$ref": "#/components/responses/Unauthorized"
-          },
-          "404": {
-            "$ref": "#/components/responses/NotFound"
-          },
-          "422": {
-            "$ref": "#/components/responses/ValidationFailed"
-          }
-        },
-        "security": [
-          {
-            "bearer": []
-          }
-        ],
-        "summary": "ปิด Open API ของบริษัทชั่วคราว (PLT-115) — API key / OAuth client ทุกตัว (รวม sandbox) ได้ 403 `api_disabled_by_platform` ทันที · key ไม่ถูกลบ · ปิดอยู่แล้ว = 409",
-        "tags": [
-          "platform-console"
-        ]
-      }
-    },
-    "/v1/platform/tenants/{id}/api/enable": {
-      "post": {
-        "operationId": "PlatformApiUsage_enable",
-        "parameters": [
-          {
-            "name": "id",
-            "required": true,
-            "in": "path",
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag = `version` ของลูกค้า (GET /v1/platform/tenants/{id}) — ไม่ตรง → 412 `precondition_failed` + `changedBy` (P1-ST4-T02)",
+            "required": false,
             "schema": {
               "type": "string"
             }
@@ -6173,6 +6527,84 @@
           "404": {
             "$ref": "#/components/responses/NotFound"
           },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ปิด Open API ของบริษัทชั่วคราว (PLT-115) — API key / OAuth client ทุกตัว (รวม sandbox) ได้ 403 `api_disabled_by_platform` ทันที · key ไม่ถูกลบ · ปิดอยู่แล้ว = 409",
+        "tags": [
+          "platform-console"
+        ]
+      }
+    },
+    "/v1/platform/tenants/{id}/api/enable": {
+      "post": {
+        "operationId": "PlatformApiUsage_enable",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag = `version` ของลูกค้า (GET /v1/platform/tenants/{id}) — ไม่ตรง → 412 `precondition_failed` + `changedBy` (P1-ST4-T02)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TenantReasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ApiAccessDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
           }
@@ -6183,6 +6615,231 @@
           }
         ],
         "summary": "เปิด Open API ของบริษัทอีกครั้ง — key เดิมใช้ได้ทันที · ไม่ได้ปิดอยู่ = 409",
+        "tags": [
+          "platform-console"
+        ]
+      }
+    },
+    "/v1/platform/tenants/{id}/trial/extend": {
+      "post": {
+        "operationId": "PlatformTenantActions_extendTrial",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag = `version` ของลูกค้า (GET /v1/platform/tenants/{id}) — ไม่ตรง → 412 `precondition_failed` + `changedBy` (P1-ST4-T02)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ExtendTrialDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TrialExtendedDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ขยายทดลองใช้ (≤ 30 วัน/ครั้ง)",
+        "tags": [
+          "platform-console"
+        ]
+      }
+    },
+    "/v1/platform/tenants/{id}/discount": {
+      "post": {
+        "operationId": "PlatformTenantActions_discount",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag = `version` ของลูกค้า (GET /v1/platform/tenants/{id}) — ไม่ตรง → 412 `precondition_failed` + `changedBy` (P1-ST4-T02)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/GrantDiscountDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformTenantDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ให้ส่วนลด > 0–50% · 1/3/6/12 เดือน (รอบบิลรายเดือน)",
+        "tags": [
+          "platform-console"
+        ]
+      }
+    },
+    "/v1/platform/tenants/{id}/rate-limit": {
+      "post": {
+        "operationId": "PlatformTenantActions_rateLimit",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag = `version` ของลูกค้า (GET /v1/platform/tenants/{id}) — ไม่ตรง → 412 `precondition_failed` + `changedBy` (P1-ST4-T02)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RateLimitDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformTenantDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ปรับ rate limit ของบริษัท (standard / high / ตามแพ็กเกจ)",
         "tags": [
           "platform-console"
         ]
@@ -81981,6 +82638,14 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "version": {
+            "type": "number",
+            "description": "P1-ST4-T02 version สำหรับ optimistic lock — ส่งเป็น `If-Match: \"<version>\"` กับการกระทำต่อลูกค้า (ไม่ตรง → 412 + changedBy)"
+          },
+          "isInternal": {
+            "type": "boolean",
+            "description": "tenant ทดสอบ/demo ของ Innovera (ไม่คิดเงิน — spec/01 §2)"
           }
         },
         "required": [
@@ -81990,7 +82655,9 @@
           "planCode",
           "vehicleQuota",
           "users",
-          "createdAt"
+          "createdAt",
+          "version",
+          "isInternal"
         ]
       },
       "PlatformTenantUserDto": {
@@ -82017,6 +82684,12 @@
           "twoFactorEnabled": {
             "type": "boolean",
             "description": "ตั้ง 2FA แล้ว (#81 — รีเซ็ตได้เมื่อ true)"
+          },
+          "lastLoginAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "description": "เข้าใช้ล่าสุด"
           }
         },
         "required": [
@@ -82025,7 +82698,8 @@
           "email",
           "status",
           "roles",
-          "twoFactorEnabled"
+          "twoFactorEnabled",
+          "lastLoginAt"
         ]
       },
       "PlatformTenantStatusHistoryDto": {
@@ -82086,6 +82760,136 @@
           "at"
         ]
       },
+      "PlatformStaffRefDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "stf_…"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "PlatformTenantSubscriptionDto": {
+        "type": "object",
+        "properties": {
+          "planCode": {
+            "type": "string",
+            "example": "std"
+          },
+          "planVersion": {
+            "type": "number",
+            "example": 1
+          },
+          "planVersionEffectiveFrom": {
+            "type": "string",
+            "format": "date-time",
+            "description": "วันมีผลของเวอร์ชันแพ็กเกจ"
+          },
+          "pricePerVehicleMonthly": {
+            "type": "string",
+            "nullable": true,
+            "example": "590.00"
+          },
+          "billingCycle": {
+            "type": "string",
+            "enum": [
+              "monthly",
+              "annual"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "trialing",
+              "active",
+              "past_due",
+              "cancelled"
+            ]
+          },
+          "committedVehicles": {
+            "type": "number",
+            "nullable": true
+          },
+          "cancelAtPeriodEnd": {
+            "type": "boolean"
+          },
+          "nextPlanCode": {
+            "type": "string",
+            "nullable": true,
+            "description": "แพ็กเกจที่จะมีผลรอบบิลถัดไป (nextPlanVersionId)"
+          },
+          "nextPlanVersion": {
+            "type": "number",
+            "nullable": true
+          }
+        },
+        "required": [
+          "planCode",
+          "planVersion",
+          "planVersionEffectiveFrom",
+          "pricePerVehicleMonthly",
+          "billingCycle",
+          "status",
+          "committedVehicles",
+          "cancelAtPeriodEnd",
+          "nextPlanCode",
+          "nextPlanVersion"
+        ]
+      },
+      "TenantDiscountDto": {
+        "type": "object",
+        "properties": {
+          "percent": {
+            "type": "string",
+            "example": "10.00",
+            "description": "ร้อยละของค่าบริการรายเดือนก่อน VAT"
+          },
+          "months": {
+            "type": "number",
+            "example": 3
+          },
+          "fromPeriod": {
+            "type": "string",
+            "example": "2026-11"
+          },
+          "toPeriod": {
+            "type": "string",
+            "example": "2027-01"
+          },
+          "reason": {
+            "type": "string"
+          },
+          "createdBy": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PlatformStaffRefDto"
+              }
+            ]
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "percent",
+          "months",
+          "fromPeriod",
+          "toPeriod",
+          "reason",
+          "createdBy",
+          "createdAt"
+        ]
+      },
       "PlatformTenantDetailDto": {
         "type": "object",
         "properties": {
@@ -82122,6 +82926,14 @@
           "createdAt": {
             "type": "string",
             "format": "date-time"
+          },
+          "version": {
+            "type": "number",
+            "description": "P1-ST4-T02 version สำหรับ optimistic lock — ส่งเป็น `If-Match: \"<version>\"` กับการกระทำต่อลูกค้า (ไม่ตรง → 412 + changedBy)"
+          },
+          "isInternal": {
+            "type": "boolean",
+            "description": "tenant ทดสอบ/demo ของ Innovera (ไม่คิดเงิน — spec/01 §2)"
           },
           "members": {
             "type": "array",
@@ -82171,6 +82983,68 @@
             "items": {
               "$ref": "#/components/schemas/PlatformTenantStatusHistoryDto"
             }
+          },
+          "taxId": {
+            "type": "string",
+            "nullable": true,
+            "description": "เลขผู้เสียภาษี (นิติบุคคลแรกของบริษัท)"
+          },
+          "salesOwner": {
+            "nullable": true,
+            "description": "sales ผู้ดูแล",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PlatformStaffRefDto"
+              }
+            ]
+          },
+          "outstanding": {
+            "type": "string",
+            "example": "0.00",
+            "description": "ยอดค้างชำระ = Σ (total − paidAmount) ของใบแจ้งค่าบริการที่ยังเปิดอยู่ (P1-ST3-T02)"
+          },
+          "mrr": {
+            "type": "string",
+            "nullable": true,
+            "example": "17700.00",
+            "description": "MRR ประมาณการเดือนนี้ (ยอดก่อน VAT ตามประมาณการค่าบริการ P1-ST3-T01) · null = ไม่คิดเงิน/ทดลองใช้/ราคาตามสัญญา"
+          },
+          "subscription": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PlatformTenantSubscriptionDto"
+              }
+            ]
+          },
+          "discount": {
+            "nullable": true,
+            "description": "ส่วนลดที่มีผลเดือนนี้ (เวลาไทย)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TenantDiscountDto"
+              }
+            ]
+          },
+          "apiDisabled": {
+            "type": "boolean",
+            "description": "Open API ถูกทีมงานปิดอยู่ (PLT-115)"
+          },
+          "activeVehicles": {
+            "type": "number",
+            "description": "รถ active เดือนนี้ (เวลาไทย — active_vehicle_usage ที่ไม่ถูกตัด)"
+          },
+          "rateLimitProfile": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "standard",
+              "high"
+            ],
+            "description": "โปรไฟล์ rate limit ที่ทับเฉพาะบริษัทนี้ (null = ตามแพ็กเกจ — PLT-116)"
           }
         },
         "required": [
@@ -82181,6 +83055,8 @@
           "vehicleQuota",
           "users",
           "createdAt",
+          "version",
+          "isInternal",
           "members",
           "trialEndsAt",
           "currentPeriodEnd",
@@ -82189,7 +83065,16 @@
           "statusReason",
           "pastDueSince",
           "dataPurgeAt",
-          "statusHistory"
+          "statusHistory",
+          "taxId",
+          "salesOwner",
+          "outstanding",
+          "mrr",
+          "subscription",
+          "discount",
+          "apiDisabled",
+          "activeVehicles",
+          "rateLimitProfile"
         ]
       },
       "CreatePlatformTenantDto": {
@@ -82259,6 +83144,14 @@
             "example": 40,
             "nullable": true,
             "description": "null = ล้างค่า"
+          },
+          "effective": {
+            "type": "string",
+            "enum": [
+              "now",
+              "next_period"
+            ],
+            "description": "P1-ST4-T02 (PLT-102) ไม่ส่ง = `now` · มีผลทันที (`now`) หรือรอบบิลถัดไป (`next_period` — ตั้ง nextPlanVersionId · ต้องมีรอบบิล · ไม่เปลี่ยน vehicleQuota)"
           }
         },
         "required": [
@@ -82360,7 +83253,12 @@
           "approvedBy": {
             "type": "string",
             "nullable": true,
-            "description": "ทีมงานที่อนุมัติ (platform user)"
+            "description": "ทีมงานที่อนุมัติ (stf_…)"
+          },
+          "approvedByName": {
+            "type": "string",
+            "nullable": true,
+            "description": "ชื่อทีมงานที่อนุมัติ (P1-ST4-T02)"
           },
           "expiresAt": {
             "type": "string",
@@ -82383,6 +83281,7 @@
           "limit",
           "reason",
           "approvedBy",
+          "approvedByName",
           "expiresAt",
           "expired",
           "createdAt"
@@ -82421,6 +83320,169 @@
         "required": [
           "reason",
           "mode"
+        ]
+      },
+      "OverrideRequestStaffDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "OverrideRequestDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "ovq_…"
+          },
+          "featureKey": {
+            "type": "string"
+          },
+          "featureName": {
+            "type": "string"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "set",
+              "remove"
+            ]
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "grant",
+              "revoke",
+              "set_limit"
+            ],
+            "nullable": true
+          },
+          "limit": {
+            "type": "number",
+            "nullable": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "reason": {
+            "type": "string",
+            "description": "เหตุผลของผู้ขอ (ภายใน)"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "approved",
+              "rejected"
+            ]
+          },
+          "requestedBy": {
+            "$ref": "#/components/schemas/OverrideRequestStaffDto"
+          },
+          "approver": {
+            "$ref": "#/components/schemas/OverrideRequestStaffDto"
+          },
+          "decidedBy": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/OverrideRequestStaffDto"
+              }
+            ]
+          },
+          "decidedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "decisionReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "featureKey",
+          "featureName",
+          "action",
+          "mode",
+          "limit",
+          "expiresAt",
+          "reason",
+          "status",
+          "requestedBy",
+          "approver",
+          "decidedBy",
+          "decidedAt",
+          "decisionReason",
+          "createdAt"
+        ]
+      },
+      "OverrideRequestInputDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "ลูกค้าขอระงับชั่วคราวระหว่างย้ายระบบ",
+            "minLength": 10
+          },
+          "featureKey": {
+            "type": "string",
+            "example": "report"
+          },
+          "action": {
+            "type": "string",
+            "enum": [
+              "set",
+              "remove"
+            ],
+            "description": "set = ตั้ง/แทนที่ · remove = ลบ"
+          },
+          "mode": {
+            "type": "string",
+            "enum": [
+              "grant",
+              "revoke",
+              "set_limit"
+            ],
+            "description": "ต้องส่งเมื่อ action = set"
+          },
+          "limit": {
+            "type": "number",
+            "nullable": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "approverId": {
+            "type": "string",
+            "example": "stf_…",
+            "description": "owner (SUPER_ADMIN) ที่ขอให้อนุมัติ"
+          }
+        },
+        "required": [
+          "reason",
+          "featureKey",
+          "action",
+          "approverId"
         ]
       },
       "ApiCallsDto": {
@@ -83511,6 +84573,123 @@
         "required": [
           "tenantId",
           "apiDisabled"
+        ]
+      },
+      "ExtendTrialDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "ลูกค้าขอระงับชั่วคราวระหว่างย้ายระบบ",
+            "minLength": 10
+          },
+          "days": {
+            "type": "number",
+            "minimum": 1,
+            "maximum": 30,
+            "example": 7
+          }
+        },
+        "required": [
+          "reason",
+          "days"
+        ]
+      },
+      "TrialExtendedDto": {
+        "type": "object",
+        "properties": {
+          "tenantId": {
+            "type": "string",
+            "example": "ten_…"
+          },
+          "trialEndsAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "tenantId",
+          "trialEndsAt",
+          "version"
+        ]
+      },
+      "GrantDiscountDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "ลูกค้าขอระงับชั่วคราวระหว่างย้ายระบบ",
+            "minLength": 10
+          },
+          "percent": {
+            "type": "string",
+            "example": "10",
+            "description": "ร้อยละของค่าบริการรายเดือนก่อน VAT (ทศนิยม ≤ 2 ตำแหน่ง) · มากกว่า 0 ถึง 50 · เฉพาะรอบบิลรายเดือน"
+          },
+          "months": {
+            "type": "number",
+            "enum": [
+              1,
+              3,
+              6,
+              12
+            ],
+            "example": 3
+          }
+        },
+        "required": [
+          "reason",
+          "percent",
+          "months"
+        ]
+      },
+      "RateLimitDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "ลูกค้าขอระงับชั่วคราวระหว่างย้ายระบบ",
+            "minLength": 10
+          },
+          "profile": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "standard",
+              "high"
+            ],
+            "description": "โปรไฟล์ rate limit เฉพาะบริษัทนี้ · null = ตามแพ็กเกจ (PLT-116)"
+          }
+        },
+        "required": [
+          "reason",
+          "profile"
+        ]
+      },
+      "UpdateTenantProfileDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "ลูกค้าขอระงับชั่วคราวระหว่างย้ายระบบ",
+            "minLength": 10
+          },
+          "isInternal": {
+            "type": "boolean",
+            "description": "tenant ทดสอบ/demo ของ Innovera — ไม่คิดเงิน (spec/01 §2)"
+          },
+          "salesOwnerId": {
+            "type": "string",
+            "nullable": true,
+            "example": "stf_…",
+            "description": "sales ผู้ดูแล (ทีมงานที่ใช้งานอยู่) · null = ล้าง"
+          }
+        },
+        "required": [
+          "reason"
         ]
       },
       "VolumeTierDto": {
@@ -127645,6 +128824,11 @@
       "status": 401,
       "title": "กรอกรหัสยืนยันตัวตน 2 ชั้นจากแอป Authenticator",
       "titleEn": "Enter the code from your authenticator app"
+    },
+    "next_plan_pending": {
+      "status": 409,
+      "title": "ลูกค้ารายนี้มีการเปลี่ยนแพ็กเกจที่รอมีผลรอบบิลถัดไปอยู่แล้ว — ให้ owner เป็นผู้เปลี่ยน",
+      "titleEn": "A plan change is already scheduled for the next billing period — only an owner can override it"
     },
     "not_found": {
       "status": 404,
