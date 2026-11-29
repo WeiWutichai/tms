@@ -60,8 +60,7 @@ CREATE TABLE "entitlement_override_request" (
 
 -- CreateIndex
 CREATE INDEX "tenant_discount_tenant_id_cancelled_at_idx" ON "tenant_discount"("tenant_id", "cancelled_at");
--- ส่วนลดที่ใช้อยู่ได้ทีละ 1 ต่อบริษัท (ให้ใหม่ = ยกเลิกอันเดิมใน transaction เดียวกัน)
-CREATE UNIQUE INDEX "tenant_discount_one_active" ON "tenant_discount"("tenant_id") WHERE "cancelled_at" IS NULL;
+-- ช่วงเดือนของส่วนลดที่ยังใช้ไม่ทับกัน: ให้ใหม่ = อันเดิมสิ้นสุดก่อนเดือนเริ่มของอันใหม่ (เดือนที่ปิดยอดแล้วคงส่วนลดเดิม) — ตรวจในแอป
 
 -- CreateIndex
 CREATE INDEX "entitlement_override_request_tenant_id_status_idx" ON "entitlement_override_request"("tenant_id", "status");

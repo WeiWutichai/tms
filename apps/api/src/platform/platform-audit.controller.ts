@@ -324,8 +324,9 @@ export class PlatformAuditController {
           FROM audit_log a WHERE ${Prisma.join(a, ' AND ')}
         UNION ALL
         SELECT 'p'::text, p.id::text, p.at, p.seq,
-               CASE WHEN p.entity_type = 'tenant' AND p.entity_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$'
-                    THEN p.entity_id END,
+               CASE WHEN p.entity_type <> 'tenant' THEN NULL
+                    WHEN p.entity_id ~ '^ten_[0-9a-f]{32}$' THEN substr(p.entity_id, 5)::uuid::text
+                    WHEN p.entity_id ~ '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN p.entity_id END,
                CASE WHEN p.platform_user_id IS NULL THEN NULL ELSE 'platform:' || p.platform_user_id::text END, NULL::text,
                p.action, p.entity_type, p.entity_id, p.before, p.after, p.reason, p.ip
           FROM platform_audit_log p WHERE ${Prisma.join(p, ' AND ')}

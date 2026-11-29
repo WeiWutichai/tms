@@ -41,6 +41,17 @@ describe('Console ลูกค้า drawer + การกระทำ (P1-ST4-T
     };
   };
   const R = 'เหตุผลทดสอบการกระทำของทีมงาน';
+  const TP = 'tp_dr_next';
+  async function dropTemp() {
+    await owner.tenant.deleteMany({ where: { planCode: TP } });
+    await owner.subscription.deleteMany({ where: { planVersion: { planCode: TP } } });
+    await owner.subscription.updateMany({
+      where: { nextPlanVersion: { planCode: TP } },
+      data: { nextPlanVersionId: null },
+    });
+    await owner.planVersion.deleteMany({ where: { planCode: TP } });
+    await owner.plan.deleteMany({ where: { code: TP } });
+  }
 
   async function tenant(name: string, planCode: string, sub: Record<string, unknown>) {
     const t = await db.$transaction(async (tx) => {
@@ -72,6 +83,7 @@ describe('Console ลูกค้า drawer + การกระทำ (P1-ST4-T
 
   beforeAll(async () => {
     await truncateAll();
+    await dropTemp();
     app = await bootApp();
     app.get(Clock).set(NOW);
     for (const role of ['SUPER_ADMIN', 'SUPPORT', 'BILLING'] as const) {
@@ -98,6 +110,7 @@ describe('Console ลูกค้า drawer + การกระทำ (P1-ST4-T
     });
   });
   afterAll(async () => {
+    await dropTemp();
     app.get(Clock).set(null);
     await app.close();
     await db.$disconnect();
@@ -152,17 +165,37 @@ describe('Console ลูกค้า drawer + การกระทำ (P1-ST4-T
       .expect(412);
   });
 
-  it('ขยายทดลองใช้: ≤ 30 วัน · support ≤ 14 · เฉพาะทดลองใช้ · audit + อีเมล', async () => {
+  it('ตารางสิทธิ์ตาม docs/04 A6: support อ่านอย่างเดียว · billing = แพ็กเกจ + ขอ override · ที่เหลือ owner', async () => {
+    const T = `/v1/platform/tenants/${trial.key}`;
+    const A = `/v1/platform/tenants/${act.key}`;
+    for (const role of ['SUPPORT', 'BILLING']) {
+      await as(role).post(`${T}/trial/extend`, { days: 7, reason: R }).expect(403);
+      await as(role).post(`${A}/discount`, { percent: '10', months: 3, reason: R }).expect(403);
+      await as(role).post(`${A}/rate-limit`, { profile: 'high', reason: R }).expect(403);
+      await as(role).patch(A, { isInternal: true, reason: R }).expect(403);
+      await as(role).post(`${A}/api/disable`, { reason: R }).expect(403);
+      await as(role).post(`${A}/suspend`, { reason: R }).expect(403);
+    }
+    await as('SUPPORT').patch(`${A}/plan`, { vehicleQuota: 30, reason: R }).expect(403);
     await as('SUPPORT')
-      .post(`/v1/platform/tenants/${trial.key}/trial/extend`, { days: 15, reason: R })
+      .post(`${A}/entitlement-override-requests`, {
+        featureKey: 'report',
+        action: 'set',
+        mode: 'grant',
+        reason: R,
+        approverId: encodeId('platformUser', staffId.SUPER_ADMIN!),
+      })
       .expect(403);
+  });
+
+  it('ขยายทดลองใช้ (owner): ≤ 30 วัน · เฉพาะทดลองใช้ · audit + อีเมล', async () => {
     await as('SUPER_ADMIN')
       .post(`/v1/platform/tenants/${trial.key}/trial/extend`, { days: 31, reason: R })
       .expect(422);
     await as('SUPER_ADMIN')
       .post(`/v1/platform/tenants/${trial.key}/trial/extend`, { days: 7, reason: 'สั้น' })
       .expect(422);
-    const r = await as('SUPPORT')
+    const r = await as('SUPER_ADMIN')
       .post(`/v1/platform/tenants/${trial.key}/trial/extend`, { days: 14, reason: R })
       .expect(200);
     expect(r.body.trialEndsAt).toBe(new Date('2026-12-09T00:00:00+07:00').toISOString());
@@ -178,26 +211,13 @@ describe('Console ลูกค้า drawer + การกระทำ (P1-ST4-T
     await as('SUPER_ADMIN')
       .post(`/v1/platform/tenants/${act.key}/trial/extend`, { days: 7, reason: R })
       .expect(409);
-    // finance-only ไม่มีในบทบาท → BILLING (ทำหน้าที่ฝ่ายขาย) ขยายได้
-    await as('BILLING')
-      .post(`/v1/platform/tenants/${trial.key}/trial/extend`, { days: 30, reason: R })
-      .expect(200);
   });
 
-  it('ให้ส่วนลด: billing ≤ 20% · owner ≤ 50% · ให้ใหม่แทนอันเดิม · มีผลในประมาณการ', async () => {
-    await as('SUPPORT')
-      .post(`/v1/platform/tenants/${act.key}/discount`, { percent: '10', months: 3, reason: R })
-      .expect(403);
-    await as('BILLING')
-      .post(`/v1/platform/tenants/${act.key}/discount`, { percent: '25', months: 3, reason: R })
-      .expect(403);
-    await as('SUPER_ADMIN')
-      .post(`/v1/platform/tenants/${act.key}/discount`, { percent: '51', months: 3, reason: R })
-      .expect(422);
-    await as('SUPER_ADMIN')
-      .post(`/v1/platform/tenants/${act.key}/discount`, { percent: '10', months: 2, reason: R })
-      .expect(422);
-    // ไม่มีส่วนลด → ประมาณการเดิม
+  it('ให้ส่วนลด (owner): > 0–50% · เริ่มเดือนที่ยังไม่ปิดยอด · ให้ใหม่ตัดช่วงอันเดิม · รายปีไม่ได้ · มีผลในประมาณการ', async () => {
+    const D = `/v1/platform/tenants/${act.key}/discount`;
+    await as('SUPER_ADMIN').post(D, { percent: '51', months: 3, reason: R }).expect(422);
+    await as('SUPER_ADMIN').post(D, { percent: '0', months: 3, reason: R }).expect(422);
+    await as('SUPER_ADMIN').post(D, { percent: '10', months: 2, reason: R }).expect(422);
     await owner.activeVehicleUsage.createMany({
       data: Array.from({ length: 12 }, (_, i) => ({
         tenantId: act.id,
@@ -210,36 +230,47 @@ describe('Console ลูกค้า drawer + การกระทำ (P1-ST4-T
     });
     const [before] = await billingEstimates(db, '2026-11', act.id);
     expect(before!.discounts).toBe('0.00');
-    await as('BILLING')
-      .post(`/v1/platform/tenants/${act.key}/discount`, { percent: '20', months: 3, reason: R })
-      .expect(200);
-    await as('SUPER_ADMIN')
-      .post(`/v1/platform/tenants/${act.key}/discount`, { percent: '12.5', months: 1, reason: R })
-      .expect(200);
+    await as('SUPER_ADMIN').post(D, { percent: '20', months: 3, reason: R }).expect(200);
+    // ปิดยอด พ.ย. แล้ว → ส่วนลดใหม่เริ่ม ธ.ค. · อันเดิมคงไว้เฉพาะ พ.ย. (เดือนที่ปิดแล้วไม่เปลี่ยน)
+    await owner.usageRecord.create({
+      data: {
+        tenantId: act.id,
+        metric: 'vehicles.active',
+        period: '2026-11',
+        value: 12,
+        status: 'finalized',
+        finalizedAt: new Date(),
+      },
+    });
+    await as('SUPER_ADMIN').post(D, { percent: '12.5', months: 1, reason: R }).expect(200);
     const rows = await db.tenantDiscount.findMany({
       where: { tenantId: act.id },
       orderBy: { createdAt: 'asc' },
     });
-    expect(rows).toHaveLength(2);
-    expect(rows[0]!.cancelledAt).not.toBeNull();
-    expect(rows[1]).toMatchObject({
-      fromPeriod: '2026-11',
-      toPeriod: '2026-11',
-      cancelledAt: null,
-    });
-    const [after] = await billingEstimates(db, '2026-11', act.id);
-    // 12.5% ของค่าบริการรายเดือน (baseCharge) ก่อน VAT — ปัดสตางค์ half-up
-    const base = Number(after!.minimumApplied ? after!.minimumMonthly : after!.vehicleCharge);
-    expect(after!.discounts).toBe((Math.round(base * 12.5) / 100).toFixed(2));
-    expect(Number(after!.subtotal)).toBeCloseTo(
-      Number(before!.subtotal) - Number(after!.discounts),
-      2,
-    );
-    const [dec] = await billingEstimates(db, '2026-12', act.id);
-    expect(dec!.discounts).toBe('0.00');
+    expect(rows.map((r) => [r.fromPeriod, r.toPeriod, r.months, !!r.cancelledAt])).toEqual([
+      ['2026-11', '2026-11', 1, false],
+      ['2026-12', '2026-12', 1, false],
+    ]);
+    const [nov] = await billingEstimates(db, '2026-11', act.id);
+    const base = Number(nov!.minimumApplied ? nov!.minimumMonthly : nov!.vehicleCharge);
+    expect(nov!.discounts).toBe((Math.round(base * 20) / 100).toFixed(2));
+    const [jan] = await billingEstimates(db, '2027-01', act.id);
+    expect(jan!.discounts).toBe('0.00');
     const d = await as('SUPPORT').get(`/v1/platform/tenants/${act.key}`).expect(200);
-    expect(d.body.discount).toMatchObject({ percent: '12.50', months: 1, toPeriod: '2026-11' });
+    expect(d.body.discount).toMatchObject({ percent: '12.50', months: 1, fromPeriod: '2026-12' });
     expect(addMonths('2026-11', 2)).toBe('2027-01');
+    expect(addMonths('2027-01', -1)).toBe('2026-12');
+    // รอบบิลรายปี → 422
+    await owner.subscription.update({
+      where: { tenantId: act.id },
+      data: { billingCycle: 'annual' },
+    });
+    const an = await as('SUPER_ADMIN').post(D, { percent: '5', months: 1, reason: R }).expect(422);
+    expect(an.body.errors[0].code).toBe('annual_cycle');
+    await owner.subscription.update({
+      where: { tenantId: act.id },
+      data: { billingCycle: 'monthly' },
+    });
   });
 
   it('สิทธิ์พิเศษ: support ขอ → owner อนุมัติ → มีผล · ปฏิเสธ · ผู้อนุมัติต้องเป็น owner', async () => {
@@ -255,7 +286,7 @@ describe('Console ลูกค้า drawer + การกระทำ (P1-ST4-T
       })
       .expect(403);
     await as('SUPER_ADMIN').post(base, { featureKey: feature.key, action: 'set' }).expect(403);
-    await as('SUPPORT')
+    await as('BILLING')
       .post(base, {
         featureKey: feature.key,
         action: 'set',
@@ -264,7 +295,7 @@ describe('Console ลูกค้า drawer + การกระทำ (P1-ST4-T
         approverId: encodeId('platformUser', staffId.BILLING!),
       })
       .expect(422);
-    const req = await as('SUPPORT')
+    const req = await as('BILLING')
       .post(base, {
         featureKey: feature.key,
         action: 'set',
@@ -275,7 +306,7 @@ describe('Console ลูกค้า drawer + การกระทำ (P1-ST4-T
       .expect(201);
     expect(req.body).toMatchObject({
       status: 'pending',
-      requestedBy: { name: 'ทีม SUPPORT' },
+      requestedBy: { name: 'ทีม BILLING' },
       approver: { name: 'ทีม SUPER_ADMIN' },
     });
     expect(
@@ -308,7 +339,7 @@ describe('Console ลูกค้า drawer + การกระทำ (P1-ST4-T
         featureKey: feature.key,
         mode: 'grant',
         reason: R,
-        approvedBy: staffId.SUPER_ADMIN,
+        approvedBy: encodeId('platformUser', staffId.SUPER_ADMIN!),
         approvedByName: 'ทีม SUPER_ADMIN',
       }),
     ]);
@@ -332,7 +363,7 @@ describe('Console ลูกค้า drawer + การกระทำ (P1-ST4-T
     const list = await as('SUPPORT').get(base).expect(200);
     expect(list.body.map((x: { status: string }) => x.status)).toEqual(['rejected', 'approved']);
     const pa = await db.platformAuditLog.findMany({
-      where: { entityId: act.id, action: { startsWith: 'platform.entitlement_override_' } },
+      where: { entityId: act.key, action: { startsWith: 'platform.entitlement_override_' } },
     });
     expect(pa.map((x) => x.action).sort()).toEqual([
       'platform.entitlement_override_approved',
@@ -381,7 +412,7 @@ describe('Console ลูกค้า drawer + การกระทำ (P1-ST4-T
       subscription: { planCode: 'std', billingCycle: 'monthly', status: 'active' },
     });
     const pa = await db.platformAuditLog.findFirstOrThrow({
-      where: { action: 'platform.tenant_profile_updated', entityId: act.id },
+      where: { action: 'platform.tenant_profile_updated', entityId: act.key },
     });
     expect(pa.reason).toBe(R);
     // ลูกค้าไม่เห็นข้อมูลภายใน (ไม่มีแถวใน audit_log ของบริษัท)
@@ -399,45 +430,116 @@ describe('Console ลูกค้า drawer + การกระทำ (P1-ST4-T
       .expect(200);
   });
 
-  it('เปลี่ยนแพ็กเกจ "รอบถัดไป" → nextPlanVersionId · ถึงสิ้นรอบ worker เปลี่ยนแพ็กเกจ', async () => {
+  it('เปลี่ยนแพ็กเกจ "รอบถัดไป" → nextPlanVersionId · ซ้ำโดยไม่ใช่ owner = 409 · สิ้นรอบใช้เวอร์ชันที่มีผลจริง', async () => {
+    const std = await db.planVersion.findFirstOrThrow({
+      where: { planCode: 'std', status: 'published' },
+      orderBy: { version: 'desc' },
+      include: { entitlements: true },
+    });
+    const mkVersion = async (version: number) => {
+      const v = await owner.planVersion.create({
+        data: {
+          planCode: TP,
+          version,
+          pricePerVehicleMonthly: version === 1 ? '300.00' : '320.00',
+          minimumMonthly: '3000.00',
+          annualDiscountPct: '10.00',
+          effectiveFrom: new Date(Date.now() - 60_000),
+        },
+      });
+      await owner.planEntitlement.createMany({
+        data: std.entitlements.map((e) => ({ ...e, planVersionId: v.id })),
+      });
+      await owner.planVersion.update({
+        where: { id: v.id },
+        data: { status: 'published', publishedAt: new Date() },
+      });
+      return v;
+    };
+    await owner.plan.create({ data: { code: TP, nameTh: 'แพ็กเกจทดสอบ drawer', sortOrder: 98 } });
+    await mkVersion(1);
     await as('BILLING')
       .patch(`/v1/platform/tenants/${trial.key}/plan`, {
-        planCode: 'biz',
+        planCode: TP,
         effective: 'next_period',
         reason: R,
       })
       .expect(422);
     await as('BILLING')
       .patch(`/v1/platform/tenants/${act.key}/plan`, {
-        planCode: 'biz',
+        planCode: TP,
         effective: 'next_period',
         reason: R,
       })
       .expect(200);
     let t = await db.tenant.findUniqueOrThrow({ where: { id: act.id } });
     expect(t.planCode).toBe('std');
-    const sub = await db.subscription.findUniqueOrThrow({
-      where: { tenantId: act.id },
-      include: { nextPlanVersion: true },
-    });
-    expect(sub.nextPlanVersion?.planCode).toBe('biz');
     const d = await as('SUPPORT').get(`/v1/platform/tenants/${act.key}`).expect(200);
-    expect(d.body.subscription).toMatchObject({ planCode: 'std', nextPlanCode: 'biz' });
-    // ยังไม่ถึงสิ้นรอบ → ไม่เปลี่ยน · ถึงแล้ว → เปลี่ยน
+    expect(d.body.subscription).toMatchObject({ planCode: 'std', nextPlanCode: TP });
+    // มีการเปลี่ยนรอบถัดไปค้างอยู่ → billing ทับไม่ได้ (owner ทับได้)
+    const dup = await as('BILLING')
+      .patch(`/v1/platform/tenants/${act.key}/plan`, { planCode: 'biz', reason: R })
+      .expect(409);
+    expect(dup.body.code).toBe('next_plan_pending');
+    // เผยแพร่ v2 ระหว่างรอ → ถึงสิ้นรอบได้ v2 (เวอร์ชันที่มีผล) ไม่ใช่ v1 ที่จดไว้
+    await mkVersion(2);
+    const vBefore = t.version;
     const svc = app.get(PlanMigrationService);
     expect(await svc.applyDueNext(new Date('2026-11-25T00:00:00+07:00'))).toBe(0);
     expect(await svc.applyDueNext(new Date('2026-12-01T00:00:01+07:00'))).toBe(1);
     t = await db.tenant.findUniqueOrThrow({ where: { id: act.id } });
-    expect(t.planCode).toBe('biz');
+    expect(t).toMatchObject({ planCode: TP, versionBy: null });
+    expect(t.version).toBeGreaterThan(vBefore);
     const s2 = await db.subscription.findUniqueOrThrow({
       where: { tenantId: act.id },
       include: { planVersion: true },
     });
     expect(s2).toMatchObject({ nextPlanVersionId: null });
-    expect(s2.planVersion.planCode).toBe('biz');
+    expect(s2.planVersion).toMatchObject({ planCode: TP, version: 2 });
+    const au = await db.auditLog.findFirstOrThrow({
+      where: { tenantId: act.id, action: 'platform.subscription_next_plan_applied' },
+    });
+    expect(au.after).toMatchObject({ planCode: TP, version: 2 });
     const mails = await db.emailOutbox.count({
       where: { tenantId: act.id, template: 'plan_changed_by_platform' },
     });
     expect(mails).toBe(2);
+  });
+
+  it('แยกข้อมูล: role แอปของ tenant อื่นอ่านส่วนลดของ A ไม่ได้ · เขียนส่วนลดไม่ได้ · คำขอสิทธิ์พิเศษเข้าไม่ได้เลย', async () => {
+    const appDb = new PrismaClient({ datasources: { db: { url: process.env.APP_DATABASE_URL } } });
+    try {
+      expect(await db.tenantDiscount.count({ where: { tenantId: act.id } })).toBeGreaterThan(0);
+      const as = <T>(tid: string, fn: (tx: PrismaClient) => Promise<T>) =>
+        appDb.$transaction(async (tx) => {
+          await tx.$executeRaw`SELECT set_config('app.tenant_id', ${tid}, true)`;
+          return fn(tx as unknown as PrismaClient);
+        });
+      // tenant ตัวเองเห็น · tenant อื่นไม่เห็น
+      expect(await as(act.id, (tx) => tx.tenantDiscount.count())).toBeGreaterThan(0);
+      expect(
+        await as(trial.id, (tx) => tx.tenantDiscount.count({ where: { tenantId: act.id } })),
+      ).toBe(0);
+      await expect(
+        as(act.id, (tx) =>
+          tx.tenantDiscount.create({
+            data: {
+              tenantId: act.id,
+              percent: '5',
+              months: 1,
+              fromPeriod: '2026-11',
+              toPeriod: '2026-11',
+              reason: 'แอปพยายามเขียนเอง',
+              createdBy: staffId.SUPER_ADMIN!,
+            },
+          }),
+        ),
+      ).rejects.toThrow(/permission denied/);
+      await expect(as(act.id, (tx) => tx.entitlementOverrideRequest.count())).rejects.toThrow(
+        /permission denied/,
+      );
+    } finally {
+      await appDb.$disconnect();
+    }
   });
 });

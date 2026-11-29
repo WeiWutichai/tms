@@ -121,7 +121,14 @@ export function SubscriptionTab({ x }: { x: TenantDetail }) {
   const rows: [string, string, string?][] = [];
   if (s) {
     rows.push(
-      [t('con.kv.plan'), t('con.kv.planV', { p: planLabel(t, s.planCode), n: s.planVersion })],
+      [
+        t('con.kv.plan'),
+        t('con.kv.planV', {
+          p: planLabel(t, s.planCode),
+          n: s.planVersion,
+          d: dmy(s.planVersionEffectiveFrom, lang),
+        }),
+      ],
       [
         t('con.kv.price'),
         s.pricePerVehicleMonthly
@@ -132,7 +139,16 @@ export function SubscriptionTab({ x }: { x: TenantDetail }) {
         t('con.kv.cycle'),
         s.billingCycle === 'annual'
           ? t('con.kv.cycleA', { n: s.committedVehicles ?? 0 })
-          : t('con.kv.cycleM'),
+          : x.currentPeriodEnd
+            ? t('con.kv.cycleMDay', {
+                d: Number(
+                  new Intl.DateTimeFormat('en-GB', {
+                    day: 'numeric',
+                    timeZone: 'Asia/Bangkok',
+                  }).format(new Date(x.currentPeriodEnd)),
+                ),
+              })
+            : t('con.kv.cycleM'),
       ],
       [
         t('con.kv.disc'),
@@ -195,6 +211,8 @@ export function OverridesTab({ x, onToast }: { x: TenantDetail; onToast: (m: str
       ),
   });
   const pending = (reqs.data ?? []).filter((r) => r.status === 'pending');
+  // คำขอที่ตัดสินแล้วล่าสุด (ผู้ขอเห็นเหตุผลที่อนุมัติ/ปฏิเสธ) — 5 รายการ
+  const decided = (reqs.data ?? []).filter((r) => r.status !== 'pending').slice(0, 5);
   const done = () => {
     setDlg(null);
     refreshTenant(x.id);
@@ -279,6 +297,29 @@ export function OverridesTab({ x, onToast }: { x: TenantDetail; onToast: (m: str
           </div>
         </section>
       )}
+      {decided.length > 0 && (
+        <section className="con-sec">
+          <span className="con-sec__t">{t('con.sec.ovrDone')}</span>
+          <div style={{ display: 'flex', flexDirection: 'column' }}>
+            {decided.map((r) => (
+              <Row
+                key={r.id}
+                a={
+                  r.action === 'remove'
+                    ? `${r.featureName} · ${t('con.ovr.rm')}`
+                    : `${r.featureName} = ${ovValue(t, r)}`
+                }
+                s={t('con.ovr.doneS', {
+                  st: t(`con.ovr.st.${r.status}` as MessageKey),
+                  n: r.decidedBy?.name ?? '—',
+                  why: r.decisionReason ?? '—',
+                })}
+                b={r.decidedAt ? dmy(r.decidedAt, lang) : ''}
+              />
+            ))}
+          </div>
+        </section>
+      )}
       <Btns
         items={canAdd ? [{ l: t('con.act.ovAdd'), i: 'plus', fn: () => setDlg({ k: 'add' }) }] : []}
       />
@@ -348,7 +389,22 @@ export function OverridesTab({ x, onToast }: { x: TenantDetail; onToast: (m: str
 /** owner ที่อนุมัติได้ (ช่อง "ผู้อนุมัติ" ของต้นแบบ `ov`) */
 function useApprovers() {
   const team = useTeam();
-  return (team.data ?? []).filter((s) => s.role === 'SUPER_ADMIN' && s.status === 'active');
+  return {
+    loading: team.isLoading,
+    list: (team.data ?? []).filter((s) => s.role === 'SUPER_ADMIN' && s.status === 'active'),
+  };
+}
+
+/** ระหว่างโหลดตัวเลือก (ทีมงาน/ฟีเจอร์) — ไม่เปิด dialog ที่ค่าเริ่มยังว่าง (review: ข้อความ "ยังไม่มี owner" กะพริบ) */
+function Loading() {
+  const { t } = useI18n();
+  return (
+    <div className="con-modal">
+      <div className="con-dialog" role="status" style={{ padding: 24 }}>
+        {t('con.loading')}
+      </div>
+    </div>
+  );
 }
 
 /** "เปิด" / "ปิด" / ตัวเลข → mode + limit (ต้นแบบ: ช่อง "ค่าใหม่" เช่น เปิด, ปิด, 40) */
@@ -386,7 +442,8 @@ function OverrideDialog({
     queryFn: () => cunwrap(consoleApi.GET('/v1/platform/features')),
   });
   const list = (features.data ?? []).filter((f) => !f.isBasic);
-  const approvers = useApprovers();
+  const ap = useApprovers();
+  const approvers = ap.list;
   const fields: Field[] = [
     {
       k: 'f',
@@ -413,6 +470,7 @@ function OverrideDialog({
     const d = new Date(`${e.trim()}T23:59:59+07:00`);
     return Number.isNaN(d.getTime()) || d.getTime() <= Date.now() ? 'bad' : d.toISOString();
   };
+  if (features.isLoading || ap.loading) return <Loading />;
   if (!list.length) return null;
   return (
     <ActionDialog
@@ -492,7 +550,9 @@ function OverrideRemoveDialog({
 }) {
   const { t } = useI18n();
   const owner = can.override(useStaff().data?.role as StaffRole | undefined);
-  const approvers = useApprovers();
+  const ap = useApprovers();
+  const approvers = ap.list;
+  if (ap.loading) return <Loading />;
   return (
     <ActionDialog
       title={t('con.dlg.ovRmT', { f: o.featureName })}
@@ -755,7 +815,7 @@ export function TrialDialog({
 }) {
   const { t, lang } = useI18n();
   const role = useStaff().data?.role as StaffRole | undefined;
-  const days = role === 'SUPPORT' ? [7, 14] : [7, 14, 30];
+  const days = [7, 14, 30];
   return (
     <ActionDialog
       title={t('con.dlg.trialT', { n: x.name })}
@@ -825,7 +885,6 @@ export function DiscountDialog({
       check={(v) => {
         const s = (v.pc ?? '').trim();
         if (!pctOk(s) || Number(s) <= 0 || Number(s) > 50) return t('con.f.pctBad');
-        if (role !== 'SUPER_ADMIN' && Number(s) > 20) return t('con.f.pctOwner');
         return '';
       }}
       onClose={onClose}
@@ -857,6 +916,7 @@ export function ProfileDialog({
   const { t } = useI18n();
   const team = useTeam();
   const staff = (team.data ?? []).filter((s) => s.status === 'active');
+  if (team.isLoading) return <Loading />;
   const init = { i: x.isInternal ? 'y' : 'n', s: x.salesOwner?.id ?? '' };
   return (
     <ActionDialog

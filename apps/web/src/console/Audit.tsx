@@ -53,7 +53,10 @@ export function useAuditText() {
       parts.push(t('con.aud.ticket', { t: a.ticketRef }));
     if (e.action === 'impersonation.write_blocked' && typeof a.method === 'string')
       parts.push(`${a.method} ${String(a.path ?? '')}`);
-    if (e.action === 'platform.plan_changed' && typeof a.planCode === 'string')
+    // P1-ST4-T02 เปลี่ยนแพ็กเกจแบบมีผลรอบบิลถัดไป — แสดงแพ็กเกจปลายทาง (planCode = แพ็กเกจปัจจุบัน)
+    if (e.action === 'platform.plan_changed' && typeof a.nextPlanCode === 'string')
+      parts.push(t('con.aud.nextPlan', { p: a.nextPlanCode }));
+    else if (e.action === 'platform.plan_changed' && typeof a.planCode === 'string')
       parts.push(a.planCode);
     if (e.entityType === 'platform_user' && typeof a.email === 'string') parts.push(a.email);
     if (e.entityType === 'platform_user' && typeof a.role === 'string')

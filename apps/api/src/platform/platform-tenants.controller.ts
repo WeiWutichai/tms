@@ -228,6 +228,8 @@ export class TenantDiscountDto {
 export class PlatformTenantSubscriptionDto {
   @ApiProperty({ example: 'std' }) planCode!: string;
   @ApiProperty({ example: 1 }) planVersion!: number;
+  @ApiProperty({ format: 'date-time', description: 'วันมีผลของเวอร์ชันแพ็กเกจ' })
+  planVersionEffectiveFrom!: string;
   @ApiProperty({ type: String, nullable: true, example: '590.00' })
   pricePerVehicleMonthly!: string | null;
   @ApiProperty({ enum: ['monthly', 'annual'] }) billingCycle!: string;
@@ -287,7 +289,7 @@ export class EntitlementOverrideDto {
   @ApiProperty({ enum: OVERRIDE_MODES }) mode!: string;
   @ApiProperty({ type: Number, nullable: true }) limit!: number | null;
   @ApiProperty({ description: 'เหตุผลภายใน (ไม่แสดงลูกค้า — PLT-066)' }) reason!: string;
-  @ApiProperty({ type: String, nullable: true, description: 'ทีมงานที่อนุมัติ (platform user)' })
+  @ApiProperty({ type: String, nullable: true, description: 'ทีมงานที่อนุมัติ (stf_…)' })
   approvedBy!: string | null;
   @ApiProperty({ type: String, nullable: true, description: 'ชื่อทีมงานที่อนุมัติ (P1-ST4-T02)' })
   approvedByName!: string | null;
@@ -428,6 +430,8 @@ export class PlatformTenantDetailDto extends PlatformTenantDto {
   @ApiProperty({ type: TenantDiscountDto, nullable: true, description: 'ส่วนลดที่ใช้อยู่' })
   discount!: TenantDiscountDto | null;
   @ApiProperty({ description: 'Open API ถูกทีมงานปิดอยู่ (PLT-115)' }) apiDisabled!: boolean;
+  @ApiProperty({ description: 'รถ active เดือนนี้ (เวลาไทย — active_vehicle_usage ที่ไม่ถูกตัด)' })
+  activeVehicles!: number;
   @ApiProperty({
     type: String,
     nullable: true,
@@ -538,6 +542,7 @@ export class PlatformTenantsController {
         ? {
             planCode: sub.planVersion.planCode,
             planVersion: sub.planVersion.version,
+            planVersionEffectiveFrom: sub.planVersion.effectiveFrom.toISOString(),
             pricePerVehicleMonthly: sub.planVersion.pricePerVehicleMonthly?.toFixed(2) ?? null,
             billingCycle: sub.billingCycle,
             status: sub.status,
@@ -591,14 +596,25 @@ export class PlatformTenantsController {
         where: { tenantId: t.id, status: { in: ['open', 'partially_paid'] } },
         select: { total: true, paidAmount: true },
       }),
-      db.tenantDiscount.findFirst({ where: { tenantId: t.id, cancelledAt: null } }),
+      db.tenantDiscount.findFirst({
+        where: {
+          tenantId: t.id,
+          cancelledAt: null,
+          toPeriod: { gte: bangkokPeriod(this.clock.now()) },
+        },
+        orderBy: { createdAt: 'desc' },
+      }),
     ]);
     const outstanding = open.reduce(
       (a, r) =>
         a + satangFromDecimal(r.total.toFixed(2)) - satangFromDecimal(r.paidAmount.toFixed(2)),
       0n,
     );
-    const [est] = await billingEstimates(db, bangkokPeriod(this.clock.now()), t.id);
+    const period = bangkokPeriod(this.clock.now());
+    const [est] = await billingEstimates(db, period, t.id);
+    const activeVehicles = await db.activeVehicleUsage.count({
+      where: { tenantId: t.id, period, excludedAt: null },
+    });
     const by = discount
       ? await db.platformUser.findUnique({
           where: { id: discount.createdBy },
@@ -622,6 +638,7 @@ export class PlatformTenantsController {
           }
         : null,
       apiDisabled: !!t.apiDisabledAt,
+      activeVehicles,
       rateLimitProfile: t.rateLimitProfile,
     };
   }
@@ -692,12 +709,8 @@ export class PlatformTenantsController {
     const t = await this.tenant(id);
     if (t.status === 'SUSPENDED' || t.status === 'CANCELLED')
       throw new ProblemException('invalid_state_transition');
-    await this.lock(t.id, req);
-    const next = await this.lifecycle.suspend(
-      t.id,
-      body.reason,
-      this.staffActor(),
-      'platform.tenant_suspended',
+    const next = await this.locked(t.id, req, (tx) =>
+      this.lifecycle.suspend(t.id, body.reason, this.staffActor(), 'platform.tenant_suspended', tx),
     );
     return this.toDto(next!, await this.countUsers(t.id));
   }
@@ -713,12 +726,14 @@ export class PlatformTenantsController {
     if (t.status !== 'SUSPENDED') throw new ProblemException('invalid_state_transition');
     if (!(await this.lifecycle.manuallySuspended(t.id)))
       throw new ProblemException('invalid_state_transition');
-    await this.lock(t.id, req);
-    const next = await this.lifecycle.unsuspend(
-      t.id,
-      body.reason,
-      this.staffActor(),
-      'platform.tenant_reactivated',
+    const next = await this.locked(t.id, req, (tx) =>
+      this.lifecycle.unsuspend(
+        t.id,
+        body.reason,
+        this.staffActor(),
+        'platform.tenant_reactivated',
+        tx,
+      ),
     );
     return this.toDto(next, await this.countUsers(t.id));
   }
@@ -738,21 +753,33 @@ export class PlatformTenantsController {
     const t = await this.tenant(id);
     if (t.status === 'ACTIVE' || t.status === 'PENDING_VERIFICATION')
       throw new ProblemException('invalid_state_transition');
-    await this.lock(t.id, req);
-    const next = await this.lifecycle.markPaid(
-      t.id,
-      body.reason,
-      this.staffActor(),
-      'platform.tenant_activated',
+    const next = await this.locked(t.id, req, (tx) =>
+      this.lifecycle.markPaid(
+        t.id,
+        body.reason,
+        this.staffActor(),
+        'platform.tenant_activated',
+        tx,
+      ),
     );
     return this.toDto(next!, await this.countUsers(t.id));
   }
 
-  /** optimistic lock ก่อนเรียกบริการสถานะ (ซึ่งเปิด transaction ของตัวเอง) — P1-ST4-T02 */
-  private lock(tenantId: string, req: Request) {
-    return this.prisma.platform.$transaction((tx) =>
-      bumpTenantVersion(tx, tenantId, tenantIfMatch(req)),
+  /** optimistic lock + บริการสถานะในธุรกรรมเดียว (บริการล้มเหลว = version ไม่ขยับ) — P1-ST4-T02 */
+  private async locked<T>(
+    tenantId: string,
+    req: Request,
+    fn: (tx: Prisma.TransactionClient) => Promise<T>,
+  ): Promise<T> {
+    const out = await this.prisma.platform.$transaction(
+      async (tx) => {
+        await bumpTenantVersion(tx, tenantId, tenantIfMatch(req));
+        return fn(tx);
+      },
+      { timeout: 30_000 },
     );
+    this.entitlements.invalidate(tenantId);
+    return out;
   }
 
   private staffActor() {
@@ -783,7 +810,10 @@ export class PlatformTenantsController {
     if (body.planCode && !(await sellablePlan(db, body.planCode)))
       throw bad('planCode', 'unknown_plan', 'plan not found');
     const next = body.effective === 'next_period';
-    const sub = await db.subscription.findUnique({ where: { tenantId: t.id } });
+    const sub = await db.subscription.findUnique({
+      where: { tenantId: t.id },
+      include: { nextPlanVersion: true },
+    });
     if (next) {
       if (!body.planCode || body.planCode === t.planCode)
         throw bad('planCode', 'nothing_to_change', 'next_period needs a different planCode');
@@ -794,21 +824,37 @@ export class PlatformTenantsController {
         throw bad('effective', 'no_billing_period', 'tenant has no current billing period');
     }
     const planChanged = !!body.planCode && body.planCode !== t.planCode;
+    // มีการเปลี่ยนที่รอมีผลรอบถัดไปอยู่ (ตั้งจาก Console หรือการย้ายเวอร์ชันราคา P1-ST4-T03 ของลูกค้ารายปี) — ทับได้เฉพาะ owner
+    const role = requestContext.require().platformUser!.role;
+    if (planChanged && sub?.nextPlanVersionId && role !== 'SUPER_ADMIN')
+      throw new ProblemException('next_plan_pending', undefined, undefined, {
+        nextPlanCode: sub.nextPlanVersion?.planCode ?? null,
+      });
+    const prevNext = sub?.nextPlanVersion
+      ? { nextPlanCode: sub.nextPlanVersion.planCode, nextPlanVersion: sub.nextPlanVersion.version }
+      : {};
     const u = await db.$transaction(async (tx) => {
       await bumpTenantVersion(tx, t.id, tenantIfMatch(req));
       if (next) {
         const v = await currentPlanVersion(tx, body.planCode!);
-        await tx.subscription.update({
-          where: { tenantId: t.id },
+        // เงื่อนไข version ในคำสั่งเดียว — worker/การย้ายเวอร์ชันเขียน subscription พร้อมกัน = 409 ลองใหม่
+        const n = await tx.subscription.updateMany({
+          where: { id: sub!.id, version: sub!.version },
           data: { nextPlanVersionId: v!.id, version: { increment: 1 } },
         });
+        if (!n.count) throw new ProblemException('concurrent_update');
         await this.audit(
           tx,
           t.id,
           'platform.plan_changed',
           body.reason,
-          { planCode: t.planCode, nextPlanCode: body.planCode, effective: 'next_period' },
-          { planCode: t.planCode, vehicleQuota: t.vehicleQuota },
+          {
+            planCode: t.planCode,
+            nextPlanCode: body.planCode,
+            nextPlanVersion: v!.version,
+            effective: 'next_period',
+          },
+          { planCode: t.planCode, vehicleQuota: t.vehicleQuota, ...prevNext },
         );
       } else {
         const r = await tx.tenant.update({
@@ -826,7 +872,7 @@ export class PlatformTenantsController {
           'platform.plan_changed',
           body.reason,
           { planCode: r.planCode, vehicleQuota: r.vehicleQuota },
-          { planCode: t.planCode, vehicleQuota: t.vehicleQuota },
+          { planCode: t.planCode, vehicleQuota: t.vehicleQuota, ...(planChanged ? prevNext : {}) },
         );
       }
       if (planChanged) await this.notifyPlanChanged(tx, t, body.planCode!, next, sub, body.reason);
@@ -1160,11 +1206,11 @@ export class PlatformTenantsController {
 
   /**
    * P1-ST4-T02 ขอตั้ง/ลบสิทธิ์พิเศษ (spec/01 §11.4 "ตั้ง override: sales/support ขอ (owner อนุมัติ)" · PLT-101 ผู้อนุมัติ)
-   * support (SUPPORT) + billing (BILLING — ทำหน้าที่ฝ่ายขายเรื่องแพ็กเกจตาม docs/04 A6) · owner ตั้งเองได้เลย (PUT ด้านบน)
+   * billing (BILLING — docs/04 A6 "แพ็กเกจ/quota") · SUPPORT อ่านอย่างเดียว · owner ตั้งเองได้เลย (PUT ด้านบน)
    * ผู้อนุมัติต้องเป็น owner (SUPER_ADMIN) ที่ใช้งานอยู่ · ฟีเจอร์ละ 1 คำขอที่รออยู่ (ซ้ำ = 409 `duplicate`) · ไม่เปลี่ยนสิทธิ์จนกว่าจะอนุมัติ
    */
   @Post(':id/entitlement-override-requests')
-  @PlatformAuth('SUPPORT', 'BILLING')
+  @PlatformAuth('BILLING')
   @ApiCreatedResponse({ type: OverrideRequestDto })
   async requestOverride(
     @Param('id') id: string,
@@ -1213,7 +1259,7 @@ export class PlatformTenantsController {
         await platformAudit(tx, {
           action: 'platform.entitlement_override_requested',
           entityType: 'tenant',
-          entityId: t.id,
+          entityId: encodeId('tenant', t.id),
           reason: body.reason,
           after: {
             requestId: r.id,
@@ -1253,6 +1299,9 @@ export class PlatformTenantsController {
     const r = await this.pendingRequest(t.id, requestId);
     const f = await this.overrideFeature(r.featureKey);
     const staff = requestContext.require().platformUser!.id;
+    // ผู้ขออนุมัติคำขอของตัวเองไม่ได้ (ไม่ว่าบทบาทใด)
+    if (staff === r.requestedBy)
+      throw new ProblemException('forbidden', 'cannot approve own request');
     if (r.action === 'remove') {
       const has = await this.prisma.platform.tenantEntitlementOverride.findUnique({
         where: { tenantId_featureKey: { tenantId: t.id, featureKey: f.key } },
@@ -1282,7 +1331,7 @@ export class PlatformTenantsController {
       await platformAudit(tx, {
         action: 'platform.entitlement_override_approved',
         entityType: 'tenant',
-        entityId: t.id,
+        entityId: encodeId('tenant', t.id),
         reason: body.reason,
         after: { requestId: r.id, featureKey: f.key, action: r.action },
       });
@@ -1310,7 +1359,7 @@ export class PlatformTenantsController {
       await platformAudit(tx, {
         action: 'platform.entitlement_override_rejected',
         entityType: 'tenant',
-        entityId: t.id,
+        entityId: encodeId('tenant', t.id),
         reason: body.reason,
         after: { requestId: r.id, featureKey: r.featureKey, action: r.action },
       });
@@ -1398,7 +1447,7 @@ export class PlatformTenantsController {
     await platformAudit(tx, {
       action: 'platform.entitlement_override_set',
       entityType: 'tenant',
-      entityId: tenantId,
+      entityId: encodeId('tenant', tenantId),
       reason: body.reason,
       after,
       before: prev,
@@ -1435,7 +1484,7 @@ export class PlatformTenantsController {
     await platformAudit(tx, {
       action: 'platform.entitlement_override_removed',
       entityType: 'tenant',
-      entityId: tenantId,
+      entityId: encodeId('tenant', tenantId),
       reason,
       after,
       before: prev,
@@ -1532,7 +1581,11 @@ export class PlatformTenantsController {
       mode: r.mode,
       limit: r.limit,
       reason: r.reason,
-      approvedBy: r.approvedBy,
+      // id ทีมงานแบบ stf_ (แถวเก่าที่ไม่ใช่ uuid คงค่าเดิม)
+      approvedBy:
+        r.approvedBy && /^[0-9a-f-]{36}$/.test(r.approvedBy)
+          ? encodeId('platformUser', r.approvedBy)
+          : r.approvedBy,
       approvedByName: r.approvedBy ? (approvers.get(r.approvedBy) ?? null) : null,
       expiresAt: r.expiresAt?.toISOString() ?? null,
       expired: !!r.expiresAt && r.expiresAt.getTime() <= now,

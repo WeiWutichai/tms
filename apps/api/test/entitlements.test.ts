@@ -283,7 +283,7 @@ describe('entitlement ฉบับเต็ม + override จาก Console (P1-
     const pa = await db.platformAuditLog.findMany({
       where: {
         entityType: 'tenant',
-        entityId: t.id,
+        entityId: encodeId('tenant', t.id), // P1-ST4-T02: platform audit ใช้ id แบบ ten_… เหมือนแถวอื่น
         action: { startsWith: 'platform.entitlement_override' },
       },
       orderBy: { seq: 'asc' },

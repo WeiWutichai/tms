@@ -34,17 +34,15 @@ import { RATE_LIMIT_PROFILES } from '../http/rate-limit/profiles';
 import { RateLimitService } from '../http/rate-limit/rate-limit.service';
 import { EmailService } from '../modules/email/email.service';
 import { EntitlementService } from '../modules/entitlements/entitlement.service';
-import { bangkokPeriod } from '../modules/usage/active-vehicles';
+import { ACTIVE_VEHICLES_METRIC, bangkokPeriod } from '../modules/usage/active-vehicles';
 import { platformAudit } from './platform-audit';
 import { platformTenantDto, PlatformTenantDto, ReasonBody } from './platform-tenants.controller';
 import { bumpTenantVersion, TENANT_IF_MATCH, tenantIfMatch } from './tenant-lock';
 
-/** spec/01 §10.2 "ขยายทดลองใช้ (สูงสุด +30 วัน/ครั้ง)" · §11.4 support ≤ 14 วัน */
+/** spec/01 §10.2 "ขยายทดลองใช้ (สูงสุด +30 วัน/ครั้ง)" */
 export const TRIAL_EXTEND_MAX_DAYS = 30;
-export const TRIAL_EXTEND_SUPPORT_MAX_DAYS = 14;
-/** ต้นแบบ Console `disc`: 1–50% · ระยะเวลา 1/3/6/12 เดือน · §11.4 sales ≤ 20% (BILLING ทำหน้าที่ฝ่ายขายเรื่องแพ็กเกจ — docs/04 A6) */
+/** ต้นแบบ Console `disc`: มากกว่า 0 ถึง 50% · ระยะเวลา 1/3/6/12 เดือน */
 export const DISCOUNT_MAX_PCT = 50;
-export const DISCOUNT_NON_OWNER_MAX_PCT = 20;
 export const DISCOUNT_MONTHS = [1, 3, 6, 12] as const;
 const RATE_PROFILES = Object.keys(RATE_LIMIT_PROFILES);
 
@@ -65,7 +63,7 @@ export class TrialExtendedDto {
 export class GrantDiscountDto extends ReasonBody {
   @ApiProperty({
     example: '10',
-    description: `ร้อยละของค่าบริการรายเดือนก่อน VAT (ทศนิยม ≤ 2 ตำแหน่ง) · มากกว่า 0 ถึง ${DISCOUNT_MAX_PCT} · ไม่ใช่ owner ≤ ${DISCOUNT_NON_OWNER_MAX_PCT}`,
+    description: `ร้อยละของค่าบริการรายเดือนก่อน VAT (ทศนิยม ≤ 2 ตำแหน่ง) · มากกว่า 0 ถึง ${DISCOUNT_MAX_PCT} · เฉพาะรอบบิลรายเดือน`,
   })
   @IsString()
   @Matches(/^\d{1,2}(\.\d{1,2})?$/)
@@ -106,7 +104,13 @@ export class UpdateTenantProfileDto extends ReasonBody {
   salesOwnerId?: string | null;
 }
 
-/** YYYY-MM + n เดือน */
+/** จำนวนเดือน from..to (รวมทั้งสองเดือน) */
+export function monthsBetween(from: string, to: string): number {
+  const n = (p: string) => Number(p.slice(0, 4)) * 12 + Number(p.slice(5, 7));
+  return n(to) - n(from) + 1;
+}
+
+/** YYYY-MM + n เดือน (n ติดลบได้) */
 export function addMonths(period: string, n: number): string {
   const [y, m] = period.split('-').map(Number) as [number, number];
   const i = y * 12 + (m - 1) + n;
@@ -116,7 +120,8 @@ export function addMonths(period: string, n: number): string {
 /**
  * การกระทำของทีมงานต่อลูกค้าใน drawer `ten` ของ Platform Console (P1-ST4-T02 · spec/01 §10.2 PLT-101–103, §11.4)
  * ทุกการกระทำ: เหตุผล ≥ 10 ตัว + audit + optimistic lock (If-Match → 412 + changedBy) · อีเมลลูกค้าตาม PLT-103 (ขยาย trial)
- * สิทธิ์ (docs/04 A6 + spec/12 §3 DECISION): owner = SUPER_ADMIN · support = SUPPORT · BILLING = finance + เรื่องแพ็กเกจ (แทน sales)
+ * สิทธิ์ตาม docs/04 A6 (spec/12 §3): การกระทำในไฟล์นี้ = owner (SUPER_ADMIN) เท่านั้น · SUPPORT อ่านอย่างเดียว (+ เข้าใช้งานแทน) ·
+ * BILLING ดู + แพ็กเกจ/โควตา (เปลี่ยนแพ็กเกจ + ขอ override) — สิทธิ์ที่กว้างกว่าใน spec/01 §11.4 รอ PO ตัดสิน [OPEN]
  */
 @ApiTags('platform-console')
 @ApiBearerAuth()
@@ -131,14 +136,14 @@ export class PlatformTenantActionsController {
   ) {}
 
   /**
-   * ขยายทดลองใช้ (§10.2 ≤ +30 วัน/ครั้ง · §11.4 owner/sales/support — support ≤ 14 วัน) — เฉพาะ tenant ที่ทดลองใช้อยู่ ·
+   * ขยายทดลองใช้ (§10.2 ≤ +30 วัน/ครั้ง · owner — docs/04 A6) — เฉพาะ tenant ที่ทดลองใช้อยู่ ·
    * นับต่อจากวันหมดทดลองเดิม (หมดไปแล้ว = นับจากตอนนี้) · audit + อีเมลแจ้ง owner (PLT-103)
    */
   @Post(':id/trial/extend')
   @HttpCode(200)
-  @PlatformAuth('SUPER_ADMIN', 'BILLING', 'SUPPORT')
+  @PlatformAuth('SUPER_ADMIN')
   @ApiHeader(TENANT_IF_MATCH)
-  @ApiOperation({ summary: 'ขยายทดลองใช้ (≤ 30 วัน/ครั้ง · support ≤ 14)' })
+  @ApiOperation({ summary: 'ขยายทดลองใช้ (≤ 30 วัน/ครั้ง)' })
   @ApiOkResponse({ type: TrialExtendedDto })
   async extendTrial(
     @Param('id') id: string,
@@ -147,12 +152,6 @@ export class PlatformTenantActionsController {
   ): Promise<TrialExtendedDto> {
     const db = this.prisma.platform;
     const t = await this.tenant(id);
-    const role = requestContext.require().platformUser!.role;
-    if (role === 'SUPPORT' && body.days > TRIAL_EXTEND_SUPPORT_MAX_DAYS)
-      throw new ProblemException(
-        'forbidden',
-        `support may extend a trial by at most ${TRIAL_EXTEND_SUPPORT_MAX_DAYS} days`,
-      );
     const sub = await db.subscription.findUnique({ where: { tenantId: t.id } });
     if (t.status !== 'TRIALING' || sub?.status !== 'trialing' || !sub.trialEndsAt)
       throw new ProblemException('invalid_state_transition');
@@ -203,42 +202,62 @@ export class PlatformTenantActionsController {
   }
 
   /**
-   * ให้ส่วนลด (ต้นแบบ `disc` · §11.4 owner/sales ≤ 20%) — ร้อยละของค่าบริการรายเดือนก่อน VAT ตั้งแต่เดือนนี้ (เวลาไทย) `months` เดือน ·
-   * มีผลในประมาณการค่าบริการ (P1-ST3-T01) · ให้ใหม่ = ยกเลิกส่วนลดเดิม (ส่วนลดใช้ได้ทีละ 1) · ทดลองใช้ก็ให้ไว้ล่วงหน้าได้
+   * ให้ส่วนลด (ต้นแบบ `disc` · owner — docs/04 A6) — ร้อยละของค่าบริการรายเดือน (baseCharge) ก่อน VAT `months` เดือน
+   * เริ่มจากเดือนแรกที่ยังไม่ปิดยอด (เดือนนี้ตามเวลาไทย · ปิดยอดแล้ว = เดือนถัดไป) — ประมาณการของเดือนที่ปิดแล้วไม่เปลี่ยน ·
+   * ให้ใหม่ = ส่วนลดเดิมสิ้นสุดก่อนเดือนเริ่มของอันใหม่ (เริ่มทีหลัง = ยกเลิก) · เฉพาะรอบบิลรายเดือน (รายปีจ่ายล่วงหน้า — 422)
    */
   @Post(':id/discount')
   @HttpCode(200)
-  @PlatformAuth('SUPER_ADMIN', 'BILLING')
+  @PlatformAuth('SUPER_ADMIN')
   @ApiHeader(TENANT_IF_MATCH)
-  @ApiOperation({ summary: 'ให้ส่วนลด 1–50% · 1/3/6/12 เดือน (BILLING ≤ 20%)' })
+  @ApiOperation({ summary: 'ให้ส่วนลด > 0–50% · 1/3/6/12 เดือน (รอบบิลรายเดือน)' })
   @ApiOkResponse({ type: PlatformTenantDto })
   async discount(
     @Param('id') id: string,
     @Body() body: GrantDiscountDto,
     @Req() req: Request,
   ): Promise<PlatformTenantDto> {
+    const db = this.prisma.platform;
     const t = await this.tenant(id);
     const pct = new Prisma.Decimal(body.percent);
     if (pct.lte(0) || pct.gt(DISCOUNT_MAX_PCT))
       throw new ProblemException('validation_failed', undefined, [
-        { field: 'percent', code: 'out_of_range', message: `1–${DISCOUNT_MAX_PCT}%` },
+        { field: 'percent', code: 'out_of_range', message: `> 0 and ≤ ${DISCOUNT_MAX_PCT}` },
       ]);
-    const role = requestContext.require().platformUser!.role;
-    if (role !== 'SUPER_ADMIN' && pct.gt(DISCOUNT_NON_OWNER_MAX_PCT))
-      throw new ProblemException(
-        'forbidden',
-        `only an owner may grant more than ${DISCOUNT_NON_OWNER_MAX_PCT}%`,
-      );
     if (t.status === 'CANCELLED') throw new ProblemException('invalid_state_transition');
+    const sub = await db.subscription.findUnique({ where: { tenantId: t.id } });
+    if (sub?.billingCycle === 'annual')
+      throw new ProblemException('validation_failed', undefined, [
+        {
+          field: 'percent',
+          code: 'annual_cycle',
+          message: 'discounts apply to monthly billing only',
+        },
+      ]);
     const staff = requestContext.require().platformUser!.id;
-    const from = bangkokPeriod(this.clock.now());
+    let from = bangkokPeriod(this.clock.now());
+    const closed = await db.usageRecord.findFirst({
+      where: {
+        tenantId: t.id,
+        metric: ACTIVE_VEHICLES_METRIC,
+        period: from,
+        status: { not: 'open' },
+      },
+    });
+    if (closed) from = addMonths(from, 1);
     const to = addMonths(from, body.months - 1);
-    const out = await this.prisma.platform.$transaction(async (tx) => {
+    const out = await db.$transaction(async (tx) => {
       await bumpTenantVersion(tx, t.id, tenantIfMatch(req));
       const prev = await tx.tenantDiscount.findFirst({
-        where: { tenantId: t.id, cancelledAt: null },
+        where: { tenantId: t.id, cancelledAt: null, toPeriod: { gte: from } },
       });
-      if (prev)
+      if (prev && prev.fromPeriod < from) {
+        const end = addMonths(from, -1);
+        await tx.tenantDiscount.update({
+          where: { id: prev.id },
+          data: { toPeriod: end, months: monthsBetween(prev.fromPeriod, end) },
+        });
+      } else if (prev)
         await tx.tenantDiscount.update({
           where: { id: prev.id },
           data: { cancelledAt: this.clock.now(), cancelledBy: staff },
@@ -353,7 +372,7 @@ export class PlatformTenantActionsController {
       await platformAudit(tx, {
         action: 'platform.tenant_profile_updated',
         entityType: 'tenant',
-        entityId: t.id,
+        entityId: encodeId('tenant', t.id),
         reason: body.reason,
         before: { isInternal: t.isInternal, salesOwnerId: ref(t.salesOwnerId) },
         after: { isInternal: u.isInternal, salesOwnerId: ref(u.salesOwnerId) },

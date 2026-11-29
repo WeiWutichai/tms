@@ -102,7 +102,7 @@ const HIDDEN = ['CANCELLED', 'PENDING_VERIFICATION'] as const;
 
 /**
  * Console "การใช้งาน API" (P1-ST4-T05; spec/01 §10.7 PLT-115 · ต้นแบบ Platform Console `use`)
- * - ดู: ทุก role ของ Console · ปิด/เปิด API: owner (SUPER_ADMIN) + support (SUPPORT) (§11.4 "ปิด API/AI")
+ * - ดู: ทุก role ของ Console · ปิด/เปิด API: owner (SUPER_ADMIN) — docs/04 A6 (SUPPORT อ่านอย่างเดียว · P1-ST4-T02 review; §11.4 ให้ support ด้วย = OPEN รอ PO)
  * - ปิด = `tenant.api_disabled_at` — ApiKeyAuthService ตรวจทุกคำขอ (มีผลทันที) → 403 `api_disabled_by_platform` · key ไม่ถูกลบ
  * - เหตุผล ≥ 10 ตัว → audit_log ของบริษัท (actor `platform:<id>`) + อีเมลแจ้ง owner (PLT-103)
  * - ส่วน AI / MCP ไม่แสดง (D-48 — หลังเฟสขาย 1) · ปรับ rate limit (PLT-116) ยังไม่ทำ — แสดงค่าปัจจุบันอย่างเดียว
@@ -198,7 +198,7 @@ export class PlatformApiUsageController {
 
   @Post('tenants/:id/api/disable')
   @HttpCode(200)
-  @PlatformAuth('SUPER_ADMIN', 'SUPPORT')
+  @PlatformAuth('SUPER_ADMIN')
   @ApiOperation({
     summary:
       'ปิด Open API ของบริษัทชั่วคราว (PLT-115) — API key / OAuth client ทุกตัว (รวม sandbox) ได้ 403 `api_disabled_by_platform` ทันที · key ไม่ถูกลบ · ปิดอยู่แล้ว = 409',
@@ -215,7 +215,7 @@ export class PlatformApiUsageController {
 
   @Post('tenants/:id/api/enable')
   @HttpCode(200)
-  @PlatformAuth('SUPER_ADMIN', 'SUPPORT')
+  @PlatformAuth('SUPER_ADMIN')
   @ApiOperation({
     summary: 'เปิด Open API ของบริษัทอีกครั้ง — key เดิมใช้ได้ทันที · ไม่ได้ปิดอยู่ = 409',
   })

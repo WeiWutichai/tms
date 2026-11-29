@@ -115,19 +115,16 @@ export const can = {
   usage: (r?: StaffRole) => r === 'SUPER_ADMIN' || r === 'BILLING',
   /** P1-ST3-T02 Console การเงิน: บันทึก/นำเข้า/ยกเลิกใบ/รับชำระ/แนบ PDF (spec/01 §10.6 finance + owner) */
   finance: (r?: StaffRole) => r === 'SUPER_ADMIN' || r === 'BILLING',
-  /** P1-ST4-T05 ปิด/เปิด Open API ของลูกค้า — owner + support (spec/01 §10.7 / §11.4 "ปิด API/AI") */
-  api: (r?: StaffRole) => r === 'SUPER_ADMIN' || r === 'SUPPORT',
-  /** P1-ST4-T02 ขยายทดลองใช้ — owner + billing (แทน sales) + support ≤ 14 วัน (spec/01 §11.4) */
-  trial: (r?: StaffRole) => r === 'SUPER_ADMIN' || r === 'BILLING' || r === 'SUPPORT',
-  /** P1-ST4-T02 ให้ส่วนลด — owner (≤ 50%) + billing (แทน sales ≤ 20%) */
-  discount: (r?: StaffRole) => r === 'SUPER_ADMIN' || r === 'BILLING',
-  /** P1-ST4-T02 ปรับ rate limit — owner เท่านั้น (spec/01 §10.7) */
+  /** ปิด/เปิด Open API — owner (docs/04 A6: SUPPORT อ่านอย่างเดียว · §11.4 ให้ support ด้วย = OPEN รอ PO — P1-ST4-T02 review) */
+  api: (r?: StaffRole) => r === 'SUPER_ADMIN',
+  /** P1-ST4-T02 ขยายทดลองใช้ / ให้ส่วนลด / rate limit / ข้อมูลภายใน / ตั้งและอนุมัติสิทธิ์พิเศษ — owner (docs/04 A6) */
+  trial: (r?: StaffRole) => r === 'SUPER_ADMIN',
+  discount: (r?: StaffRole) => r === 'SUPER_ADMIN',
   rateLimit: (r?: StaffRole) => r === 'SUPER_ADMIN',
-  /** P1-ST4-T02 ตั้ง/ลบ/อนุมัติสิทธิ์พิเศษ — owner · ขอ (owner อนุมัติ) — support + billing */
   override: (r?: StaffRole) => r === 'SUPER_ADMIN',
-  overrideRequest: (r?: StaffRole) => r === 'SUPPORT' || r === 'BILLING',
-  /** P1-ST4-T02 isInternal + sales ผู้ดูแล — owner เท่านั้น */
   profile: (r?: StaffRole) => r === 'SUPER_ADMIN',
+  /** P1-ST4-T02 ขอตั้ง/ลบสิทธิ์พิเศษ (owner อนุมัติ) — billing (A6 "แพ็กเกจ/quota") */
+  overrideRequest: (r?: StaffRole) => r === 'BILLING',
   /** P1-ST2-T06 อนุมัติ/ปฏิเสธ/ขอข้อมูลเพิ่มในคิวสมัคร — owner + support (spec/01 §11.4; sales ยังไม่มีบทบาทใน Console) */
   approveSignup: (r?: StaffRole) => r === 'SUPER_ADMIN' || r === 'SUPPORT',
 };

@@ -18,6 +18,7 @@ import { EmailService } from '../modules/email/email.service';
 import { EntitlementService } from '../modules/entitlements/entitlement.service';
 import { currentPlanVersions, planMetaOf } from '../modules/entitlements/plan-catalog';
 import type { MigrationCheckDto } from './plan-migration.dto';
+import { moveSubscriptionPlan } from '../modules/entitlements/subscription';
 import { platformAudit } from './platform-audit';
 import { readPlatformSetting } from './platform-settings.service';
 
@@ -545,27 +546,46 @@ export class PlanMigrationService {
     for (const s of rows) {
       if (!s.nextPlanVersion) continue;
       if (s.nextPlanVersion.planCode !== s.planVersion.planCode) {
-        const to = s.nextPlanVersion;
+        // ยกเลิกแล้วไม่เปลี่ยนแพ็กเกจ (รอบบิลไม่ต่อ)
+        if (s.status === 'cancelled') continue;
+        const toCode = s.nextPlanVersion.planCode;
         await db.$transaction(async (tx) => {
           const r = await tx.subscription.updateMany({
             where: { id: s.id, nextPlanVersionId: s.nextPlanVersionId, version: s.version },
-            data: { version: { increment: 1 } },
+            data: { nextPlanVersionId: null, version: { increment: 1 } },
           });
           if (!r.count) return;
           n++;
-          await tx.tenant.update({ where: { id: s.tenantId }, data: { planCode: to.planCode } });
-          await tx.subscription.update({
-            where: { id: s.id },
-            data: { planVersionId: to.id, nextPlanVersionId: null },
+          // เวอร์ชันที่มีผล ณ ตอนเปลี่ยน (ไม่ใช่เวอร์ชันที่จดไว้ตอนตั้ง — อาจมีเวอร์ชันใหม่เผยแพร่ระหว่างรอ)
+          await tx.tenant.update({
+            where: { id: s.tenantId },
+            data: { planCode: toCode, version: { increment: 1 }, versionBy: null },
           });
+          const moved = await moveSubscriptionPlan(tx, s.tenantId, toCode);
+          const v = await tx.planVersion.findUniqueOrThrow({ where: { id: moved!.planVersionId } });
+          const before = { planCode: s.planVersion.planCode, version: s.planVersion.version };
+          const after = { actor: 'system', planCode: toCode, version: v.version };
+          const reason = 'ถึงสิ้นรอบบิล — เปลี่ยนเป็นแพ็กเกจที่ตั้งไว้ให้มีผลรอบถัดไป';
           await platformAudit(tx, {
             action: 'platform.subscription_next_plan_applied',
             entityType: 'tenant',
             entityId: encodeId('tenant', s.tenantId),
             platformUserId: null,
-            reason: 'ถึงสิ้นรอบบิล — เปลี่ยนเป็นแพ็กเกจที่ตั้งไว้ให้มีผลรอบถัดไป',
-            before: { planCode: s.planVersion.planCode, version: s.planVersion.version },
-            after: { actor: 'system', planCode: to.planCode, version: to.version },
+            reason,
+            before,
+            after,
+          });
+          await tx.auditLog.create({
+            data: {
+              tenantId: s.tenantId,
+              actorId: 'system',
+              action: 'platform.subscription_next_plan_applied',
+              entityType: 'tenant',
+              entityId: s.tenantId,
+              before,
+              after,
+              reason,
+            },
           });
         });
         continue;
@@ -581,6 +601,10 @@ export class PlanMigrationService {
         });
         if (!r.count) return;
         n++;
+        await tx.tenant.update({
+          where: { id: s.tenantId },
+          data: { version: { increment: 1 }, versionBy: null },
+        });
         await platformAudit(tx, {
           action: 'platform.subscription_next_version_applied',
           entityType: 'tenant',

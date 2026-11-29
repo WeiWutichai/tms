@@ -326,7 +326,11 @@ function TenantDrawer({
   if (x && can.discount(role) && x.status !== 'cancelled')
     actions.push({ l: 'con.act.disc', i: 'percent', fn: () => setDlg('disc') });
   if (x && (can.api(role) || can.rateLimit(role)))
-    actions.push({ l: 'con.act.apiRate', i: 'gauge', fn: () => setDlg('apiRate') });
+    actions.push({
+      l: x.apiDisabled ? 'con.act.apiRateOn' : 'con.act.apiRate',
+      i: 'gauge',
+      fn: () => setDlg('apiRate'),
+    });
   // P1-ST1-T03 บันทึกว่าชำระแล้ว → ใช้งาน (owner + finance) [DECISION — lead 27 พ.ย. 2569: ต้นแบบไม่มีปุ่มนี้ ประกอบจาก btns + vAct]
   if (x && can.activate(role) && ACTIVATABLE.includes(x.status))
     actions.push({ l: 'con.act.activate', i: 'circle-check', fn: () => setDlg('activate') });
@@ -354,7 +358,13 @@ function TenantDrawer({
               </div>
               {x && (
                 <span style={{ color: '#3B424C' }}>
-                  {t('con.ten.dsub', { plan: planName(t, x.planCode), n: x.users })}
+                  {typeof x.activeVehicles === 'number'
+                    ? t('con.ten.dsubV', {
+                        plan: planName(t, x.planCode),
+                        v: x.activeVehicles,
+                        n: x.users,
+                      })
+                    : t('con.ten.dsub', { plan: planName(t, x.planCode), n: x.users })}
                 </span>
               )}
             </div>
@@ -659,6 +669,20 @@ function Members({
   const { t } = useI18n();
   const roleName = (c: string) =>
     (ROLE_CODES as readonly string[]).includes(c) ? t(`con.trole.${c}` as MessageKey) : c;
+  // ต้นแบบ usr: "เข้าใช้ล่าสุดวันนี้ / เมื่อวาน / N วันก่อน" (นับวันตามเวลาไทย — P1-ST4-T02)
+  const bkkDay = (ms: number) => Math.floor((ms + 7 * 3_600_000) / 86_400_000);
+  const lastLogin = (iso?: string | null) => {
+    if (!iso) return t('con.usr.never');
+    const d = bkkDay(Date.now()) - bkkDay(Date.parse(iso));
+    return t('con.usr.last', {
+      d:
+        d <= 0
+          ? t('con.usr.lastToday')
+          : d === 1
+            ? t('con.usr.lastYesterday')
+            : t('con.usr.lastDays', { n: d }),
+    });
+  };
   return (
     <section className="con-sec">
       <span className="con-sec__t">{t('con.usr.title', { n: x.members.length })}</span>
@@ -672,7 +696,7 @@ function Members({
             <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
               <span style={{ fontWeight: 500 }}>{m.name}</span>
               <span style={{ fontSize: 12.5, color: '#59606B' }}>
-                {m.roles.map(roleName).join(', ') || '—'}
+                {m.roles.map(roleName).join(', ') || '—'} · {lastLogin(m.lastLoginAt)}
               </span>
             </div>
             <span
@@ -980,8 +1004,12 @@ function PlanDialog({
   const base = usePlanFields();
   // PLT-102: เลือก "มีผลทันที / รอบบิลถัดไป" ได้เมื่อมีรอบบิล (ไม่ใช่ทดลองใช้)
   const sub = x.subscription;
+  // สิ้นรอบที่ผ่านไปแล้ว (worker ยังไม่ต่อรอบ) = ไม่มีตัวเลือก "รอบถัดไป"
   const end =
-    sub && ['active', 'past_due'].includes(sub.status) && x.currentPeriodEnd
+    sub &&
+    ['active', 'past_due'].includes(sub.status) &&
+    x.currentPeriodEnd &&
+    Date.parse(x.currentPeriodEnd) > Date.now()
       ? x.currentPeriodEnd
       : null;
   const fields: Field[] = end
@@ -1002,7 +1030,7 @@ function PlanDialog({
   return (
     <ActionDialog
       title={t('con.dlg.planT', { n: x.name })}
-      desc={t('con.dlg.planD')}
+      desc={t(end ? 'con.dlg.planDNext' : 'con.dlg.planD')}
       fields={fields}
       init={{ plan: x.planCode, quota, eff: 'now' }}
       okL={t('con.act.plan')}

@@ -6589,7 +6589,7 @@
             "bearer": []
           }
         ],
-        "summary": "ขยายทดลองใช้ (≤ 30 วัน/ครั้ง · support ≤ 14)",
+        "summary": "ขยายทดลองใช้ (≤ 30 วัน/ครั้ง)",
         "tags": [
           "platform-console"
         ]
@@ -6664,7 +6664,7 @@
             "bearer": []
           }
         ],
-        "summary": "ให้ส่วนลด 1–50% · 1/3/6/12 เดือน (BILLING ≤ 20%)",
+        "summary": "ให้ส่วนลด > 0–50% · 1/3/6/12 เดือน (รอบบิลรายเดือน)",
         "tags": [
           "platform-console"
         ]
@@ -82687,6 +82687,11 @@
             "type": "number",
             "example": 1
           },
+          "planVersionEffectiveFrom": {
+            "type": "string",
+            "format": "date-time",
+            "description": "วันมีผลของเวอร์ชันแพ็กเกจ"
+          },
           "pricePerVehicleMonthly": {
             "type": "string",
             "nullable": true,
@@ -82728,6 +82733,7 @@
         "required": [
           "planCode",
           "planVersion",
+          "planVersionEffectiveFrom",
           "pricePerVehicleMonthly",
           "billingCycle",
           "status",
@@ -82927,6 +82933,10 @@
             "type": "boolean",
             "description": "Open API ถูกทีมงานปิดอยู่ (PLT-115)"
           },
+          "activeVehicles": {
+            "type": "number",
+            "description": "รถ active เดือนนี้ (เวลาไทย — active_vehicle_usage ที่ไม่ถูกตัด)"
+          },
           "rateLimitProfile": {
             "type": "string",
             "nullable": true,
@@ -82963,6 +82973,7 @@
           "subscription",
           "discount",
           "apiDisabled",
+          "activeVehicles",
           "rateLimitProfile"
         ]
       },
@@ -83142,7 +83153,7 @@
           "approvedBy": {
             "type": "string",
             "nullable": true,
-            "description": "ทีมงานที่อนุมัติ (platform user)"
+            "description": "ทีมงานที่อนุมัติ (stf_…)"
           },
           "approvedByName": {
             "type": "string",
@@ -84346,7 +84357,7 @@
           "percent": {
             "type": "string",
             "example": "10",
-            "description": "ร้อยละของค่าบริการรายเดือนก่อน VAT (ทศนิยม ≤ 2 ตำแหน่ง) · มากกว่า 0 ถึง 50 · ไม่ใช่ owner ≤ 20"
+            "description": "ร้อยละของค่าบริการรายเดือนก่อน VAT (ทศนิยม ≤ 2 ตำแหน่ง) · มากกว่า 0 ถึง 50 · เฉพาะรอบบิลรายเดือน"
           },
           "months": {
             "type": "number",
@@ -128543,6 +128554,11 @@
       "status": 401,
       "title": "กรอกรหัสยืนยันตัวตน 2 ชั้นจากแอป Authenticator",
       "titleEn": "Enter the code from your authenticator app"
+    },
+    "next_plan_pending": {
+      "status": 409,
+      "title": "ลูกค้ารายนี้มีการเปลี่ยนแพ็กเกจที่รอมีผลรอบบิลถัดไปอยู่แล้ว — ให้ owner เป็นผู้เปลี่ยน",
+      "titleEn": "A plan change is already scheduled for the next billing period — only an owner can override it"
     },
     "not_found": {
       "status": 404,

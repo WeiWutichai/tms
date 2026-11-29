@@ -41,6 +41,7 @@ const base = () => ({
   dataPurgeAt: null,
   statusHistory: [],
   members: [],
+  activeVehicles: 12,
   taxId: '0105551234567',
   salesOwner: { id: 'stf_s', name: 'วรวุฒิ' },
   outstanding: '1234.50',
@@ -48,6 +49,7 @@ const base = () => ({
   subscription: {
     planCode: 'std',
     planVersion: 2,
+    planVersionEffectiveFrom: '2026-10-01T00:00:00+07:00',
     pricePerVehicleMonthly: '590.00',
     billingCycle: 'monthly',
     status: 'active',
@@ -210,22 +212,38 @@ describe('Console drawer ลูกค้า 8 แท็บ (P1-ST4-T02)', () => 
     expect(screen.getByText('฿1,234.50')).toBeTruthy();
     expect(screen.getByText('ค้างชำระ ฿1,234.50')).toBeTruthy();
     expect(screen.getByText('วรวุฒิ')).toBeTruthy();
+    expect(screen.getByText('Growth · รถ active 12 คัน · 1 ผู้ใช้')).toBeTruthy();
     for (const b of ['เปลี่ยนแพ็กเกจ', 'ให้ส่วนลด', 'ปิด API · rate limit', 'แก้ข้อมูลภายใน'])
       expect(screen.getAllByRole('button', { name: b }).length).toBeGreaterThan(0);
   });
 
-  it('support: ไม่มีปุ่ม "เปลี่ยนแพ็กเกจ"/ให้ส่วนลด · ขยายทดลองใช้ได้ ≤ 14 วัน', async () => {
+  it('support อ่านอย่างเดียว (docs/04 A6): ไม่มีปุ่มการกระทำ · owner ขยายทดลองใช้ +7/+14/+30', async () => {
     role = 'SUPPORT';
     detail = { ...base(), status: 'trialing', trialEndsAt: '2026-11-25T00:00:00+07:00' };
     mount();
     await screen.findByText('0105551234567');
-    expect(screen.queryByRole('button', { name: 'เปลี่ยนแพ็กเกจ' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'ให้ส่วนลด' })).toBeNull();
-    expect(screen.queryByRole('button', { name: 'แก้ข้อมูลภายใน' })).toBeNull();
+    for (const b of [
+      'เปลี่ยนแพ็กเกจ',
+      'ให้ส่วนลด',
+      'ขยายทดลองใช้',
+      'ปิด API · rate limit',
+      'แก้ข้อมูลภายใน',
+      'ระงับบัญชี',
+    ])
+      expect(screen.queryByRole('button', { name: b })).toBeNull();
+    fireEvent.click(screen.getByRole('tab', { name: 'สิทธิ์พิเศษ' }));
+    await screen.findByText('รายงาน = เปิด');
+    expect(screen.queryByRole('button', { name: 'เพิ่มสิทธิ์พิเศษ' })).toBeNull();
+  });
+
+  it('owner ขยายทดลองใช้: +7/+14/+30 วัน ส่ง If-Match', async () => {
+    detail = { ...base(), status: 'trialing', trialEndsAt: '2026-11-25T00:00:00+07:00' };
+    mount();
+    await screen.findByText('0105551234567');
     fireEvent.click(screen.getByRole('button', { name: 'ขยายทดลองใช้' }));
     const dlg = await screen.findByRole('dialog', { name: /ขยายทดลองใช้ · ขนส่งดี/ });
     const sel = within(dlg).getByLabelText('ขยายเพิ่ม (วัน)') as HTMLSelectElement;
-    expect([...sel.options].map((o) => o.textContent)).toEqual(['+7 วัน', '+14 วัน']);
+    expect([...sel.options].map((o) => o.textContent)).toEqual(['+7 วัน', '+14 วัน', '+30 วัน']);
     fireEvent.change(sel, { target: { value: '14' } });
     await reasonAndOk(dlg, 'ขยายทดลองใช้');
     await waitFor(() =>
@@ -260,15 +278,14 @@ describe('Console drawer ลูกค้า 8 แท็บ (P1-ST4-T02)', () => 
     });
   });
 
-  it('ให้ส่วนลด: billing เกิน 20% กดไม่ได้ · 15% ส่งได้', async () => {
-    role = 'BILLING';
+  it('ให้ส่วนลด (owner): เกิน 50% กดไม่ได้ · 15% ส่งได้ · billing ไม่มีปุ่ม', async () => {
     mount();
     await screen.findByText('0105551234567');
     fireEvent.click(screen.getByRole('button', { name: 'ให้ส่วนลด' }));
     const dlg = await screen.findByRole('dialog', { name: /ให้ส่วนลด · ขนส่งดี/ });
-    fireEvent.change(within(dlg).getByLabelText('ส่วนลด (%)'), { target: { value: '25' } });
+    fireEvent.change(within(dlg).getByLabelText('ส่วนลด (%)'), { target: { value: '55' } });
     fireEvent.change(within(dlg).getByLabelText('เหตุผล'), { target: { value: REASON } });
-    expect(within(dlg).getByText('ส่วนลดเกิน 20% ต้องให้ owner เป็นผู้ให้')).toBeTruthy();
+    expect(within(dlg).getByText('ส่วนลดต้องมากกว่า 0 และไม่เกิน 50%')).toBeTruthy();
     expect(
       (within(dlg).getByRole('button', { name: 'ให้ส่วนลด' }) as HTMLButtonElement).disabled,
     ).toBe(true);
@@ -284,8 +301,8 @@ describe('Console drawer ลูกค้า 8 แท็บ (P1-ST4-T02)', () => 
     );
   });
 
-  it('สิทธิ์พิเศษ: support ส่งคำขอพร้อมผู้อนุมัติ (owner) · owner อนุมัติคำขอที่รออยู่', async () => {
-    role = 'SUPPORT';
+  it('สิทธิ์พิเศษ: billing ส่งคำขอพร้อมผู้อนุมัติ (owner) · ไม่มีปุ่มอนุมัติ', async () => {
+    role = 'BILLING';
     mount();
     fireEvent.click(await screen.findByRole('tab', { name: 'สิทธิ์พิเศษ' }));
     expect(await screen.findByText('รายงาน = เปิด')).toBeTruthy();
@@ -348,6 +365,8 @@ describe('Console drawer ลูกค้า 8 แท็บ (P1-ST4-T02)', () => 
     mount();
     fireEvent.click(await screen.findByRole('tab', { name: 'Subscription' }));
     expect(await screen.findByText('฿590.00 / รถ / เดือน')).toBeTruthy();
+    expect(screen.getByText('Growth (v2 · 1 ต.ค. 2569)')).toBeTruthy();
+    expect(screen.getByText('รายเดือน · วันที่ 1')).toBeTruthy();
     expect(screen.getByText('โอน + แนบสลิป')).toBeTruthy();
     expect(screen.getByText('ยังไม่ได้ซื้อ add-on')).toBeTruthy();
     fireEvent.click(screen.getByRole('tab', { name: 'API / AI' }));
