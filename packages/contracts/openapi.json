@@ -82921,7 +82921,7 @@
           },
           "discount": {
             "nullable": true,
-            "description": "ส่วนลดที่ใช้อยู่",
+            "description": "ส่วนลดที่มีผลเดือนนี้ (เวลาไทย)",
             "type": "object",
             "allOf": [
               {

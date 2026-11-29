@@ -803,7 +803,7 @@ export function ApiRateDialog({
   );
 }
 
-/** ขยายทดลองใช้ (ต้นแบบ `trial`: +7/+14/+30 วัน · support ≤ 14 — spec/01 §11.4) */
+/** ขยายทดลองใช้ (ต้นแบบ `trial`: +7/+14/+30 วัน · owner — docs/04 A6) */
 export function TrialDialog({
   x,
   onClose,
@@ -814,7 +814,6 @@ export function TrialDialog({
   onDone: (m: string) => void;
 }) {
   const { t, lang } = useI18n();
-  const role = useStaff().data?.role as StaffRole | undefined;
   const days = [7, 14, 30];
   return (
     <ActionDialog

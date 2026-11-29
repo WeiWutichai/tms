@@ -257,7 +257,12 @@ describe('Console ลูกค้า drawer + การกระทำ (P1-ST4-T
     const [jan] = await billingEstimates(db, '2027-01', act.id);
     expect(jan!.discounts).toBe('0.00');
     const d = await as('SUPPORT').get(`/v1/platform/tenants/${act.key}`).expect(200);
-    expect(d.body.discount).toMatchObject({ percent: '12.50', months: 1, fromPeriod: '2026-12' });
+    // ส่วนลด "ปัจจุบัน" ของ drawer = อันที่มีผลเดือนนี้ (อันใหม่เริ่ม ธ.ค.)
+    expect(d.body.discount).toMatchObject({
+      percent: '20.00',
+      fromPeriod: '2026-11',
+      toPeriod: '2026-11',
+    });
     expect(addMonths('2026-11', 2)).toBe('2027-01');
     expect(addMonths('2027-01', -1)).toBe('2026-12');
     // รอบบิลรายปี → 422

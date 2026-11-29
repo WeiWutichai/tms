@@ -427,7 +427,11 @@ export class PlatformTenantDetailDto extends PlatformTenantDto {
   mrr!: string | null;
   @ApiProperty({ type: PlatformTenantSubscriptionDto, nullable: true })
   subscription!: PlatformTenantSubscriptionDto | null;
-  @ApiProperty({ type: TenantDiscountDto, nullable: true, description: 'ส่วนลดที่ใช้อยู่' })
+  @ApiProperty({
+    type: TenantDiscountDto,
+    nullable: true,
+    description: 'ส่วนลดที่มีผลเดือนนี้ (เวลาไทย)',
+  })
   discount!: TenantDiscountDto | null;
   @ApiProperty({ description: 'Open API ถูกทีมงานปิดอยู่ (PLT-115)' }) apiDisabled!: boolean;
   @ApiProperty({ description: 'รถ active เดือนนี้ (เวลาไทย — active_vehicle_usage ที่ไม่ถูกตัด)' })
@@ -600,6 +604,8 @@ export class PlatformTenantsController {
         where: {
           tenantId: t.id,
           cancelledAt: null,
+          // ส่วนลดที่มีผลเดือนนี้ (อันที่เริ่มเดือนหน้าไม่ใช่ "ปัจจุบัน")
+          fromPeriod: { lte: bangkokPeriod(this.clock.now()) },
           toPeriod: { gte: bangkokPeriod(this.clock.now()) },
         },
         orderBy: { createdAt: 'desc' },
