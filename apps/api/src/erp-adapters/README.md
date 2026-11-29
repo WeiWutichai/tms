@@ -78,11 +78,18 @@ adapter ตัวเดียวใช้ร่วมทุก tenant — ห้
 | accountsystem | `periodClosed`                          | ข้าม                        | สัญญา ext/v1 ไม่มีคำตอบงวดปิด (สร้างเฉพาะร่าง)                                                                                                                          |
 | krs           | `periodClosed`                          | ข้าม                        | ตาราง error ของ KRS (docs/01 A.1/A.5) ไม่มีกรณีงวดปิด — ไม่มีรูปคำตอบให้ทำ fixture                                                                                      |
 | krs           | ชุด pipeline                            | ไม่อยู่ในชุด                | ส่งใบเข้า KRS ต้องมีผังรหัส + รหัสลูกค้า PP ก่อน (ST8-T06) — ทดสอบทางเดียวกันใน `krs-push-invoice.test.ts` / `krs-a5-errors.test.ts`                                    |
+| peak          | `duplicate`, `periodClosed`, `notFound404` | ข้าม                    | ยังไม่มี push (T08/T09) / fetchDocument (T09) — ทุก capability อยู่ใน `pendingCapabilities` · ชุดอยู่ในไฟล์แยก `test/peak-conformance.test.ts` (ยังไม่ลงทะเบียน) · ขาเขียนผู้ติดต่อตรวจใน `peak-adapter.test.ts` |
+| peak          | ผู้ติดต่อซ้อนกันข้าม process            | ยังแข่งกันได้                | เหมือน flowaccount — ใน process เดียวกันเข้าคิวต่อคู่ค้า · T08/T09 ต้องถือ advisory lock ต่อ connector+คู่ค้าก่อนเรียก `upsertContact` · สายหลุดหลัง POST = AMBIGUOUS |
 | demo          | `refused`                               | ข้าม                        | ERP จำลองในโปรเซส ไม่มีปลายทางเครือข่าย (TRANSIENT ตรวจผ่าน `failMode` แล้ว)                                                                                            |
 | demo          | healthCheck ภายใต้ fault ที่ไม่ใช่ AUTH | ไม่ตรวจ                     | `failMode` จำลองความล้มเฉพาะคำสั่ง (สาธิต retry โดย connector ยัง ACTIVE) — healthCheck ล้มเฉพาะ key ผิด                                                                |
 | standalone    | ทุกข้อ                                  | ข้าม                        | ไม่มี capability และไม่ติดต่อภายนอก                                                                                                                                     |
 
 ## 4. ไฟล์ของชุดแม่แบบ
+
+**PEAK (P1-ST5-T07 — 29 พ.ย. 2569):** มี `PeakAdapter` แล้ว (`peak/peak.adapter.ts` — header `Time-Stamp`/`Time-Signature`/`Client-Token`/`User-Token`,
+Client Token 24 ชม. แยก UAT/production, healthCheck `GET /User`, upsert ผู้ติดต่อ, ผังรหัส ITEM จาก Products/Services) แต่**ยังไม่ลงทะเบียน** —
+catalog ยังเป็น `PEAK_DEFINITION` (COMING_SOON) จนกว่าทดสอบ UAT จริงผ่าน (X-03) + มี pushInvoice (T08) · ทำตามเอกสารสาธารณะ
+(`research/thai-tax-docs-research.md` §4.2.1) · ค่าที่ยังไม่ยืนยันอยู่ใน `peak/peak-api.ts` (`*_UNVERIFIED`) · mock = `packages/mock-peak`
 
 - `test/connector-kit/conformance.ts` — `describeConnectorConformance()` (รวม contract เดิม `test/erp-adapter-contract.ts`)
 - `test/connector-kit/fault-proxy.ts` — reverse proxy ฉีด fault HTTP หน้า mock ใดก็ได้ (status / ตัดสายก่อนส่งต่อ / ส่งต่อแล้วตัดสาย) + เก็บคำขอ

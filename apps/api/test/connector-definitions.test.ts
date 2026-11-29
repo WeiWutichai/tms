@@ -77,9 +77,10 @@ describe('ConnectorDefinition FlowAccount / PEAK (P1-ST5-T01b)', () => {
       'clientSecret',
     ]);
     expect(list.find((a) => a.key === 'peak')!.configFields.map((f) => f.key)).toEqual([
-      'clientToken',
-      'userToken',
+      'environment',
       'connectId',
+      'connectKey',
+      'userToken',
     ]);
     // adapter ที่ทำแล้ว = AVAILABLE
     for (const a of list.filter((x) => !['flowaccount', 'peak'].includes(x.key)))
@@ -94,7 +95,13 @@ describe('ConnectorDefinition FlowAccount / PEAK (P1-ST5-T01b)', () => {
         .send({
           adapterKey,
           settings: { environment: 'sandbox' },
-          credentials: { clientId: 'x', clientSecret: 'y', clientToken: 'a', userToken: 'b' },
+          credentials: {
+            clientId: 'x',
+            clientSecret: 'y',
+            connectId: 'a',
+            connectKey: 'c',
+            userToken: 'b',
+          },
         });
       expect(r.status, JSON.stringify(r.body)).toBe(422);
       expect(r.body.errors[0]).toMatchObject({ field: 'adapterKey', code: 'adapter_coming_soon' });

@@ -112,6 +112,9 @@ importers:
       '@tms/mock-krs':
         specifier: workspace:*
         version: link:../../packages/mock-krs
+      '@tms/mock-peak':
+        specifier: workspace:*
+        version: link:../../packages/mock-peak
       '@tms/sdk':
         specifier: workspace:*
         version: link:../../packages/sdk
@@ -305,6 +308,18 @@ importers:
       ajv:
         specifier: ^8.20.0
         version: 8.20.0
+    devDependencies:
+      '@types/node':
+        specifier: ^22.10.0
+        version: 22.20.7
+      typescript:
+        specifier: ^5.6.3
+        version: 5.9.3
+      vitest:
+        specifier: ^4.1.12
+        version: 4.1.12(@types/node@22.20.7)(jsdom@25.0.1)(vite@6.4.6(@types/node@22.20.7)(jiti@2.7.0))
+
+  packages/mock-peak:
     devDependencies:
       '@types/node':
         specifier: ^22.10.0
