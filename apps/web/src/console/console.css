@@ -821,47 +821,21 @@
   color: #59606b;
 }
 
-/* P1-ST3-T06 การ์ดยอดค้างตามช่วง — การ์ด KPI ของต้นแบบ Console (`cur.kpis`: grid minmax 200px · ขอบ #CDD1C8 · radius 12 · แถบซ้าย 3px) */
-.con-kpis {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
-  gap: 16px;
-}
-.con-kpi {
-  position: relative;
-  text-align: left;
-  background: #ffffff;
-  border: 1px solid #cdd1c8;
-  border-radius: 12px;
-  box-shadow:
-    0 1px 2px rgba(16, 20, 24, 0.06),
-    0 2px 6px rgba(16, 20, 24, 0.04);
-  padding: 16px 18px;
-  display: flex;
-  flex-direction: column;
-  gap: 2px;
-  overflow: hidden;
-  color: #101418;
-}
-.con-kpi__bar {
-  position: absolute;
-  left: 0;
-  top: 0;
-  bottom: 0;
-  width: 3px;
-}
-.con-kpi__l {
-  font-size: 12.5px;
+/* P1-ST4-T01 ป้ายตัวกรองจากหน้าภาพรวม (?trialEnds=) — ใช้สีชิป info ของต้นแบบ (#E9F0FA / #2257C4) กดเพื่อล้าง */
+.con-filterchip {
+  align-self: center;
+  margin-left: auto;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 10px;
+  border: 0;
+  border-radius: 999px;
+  background: #e9f0fa;
+  color: #2257c4;
   font-weight: 500;
-  color: #3b424c;
-}
-.con-kpi__v {
-  font-size: 28px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  line-height: 1.3;
-}
-.con-kpi__s {
-  font-size: 12.5px;
-  color: #59606b;
+  white-space: nowrap;
+  cursor: pointer;
 }
