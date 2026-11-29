@@ -98488,6 +98488,11 @@
       "title": "ไม่มีสิทธิ์ทำรายการนี้",
       "titleEn": "You do not have permission for this action"
     },
+    "plan_migration_notice_too_short": {
+      "status": 422,
+      "title": "เวอร์ชันใหม่ราคาสูงขึ้นหรือสิทธิ์ลดลง ต้องแจ้งลูกค้าล่วงหน้าตามจำนวนวันที่กำหนดก่อนย้าย",
+      "titleEn": "This migration raises prices or reduces entitlements — the effective date must allow the required notice period"
+    },
     "plan_version_immutable": {
       "status": 409,
       "title": "เวอร์ชันนี้เผยแพร่แล้วแก้ไขไม่ได้ — สร้างเวอร์ชันใหม่แทน",

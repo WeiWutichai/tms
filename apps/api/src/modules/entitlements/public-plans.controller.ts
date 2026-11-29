@@ -1,9 +1,10 @@
-import { Controller, Get } from '@nestjs/common';
+import { Controller, Get, Query } from '@nestjs/common';
 import {
   ApiNotFoundResponse,
   ApiOkResponse,
   ApiOperation,
   ApiProperty,
+  ApiPropertyOptional,
   ApiTags,
   ApiTooManyRequestsResponse,
 } from '@nestjs/swagger';
@@ -14,11 +15,13 @@ import {
   type EntitlementMode,
   type VolumeTier,
 } from '@tms/domain';
+import { verifyPricingPreviewToken } from '../../auth/tokens';
+import { IsOptional, IsString, MaxLength } from 'class-validator';
 import { Public } from '../../common/decorators';
 import { ProblemException } from '../../common/problem';
 import { PrismaService } from '../../db/prisma.service';
 import { readPlatformSetting } from '../../platform/platform-settings.service';
-import { currentPlanVersions } from './plan-catalog';
+import { currentPlanVersions, planMetaOf } from './plan-catalog';
 
 const CELL_KINDS = ['yes', 'addon', 'no', 'limit', 'unlimited'] as const;
 
@@ -99,10 +102,27 @@ export class PublicPlansDto {
     description: 'น้ำหนักรถร่วมในการนับรถ active (usage.subconWeight — 1.00 = เต็มคัน)',
   })
   subconWeight!: string;
+  @ApiProperty({
+    description:
+      'ตัวอย่างจากร่าง (`?preview=` จาก Console — P1-ST4-T03 PLT-108) · false = ราคาที่เผยแพร่จริง',
+  })
+  preview!: boolean;
   @ApiProperty({ type: [PublicPlanDto], description: 'เรียงตาม sortOrder' })
   plans!: PublicPlanDto[];
   @ApiProperty({ type: [PublicFeatureDto], description: 'feature matrix เรียงตามแคตตาล็อก' })
   features!: PublicFeatureDto[];
+}
+
+export class PublicPlansQueryDto {
+  @ApiPropertyOptional({
+    description:
+      'token ดูตัวอย่างจาก `POST /v1/platform/pricing-preview` (P1-ST4-T03 PLT-108) — อ่านเวอร์ชันร่าง (ไม่มีร่าง = เวอร์ชันที่มีผล) ' +
+      'และค่าแพ็กเกจในร่าง · แสดงได้แม้ `pricing.publicVisible = false` · token ผิด/หมดอายุ → 401',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(2000)
+  preview?: string;
 }
 
 const money = (v: { toFixed(n: number): string } | null) => (v === null ? null : v.toFixed(2));
@@ -111,6 +131,7 @@ const money = (v: { toFixed(n: number): string } | null) => (v === null ? null :
  * แพ็กเกจและราคาสาธารณะ (P1-ST2-T02; spec/01 §2 ข้อ 3, PLT-002 "ทุกหน้าอ่านราคาจาก API เดียว") — ไม่ login
  * เฉพาะแพ็กเกจ `status = active` + `showOnWeb` ที่มีเวอร์ชัน published ซึ่งถึงวันมีผลแล้ว (draft ไม่แสดง)
  * `pricing.publicVisible = false` (ค่าเริ่ม — D-40 ยังไม่เคาะราคา) หรือไม่มีแพ็กเกจให้แสดง → 404 (หน้าราคา + ลิงก์ราคาใน landing ซ่อน)
+ * P1-ST4-T03 (PLT-108): `?preview=<token>` endpoint เดียวกันอ่านร่าง — ปุ่ม "Preview หน้าราคา" ของ Console
  * rate limit ต่อ IP กลุ่ม `pricing` แยกจากลิงก์สาธารณะ (public-rate-limit.middleware) · no-store · ไม่มีข้อมูล tenant
  */
 @ApiTags('public')
@@ -129,28 +150,51 @@ export class PublicPlansController {
   @ApiOkResponse({ type: PublicPlansDto })
   @ApiNotFoundResponse({ description: 'หน้าราคาสาธารณะยังไม่เปิด (pricing.publicVisible = false)' })
   @ApiTooManyRequestsResponse({ description: 'เรียกถี่เกินไป (ต่อ IP)' })
-  async list(): Promise<PublicPlansDto> {
+  async list(@Query() q: PublicPlansQueryDto): Promise<PublicPlansDto> {
     const db = this.prisma.platform;
-    if (!(await readPlatformSetting<boolean>(db, 'pricing.publicVisible')))
+    const preview = q.preview;
+    const isPreview = preview !== undefined && preview !== '';
+    if (isPreview) {
+      const c = await verifyPricingPreviewToken(preview);
+      const u = c
+        ? await db.platformUser.findUnique({
+            where: { id: c.sub },
+            select: { status: true, tokenVersion: true },
+          })
+        : null;
+      if (!c || !u || u.status !== 'ACTIVE' || u.tokenVersion !== c.tv)
+        throw new ProblemException('unauthorized');
+    } else if (!(await readPlatformSetting<boolean>(db, 'pricing.publicVisible')))
       throw new ProblemException('not_found');
-    const [plans, current, features, retentionDays, subconWeight, trialDays] = await Promise.all([
-      db.plan.findMany({
-        where: { status: 'active', showOnWeb: true },
-        orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }],
-      }),
-      currentPlanVersions(db),
-      // B1 (R-11): เฉพาะฟีเจอร์ที่แสดงบนเว็บได้ — นอกเฟส 1 / ไม่มีถ้อยคำใน docs/02 §2 ซ่อน (migration 0187)
-      db.feature.findMany({
-        where: { showOnWeb: true },
-        orderBy: [{ sortOrder: 'asc' }, { key: 'asc' }],
-      }),
-      readPlatformSetting<number>(db, 'retention.operationalDays'),
-      readPlatformSetting<string>(db, 'usage.subconWeight'),
-      readPlatformSetting<number>(db, 'trial.days'),
-    ]);
-    const shown = plans
-      .map((p: Plan) => ({ plan: p, version: current.get(p.code) }))
-      .filter((x): x is { plan: Plan; version: PlanVersion } => !!x.version);
+    const [allPlans, current, drafts, features, retentionDays, subconWeight, trialDays] =
+      await Promise.all([
+        db.plan.findMany({
+          // showOnWeb อ่านจากเวอร์ชันที่มีผล/ร่าง (planMeta) — กรองหลังรวมค่า (review S1: ค่าของเวอร์ชันอนาคตไม่รั่ว)
+          where: { status: 'active' },
+          orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }],
+        }),
+        currentPlanVersions(db),
+        isPreview ? db.planVersion.findMany({ where: { status: 'draft' } }) : Promise.resolve([]),
+        // B1 (R-11): เฉพาะฟีเจอร์ที่แสดงบนเว็บได้ — นอกเฟส 1 / ไม่มีถ้อยคำใน docs/02 §2 ซ่อน (migration 0187)
+        db.feature.findMany({
+          where: { showOnWeb: true },
+          orderBy: [{ sortOrder: 'asc' }, { key: 'asc' }],
+        }),
+        readPlatformSetting<number>(db, 'retention.operationalDays'),
+        readPlatformSetting<string>(db, 'usage.subconWeight'),
+        readPlatformSetting<number>(db, 'trial.days'),
+      ]);
+    // ชื่อ/badge/แสดงบนเว็บ = planMeta ของเวอร์ชันที่แสดง (เวอร์ชันที่มีผล · preview = ร่างถ้ามี) — ไม่มี = ค่าใน plan
+    const draftOf = new Map(drafts.map((d: PlanVersion) => [d.planCode, d]));
+    const shown = allPlans
+      .map((p: Plan) => {
+        const version = draftOf.get(p.code) ?? current.get(p.code);
+        return { plan: p, meta: planMetaOf(p, version), version };
+      })
+      .filter(
+        (x): x is { plan: Plan; meta: ReturnType<typeof planMetaOf>; version: PlanVersion } =>
+          !!x.version && x.meta.showOnWeb,
+      );
     // S1: ไม่มีแพ็กเกจให้แสดง = ปิดหน้าราคา (landing + หน้าราคาซ่อนพร้อมกัน)
     if (!shown.length) throw new ProblemException('not_found');
     const ents = await db.planEntitlement.findMany({
@@ -166,11 +210,12 @@ export class PublicPlansController {
       retentionDays,
       subconWeight,
       trialDays,
-      plans: shown.map(({ plan, version: v }) => ({
+      preview: isPreview,
+      plans: shown.map(({ plan, meta, version: v }) => ({
         code: plan.code,
-        nameTh: plan.nameTh,
-        nameEn: plan.nameEn,
-        badge: plan.badge,
+        nameTh: meta.nameTh,
+        nameEn: meta.nameEn,
+        badge: meta.badge,
         isContactSales: plan.isContactSales,
         version: v.version,
         effectiveFrom: v.effectiveFrom.toISOString(),
