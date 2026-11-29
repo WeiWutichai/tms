@@ -208,6 +208,8 @@ model Job {
 
   @@index([status, runAt])
   @@index([tenantId, createdAt])
+  /// P1-ST6-T06 round-robin ของ claim (max(started_at) ต่อ tenant) — index-only แทนไล่งานทั้งหมดของ tenant ต่อผู้สมัครแต่ละแถว
+  @@index([tenantId, startedAt])
   @@map("job")
 }
 

@@ -1035,7 +1035,9 @@ describe('Reconcile engine ครบวงจร (ST8-T11)', { timeout: 900_000 
 // วันที่ n (นับ 1, 2, 3 …) หลัง today ที่ไม่ใช่วันทำการสุดท้ายของเดือน — เพิ่มขึ้นเสมอ (n ต่างกัน = วันต่างกัน)
 // เดิมเลื่อนทีละตัวทำให้ n=2 กับ n=3 ชนวันเดียวกันได้เมื่อ today+2 เป็นวันทำการสุดท้าย (เช่น 28 พ.ย. 2569)
 function nightlyDay(today: string, n: number): string {
+  // วันทำการสุดท้ายของเดือนไม่มีรอบ NIGHTLY (เป็นรอบ PRE_CLOSE แทน) — test ที่รันตรงวันนั้นเริ่มจากวันถัดไป
   let d = today;
+  while (d === lastBusinessDay(d)) d = addDay(d, 1);
   for (let k = 0; k < n;) {
     d = addDay(d, 1);
     if (d !== lastBusinessDay(d)) k++;
