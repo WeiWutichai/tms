@@ -52,7 +52,19 @@ export class AddOnDto {
   @ApiProperty({ example: 'Connector บัญชีเพิ่ม' }) nameTh!: string;
   @ApiProperty({ type: String, nullable: true }) nameEn!: string | null;
   @ApiProperty({ example: 'ต่อตัว / เดือน' }) unit!: string;
-  @ApiProperty({ enum: ['monthly', 'one_time'] }) billing!: string;
+  @ApiProperty({
+    enum: ['monthly', 'one_time', 'metered'],
+    description:
+      'metered (P2-ST2-T07) = คิดตามหน่วยที่ใช้จริงของเดือน (`meter`) × price — สร้างจาก migration เท่านั้น (สร้างจาก Console = monthly / one_time)',
+  })
+  billing!: string;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    enum: ['drivers.active'],
+    description: 'ตัวนับของ add-on แบบ metered (`drivers.active` = คนขับ active ของแอปคนขับ)',
+  })
+  meter!: string | null;
   @ApiProperty({ example: '2000.00', description: 'บาทต่อหน่วย ก่อน VAT' }) price!: string;
   @ApiProperty({ type: String, nullable: true, example: 'conn' }) featureKey!: string | null;
   @ApiProperty({ type: String, nullable: true }) featureName!: string | null;
@@ -563,7 +575,7 @@ export class PlatformAddOnsController {
       where: {
         addOnId: { in: rows.map((r) => r.id) },
         OR: [{ endAt: null }, { endAt: { gt: now } }],
-        billing: 'monthly',
+        billing: { in: ['monthly', 'metered'] },
       },
     });
     const oneTime = await this.prisma.platform.subscriptionAddOn.groupBy({
@@ -579,6 +591,7 @@ export class PlatformAddOnsController {
       nameEn: a.nameEn,
       unit: a.unit,
       billing: a.billing,
+      meter: a.meter,
       price: a.price.toFixed(2),
       featureKey: a.featureKey,
       featureName: a.feature?.nameTh ?? null,

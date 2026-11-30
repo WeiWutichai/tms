@@ -80,6 +80,8 @@ const METRICS = {
   users: 12,
   eTaxDocuments: null,
   gaugeAsOf: '2026-11-30',
+  activeDrivers: 7,
+  activeDriversTrial: 2,
 };
 
 vi.mock('./session', async (orig) => {
@@ -190,6 +192,8 @@ describe('Console: แท็บการใช้งาน — รถ active (P1
     expect(other.textContent).toContain('18 ใบ');
     expect(other.textContent).toContain('REST 128,430 · MCP 0');
     expect(other.textContent).toContain('1 / 2 ตัว');
+    expect(other.textContent).toContain('คนขับ active (แอปคนขับ)');
+    expect(other.textContent).toContain('7 คน · ช่วงทดลองใช้ 2 คน (ไม่คิด)');
     expect(other.textContent).toContain('เอกสาร e-Tax');
     expect(other.textContent).toContain('—');
     expect(calls.find((c) => c.path.endsWith('/usage/metrics'))?.opts).toMatchObject({

@@ -255,6 +255,10 @@ function AddOnSection({ x, onToast }: { x: TenantDetail; onToast: (m: string) =>
                 ...(a.billing === 'one_time'
                   ? [t('con.addon.once', { m: ym(a.period, lang) })]
                   : []),
+                // P2-ST2-T07 นับตามการใช้จริง: ยอด = ราคา × คนขับ active ของเดือนนี้
+                ...(a.billing === 'metered' && a.meteredUnits !== null
+                  ? [t('con.addon.metered', { n: a.meteredUnits })]
+                  : []),
               ].join(' · ')}
               b={t('con.fin.baht', { n: formatMoney(a.amount) })}
               end={

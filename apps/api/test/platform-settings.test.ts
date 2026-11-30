@@ -65,6 +65,7 @@ describe('ค่าตั้งแพลตฟอร์ม (P1-ST1-T04)', () => 
       'retention.purgeEnabled': false,
       'usage.activeVehicleRule': 'trip_started',
       'usage.subconWeight': '1.00',
+      'usage.activeDriverRule': 'app_sync',
       'pricing.publicVisible': false,
       'billing.paymentMethods': ['transfer'],
       'planMigration.noticeDays': 30,

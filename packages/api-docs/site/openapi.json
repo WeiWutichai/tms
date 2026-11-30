@@ -64038,6 +64038,15 @@
             "nullable": true,
             "example": 300,
             "description": "rate limit req/นาที"
+          },
+          "driverAppEnabled": {
+            "type": "boolean",
+            "description": "P2- มี add-on Driver app (entitlement `driver_app`) — แสดงแถวคนขับ active"
+          },
+          "activeDrivers": {
+            "type": "number",
+            "example": 12,
+            "description": "คนขับ active ที่คิดเงินเดือนนี้ (sync จากแอปสำเร็จ ≥ 1 ครั้ง — add-on Driver app คิดตามจำนวนนี้)"
           }
         },
         "required": [
@@ -64052,7 +64061,9 @@
           "connectorLimit",
           "apiCalls",
           "apiEnabled",
-          "apiRateLimit"
+          "apiRateLimit",
+          "driverAppEnabled",
+          "activeDrivers"
         ]
       },
       "BoardBlockDayDto": {
@@ -91691,6 +91702,14 @@
             "type": "number",
             "description": "`users.active` — ผู้ใช้สถานะใช้งาน"
           },
+          "activeDrivers": {
+            "type": "number",
+            "description": "`drivers.active` — คนขับ active ของ add-on Driver app ที่คิดเงิน (sync จากแอปสำเร็จ ≥ 1 ครั้งในเดือนเวลาไทย — ค่าตั้ง `usage.activeDriverRule`) · คนขับเดียวกันหลายเครื่อง = 1 · ปิดยอดแล้ว = ค่าที่ปิด"
+          },
+          "activeDriversTrial": {
+            "type": "number",
+            "description": "คนขับที่ใช้แอปเฉพาะช่วงทดลองใช้ของเดือน (นับแต่ไม่คิดเงิน)"
+          },
           "eTaxDocuments": {
             "type": "number",
             "nullable": true,
@@ -91722,6 +91741,8 @@
           "connectors",
           "connectorLimit",
           "users",
+          "activeDrivers",
+          "activeDriversTrial",
           "eTaxDocuments",
           "gaugeAsOf",
           "metricsSource"

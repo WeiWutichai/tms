@@ -17,6 +17,8 @@ export function toUsageMetricsDto(
     connectors: u.connectors,
     connectorLimit,
     users: u.users,
+    activeDrivers: u.activeDrivers,
+    activeDriversTrial: u.activeDriversTrial,
     eTaxDocuments: null, // R-17: ไม่มี e-Tax ในเฟส 1
     gaugeAsOf: u.gaugeAsOf,
     metricsSource: u.metricsSource,

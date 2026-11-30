@@ -529,6 +529,19 @@
 
 ## บันทึกรายวัน
 
+### 1 ธ.ค. 2569 (เฟส 2 lane p2b5: P2D-ST2-T07 add-on Driver app + นับคนขับ active — `p2/st2-t07-driver-addon` ซ้อนบน `p2/st2-t02-driver-today` · migration **0227**)
+
+- **ทำแล้ว:**
+  - add-on แบบนับตามการใช้จริง: `add_on.billing` + `metered` และคอลัมน์ `meter` (`drivers.active`) — monthly/one_time เดิมไม่เปลี่ยน · add-on `driver_app` → metered 80.00 "ต่อคนขับ active / เดือน" · จำนวน = 1 (422) · เปิดซ้ำ 409 (unique บางส่วน) · trigger `tms_add_on_guard` ห้ามแก้ `meter`
+  - ตาราง `active_driver_usage` (RLS, unique tenant×เดือน×คนขับ, role แอปอ่านอย่างเดียว, ไม่มี hard delete) + `recordActiveDriver` / `readActiveDrivers` / `billableDriversFor` (`apps/api/src/modules/usage/active-drivers.ts`) · trial นับแต่ไม่คิด (`billable_at`) · sandbox ไม่นับ · ปิดยอดวันที่ 1 → `usage_record` `drivers.active`
+  - `ActiveDriverMeter` (`driver-app/active-driver-meter.ts`): ค่าตั้งแพลตฟอร์มใหม่ `usage.activeDriverRule` = `app_sync` (ค่าเริ่ม — `GET /driver/today` สำเร็จ) / `app_login` (OTP + ต่ออายุ) · cache ในหน่วยความจำ · error ไม่ทำให้คำขอล้ม
+  - ปิด add-on: OTP ใหม่ไม่ได้ (`driver_app_not_enabled`) · ช่วงผ่อนผัน 72 ชม. สำหรับเครื่องที่จำไว้ก่อนสิ้นสุด: ต่ออายุได้ + route ที่ติด `@DriverQueueFlush()` เท่านั้น (decorator ใหม่ — **P2D-ST2-T03/T04 ต้องติดที่ events/POD/ไฟล์**)
+  - เงิน: `meteredAddOnCharge` ใน `@tms/domain` (สตางค์) → `addOnChargesFor` (ประมาณการ Console + MRR drawer) · `BillingEstimateRowDto.activeDrivers` + คอลัมน์ CSV "คนขับ active (Driver app)" · `SubscriptionAddOnDto.meteredUnits` + `amount` = ราคา × คนขับเดือนนี้ · `AddOnDto.meter`
+  - แสดง: `GET /v1/usage/metrics` + Console `.../usage/metrics` `activeDrivers`/`activeDriversTrial` · Console TenantUsage แถว "คนขับ active (แอปคนขับ)" · แท็บ Add-on "เดือนนี้ {n} คน" · หน้าแพ็กเกจลูกค้า แถวคนขับ active (เฉพาะมี add-on — `usage.driverAppEnabled`/`activeDrivers`)
+- **ไฟล์:** migration `0227_active_driver_usage`, `apps/api/prisma/schema.prisma`, `apps/api/src/modules/usage/{active-drivers,usage-metrics,usage-metrics.mapper,usage.dto,usage-finalize.service}.ts`, `apps/api/src/modules/driver-app/{active-driver-meter,driver-auth.service,driver-today.controller}.ts`, `apps/api/src/auth/auth.guard.ts`, `apps/api/src/common/decorators.ts`, `apps/api/src/modules/entitlements/add-ons.ts`, `apps/api/src/modules/billing-account/*`, `apps/api/src/platform/{platform-addons,platform-tenant-addons,platform-billing,platform-settings.registry}.ts`, `packages/domain/src/billing-estimate{,.test}.ts`, `apps/web/src/console/{TenantUsage,TenantDrawerTabs}.tsx`, `apps/web/src/features/billing-account/BillingAccountPage.tsx`, `apps/web/src/i18n/th.ts`, `apps/api/test/active-driver-usage.test.ts` (+ `platform-settings.test.ts`) · OpenAPI + api-docs + help-center
+- **DECISION:** `spec/12` §3 แถว "Add-on Driver app + นับคนขับ active" — ชื่อฟีเจอร์ใช้ `driver_app` (**plan/14 P2D-ST2-T07 `drv_app` ให้อ่านเป็น `driver_app`**) · problem `driver_app_not_enabled` แทน `feature_not_in_plan` · ผ่อนผัน 72 ชม. · ปิดกลางเดือนคิดทั้งเดือน
+- **ค้าง / OPEN:** DR-18 (นิยาม + Growth+) · DR-26 (ตารางนอก docs) · `driver_app` `show_on_web` ยัง false จน PO ตอบ DR-18 · ประมาณการหน้าแพ็กเกจลูกค้ายังไม่รวม add-on (เดิม) · Console ยังไม่มีรายชื่อคนขับที่ถูกนับ/ตัดออกแบบรถ active (API `readActiveDrivers.items` มีแล้ว)
+
 ### 30 พ.ย. 2569 (เฟส 2 lane p2b2: P2D-ST2-T02 scope guard + งานวันนี้ (API) — `p2/st2-t02-driver-today` ซ้อนบน `p2/st1-t01-driver-otp-login` · ไม่มี migration)
 
 - **ทำแล้ว:** `GET /v1/driver/today?date=` + `PATCH /v1/driver/today/vehicle` (`@DriverApp`, scope `driver`)

@@ -207,6 +207,15 @@ export function TenantUsage({ x, onToast }: { x: TenantDetail; onToast: (m: stri
               })}
             />
             <MetricRow
+              a={t('con.use.drv')}
+              s={t('con.use.drvS')}
+              b={
+                mt.activeDriversTrial
+                  ? t('con.use.drvTrialV', { n: mt.activeDrivers, t: mt.activeDriversTrial })
+                  : t('con.use.drvV', { n: mt.activeDrivers })
+              }
+            />
+            <MetricRow
               a={t('con.use.etax')}
               s={t('con.use.etaxS')}
               b={mt.eTaxDocuments == null ? '—' : String(mt.eTaxDocuments)}

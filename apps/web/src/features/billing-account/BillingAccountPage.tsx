@@ -519,6 +519,16 @@ function UsageCard({ s }: { s: Summary }) {
             : t('bla.use.apiNa')
         }
       />
+      {/* P2-ST2-T07 add-on Driver app คิดตามคนขับ active — แสดงเฉพาะบริษัทที่เปิด add-on (ประกอบจากแถวเดิมของการ์ด — D-83) */}
+      {u.driverAppEnabled && (
+        <UsageRow
+          testId="bla-use-drv"
+          label={t('bla.use.drv')}
+          value={t('bla.use.only', { u: num(u.activeDrivers), unit: t('bla.unit.drv') })}
+          pct={null}
+          note={t('bla.use.drvNote')}
+        />
+      )}
       {veh.data && (
         <ActiveVehiclesDrawer open={open} usage={veh.data} onClose={() => setOpen(false)} />
       )}

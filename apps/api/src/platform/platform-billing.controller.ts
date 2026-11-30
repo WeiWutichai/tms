@@ -23,6 +23,7 @@ import { PlatformAuth, RateLimitClass } from '../common/decorators';
 import { encodeId } from '../common/ids';
 import { PrismaService } from '../db/prisma.service';
 import { addOnChargesFor, couponDiscount, couponsFor } from '../modules/entitlements/add-ons';
+import { billableDriversFor } from '../modules/usage/active-drivers';
 import { csvCell } from '../modules/master/export';
 import type { Month } from '../modules/depreciation/depreciation-policy';
 import {
@@ -90,6 +91,12 @@ export class BillingEstimateRowDto {
     description: 'รายปี: ค่ารายปีจ่ายล่วงหน้า (ไม่รวมในยอดของเดือน)',
   })
   annualPrepaid!: string | null;
+  @ApiProperty({
+    example: 5,
+    description:
+      'P2-ST2-T07 คนขับ active ที่คิดเงินของเดือน (add-on Driver app แบบนับตามการใช้จริง — ยอดเงินรวมอยู่ใน `addons`)',
+  })
+  activeDrivers!: number;
   @ApiProperty({ example: '0.00' }) addons!: string;
   @ApiProperty({ example: '0.00' }) discounts!: string;
   @ApiProperty({
@@ -133,6 +140,7 @@ export const BILLING_USAGE_CSV_HEADER = [
   'ใช้ขั้นต่ำ',
   'ค่ารถ',
   'ค่ารายปีจ่ายล่วงหน้า',
+  'คนขับ active (Driver app)',
   'Add-on',
   'ส่วนลด',
   'ยอดก่อน VAT',
@@ -205,6 +213,7 @@ export class PlatformBillingController {
           r.minimumApplied ? 'Y' : 'N',
           r.vehicleCharge,
           r.annualPrepaid,
+          r.activeDrivers,
           r.addons,
           r.discounts,
           r.subtotal,
@@ -277,9 +286,10 @@ export async function billingEstimates(
     ).map((d) => [d.tenantId, d.percent.div(100).toFixed(4)]),
   );
   const ids = tenants.map((t) => t.id);
-  const [charges, coupons] = await Promise.all([
+  const [charges, coupons, drivers] = await Promise.all([
     addOnChargesFor(db, ids, period),
     couponsFor(db, ids, period),
+    billableDriversFor(db, ids, period),
   ]);
   return tenants.map((t) => {
     const s = t.subscription!;
@@ -341,6 +351,7 @@ export async function billingEstimates(
       minimumApplied: e.minimumApplied,
       vehicleCharge: e.vehicleCharge,
       annualPrepaid: e.annualPrepaid,
+      activeDrivers: drivers.get(t.id) ?? 0,
       addons: e.addons,
       discounts: e.discounts,
       subtotal: e.subtotal,

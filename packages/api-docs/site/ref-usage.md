@@ -110,6 +110,8 @@ const { data, error } = await tms.GET('/v1/usage/active-vehicles');
 | `connectors` | ใช่ | `number` |   | `connectors.accounting` — connector ระบบบัญชีที่ active |   |
 | `connectorLimit` | ใช่ | `number` | null ได้ | จำนวน connector สูงสุดตามแพ็กเกจ (entitlement `conn`) — null = ไม่จำกัด/ไม่กำหนด |   |
 | `users` | ใช่ | `number` |   | `users.active` — ผู้ใช้สถานะใช้งาน |   |
+| `activeDrivers` | ใช่ | `number` |   | `drivers.active` — คนขับ active ของ add-on Driver app ที่คิดเงิน (sync จากแอปสำเร็จ ≥ 1 ครั้งในเดือนเวลาไทย — ค่าตั้ง `usage.activeDriverRule`) · คนขับเดียวกันหลายเครื่อง = 1 · ปิดยอดแล้ว = ค่าที่ปิด |   |
+| `activeDriversTrial` | ใช่ | `number` |   | คนขับที่ใช้แอปเฉพาะช่วงทดลองใช้ของเดือน (นับแต่ไม่คิดเงิน) |   |
 | `eTaxDocuments` | ใช่ | `number` | null ได้ | เอกสาร e-Tax — ไม่มีในเฟส 1 จึงเป็น null เสมอ (UI แสดง "—") |   |
 | `gaugeAsOf` | ใช่ | `string (date)` | null ได้ | วันของค่า POD/connector/ผู้ใช้ (null = ค่าสด) |   |
 | `metricsSource` | ใช่ | `string` | ค่า: `usage_record`, `usage_daily` | ที่มาของตัวเลข: usage_record = ยอดปิดของเมตริกเหล่านี้ · usage_daily = คำนวณจากยอดรายวัน (เดือนที่ยังเปิด หรือเดือนที่ปิดยอดรถ active ก่อนมีเมตริกอื่น) |   |

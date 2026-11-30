@@ -23,6 +23,7 @@ import {
 } from '../../http/rate-limit/rate-limit.service';
 import { phoneNorm } from '../drivers/drivers.service';
 import { EntitlementService } from '../entitlements/entitlement.service';
+import { ActiveDriverMeter, inDriverQueueGrace } from './active-driver-meter';
 import { OtpChannelService } from '../signup/otp-channel';
 import {
   OTP_LOCK_MS,
@@ -170,6 +171,7 @@ export class DriverAuthService {
     private readonly otp: OtpChannelService,
     private readonly entitlements: EntitlementService,
     private readonly clock: Clock,
+    private readonly meter: ActiveDriverMeter,
   ) {}
 
   private get db(): PrismaClient {
@@ -561,6 +563,10 @@ export class DriverAuthService {
       if (!isUniqueViolation(e)) throw e;
       dev = await save();
     }
+    await this.meter.record(
+      { tenantId: c.tenantId, driverId: c.driverId, deviceRowId: dev.id },
+      'app_login',
+    );
     return this.tokens(c, dev, token);
   }
 
@@ -639,7 +645,11 @@ export class DriverAuthService {
       driverId: dev.driverId,
       employmentType: driver.employmentType,
     });
-    if (p) throw p;
+    // P2-ST2-T07 add-on สิ้นสุด → เครื่องที่จำไว้ก่อนสิ้นสุดต่ออายุได้ในช่วงผ่อนผัน (ส่งคิวค้างเท่านั้น — guard จำกัด route)
+    const grace =
+      p?.code === 'driver_app_not_enabled' &&
+      (await inDriverQueueGrace(this.db, { tenantId: dev.tenantId, deviceRowId: dev.id }, now));
+    if (p && !grace) throw p;
 
     const { token, hash: next } = newOpaqueToken();
     const rotated = await this.db.driverDevice.updateMany({
@@ -655,6 +665,12 @@ export class DriverAuthService {
     });
     // แพ้การแย่งกับคำขอที่มาพร้อมกัน → ให้แอปลองใหม่ด้วย token ล่าสุด (ไม่เพิกถอน)
     if (rotated.count !== 1) throw new ProblemException('invalid_grant');
+    // DR-18 กติกา `app_login`: ต่ออายุ = ใช้แอป (ช่วงผ่อนผันไม่นับ — ไม่มี add-on แล้ว)
+    if (!grace)
+      await this.meter.record(
+        { tenantId: dev.tenantId, driverId: dev.driverId, deviceRowId: dev.id },
+        'app_login',
+      );
     return this.tokens({ tenantId: dev.tenantId, driverId: dev.driverId }, dev, token);
   }
 

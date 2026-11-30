@@ -168,6 +168,14 @@ export class UsageMetricsDto {
   connectorLimit!: number | null;
   @ApiProperty({ description: '`users.active` — ผู้ใช้สถานะใช้งาน' }) users!: number;
   @ApiProperty({
+    description:
+      '`drivers.active` — คนขับ active ของ add-on Driver app ที่คิดเงิน (sync จากแอปสำเร็จ ≥ 1 ครั้งในเดือนเวลาไทย — ค่าตั้ง ' +
+      '`usage.activeDriverRule`) · คนขับเดียวกันหลายเครื่อง = 1 · ปิดยอดแล้ว = ค่าที่ปิด',
+  })
+  activeDrivers!: number;
+  @ApiProperty({ description: 'คนขับที่ใช้แอปเฉพาะช่วงทดลองใช้ของเดือน (นับแต่ไม่คิดเงิน)' })
+  activeDriversTrial!: number;
+  @ApiProperty({
     nullable: true,
     type: Number,
     description: 'เอกสาร e-Tax — ไม่มีในเฟส 1 (plan/13 R-17) จึงเป็น null เสมอ (UI แสดง "—")',

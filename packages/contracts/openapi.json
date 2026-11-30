@@ -86398,6 +86398,14 @@
             "type": "number",
             "description": "`users.active` — ผู้ใช้สถานะใช้งาน"
           },
+          "activeDrivers": {
+            "type": "number",
+            "description": "`drivers.active` — คนขับ active ของ add-on Driver app ที่คิดเงิน (sync จากแอปสำเร็จ ≥ 1 ครั้งในเดือนเวลาไทย — ค่าตั้ง `usage.activeDriverRule`) · คนขับเดียวกันหลายเครื่อง = 1 · ปิดยอดแล้ว = ค่าที่ปิด"
+          },
+          "activeDriversTrial": {
+            "type": "number",
+            "description": "คนขับที่ใช้แอปเฉพาะช่วงทดลองใช้ของเดือน (นับแต่ไม่คิดเงิน)"
+          },
           "eTaxDocuments": {
             "type": "number",
             "nullable": true,
@@ -86429,6 +86437,8 @@
           "connectors",
           "connectorLimit",
           "users",
+          "activeDrivers",
+          "activeDriversTrial",
           "eTaxDocuments",
           "gaugeAsOf",
           "metricsSource"
@@ -87405,6 +87415,11 @@
             "nullable": true,
             "description": "รายปี: ค่ารายปีจ่ายล่วงหน้า (ไม่รวมในยอดของเดือน)"
           },
+          "activeDrivers": {
+            "type": "number",
+            "example": 5,
+            "description": "P2-ST2-T07 คนขับ active ที่คิดเงินของเดือน (add-on Driver app แบบนับตามการใช้จริง — ยอดเงินรวมอยู่ใน `addons`)"
+          },
           "addons": {
             "type": "string",
             "example": "0.00"
@@ -87447,6 +87462,7 @@
           "minimumApplied",
           "vehicleCharge",
           "annualPrepaid",
+          "activeDrivers",
           "addons",
           "discounts",
           "subtotal",
@@ -87868,8 +87884,18 @@
             "type": "string",
             "enum": [
               "monthly",
-              "one_time"
-            ]
+              "one_time",
+              "metered"
+            ],
+            "description": "metered (P2-ST2-T07) = คิดตามหน่วยที่ใช้จริงของเดือน (`meter`) × price — สร้างจาก migration เท่านั้น (สร้างจาก Console = monthly / one_time)"
+          },
+          "meter": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "drivers.active"
+            ],
+            "description": "ตัวนับของ add-on แบบ metered (`drivers.active` = คนขับ active ของแอปคนขับ)"
           },
           "price": {
             "type": "string",
@@ -87922,6 +87948,7 @@
           "nameEn",
           "unit",
           "billing",
+          "meter",
           "price",
           "featureKey",
           "featureName",
@@ -88275,7 +88302,8 @@
             "type": "string",
             "enum": [
               "monthly",
-              "one_time"
+              "one_time",
+              "metered"
             ]
           },
           "quantity": {
@@ -88289,7 +88317,12 @@
           "amount": {
             "type": "string",
             "example": "2000.00",
-            "description": "priceSnapshot × quantity"
+            "description": "priceSnapshot × quantity · นับตามการใช้จริง (metered) = priceSnapshot × `meteredUnits` ของเดือนปัจจุบัน (ประมาณการ)"
+          },
+          "meteredUnits": {
+            "type": "number",
+            "nullable": true,
+            "description": "P2-ST2-T07 metered: หน่วยที่ใช้จริงของเดือนปัจจุบัน (เวลาไทย) ที่คิดเงิน เช่น คนขับ active · แบบอื่น = null"
           },
           "startAt": {
             "type": "string",
@@ -88340,6 +88373,7 @@
           "quantity",
           "priceSnapshot",
           "amount",
+          "meteredUnits",
           "startAt",
           "endAt",
           "active",
@@ -89759,6 +89793,7 @@
               "retention.auditLogYears",
               "usage.activeVehicleRule",
               "usage.subconWeight",
+              "usage.activeDriverRule",
               "pricing.publicVisible",
               "billing.paymentMethods",
               "invoice.dueDays",
@@ -124901,6 +124936,15 @@
             "nullable": true,
             "example": 300,
             "description": "rate limit req/นาที"
+          },
+          "driverAppEnabled": {
+            "type": "boolean",
+            "description": "P2-ST2-T07 มี add-on Driver app (entitlement `driver_app`) — แสดงแถวคนขับ active"
+          },
+          "activeDrivers": {
+            "type": "number",
+            "example": 12,
+            "description": "คนขับ active ที่คิดเงินเดือนนี้ (sync จากแอปสำเร็จ ≥ 1 ครั้ง — add-on Driver app คิดตามจำนวนนี้)"
           }
         },
         "required": [
@@ -124915,7 +124959,9 @@
           "connectorLimit",
           "apiCalls",
           "apiEnabled",
-          "apiRateLimit"
+          "apiRateLimit",
+          "driverAppEnabled",
+          "activeDrivers"
         ]
       },
       "BillingEstimateDto": {
