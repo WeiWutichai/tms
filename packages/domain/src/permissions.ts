@@ -101,6 +101,15 @@ export const PERMISSIONS = [
   'work-orders:read',
   'work-orders:write',
   'work-orders:approve',
+  /**
+   * P2D-ST5-T02 อุบัติเหตุ/เคลม (spec/06 FLT-K `accident.*`, `claim.*`; docs/04 A3 ไม่มีแถว fleet)
+   * [DECISION — lead 30 พ.ย. 2569, ย้อนได้ spec/12 §3]
+   * - `incidents:read` = ทุก role ที่ดูใบสั่งซ่อมได้
+   * - `incidents:write` (แจ้งเหตุ · ยื่นเคลม/บันทึกผลเคลม · สรุปผล · ปิดเคส) = owner, admin, manager, planner, dispatcher
+   *   (spec "manager, fleet" — ยังไม่มี role fleet; ผู้จ่ายงานรับแจ้งจากคนขับ) + accounting (spec "accounting (เคลม)")
+   */
+  'incidents:read',
+  'incidents:write',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -176,6 +185,8 @@ export const SYSTEM_ROLES: Record<RoleCode, { th: string; en: string; permission
         'work-orders:read',
         'work-orders:write',
         'work-orders:approve',
+        'incidents:read',
+        'incidents:write',
       ],
     },
     planner: {
@@ -196,6 +207,8 @@ export const SYSTEM_ROLES: Record<RoleCode, { th: string; en: string; permission
         'export:run',
         'work-orders:read',
         'work-orders:write',
+        'incidents:read',
+        'incidents:write',
       ],
     },
     dispatcher: {
@@ -215,6 +228,8 @@ export const SYSTEM_ROLES: Record<RoleCode, { th: string; en: string; permission
         'reports.ops:read',
         'work-orders:read',
         'work-orders:write',
+        'incidents:read',
+        'incidents:write',
       ],
     },
     invoicer: {
@@ -240,6 +255,7 @@ export const SYSTEM_ROLES: Record<RoleCode, { th: string; en: string; permission
         'reports.ops:read',
         'export:run',
         'work-orders:read',
+        'incidents:read',
       ],
     },
     accounting: {
@@ -273,6 +289,8 @@ export const SYSTEM_ROLES: Record<RoleCode, { th: string; en: string; permission
         // P1-ST3-T03 spec/01 §8: billing.view ค่าเริ่มต้น owner, admin, accounting
         'billing:read',
         'work-orders:read',
+        'incidents:read',
+        'incidents:write',
       ],
     },
     approver: {
@@ -296,6 +314,7 @@ export const SYSTEM_ROLES: Record<RoleCode, { th: string; en: string; permission
         'reports.ops:read',
         'work-orders:read',
         'work-orders:approve',
+        'incidents:read',
       ],
     },
     viewer: {
@@ -311,6 +330,7 @@ export const SYSTEM_ROLES: Record<RoleCode, { th: string; en: string; permission
         'integrations:read',
         'reports.ops:read',
         'work-orders:read',
+        'incidents:read',
       ],
     },
   };

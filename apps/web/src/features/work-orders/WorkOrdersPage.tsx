@@ -75,7 +75,7 @@ const clip = { overflow: 'hidden', textOverflow: 'ellipsis' } as const;
  * actions wo + vPanelF kind `wo` + vWap + vDrep · ส่วนที่แอปคนขับต้องใช้ (plan/14 DR-23): ไม่มีรายการงาน/อะไหล่/วงเงิน
  * - การ์ด: รออนุมัติ · กำลังซ่อม (= แท็บ) · เสร็จเดือนนี้ · ค่าซ่อมเดือนนี้ (กรองตาราง) — `GET /v1/work-orders/summary`
  * - "อ่านใบแจ้งหนี้อู่ด้วย AI" = นอกเฟส แสดงแต่กดไม่ได้ · "แจ้งซ่อมจากคนขับ" = ใบจากแอปที่รออนุมัติ · "เปิดใบสั่งซ่อม"
- * - เมนูแถว "พิมพ์ใบสั่งซ่อม" / "แจ้งอุบัติเหตุ" ยังไม่มี (PDF ใบสั่งซ่อม / อุบัติเหตุ P2D-ST5-T02) [OPEN spec/12 §3]
+ * - เมนูแถว "แจ้งอุบัติเหตุ" (ใบประเภทอุบัติเหตุที่ยังไม่ผูกเคส — P2D-ST5-T02) · "พิมพ์ใบสั่งซ่อม" ยังไม่มี [OPEN spec/12 §3]
  */
 export function WorkOrdersPage() {
   const { t } = useI18n();
@@ -83,6 +83,7 @@ export function WorkOrdersPage() {
   const scopes = me.data?.scopes ?? [];
   const canWrite = can(scopes, 'work-orders:write');
   const canApprove = can(scopes, 'work-orders:approve');
+  const canAcc = can(scopes, 'incidents:write');
   const navigate = useNavigate();
   const [params, setParams] = useSearchParams();
   const dt = useWoDate();
@@ -444,6 +445,16 @@ export function WorkOrdersPage() {
                         openWo(x.id);
                         setAsking('approve');
                       },
+                    },
+                  ]
+                : []),
+              // ต้นแบบ specWO menu: ใบประเภทอุบัติเหตุ → "แจ้งอุบัติเหตุ" (เปิดฟอร์มแจ้งเหตุที่ผูกใบนี้ — P2D-ST5-T02)
+              ...(x.workType === 'ACCIDENT' && !x.incidentId && canAcc
+                ? [
+                    {
+                      label: t('wo.menu.acc'),
+                      icon: 'siren',
+                      run: () => navigate(`/fleet/incidents?new=${x.vehicle.id}&wo=${x.id}`),
                     },
                   ]
                 : []),

@@ -113,6 +113,8 @@ export const ID_PREFIX = {
   subscriptionCoupon: 'scpn',
   /** P2D-ST5-T01 ใบสั่งซ่อม (work_order — docs/01 §3.8 `wo_`) */
   workOrder: 'wo',
+  /** P2D-ST5-T02 เคสอุบัติเหตุ (incident — docs/01 §3.8 `inc_`) */
+  incident: 'inc',
 } as const;
 export type IdKind = keyof typeof ID_PREFIX;
 

@@ -945,6 +945,8 @@
 | `status` | ใช่ | `string` | ค่า: `REPORTED`, `APPROVED`, `IN_PROGRESS`, `DONE`, `CLOSED`, `REJECTED`, `CANCELLED` |   |   |
 | `origin` | ใช่ | `string` | ค่า: `PM`, `DRIVER_REPORT`, `INCIDENT`, `DVIR`, `MANUAL` |   |   |
 | `workType` | ใช่ | `string` | ค่า: `BREAKDOWN`, `PM`, `ACCIDENT`, `INSPECTION`, `OTHER` |   |   |
+| `incidentId` | ใช่ | `string` | null ได้ | เคสอุบัติเหตุที่ผูก | `inc_…` |
+| `incidentNo` | ใช่ | `string` | null ได้ |   | `ACC-2611-0007` |
 | `priority` | ใช่ | `string` | ค่า: `LOW`, `NORMAL`, `URGENT` |   |   |
 | `symptom` | ใช่ | `string` |   |   |   |
 | `photos` | ใช่ | `array<WorkOrderFileDto>` |   | รูปอาการ (จากคนขับ/ผู้แจ้ง) |   |

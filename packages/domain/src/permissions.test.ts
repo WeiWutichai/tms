@@ -165,6 +165,27 @@ const A3: Array<[string, string, RoleCode[]]> = [
     'work-orders:approve',
     ['owner', 'admin', 'manager', 'approver'],
   ],
+  // P2D-ST5-T02 อุบัติเหตุ/เคลม (spec/06 FLT-K; A3 ไม่มีแถว) [DECISION — lead 30 พ.ย. 2569, ย้อนได้]
+  [
+    'อุบัติเหตุ: ดู',
+    'incidents:read',
+    [
+      'owner',
+      'admin',
+      'manager',
+      'planner',
+      'dispatcher',
+      'invoicer',
+      'accounting',
+      'approver',
+      'viewer',
+    ],
+  ],
+  [
+    'อุบัติเหตุ: แจ้งเหตุ/เคลม/สรุปผล/ปิดเคส',
+    'incidents:write',
+    ['owner', 'admin', 'manager', 'planner', 'dispatcher', 'accounting'],
+  ],
 ];
 
 describe('A3 role × permission', () => {

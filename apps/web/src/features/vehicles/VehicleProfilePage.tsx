@@ -68,6 +68,7 @@ export function VehicleProfilePage() {
   const finance = can(scopes, 'reports.finance:read');
   // P2D-ST5-T01 เปิดใบสั่งซ่อมของรถคันนี้ (รถบริษัทที่ยังไม่ปลดระวาง — รถร่วมไม่มีใบสั่งซ่อม docs/01 §3.8)
   const canWo = can(scopes, 'work-orders:write');
+  const canAcc = can(scopes, 'incidents:write');
   const newWo = () => navigate(`/fleet/work-orders?new=${q.data?.id ?? id}`);
   const tenantName = me.data?.tenant.name ?? '';
   const ys = (me.data?.tenant.yearStyle as 'BE' | 'CE') ?? 'BE';
@@ -82,6 +83,7 @@ export function VehicleProfilePage() {
   const v = q.data;
 
   const woOk = canWo && !!v && v.ownership === 'OWN' && v.status !== 'retired';
+  const accOk = canAcc && !!v && v.status !== 'retired';
   const woButton = (variant: 'primary' | 'secondary') => (
     <Button
       variant={variant}
@@ -97,9 +99,16 @@ export function VehicleProfilePage() {
       title={t('page.fprof.title')}
       actions={
         <>
-          {/* ใบสั่งซ่อม (P2D-ST5-T01) · อุบัติเหตุ = P2D-ST5-T02 — แสดงตามต้นแบบแต่ยังกดไม่ได้ [OPEN spec/12 §3] */}
+          {/* ใบสั่งซ่อม (P2D-ST5-T01) · แจ้งอุบัติเหตุ (P2D-ST5-T02 — ต้นแบบ fprof openAcc({p})) */}
           {woButton('secondary')}
-          <Button variant="secondary" icon="siren" disabled title={t('vprof.accSoon')}>
+          <Button
+            variant="secondary"
+            icon="siren"
+            disabled={!accOk}
+            {...(accOk
+              ? { onClick: () => navigate(`/fleet/incidents?new=${v!.id}`) }
+              : { title: t('vprof.accSoon') })}
+          >
             {t('vprof.acc')}
           </Button>
         </>

@@ -19958,6 +19958,603 @@
       ]
     },
     {
+      "name": "incidents",
+      "item": [
+        {
+          "name": "GET /v1/incidents",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/incidents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "incidents"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "",
+                  "description": "",
+                  "disabled": true
+                },
+                {
+                  "key": "cursor",
+                  "value": "",
+                  "description": "ค่า nextCursor จากหน้าก่อน",
+                  "disabled": true
+                },
+                {
+                  "key": "stage",
+                  "value": "",
+                  "description": "ขั้นของเคส คั่นด้วย, (REPORTED, CLAIM_FILED, INSURER_APPROVED, REPAIRING, CLOSED)",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "description": "คั่นด้วย, (OPEN, CLAIMING, CLOSED)",
+                  "disabled": true
+                },
+                {
+                  "key": "source",
+                  "value": "",
+                  "description": "คั่นด้วย, (WEB, DRIVER_APP, WORK_ORDER, DVIR)",
+                  "disabled": true
+                },
+                {
+                  "key": "vehicleId",
+                  "value": "",
+                  "description": "รถ (`veh_…`)",
+                  "disabled": true
+                },
+                {
+                  "key": "incidentNo",
+                  "value": "",
+                  "description": "ค้นเลขเคส (บางส่วน)",
+                  "disabled": true
+                },
+                {
+                  "key": "plate",
+                  "value": "",
+                  "description": "ค้นทะเบียน (บางส่วน)",
+                  "disabled": true
+                },
+                {
+                  "key": "driver",
+                  "value": "",
+                  "description": "ค้นชื่อคนขับ (บางส่วน)",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "scope: incidents:read"
+          }
+        },
+        {
+          "name": "แจ้งอุบัติเหตุ (สถานะ OPEN = แจ้งเหตุ) — ที่มา WEB หรือ WORK_ORDER (เมื่อส่ง workOrderId)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/incidents",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "incidents"
+              ]
+            },
+            "description": "scope: incidents:write\n\nรูปที่เกิดเหตุอย่างน้อย 1 รูป · เลขเคสออกตอนสร้าง · คู่กรณี 1 ราย (docs `third_party`) · เวลาเกิดเหตุต้องไม่อยู่ในอนาคต",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vehicleId\": \"veh_…\",\n  \"occurredAt\": \"2026-11-20T08:00:00+07:00\",\n  \"locationText\": \"ถ.บางนา-ตราด กม.42 ขาออก\",\n  \"incidentType\": \"COLLISION\",\n  \"description\": \"เฉี่ยวท้ายรถเก๋ง ไม่มีผู้บาดเจ็บ\",\n  \"photoDocumentIds\": [\n    \"string\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /v1/incidents/summary",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/incidents/summary",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "incidents",
+                "summary"
+              ]
+            },
+            "description": "scope: incidents:read"
+          }
+        },
+        {
+          "name": "GET /v1/incidents/{id}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/incidents/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "incidents",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: incidents:read"
+          }
+        },
+        {
+          "name": "GET /v1/incidents/{id}/history",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/incidents/:id/history",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "incidents",
+                ":id",
+                "history"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "",
+                  "description": "",
+                  "disabled": true
+                },
+                {
+                  "key": "cursor",
+                  "value": "",
+                  "description": "ค่า nextCursor จากหน้าก่อน",
+                  "disabled": true
+                }
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: incidents:read"
+          }
+        },
+        {
+          "name": "ยื่นเคลม (เคส OPEN → CLAIMING · เคลม NONE → FILED) — เคลมเดียวต่อเคส (docs)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "If-Match",
+                "value": "",
+                "description": "ETag (version) — ไม่ตรง → 412",
+                "disabled": true
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/incidents/:id/file-claim",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "incidents",
+                ":id",
+                "file-claim"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: incidents:write\n\nเลขกรมธรรม์บังคับเมื่อไม่ใช่ประกันคู่กรณี · เอกสารแนบอย่างน้อย 1 ไฟล์",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"claimType\": \"OWN_POLICY\",\n  \"insurer\": \"วิริยะประกันภัย\",\n  \"filedOn\": \"2026-11-03\",\n  \"claimAmount\": \"48500.00\",\n  \"documentIds\": [\n    \"string\"\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "ประกันกำลังพิจารณา / ขอเอกสารเพิ่ม (เคลม FILED → UNDER_REVIEW)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "If-Match",
+                "value": "",
+                "description": "ETag (version) — ไม่ตรง → 412",
+                "disabled": true
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/incidents/:id/claim-review",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "incidents",
+                ":id",
+                "claim-review"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: incidents:write"
+          }
+        },
+        {
+          "name": "ประกันอนุมัติ (เคลม FILED / UNDER_REVIEW → APPROVED) — ยอดอนุมัติ ≤ ยอดเรียกร้อง",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "If-Match",
+                "value": "",
+                "description": "ETag (version) — ไม่ตรง → 412",
+                "disabled": true
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/incidents/:id/claim-approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "incidents",
+                ":id",
+                "claim-approve"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: incidents:write",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"approvedAmount\": \"43500.00\",\n  \"claimNo\": \"CL-26-88412\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "ประกันปฏิเสธ (เคลม FILED / UNDER_REVIEW → REJECTED) — เหตุผล ≥ 5 ตัวอักษร",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "If-Match",
+                "value": "",
+                "description": "ETag (version) — ไม่ตรง → 412",
+                "disabled": true
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/incidents/:id/claim-reject",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "incidents",
+                ":id",
+                "claim-reject"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: incidents:write",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"อยู่นอกความคุ้มครอง\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "รับเงินเคลมแล้ว (เคลม APPROVED → PAID)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "If-Match",
+                "value": "",
+                "description": "ETag (version) — ไม่ตรง → 412",
+                "disabled": true
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/incidents/:id/claim-pay",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "incidents",
+                ":id",
+                "claim-pay"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: incidents:write",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"paidAmount\": \"43500.00\",\n  \"paidOn\": \"2026-11-20\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "บันทึกสรุปผล — ฝ่ายผิด · ส่วนที่เราจ่ายเอง · ผูก/เปิดใบสั่งซ่อม (สถานะเคสไม่เปลี่ยน)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "If-Match",
+                "value": "",
+                "description": "ETag (version) — ไม่ตรง → 412",
+                "disabled": true
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/incidents/:id/summarize",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "incidents",
+                ":id",
+                "summarize"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: incidents:write\n\nเปิดใบสั่งซ่อมใหม่ต้องมีสิทธิ์ `work-orders:write` และเป็นรถบริษัท (รถร่วม → 422 `subcontract_vehicle`)",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"atFault\": \"US\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "ปิดเคส (→ CLOSED · แก้ไม่ได้อีก) — ส่วนที่เราจ่ายเอง + ค่าเสียหายส่วนแรกลงต้นทุนรถ (vehicle_cost INCIDENT)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "If-Match",
+                "value": "",
+                "description": "ETag (version) — ไม่ตรง → 412",
+                "disabled": true
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/incidents/:id/close",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "incidents",
+                ":id",
+                "close"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: incidents:write\n\nต้องระบุฝ่ายผิด · เคลมไม่ค้าง (409 `claim_pending`) · ใบสั่งซ่อมที่ผูกจบแล้ว (409 `work_order_open`) FLT-206",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"atFault\": \"US\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "invoices",
       "item": [
         {
@@ -22036,6 +22633,12 @@
                   "disabled": true
                 },
                 {
+                  "key": "incidentId",
+                  "value": "",
+                  "description": "เคสอุบัติเหตุที่ผูก (`inc_…`) · `none` = ใบที่ยังไม่ผูกเคส",
+                  "disabled": true
+                },
+                {
                   "key": "period",
                   "value": "",
                   "description": "การ์ดของหน้า: done_month = ซ่อมเสร็จเดือนนี้ (DONE/CLOSED ที่ออกจากอู่เดือนนี้ เวลาไทย) · cost_month = ปิดงานเดือนนี้ (ค่าซ่อมเดือนนี้)",
@@ -22620,6 +23223,12 @@
                   "key": "workshop",
                   "value": "",
                   "description": "ค้นชื่ออู่ (บางส่วน · \"ภายใน\" = อู่ภายใน)",
+                  "disabled": true
+                },
+                {
+                  "key": "incidentId",
+                  "value": "",
+                  "description": "เคสอุบัติเหตุที่ผูก (`inc_…`) · `none` = ใบที่ยังไม่ผูกเคส",
                   "disabled": true
                 },
                 {

@@ -519,6 +519,36 @@ const FIXTURES: Record<string, (db: PrismaClient, tenantId: string, n: number) =
       });
       return encodeId('workOrder', w.id);
     },
+    // P2D-ST5-T02 เคสอุบัติเหตุ
+    incident: async (db, tenantId, n) => {
+      const vt = await db.vehicleType.create({
+        data: { tenantId, code: `ISOI-${n}`, nameTh: `Type i${n}`, vehicleClass: '6W' },
+      });
+      const v = await db.vehicle.create({
+        data: {
+          tenantId,
+          plate: `73-${1000 + n}`,
+          plateProvince: 'TH-10',
+          plateKey: `73${1000 + n}|TH-10`,
+          plateNorm: `73${1000 + n}`,
+          vehicleTypeId: vt.id,
+          ownership: 'OWN',
+        },
+      });
+      const i = await db.incident.create({
+        data: {
+          tenantId,
+          incidentNo: `ACC-ISO-${n}`,
+          vehicleId: v.id,
+          source: 'WEB',
+          occurredAt: new Date('2026-11-01T03:00:00Z'),
+          locationText: 'ถ.บางนา-ตราด กม.42',
+          incidentType: 'COLLISION',
+          description: 'เฉี่ยวท้ายรถเก๋ง ไม่มีผู้บาดเจ็บ',
+        },
+      });
+      return encodeId('incident', i.id);
+    },
     // ST3-T19 ตารางรถ/คนขับรายวัน (วันลาคนขับ)
     scheduleEntry: async (db, tenantId, n) => {
       const d = await db.driver.create({
@@ -1180,6 +1210,19 @@ const BODY_FOR_PATH: Record<string, object> = {
   // P2D-ST5-T01 ปิดงานใบสั่งซ่อม (body ผ่าน validation → ไปถึงการตรวจ tenant)
   '/v1/work-orders/:id/close': { totalAmount: '1.00' },
   '/v1/work-orders/:id/reject': { reasonCodeId: `rsn_${'0'.repeat(32)}` },
+  // P2D-ST5-T02 เคสอุบัติเหตุ
+  '/v1/incidents/:id/file-claim': {
+    claimType: 'THIRD_PARTY',
+    insurer: 'isolation insurer',
+    filedOn: '2026-11-01',
+    claimAmount: '1.00',
+    documentIds: ['doc_00000000000040008000000000000001'],
+  },
+  '/v1/incidents/:id/claim-approve': { approvedAmount: '1.00', claimNo: 'CL-ISO' },
+  '/v1/incidents/:id/claim-reject': { reason: 'isolation test reason' },
+  '/v1/incidents/:id/claim-pay': { paidAmount: '1.00', paidOn: '2026-11-01' },
+  '/v1/incidents/:id/summarize': { atFault: 'UNKNOWN' },
+  '/v1/incidents/:id/close': { atFault: 'UNKNOWN' },
   // PO 24 พ.ย. 2569 ไฟล์แนบคนขับ/ผู้รับเหมา (body ผ่าน validation → ไปถึงการตรวจ tenant)
   '/v1/drivers/:id/attachments': {
     documentId: 'doc_00000000000040008000000000000001',

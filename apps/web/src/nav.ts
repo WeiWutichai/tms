@@ -211,6 +211,16 @@ export const NAV: NavGroup[] = [
         stage: 'ST2',
       },
       {
+        // P2D-ST5-T02 อุบัติเหตุและเคลม (ต้นแบบ vNav kid('acc') — ต่อจากเอกสารรถ; ผลตรวจรถ/ยางยังไม่มี)
+        key: 'acc',
+        feature: 'fleet',
+        perm: ['incidents:read'],
+        page: 'acc',
+        label: 'nav.fleet.acc',
+        path: '/fleet/incidents',
+        stage: 'P2D-ST5',
+      },
+      {
         key: 'veh',
         perm: ['master:read'],
         page: 'veh',

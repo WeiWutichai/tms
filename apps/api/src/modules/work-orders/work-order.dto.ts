@@ -275,6 +275,13 @@ export class WorkOrderListQuery {
   workshop?: string;
 
   @ApiPropertyOptional({
+    description: 'เคสอุบัติเหตุที่ผูก (`inc_…`) · `none` = ใบที่ยังไม่ผูกเคส (P2D-ST5-T02)',
+  })
+  @IsOptional()
+  @Matches(/^(none|inc_[0-9a-f]{32})$/)
+  incidentId?: string;
+
+  @ApiPropertyOptional({
     enum: ['done_month', 'cost_month'],
     description:
       'การ์ดของหน้า: done_month = ซ่อมเสร็จเดือนนี้ (DONE/CLOSED ที่ออกจากอู่เดือนนี้ เวลาไทย) · cost_month = ปิดงานเดือนนี้ (ค่าซ่อมเดือนนี้)',
@@ -322,6 +329,15 @@ export class WorkOrderDto {
   @ApiProperty({ enum: WORK_ORDER_STATUSES }) status!: (typeof WORK_ORDER_STATUSES)[number];
   @ApiProperty({ enum: WORK_ORDER_ORIGINS }) origin!: (typeof WORK_ORDER_ORIGINS)[number];
   @ApiProperty({ enum: WORK_ORDER_TYPES }) workType!: (typeof WORK_ORDER_TYPES)[number];
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    example: 'inc_…',
+    description: 'เคสอุบัติเหตุที่ผูก (docs/01 §3.8 `incident_id` — P2D-ST5-T02)',
+  })
+  incidentId!: string | null;
+  @ApiProperty({ nullable: true, type: String, example: 'ACC-2611-0007' }) incidentNo!:
+    string | null;
   @ApiProperty({ enum: WORK_ORDER_PRIORITIES }) priority!: (typeof WORK_ORDER_PRIORITIES)[number];
   @ApiProperty() symptom!: string;
   @ApiProperty({ type: [WorkOrderFileDto], description: 'รูปอาการ (จากคนขับ/ผู้แจ้ง)' })
