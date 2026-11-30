@@ -567,7 +567,9 @@ export class DriverSyncService {
     // มาช้าที่รู้จากฝั่งแอป: หลังถูกเปลี่ยนคนขับ (DRIVER_UNASSIGNED) / ค้างคิวเกิน 72 ชม. (QUEUE_EXPIRED — DR-22 เตือน ไม่ทิ้ง)
     const eff = this.scope.effectiveTime(dto.occurredAt, dto.deviceClockOffsetMs);
     const lateReason: StopEventLateReason | undefined =
-      stop.unassignedAt && eff.at > stop.unassignedAt.getTime()
+      // เวลาเครื่องเดิมหรือเวลาที่หัก offset แล้ว อย่างใดอย่างหนึ่งเลยเวลาที่ถูกเปลี่ยน = มาช้า (ระวังไว้ก่อน — offset ปลอมได้)
+      stop.unassignedAt &&
+      Math.max(eff.at, new Date(dto.occurredAt).getTime()) > stop.unassignedAt.getTime()
         ? 'DRIVER_UNASSIGNED'
         : this.scope.isQueueExpired(eff.at)
           ? 'QUEUE_EXPIRED'

@@ -535,7 +535,7 @@ export class StopEventsService {
       select: { tripId: true },
     });
     if (!found) throw new ProblemException('not_found');
-    await this.lockTrip(tx, found.tripId);
+    const { status: tripStatus } = await this.lockTrip(tx, found.tripId);
     const e = await tx.stopEvent.findFirstOrThrow({ where: { id: eventId } });
     // การตัดสินที่มีผลอยู่ (ธงยังตรง) → ตัดสินซ้ำไม่ได้ · ธงเปลี่ยนแล้ว (resolution_id ว่าง) → ตัดสินใหม่ได้ = แถวใหม่
     if (e.resolutionId) throw new ProblemException('stop_event_already_resolved');
@@ -589,6 +589,10 @@ export class StopEventsService {
     });
     await this.resequence(tx, e.tripStopId);
     await this.projection.project(tx, e.tripId);
+    // P2D-ST2-T03 หลักฐานจากแอปที่รออยู่ บนเที่ยวที่ไม่ไล่ projection แล้ว (จบ/ยกเลิก) — ใช้ = บันทึกตามกฎ · ไม่ใช้ = FAILED
+    // (เที่ยวที่ยังวิ่ง: "ใช้" = projection บันทึกให้แล้วเมื่อ event มีผล · "ไม่ใช้" = FAILED เช่นกัน)
+    if (decision === 'IGNORE' || !isTripExecutable(tripStatus))
+      await this.projection.settleEventPods(tx, e.id, decision);
     return tx.stopEvent.findFirstOrThrow({ where: { id: e.id } });
   }
 

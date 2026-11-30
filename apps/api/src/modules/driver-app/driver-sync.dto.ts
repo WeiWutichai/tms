@@ -258,7 +258,7 @@ export class DriverSyncResultDto {
   @ApiPropertyOptional({
     enum: DRIVER_PODS_STATES,
     description:
-      'หลักฐานส่งที่แนบมา: PENDING = รอการปิดงานมีผล (ขัดลำดับ/รอผู้จัดรถ — บันทึกให้อัตโนมัติเมื่อมีผล) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ (`podsError` — การปิดงานยังมีผล ผู้จัดรถเติมในเว็บ)',
+      'หลักฐานส่งที่แนบมา: PENDING = รอการปิดงานมีผล (บันทึกให้อัตโนมัติเมื่อมีผล หรือเมื่อผู้จัดรถ "ใช้" แม้เที่ยวจบแล้ว) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ (`podsError`) หรือผู้จัดรถ "ไม่ใช้" event — ผู้จัดรถเติมในเว็บ',
   })
   podsState?: (typeof DRIVER_PODS_STATES)[number];
   @ApiPropertyOptional({ type: [DriverPodResultDto] }) pods?: DriverPodResultDto[];

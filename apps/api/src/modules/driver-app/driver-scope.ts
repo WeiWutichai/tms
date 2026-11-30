@@ -149,8 +149,11 @@ export class DriverScope {
        ORDER BY occurred_at`;
     const lastMine = rows.map((r) => r.mine).lastIndexOf(true);
     if (lastMine < 0) return null;
-    const out = rows.slice(lastMine + 1).find((r) => r.mine === false);
-    return { removedAt: out?.at ?? null };
+    // ไม่ใช่คนขับปัจจุบันแล้ว: เวลาที่ถูกเปลี่ยน = event แรกที่ snapshot ไม่ใช่ตน หลัง event สุดท้ายที่เป็นตน ·
+    // หาไม่เจอ → event แรกของเที่ยวหลังจากนั้น (ชนิดใดก็ได้) · ไม่มีเลย → ระวังไว้ก่อน: เวลาของ event สุดท้ายที่เป็นตน
+    const after = rows.slice(lastMine + 1);
+    const out = after.find((r) => r.mine === false) ?? after[0];
+    return { removedAt: out?.at ?? rows[lastMine]!.at };
   }
 
   /**

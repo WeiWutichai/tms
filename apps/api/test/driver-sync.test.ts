@@ -705,6 +705,37 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
       where: { deliveryOrderId: s2.do.uuid },
     });
     expect(p2.createdBy).toBe(`driver:${uuid('driver', s2.driver.id)}`);
+
+    // (ค) เที่ยวจบแล้ว (projection ไม่ไล่ต่อ): ปิดงานซ้ำพร้อมหลักฐานมาช้า → PENDING · ผู้จัดรถ "ใช้" → บันทึก POD ตามกฎ · "ไม่ใช้" → FAILED
+    for (const decision of ['ACCEPT', 'IGNORE'] as const) {
+      const t = await setup();
+      await sync(t.token, {
+        events: [
+          ev(t.pickup, 'ARRIVE', { occurredAt: at(-60) }),
+          ev(t.pickup, 'LOADED', { occurredAt: at(-55) }),
+          ev(t.drop, 'ARRIVE', { occurredAt: at(-20) }),
+          ev(t.drop, 'COMPLETE', { outcome: 'DELIVERED', occurredAt: at(-15) }),
+        ],
+      }).expect(207);
+      expect(
+        (await db.trip.findUniqueOrThrow({ where: { id: uuid('trip', t.tripId) } })).status,
+      ).toBe('COMPLETED');
+      const e = ev(t.drop, 'COMPLETE', {
+        outcome: 'DELIVERED',
+        occurredAt: at(-14),
+        pods: await pods(t.do),
+      });
+      const r = await sync(t.token, { events: [e] }).expect(207);
+      expect(r.body.results[0]).toMatchObject({ status: 'conflict', podsState: 'PENDING' });
+      const row = await rowOf(e.clientEventId);
+      await api(app, admin)
+        .post(`/v1/stop-event-flags/${encodeId('event', row.id)}/resolve`)
+        .send({ decision, reason: 'ตรวจกับคนขับแล้ว — ตัดสินหลักฐานที่ส่งมาช้า' })
+        .expect(200);
+      const after = await rowOf(e.clientEventId);
+      const n = await db.deliveryOrderPod.count({ where: { deliveryOrderId: t.do.uuid } });
+      expect([after.podsState, n]).toEqual(decision === 'ACCEPT' ? ['APPLIED', 1] : ['FAILED', 0]);
+    }
   });
 
   it('POST /driver/stops/{id}/events: 201 applied · 200 duplicate · บริษัทอื่น/คนขับอื่น 404 · token ผู้ใช้ 403', async () => {
@@ -1022,6 +1053,10 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
     expect(fx.body.results[0].status).toBe('applied');
     expect(fx.body.results[1]).toMatchObject({ status: 'conflict' });
     expect(await rowOf(after.clientEventId)).toMatchObject({ lateReason: 'DRIVER_UNASSIGNED' });
+    // เวลาเครื่องเลยเวลาที่ถูกเปลี่ยน แม้หัก offset แล้วจะก่อน → ยังติด DRIVER_UNASSIGNED (ระวังไว้ก่อน — offset ปลอมได้)
+    const shifted = ev(t.drop, 'ARRIVE', { occurredAt: at(1), deviceClockOffsetMs: 3_600_000 });
+    await sync(tx.token, { events: [shifted] }).expect(207);
+    expect(await rowOf(shifted.clientEventId)).toMatchObject({ lateReason: 'DRIVER_UNASSIGNED' });
     // หลักฐานของคนขับเดิมหลังถูกเปลี่ยน = ไม่บันทึกลง DO (รอผู้จัดรถ)
     const dropClose = ev(t.drop, 'COMPLETE', {
       outcome: 'DELIVERED',
