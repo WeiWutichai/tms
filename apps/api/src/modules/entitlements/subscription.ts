@@ -23,7 +23,12 @@ export function nextBangkokMonthStart(now: Date): Date {
 }
 
 /** สร้างแถวถ้ายังไม่มี (idempotent) · sandbox (mode test) ใช้ของบริษัทจริง — ไม่มีแถวของตัวเอง */
-export async function ensureSubscription(db: Db, tenantId: string): Promise<Subscription | null> {
+export async function ensureSubscription(
+  db: Db,
+  tenantId: string,
+  /** เวลาอ้างอิงของรอบแรก/วันหมดทดลองใช้ — ผู้เรียกที่มี Clock ส่ง clock.now() (test ตรึงเวลาได้) */
+  now: Date = new Date(),
+): Promise<Subscription | null> {
   const t = await db.tenant.findUnique({
     where: { id: tenantId },
     select: { mode: true, planCode: true, status: true },
@@ -35,7 +40,6 @@ export async function ensureSubscription(db: Db, tenantId: string): Promise<Subs
   if (!v) throw new Error(`แพ็กเกจ ${t.planCode} ไม่มีเวอร์ชันที่มีผล`);
   // trial ของ tenant ใหม่ = ค่าตั้ง trial.days (ค่าเริ่มต้น 30 — D-43) อ่าน ณ ตอนสร้าง → แก้ค่าภายหลังไม่ย้อนแถวเดิม (PLT-099)
   const days = await readPlatformSetting<number>(db, 'trial.days');
-  const now = new Date();
   const trialEndsAt =
     t.status === 'TRIALING' || t.status === 'PENDING_VERIFICATION'
       ? new Date(now.getTime() + days * DAY)
