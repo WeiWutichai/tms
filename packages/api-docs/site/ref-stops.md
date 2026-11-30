@@ -376,6 +376,7 @@ scope: `trips:read` · operationId: `StopEventFlags_list`
 | `status` | query |   | `string` ค่า: `open`, `resolved`, `all` |   |
 | `flag` | query |   | `string` ค่า: `LATE`, `SEQUENCE_CONFLICT`, `PICKUP_NOT_DONE`, `CLOCK_SKEW`, `OUTCOME_MISMATCH` |   |
 | `resolvedToday` | query |   | `string` | true = เฉพาะที่ตัดสินวันนี้ (เวลาไทย) — การ์ด "ปิดแล้ววันนี้" |
+| `attachmentsOverdue` | query |   | `string` | P2D- true = event จากแอปที่ไฟล์หลักฐานค้างเกิน 24 ชม. (ไม่ขึ้นกับธง/การตัดสิน — `status`/`flag` ไม่ใช้) |
 | `q` | query |   | `string` | ค้นเลขเที่ยว / ทะเบียนรถ / ชื่อจุด / เลข DO / ชื่อลูกค้า |
 
 **Responses**
@@ -583,6 +584,7 @@ const { data, error } = await tms.POST('/v1/stop-event-flags/{id}/resolve', {
 | `open` | ใช่ | `number` |   | ยังไม่ตัดสิน (ใหม่) |   |
 | `resolved` | ใช่ | `number` |   | ตัดสินแล้วทั้งหมด |   |
 | `resolvedToday` | ใช่ | `number` |   | ตัดสินแล้ววันนี้ (เวลาไทย) |   |
+| `attachmentsOverdue` | ใช่ | `number` |   | P2D- event จากแอปที่ไฟล์หลักฐานค้าง (`attachmentsPending > 0`) เกิน 24 ชม. — รายการ: `GET /v1/stop-event-flags?attachmentsOverdue=true` |   |
 
 ### StopEventSequenceDto {#schema-StopEventSequenceDto}
 

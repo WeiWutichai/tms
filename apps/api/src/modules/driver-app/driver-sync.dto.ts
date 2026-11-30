@@ -149,8 +149,9 @@ export class DriverStopEventDto extends StopEventBaseDto {
     maximum: 50,
     default: 0,
     description:
-      'จำนวนไฟล์ที่อ้างแต่ยังอัปโหลดไม่เสร็จ (แอปส่ง event ก่อน ไฟล์ตามมา) — `/pod`: > 0 = ยอมให้หลักฐานยังไม่ครบ (PARTIAL) · ' +
-      'ค่าที่เก็บใน event (`attachments_pending`) server นับเองจากไฟล์ที่ `pods[]` อ้างแต่ยังไม่มา และนับใหม่เมื่อไฟล์อัปโหลดเสร็จ (P2D-ST2-T04)',
+      '**ไม่ใช้แล้ว (deprecated — P2D-ST2-T04)** รับไว้เพื่อแอปรุ่นเก่า · server นับเองจากไฟล์ที่ `pods[]` อ้างแต่ยังไม่มา ' +
+      '(อ้างด้วย `clientDocumentId`) → `attachments_pending` · `/pod` ยอมให้หลักฐานไม่ครบ (PARTIAL) เฉพาะเมื่อ server นับได้ > 0',
+    deprecated: true,
   })
   @IsOptional()
   @IsInt()

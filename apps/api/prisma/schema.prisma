@@ -2059,8 +2059,12 @@ model DeliveryOrderPod {
   createdBy           String?       @map("created_by")
   createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
 
+  /// P2D-ST2-T04 event ของแอปที่สร้างฉบับนี้ (ไฟล์มาครบภายหลัง → เติมได้เฉพาะเมื่อฉบับล่าสุดยังเป็นของ event นี้)
+  stopEventId         String?       @map("stop_event_id") @db.Uuid
+
   @@unique([tenantId, deliveryOrderId, version])
   @@index([tenantId, tripStopId])
+  @@index([tenantId, stopEventId])
   @@map("delivery_order_pod")
 }
 

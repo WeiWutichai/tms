@@ -66318,6 +66318,15 @@
             }
           },
           {
+            "name": "attachmentsOverdue",
+            "required": false,
+            "in": "query",
+            "description": "P2D-ST2-T04 true = event จากแอปที่ไฟล์หลักฐานค้างเกิน 24 ชม. (ไม่ขึ้นกับธง/การตัดสิน — `status`/`flag` ไม่ใช้)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "q",
             "required": false,
             "in": "query",
@@ -95741,7 +95750,7 @@
             "example": "trip_stop"
           },
           "exif": {
-            "description": "P2D-ST2-T04 EXIF ของรูปจากแอปคนขับ (เวลาถ่าย/พิกัด) — เก็บใน metadata ของไฟล์ (docs/01 §5.5 · docs/04 E2.2) · ตัวไฟล์ไม่ถูกแก้ (EXIF ในไฟล์คงอยู่)",
+            "description": "P2D-ST2-T04 **token แอปคนขับเท่านั้น** (อื่น ๆ ไม่มีผล) — EXIF ของรูป (เวลาถ่าย/พิกัด) เก็บใน metadata ของไฟล์ (docs/01 §5.5 · docs/04 E2.2) · ตัวไฟล์ไม่ถูกแก้ (EXIF ในไฟล์คงอยู่)",
             "allOf": [
               {
                 "$ref": "#/components/schemas/DocumentExifDto"
@@ -95751,7 +95760,7 @@
           "clientEventId": {
             "type": "string",
             "format": "uuid",
-            "description": "P2D-ST2-T04 แอปคนขับ: `clientEventId` ของ event (หรือเลขไมล์ปิดเที่ยว) ที่ไฟล์นี้เป็นหลักฐาน — ต้องเป็นของคนขับคนนี้และ sync แล้ว (ไฟล์ส่งหลัง event เสมอ) ไม่ใช่ = 404 · หลักฐานส่ง (`pods[]`) อ้างไฟล์ด้วย `clientDocumentId` (UUID) ได้ก่อนไฟล์มา"
+            "description": "P2D-ST2-T04 **token แอปคนขับเท่านั้น** (อื่น ๆ ไม่มีผล · บังคับสำหรับ `POD_PHOTO`/`POD_SIGNATURE`): `clientEventId` ของ event (หรือเลขไมล์ปิดเที่ยว) ที่ไฟล์นี้เป็นหลักฐาน — ต้องเป็นของคนขับคนนี้และ sync แล้ว (ไฟล์ส่งหลัง event เสมอ) ไม่ใช่ = 404 · หลักฐานส่ง (`pods[]`) อ้างไฟล์ด้วย `clientDocumentId` (UUID) ได้ก่อนไฟล์มา"
           }
         },
         "required": [
@@ -119499,12 +119508,17 @@
           "resolvedToday": {
             "type": "number",
             "description": "ตัดสินแล้ววันนี้ (เวลาไทย)"
+          },
+          "attachmentsOverdue": {
+            "type": "number",
+            "description": "P2D-ST2-T04 event จากแอปที่ไฟล์หลักฐานค้าง (`attachmentsPending > 0`) เกิน 24 ชม. — รายการ: `GET /v1/stop-event-flags?attachmentsOverdue=true`"
           }
         },
         "required": [
           "open",
           "resolved",
-          "resolvedToday"
+          "resolvedToday",
+          "attachmentsOverdue"
         ]
       },
       "ResolveStopEventFlagDto": {
@@ -128299,7 +128313,8 @@
             "minimum": 0,
             "maximum": 50,
             "default": 0,
-            "description": "จำนวนไฟล์ที่อ้างแต่ยังอัปโหลดไม่เสร็จ (แอปส่ง event ก่อน ไฟล์ตามมา) — `/pod`: > 0 = ยอมให้หลักฐานยังไม่ครบ (PARTIAL) · ค่าที่เก็บใน event (`attachments_pending`) server นับเองจากไฟล์ที่ `pods[]` อ้างแต่ยังไม่มา และนับใหม่เมื่อไฟล์อัปโหลดเสร็จ (P2D-ST2-T04)"
+            "description": "**ไม่ใช้แล้ว (deprecated — P2D-ST2-T04)** รับไว้เพื่อแอปรุ่นเก่า · server นับเองจากไฟล์ที่ `pods[]` อ้างแต่ยังไม่มา (อ้างด้วย `clientDocumentId`) → `attachments_pending` · `/pod` ยอมให้หลักฐานไม่ครบ (PARTIAL) เฉพาะเมื่อ server นับได้ > 0",
+            "deprecated": true
           },
           "deviceClockOffsetMs": {
             "type": "number",
@@ -128674,7 +128689,8 @@
             "minimum": 0,
             "maximum": 50,
             "default": 0,
-            "description": "จำนวนไฟล์ที่อ้างแต่ยังอัปโหลดไม่เสร็จ (แอปส่ง event ก่อน ไฟล์ตามมา) — `/pod`: > 0 = ยอมให้หลักฐานยังไม่ครบ (PARTIAL) · ค่าที่เก็บใน event (`attachments_pending`) server นับเองจากไฟล์ที่ `pods[]` อ้างแต่ยังไม่มา และนับใหม่เมื่อไฟล์อัปโหลดเสร็จ (P2D-ST2-T04)"
+            "description": "**ไม่ใช้แล้ว (deprecated — P2D-ST2-T04)** รับไว้เพื่อแอปรุ่นเก่า · server นับเองจากไฟล์ที่ `pods[]` อ้างแต่ยังไม่มา (อ้างด้วย `clientDocumentId`) → `attachments_pending` · `/pod` ยอมให้หลักฐานไม่ครบ (PARTIAL) เฉพาะเมื่อ server นับได้ > 0",
+            "deprecated": true
           },
           "deviceClockOffsetMs": {
             "type": "number",

@@ -49634,6 +49634,15 @@
             }
           },
           {
+            "name": "attachmentsOverdue",
+            "required": false,
+            "in": "query",
+            "description": "P2D- true = event จากแอปที่ไฟล์หลักฐานค้างเกิน 24 ชม. (ไม่ขึ้นกับธง/การตัดสิน — `status`/`flag` ไม่ใช้)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "q",
             "required": false,
             "in": "query",
@@ -67891,7 +67900,7 @@
             "example": "trip_stop"
           },
           "exif": {
-            "description": "P2D- EXIF ของรูปจากแอปคนขับ (เวลาถ่าย/พิกัด) — เก็บใน metadata ของไฟล์ · ตัวไฟล์ไม่ถูกแก้ (EXIF ในไฟล์คงอยู่)",
+            "description": "P2D- **token แอปคนขับเท่านั้น** (อื่น ๆ ไม่มีผล) — EXIF ของรูป (เวลาถ่าย/พิกัด) เก็บใน metadata ของไฟล์ · ตัวไฟล์ไม่ถูกแก้ (EXIF ในไฟล์คงอยู่)",
             "allOf": [
               {
                 "$ref": "#/components/schemas/DocumentExifDto"
@@ -67901,7 +67910,7 @@
           "clientEventId": {
             "type": "string",
             "format": "uuid",
-            "description": "P2D- แอปคนขับ: `clientEventId` ของ event (หรือเลขไมล์ปิดเที่ยว) ที่ไฟล์นี้เป็นหลักฐาน — ต้องเป็นของคนขับคนนี้และ sync แล้ว (ไฟล์ส่งหลัง event เสมอ) ไม่ใช่ = 404 · หลักฐานส่ง (`pods[]`) อ้างไฟล์ด้วย `clientDocumentId` (UUID) ได้ก่อนไฟล์มา"
+            "description": "P2D- **token แอปคนขับเท่านั้น** (อื่น ๆ ไม่มีผล · บังคับสำหรับ `POD_PHOTO`/`POD_SIGNATURE`): `clientEventId` ของ event (หรือเลขไมล์ปิดเที่ยว) ที่ไฟล์นี้เป็นหลักฐาน — ต้องเป็นของคนขับคนนี้และ sync แล้ว (ไฟล์ส่งหลัง event เสมอ) ไม่ใช่ = 404 · หลักฐานส่ง (`pods[]`) อ้างไฟล์ด้วย `clientDocumentId` (UUID) ได้ก่อนไฟล์มา"
           }
         },
         "required": [
@@ -85974,12 +85983,17 @@
           "resolvedToday": {
             "type": "number",
             "description": "ตัดสินแล้ววันนี้ (เวลาไทย)"
+          },
+          "attachmentsOverdue": {
+            "type": "number",
+            "description": "P2D- event จากแอปที่ไฟล์หลักฐานค้าง (`attachmentsPending > 0`) เกิน 24 ชม. — รายการ: `GET /v1/stop-event-flags?attachmentsOverdue=true`"
           }
         },
         "required": [
           "open",
           "resolved",
-          "resolvedToday"
+          "resolvedToday",
+          "attachmentsOverdue"
         ]
       },
       "StopEventReasonDto": {

@@ -1,3 +1,4 @@
+import { ATTACHMENTS_OVERDUE_MS } from '../driver-app/driver-files';
 import { Injectable } from '@nestjs/common';
 import { Prisma, type StopEvent, type StopEventResolution } from '@prisma/client';
 import {
@@ -648,6 +649,7 @@ export class StopEventsService {
     flag?: StopEventFlag;
     q?: string;
     resolvedToday?: boolean;
+    attachmentsOverdue?: boolean;
     limit?: number;
     cursor?: string;
   }) {
@@ -655,20 +657,24 @@ export class StopEventsService {
     const flagged = Prisma.sql`(e.sequence_conflict OR e.clock_skew OR e.late_reason IS NOT NULL
       OR e.pickup_pending OR e.outcome_mismatch) AND e.type::text NOT IN ('DELAY', 'NOTE')`;
     const conds: Prisma.Sql[] = [
-      q.status === 'open'
-        ? Prisma.sql`${flagged} AND e.resolution_id IS NULL`
-        : q.status === 'resolved'
-          ? Prisma.sql`e.resolution_id IS NOT NULL`
-          : Prisma.sql`(${flagged} OR e.resolution_id IS NOT NULL)`,
+      // P2D-ST2-T04 ไฟล์หลักฐานจากแอปค้างเกิน 24 ชม. (ไม่ขึ้นกับธง)
+      q.attachmentsOverdue
+        ? Prisma.sql`e.attachments_pending > 0 AND e.received_at < ${this.overdueBefore()}`
+        : q.status === 'open'
+          ? Prisma.sql`${flagged} AND e.resolution_id IS NULL`
+          : q.status === 'resolved'
+            ? Prisma.sql`e.resolution_id IS NOT NULL`
+            : Prisma.sql`(${flagged} OR e.resolution_id IS NOT NULL)`,
     ];
     if (q.resolvedToday)
       conds.push(Prisma.sql`EXISTS (SELECT 1 FROM stop_event_resolution r
         WHERE r.id = e.resolution_id AND r.created_at >= ${this.startOfToday()})`);
-    if (q.flag === 'LATE') conds.push(Prisma.sql`e.late_reason IS NOT NULL`);
-    if (q.flag === 'SEQUENCE_CONFLICT') conds.push(Prisma.sql`e.sequence_conflict`);
-    if (q.flag === 'CLOCK_SKEW') conds.push(Prisma.sql`e.clock_skew`);
-    if (q.flag === 'PICKUP_NOT_DONE') conds.push(Prisma.sql`e.pickup_pending`);
-    if (q.flag === 'OUTCOME_MISMATCH') conds.push(Prisma.sql`e.outcome_mismatch`);
+    const flag = q.attachmentsOverdue ? undefined : q.flag;
+    if (flag === 'LATE') conds.push(Prisma.sql`e.late_reason IS NOT NULL`);
+    if (flag === 'SEQUENCE_CONFLICT') conds.push(Prisma.sql`e.sequence_conflict`);
+    if (flag === 'CLOCK_SKEW') conds.push(Prisma.sql`e.clock_skew`);
+    if (flag === 'PICKUP_NOT_DONE') conds.push(Prisma.sql`e.pickup_pending`);
+    if (flag === 'OUTCOME_MISMATCH') conds.push(Prisma.sql`e.outcome_mismatch`);
     const text = q.q?.trim();
     if (text) {
       const like = `%${likeEscape(text)}%`;
@@ -720,15 +726,23 @@ export class StopEventsService {
     return this.db.tx.stopEvent.count({ where: { AND: [FLAGGED, { resolutionId: null }] } });
   }
 
+  /** เวลาที่ event รับก่อนหน้านี้ + ไฟล์ยังค้าง = ธงไฟล์ค้าง (P2D-ST2-T04) */
+  private overdueBefore(): Date {
+    return new Date(this.clock.now().getTime() - ATTACHMENTS_OVERDUE_MS);
+  }
+
   async flagSummary() {
-    const [open, resolved, resolvedToday] = await Promise.all([
+    const [open, resolved, resolvedToday, attachmentsOverdue] = await Promise.all([
       this.openFlagCount(),
       this.db.tx.stopEvent.count({ where: { resolutionId: { not: null } } }),
       this.db.tx.stopEvent.count({
         where: { resolution: { createdAt: { gte: this.startOfToday() } } },
       }),
+      this.db.tx.stopEvent.count({
+        where: { attachmentsPending: { gt: 0 }, receivedAt: { lt: this.overdueBefore() } },
+      }),
     ]);
-    return { open, resolved, resolvedToday };
+    return { open, resolved, resolvedToday, attachmentsOverdue };
   }
 
   /**

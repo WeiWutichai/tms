@@ -388,6 +388,11 @@ export class StopEventFlagSummaryDto {
   @ApiProperty({ description: 'ยังไม่ตัดสิน (ใหม่)' }) open!: number;
   @ApiProperty({ description: 'ตัดสินแล้วทั้งหมด' }) resolved!: number;
   @ApiProperty({ description: 'ตัดสินแล้ววันนี้ (เวลาไทย)' }) resolvedToday!: number;
+  @ApiProperty({
+    description:
+      'P2D-ST2-T04 event จากแอปที่ไฟล์หลักฐานค้าง (`attachmentsPending > 0`) เกิน 24 ชม. — รายการ: `GET /v1/stop-event-flags?attachmentsOverdue=true`',
+  })
+  attachmentsOverdue!: number;
 }
 
 export class StopEventFlagListQuery {
@@ -420,6 +425,14 @@ export class StopEventFlagListQuery {
   @IsOptional()
   @IsIn(['true', 'false'])
   resolvedToday?: 'true' | 'false';
+
+  @ApiPropertyOptional({
+    description:
+      'P2D-ST2-T04 true = event จากแอปที่ไฟล์หลักฐานค้างเกิน 24 ชม. (ไม่ขึ้นกับธง/การตัดสิน — `status`/`flag` ไม่ใช้)',
+  })
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  attachmentsOverdue?: 'true' | 'false';
 
   @ApiPropertyOptional({ description: 'ค้นเลขเที่ยว / ทะเบียนรถ / ชื่อจุด / เลข DO / ชื่อลูกค้า' })
   @IsOptional()

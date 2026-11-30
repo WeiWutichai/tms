@@ -505,22 +505,26 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
     }).expect(422);
     await pod({ ...body, type: 'ARRIVE', outcome: undefined }).expect(422);
 
-    // ไฟล์ลายเซ็นตามมาทีหลัง → PARTIAL (DO รอ POD)
-    const partial = await pod({ ...body, attachmentsPending: 1 }).expect(201);
+    // ค่า attachmentsPending จากแอปไม่ใช้แล้ว (P2D-ST2-T04 — server นับเอง) → ยังขาด checklist = 422
+    await pod({ ...body, attachmentsPending: 1 }).expect(422);
+    // ไฟล์ลายเซ็นตามมาทีหลัง (อ้างด้วย clientDocumentId) → PARTIAL (DO รอ POD)
+    const later = { ...body, pods: [{ ...body.pods[0]!, signatureDocumentId: randomUUID() }] };
+    const partial = await pod(later).expect(201);
     expect(partial.body).toMatchObject({
       status: 'applied',
+      podsState: 'WAITING',
       pods: [{ deliveryOrderId: s.do.id, podStatus: 'PARTIAL', doStatus: 'POD_PENDING' }],
     });
     const row = await rowOf(body.clientEventId);
-    // P2D-ST2-T04: ค่าที่เก็บ = ไฟล์ที่ pods[] อ้างแต่ยังไม่มา (server นับเอง) — ลายเซ็นไม่ได้อ้าง → 0
-    expect(row).toMatchObject({ attachmentsPending: 0, source: 'APP' });
+    // P2D-ST2-T04: ค่าที่เก็บ = ไฟล์ที่ pods[] อ้างแต่ยังไม่มา (server นับเอง)
+    expect(row).toMatchObject({ attachmentsPending: 1, source: 'APP' });
     expect((row.payload as { pods: unknown[] }).pods).toHaveLength(1);
     const pr = await db.deliveryOrderPod.findFirstOrThrow({
       where: { deliveryOrderId: s.do.uuid },
     });
     expect(pr).toMatchObject({ source: 'APP', createdBy: `driver:${uuid('driver', s.driver.id)}` });
     // ส่งซ้ำ = 200 ผลเดิม ไม่มีฉบับใหม่
-    const again = await pod({ ...body, attachmentsPending: 1 }).expect(200);
+    const again = await pod(later).expect(200);
     expect(again.body).toMatchObject({ status: 'duplicate', serverId: partial.body.serverId });
     expect(await db.deliveryOrderPod.count({ where: { deliveryOrderId: s.do.uuid } })).toBe(1);
 

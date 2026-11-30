@@ -14,3 +14,8 @@ BEGIN
     EXECUTE 'GRANT UPDATE (attachments_pending) ON stop_event TO tms_app';
   END IF;
 END $$;
+
+-- ฉบับหลักฐานที่สร้างจาก event ของแอป (review P2D-ST2-T04 M2) — ไฟล์มาครบภายหลังเติมได้เฉพาะเมื่อฉบับล่าสุดยังเป็นฉบับของ event นี้
+-- (ผู้จัดรถ/ช่องทางอื่นบันทึกฉบับใหม่กว่าแล้ว = ไม่ทับ) · ไม่มี FK (stop_event เป็นตาราง append-only ของตัวเอง)
+ALTER TABLE "delivery_order_pod" ADD COLUMN "stop_event_id" UUID;
+CREATE INDEX "delivery_order_pod_tenant_id_stop_event_id_idx" ON "delivery_order_pod"("tenant_id", "stop_event_id");

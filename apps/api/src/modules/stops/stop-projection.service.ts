@@ -439,13 +439,20 @@ export class StopProjectionService {
         const { deliveryOrderId, ...input } = p;
         let expectedVersion = 0;
         if (opts.complete) {
-          const latest = await tx.deliveryOrderPod.findFirst({
-            where: { deliveryOrderId: d.id },
-            orderBy: { version: 'desc' },
-            select: { version: true, source: true, createdBy: true },
-          });
-          if (latest && (latest.source !== 'APP' || latest.createdBy !== r.actor))
-            throw new ProblemException('pod_exists');
+          // เติมได้เฉพาะเมื่อฉบับล่าสุดยังเป็นฉบับที่ event นี้สร้าง (ไม่มีฉบับของ event = DO ต้องยังไม่มีหลักฐาน) — อื่น ๆ ไม่ทับ
+          const [latest, mine] = await Promise.all([
+            tx.deliveryOrderPod.findFirst({
+              where: { deliveryOrderId: d.id },
+              orderBy: { version: 'desc' },
+              select: { id: true, version: true },
+            }),
+            tx.deliveryOrderPod.findFirst({
+              where: { deliveryOrderId: d.id, stopEventId: r.id },
+              orderBy: { version: 'desc' },
+              select: { id: true },
+            }),
+          ]);
+          if (mine ? latest?.id !== mine.id : !!latest) throw new ProblemException('pod_exists');
           if (latest) {
             expectedVersion = latest.version;
             input.reason = APP_FILES_REASON;
@@ -458,6 +465,7 @@ export class StopProjectionService {
               source: 'APP',
               expectedVersion,
               recordedBy: r.actor,
+              stopEventId: r.id,
             }),
           });
         } catch (e) {
@@ -488,15 +496,50 @@ export class StopProjectionService {
       } else {
         state = 'FAILED';
         sink?.set(r.id, { ok: false, error: e });
-        await this.audit.record({
-          action: 'pod.app_failed',
-          entityType: 'stop_event',
-          entityId: r.id,
-          after: { code: e.code, errors: e.errors ?? [] },
+        await this.failAppPods(tx, r, e.code, e.errors ?? []);
+        await tx.stopEvent.update({
+          where: { id: r.id },
+          data: { podsState: state, attachmentsPending: pending },
         });
+        return;
       }
     }
-    await tx.stopEvent.update({ where: { id: r.id }, data: { podsState: state } });
+    // นับไฟล์ที่ยังไม่มาใหม่ด้วย (ค่าที่เก็บไม่ค้างค่าเก่า — QA BUG-2)
+    await tx.stopEvent.update({
+      where: { id: r.id },
+      data: { podsState: state, attachmentsPending: pending },
+    });
+  }
+
+  /**
+   * หลักฐานจากแอปบันทึกไม่ได้ → audit `pod.app_failed` (เหตุผล + ไฟล์ของ event ที่อัปโหลดแล้วแต่ไม่ได้ผูกกับ DO — ผู้จัดรถใช้เติมในเว็บ
+   * — OBS-2: แสดงในหน้าเว็บ = OPEN)
+   */
+  private async failAppPods(
+    tx: Tx,
+    r: Pick<StopEvent, 'id' | 'payload' | 'actor'>,
+    code: string,
+    errors: unknown[],
+  ): Promise<void> {
+    const raw = ((r.payload as { pods?: Record<string, unknown>[] } | null)?.pods ?? []).map(
+      podFromEvidence,
+    );
+    const { pods } = await resolvePodFiles(tx, raw, r.actor);
+    const documentIds = [
+      ...new Set(
+        pods.flatMap((p) => [
+          ...(p.photoDocumentIds ?? []),
+          ...(p.fileDocumentIds ?? []),
+          ...(p.signatureDocumentId ? [p.signatureDocumentId] : []),
+        ]),
+      ),
+    ];
+    await this.audit.record({
+      action: 'pod.app_failed',
+      entityType: 'stop_event',
+      entityId: r.id,
+      after: { code, errors, ...(documentIds.length ? { documentIds } : {}) },
+    });
   }
 
   /**
@@ -504,8 +547,18 @@ export class StopProjectionService {
    * docs/01 §3.9 "0 = ครบ → `delivery_order.pod_status` คำนวณใหม่") · ผู้เรียกต้องถือ `lockTrip` ของเที่ยวแล้ว
    */
   async completeWaitingPods(tx: Tx, eventId: string): Promise<void> {
-    const r = await tx.stopEvent.findUniqueOrThrow({ where: { id: eventId } });
+    const r = await tx.stopEvent.findUniqueOrThrow({
+      where: { id: eventId },
+      include: { resolution: { select: { decision: true } } },
+    });
     if (r.podsState !== 'WAITING') return;
+    // review M1: event ไม่มีผลแล้ว (ผู้จัดรถ "ไม่ใช้" / ลำดับเปลี่ยนจนไม่นับ) → ไม่เติม = FAILED
+    const decision = r.resolution?.decision ?? null;
+    if (decision === 'IGNORE' || (!r.appliedAt && decision !== 'ACCEPT')) {
+      await tx.stopEvent.update({ where: { id: r.id }, data: { podsState: 'FAILED' } });
+      await this.failAppPods(tx, r, 'pod_event_ignored', []);
+      return;
+    }
     const moved = new Set<string>();
     const dos = await tx.deliveryOrder.findMany({
       where: { tripId: r.tripId },
@@ -531,15 +584,16 @@ export class StopProjectionService {
    */
   async settleEventPods(tx: Tx, eventId: string, decision: 'ACCEPT' | 'IGNORE'): Promise<void> {
     const r = await tx.stopEvent.findUniqueOrThrow({ where: { id: eventId } });
+    // review M1: WAITING (บันทึกบางส่วนแล้ว รอไฟล์) + "ไม่ใช้" = หยุดเติม → FAILED
+    if (r.podsState === 'WAITING' && decision === 'IGNORE') {
+      await tx.stopEvent.update({ where: { id: r.id }, data: { podsState: 'FAILED' } });
+      await this.failAppPods(tx, r, 'pod_event_ignored', []);
+      return;
+    }
     if (r.podsState !== 'PENDING') return;
     if (decision === 'IGNORE') {
       await tx.stopEvent.update({ where: { id: r.id }, data: { podsState: 'FAILED' } });
-      await this.audit.record({
-        action: 'pod.app_failed',
-        entityType: 'stop_event',
-        entityId: r.id,
-        after: { code: 'pod_event_ignored', errors: [] },
-      });
+      await this.failAppPods(tx, r, 'pod_event_ignored', []);
       return;
     }
     const moved = new Set<string>();

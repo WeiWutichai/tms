@@ -25,11 +25,11 @@ scope: `documents:write` หรือ `driver` · operationId: `Documents_create
 | `filename` |   | `string` |   |   | `pod-SO-2611-0001.jpg` |
 | `clientDocumentId` |   | `string` |   | id ฝั่ง client (อุปกรณ์) — ส่งซ้ำได้ ไม่สร้างแถวใหม่ |   |
 | `entityType` |   | `string` |   |   | `trip_stop` |
-| `exif` |   | `DocumentExifDto` |   | P2D- EXIF ของรูปจากแอปคนขับ (เวลาถ่าย/พิกัด) — เก็บใน metadata ของไฟล์ · ตัวไฟล์ไม่ถูกแก้ (EXIF ในไฟล์คงอยู่) |   |
+| `exif` |   | `DocumentExifDto` |   | P2D- **token แอปคนขับเท่านั้น** (อื่น ๆ ไม่มีผล) — EXIF ของรูป (เวลาถ่าย/พิกัด) เก็บใน metadata ของไฟล์ · ตัวไฟล์ไม่ถูกแก้ (EXIF ในไฟล์คงอยู่) |   |
 | `exif.takenAt` |   | `string (date-time)` | null ได้ | DateTimeOriginal ของรูป (เวลาเครื่อง) | `2026-12-01T09:14:05+07:00` |
 | `exif.lat` |   | `number` | ≥ -90 · ≤ 90 · null ได้ |   |   |
 | `exif.lng` |   | `number` | ≥ -180 · ≤ 180 · null ได้ |   |   |
-| `clientEventId` |   | `string (uuid)` |   | P2D- แอปคนขับ: `clientEventId` ของ event (หรือเลขไมล์ปิดเที่ยว) ที่ไฟล์นี้เป็นหลักฐาน — ต้องเป็นของคนขับคนนี้และ sync แล้ว (ไฟล์ส่งหลัง event เสมอ) ไม่ใช่ = 404 · หลักฐานส่ง (`pods[]`) อ้างไฟล์ด้วย `clientDocumentId` (UUID) ได้ก่อนไฟล์มา |   |
+| `clientEventId` |   | `string (uuid)` |   | P2D- **token แอปคนขับเท่านั้น** (อื่น ๆ ไม่มีผล · บังคับสำหรับ `POD_PHOTO`/`POD_SIGNATURE`): `clientEventId` ของ event (หรือเลขไมล์ปิดเที่ยว) ที่ไฟล์นี้เป็นหลักฐาน — ต้องเป็นของคนขับคนนี้และ sync แล้ว (ไฟล์ส่งหลัง event เสมอ) ไม่ใช่ = 404 · หลักฐานส่ง (`pods[]`) อ้างไฟล์ด้วย `clientDocumentId` (UUID) ได้ก่อนไฟล์มา |   |
 
 **Responses**
 

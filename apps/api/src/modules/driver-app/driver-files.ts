@@ -159,3 +159,13 @@ export const attachmentsOverdue = (
   now: Date,
 ): boolean =>
   e.attachmentsPending > 0 && now.getTime() - e.receivedAt.getTime() > ATTACHMENTS_OVERDUE_MS;
+
+/**
+ * review P2D-ST2-T04 (QA BUG-1/2): ล็อกงานไฟล์ของคนขับหนึ่งคน — sync (รับ event/ไล่ projection ที่ resolve ไฟล์) และอัปโหลดเสร็จ
+ * (`PUT content` → นับใหม่) ทำทีละรายการต่อคนขับ: ตัวที่มาทีหลังเห็นผลที่ commit แล้วของอีกตัว (ไม่ค้าง WAITING / pending ค่าเก่า)
+ * · ลำดับล็อกทั้งสองฝั่ง: คนขับ → (แถวไฟล์) → เที่ยว — ล็อกนี้ต้องมาก่อนล็อกอื่นเสมอ
+ * · ใช้ tenant ที่ส่งมาตรง ๆ (ทาง `PUT content` ไม่มี tenant ใน request context ตอนเรียก)
+ */
+export async function lockDriverFiles(tx: Tx, tenantId: string, driverId: string): Promise<void> {
+  await tx.$executeRaw`SELECT pg_advisory_xact_lock(7, hashtext(${`${tenantId}:driver.files:${driverId}`}))`;
+}

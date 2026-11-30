@@ -41,6 +41,7 @@ import {
   driverActor,
   isPendingRef,
   loadRefDocs,
+  lockDriverFiles,
   podFileRefs,
 } from './driver-files';
 import { toDriverProblem } from './driver-session';
@@ -188,6 +189,8 @@ export class DriverSyncService {
       );
     const appVersion = await this.appVersion(appHeader);
     const tx = this.db.tx;
+    // review P2D-ST2-T04: ทีละรายการกับการอัปโหลดไฟล์ของคนขับคนนี้ (ล็อกแรกของคำขอ — ก่อนล็อกเที่ยว)
+    await lockDriverFiles(tx, requestContext.require().tenantId!, this.scope.who().id);
     // checklist POD ของลูกค้า ฯลฯ ไม่เปลี่ยนระหว่าง sync — อ่านครั้งเดียวต่อคำขอ
     requestContext.require().readMemo ??= new Map();
     // ไล่ projection รวมต่อเที่ยว · การไล่รวมล้ม → ย้อนทั้งชุด แล้วไล่ทีละรายการ (ผลเท่ากัน ช้ากว่า)
@@ -508,6 +511,7 @@ export class DriverSyncService {
     }
     try {
       const tx = this.db.tx;
+      await lockDriverFiles(tx, requestContext.require().tenantId!, this.scope.who().id);
       const prior = await tx.stopEvent.findUnique({
         where: {
           tenantId_clientEventId: {
@@ -658,8 +662,8 @@ export class DriverSyncService {
     // `/pod`: หลักฐานต้องบันทึกได้และครบ checklist (ไฟล์ค้าง = ยอมให้ไม่ครบ) — ไม่ผ่าน = ยกเลิกทั้งคำขอ (รวม event)
     const applied = opts.sink.get(out.event.id);
     if (applied && !applied.ok) throw applied.error;
-    // ไฟล์ตามมาทีหลัง (แอปบอก หรือ server นับได้) = ยอมให้ไม่ครบ (docs/01 §5.5 `attachmentsPending > 0` → PARTIAL)
-    if (applied?.ok && Math.max(app.attachmentsPending, dto.attachmentsPending ?? 0) === 0) {
+    // ไฟล์ที่อ้างแต่ยังไม่มา (server นับ — ค่าจากแอปไม่ใช้) = ยอมให้ไม่ครบ (docs/01 §5.5 `attachmentsPending > 0` → PARTIAL)
+    if (applied?.ok && app.attachmentsPending === 0) {
       const missing = applied.results.flatMap((x, i) => x.pod.missing.map((m) => ({ i, m })));
       if (missing.length)
         throw new ProblemException(
