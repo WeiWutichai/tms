@@ -531,16 +531,18 @@
 
 ### 30 พ.ย. 2569 (เฟส 2 lane p2b1: P2-ST2-T01 login คนขับด้วย OTP + จำเครื่อง (API) — `p2/st1-t01-driver-otp-login` · migration **0218**)
 
-- **ทำแล้ว (API อย่างเดียว — แอป `apps/driver` อยู่ lane อื่น):** `POST /v1/driver-auth/otp/request|otp/verify|select-tenant|refresh|logout` (@Public) + `GET /v1/driver/me` (scope `driver`) + admin `GET /v1/drivers/{id}/devices` / `POST /v1/drivers/{id}/devices/{deviceId}/revoke` (เหตุผล ≥ 10 + audit `driver_device.revoked`)
-  - OTP 6 หลัก 5 นาที · resend 60 วิ · ผิด 5 → ล็อก 15 นาที (ค่าเดียวกับการสมัคร) · เพดานต่อเบอร์ 3/10 นาที + 5/ชม. · ต่อ IP · ช่องทาง `OtpChannel` เดิม (SMS เท่านั้นที่ถึงคนขับ — ข้อความ `purpose: driver_login`)
-  - กันไล่หาเบอร์: ขอรหัสตอบเหมือนกันทุกเบอร์ · `driver_not_registered` หลังรหัสถูกเท่านั้น
-  - token `pt=driver` (scope `driver`, claim `dev`) — AuthGuard ตรวจเครื่อง/คนขับ/สถานะบริษัท/ฟีเจอร์ `driver_app` สดทุกคำขอ · token แอปคนขับเรียก route อื่นไม่ได้ (403) และ route `@DriverApp` รับเฉพาะ token แอปคนขับ
-  - ตาราง `driver_device` (RLS, ไม่มี hard delete, refresh token เก็บ sha256 + ตัวก่อนหน้าสำหรับตรวจใช้ซ้ำ) · `driver_otp` (platform, key = HMAC เบอร์, REVOKE จาก tms_app)
-  - ฟีเจอร์ `driver_app` (ทุกแพ็กเกจ = addon, `show_on_web = false`) + add-on `driver_app` 80 บาท/คนขับ/เดือน ตาม docs/02 §3.3 ตรงตัว
-  - problem ใหม่: `driver_not_registered`, `driver_app_not_enabled`, `driver_selection_invalid`, `driver_reauth_required` (+ th.ts)
-- **ไฟล์:** `apps/api/src/modules/driver-app/*`, `apps/api/src/auth/{auth.guard,tokens}.ts`, `apps/api/src/common/{decorators,ids,problem,request-context}.ts`, `apps/api/prisma/migrations/0218_driver_device/`, `apps/api/test/driver-auth.test.ts` (17 กรณี) + isolation/route-inventory · OpenAPI + api-docs + help-center build
-- **DECISION:** `spec/12` §3 แถว "แอปคนขับ M1 เข้าสู่ระบบ — API" (กันไล่หาเบอร์, path/200 แทน 300, ไม่จำเครื่อง = 12 ชม., ON_LEAVE เข้าได้)
-- **ค้าง / OPEN:** ราคา/นับคนขับ active (P2-ST2-T07, DR-18) · scope guard ฉบับเต็ม + `/v1/driver/today` (P2-ST2-T02) · หน้าเว็บรายการ/เพิกถอนเครื่อง (P2-ST2-T05) · path ต่างจาก docs/01 §5.5 [เสนอ] รอ PO ยืนยัน · ผู้ให้บริการ SMS (X-04) — นอก dev ส่ง OTP คนขับไม่ได้ · `tenant_settings.driver_device_trust_days` (docs/01) ยังเป็นค่าคงที่ 30 วัน · `X-App-Version` / 426 ยังไม่ทำ
+- **ทำแล้ว (API อย่างเดียว — แอป `apps/driver` อยู่ lane อื่น) ตาม docs/01 §5.5:** `POST /v1/oauth/otp` · `POST /v1/oauth/token` `grant_type=otp` (หลายบริษัท 300 `{tenants}` → ส่งซ้ำพร้อม `tenantId`) · `grant_type=refresh_token` + `refreshToken` + `deviceId` · `POST /v1/oauth/revoke` + `token` + `deviceId` · `GET /v1/driver/me` (scope `driver`) · admin `GET /v1/drivers/{id}/devices` / `DELETE /v1/drivers/{id}/devices/{deviceId}` (เหตุผลใน body + audit)
+  - OTP 6 หลัก 5 นาที · resend 60 วิ · ผิด 5 → ล็อก 15 นาที · เพดานต่อเบอร์ 3/10 นาที + 5/ชม. · ต่อ IP · `OtpChannel` เดิม (SMS — `purpose: driver_login`) ส่งหลัง commit แบบไม่รอผล
+  - กันไล่หาเบอร์: ขอรหัส 202 เหมือนกันทุกเบอร์ · SMS เฉพาะคนขับที่เข้าแอปได้ (ไม่ใช่รถร่วม DR-19 · บริษัทใช้งานได้ · มีฟีเจอร์ `driver_app`) · `driver_not_registered` หลังรหัสถูกเท่านั้น
+  - token `pt=driver` (scope `driver`, claim `dev`) — AuthGuard ตรวจเครื่อง/คนขับ (ไม่ปิด ไม่ใช่รถร่วม)/สถานะบริษัท/ฟีเจอร์ทุกคำขอ · token แอปเรียก route อื่น 403 · route `@DriverApp` รับเฉพาะ token แอป
+  - problem: `driver_not_registered`, `driver_app_not_enabled`, `driver_tenant_unavailable` (+`tenantStatus` — ไม่บอกเหตุผลการเงิน), `driver_carrier_use_link`, `driver_reauth_required`
+  - `driver_device` (RLS, ไม่มี hard delete) · `driver_otp` (platform, key = HMAC เบอร์) · คอลัมน์ selection ของ `driver_otp` ไม่ได้ใช้แล้ว (เลือกบริษัทใช้รหัสเดิมตาม docs) — คงไว้ไม่แก้ migration ที่ lane อื่นต่อยอดแล้ว
+  - ฟีเจอร์ `driver_app` (addon ทุกแพ็กเกจ, `show_on_web=false`) + add-on 80 บาท ตาม docs/02 §3.3 ตรงตัว
+  - เปลี่ยนเบอร์คนขับ → เพิกถอนทุกเครื่อง (system audit) · งานบำรุงรักษารายวัน (`purgeAuthData`) ลบ `driver_otp` ที่ไม่เคลื่อนไหว 24 ชม.
+- **ไฟล์:** `apps/api/src/modules/driver-app/*`, `apps/api/src/auth/{auth.controller,auth.guard,tokens,maintenance}.ts`, `apps/api/src/common/{decorators,ids,problem,request-context}.ts`, `apps/api/src/modules/drivers/drivers.service.ts`, migration `0218_driver_device`, `apps/api/test/driver-auth.test.ts` + isolation/route-inventory · OpenAPI + api-docs + help-center
+- **DECISION:** `spec/12` §3 แถว "แอปคนขับ M1 เข้าสู่ระบบ — API"
+- **ส่งต่อ T02+:** route `/v1/driver/*` ที่เขียนข้อมูลต้องคิดเรื่อง `@AllowReadOnlyTenant` (ตาราง 1.6: read_only ปิดงานที่ออกวิ่งแล้ว + POD ได้) — ตอนนี้ guard แปลง `tenant_read_only` ของคนขับเป็น `driver_tenant_unavailable`
+- **ค้าง / OPEN:** ผู้ให้บริการ SMS (X-04) — นอก dev ส่ง OTP คนขับไม่ได้ · ค่าตั้ง `driverApp.allowCarrierDrivers` / `driver_device_trust_days` ยังเป็นค่าคงที่ · ราคา/นับคนขับ active (P2-ST2-T07, DR-18 — plan/14 ใช้ชื่อฟีเจอร์ `drv_app` ส่วนงานนี้ใช้ `driver_app`) · scope guard + `/v1/driver/today` (P2-ST2-T02) · หน้าเว็บเครื่อง (P2-ST2-T05) · `X-App-Version`/426
 
 ### 29 พ.ย. 2569 (P1-ST5-T07 PEAK adapter ตามเอกสารสาธารณะ · `p1/st5-t07-peak-client`)
 

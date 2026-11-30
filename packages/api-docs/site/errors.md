@@ -11,7 +11,6 @@
 | [`invitation_invalid`](#invitation_invalid) | 400 | ลิงก์คำเชิญไม่ถูกต้อง หมดอายุ หรือใช้ไปแล้ว ขอให้ผู้ดูแลส่งคำเชิญใหม่ |
 | [`reset_link_invalid`](#reset_link_invalid) | 400 | ลิงก์ตั้งรหัสผ่านไม่ถูกต้อง หมดอายุ หรือใช้ไปแล้ว ขอลิงก์ใหม่อีกครั้ง |
 | [`driver_reauth_required`](#driver_reauth_required) | 401 | ต้องยืนยันเบอร์โทรด้วย OTP อีกครั้ง |
-| [`driver_selection_invalid`](#driver_selection_invalid) | 401 | หมดเวลาเลือกบริษัท ขอรหัส OTP ใหม่ |
 | [`invalid_client`](#invalid_client) | 401 | client_id หรือ client_secret ไม่ถูกต้อง |
 | [`invalid_credentials`](#invalid_credentials) | 401 | อีเมลหรือรหัสผ่านไม่ถูกต้อง |
 | [`invalid_otp`](#invalid_otp) | 401 | รหัสยืนยันไม่ถูกต้องหรือหมดอายุ |
@@ -27,7 +26,9 @@
 | [`billing_sandbox_unavailable`](#billing_sandbox_unavailable) | 403 | แพ็กเกจและค่าบริการ TMS ดูได้เฉพาะบริษัทจริง ไม่ใช่ Sandbox — ใช้ key tk_live_ หรือสลับกลับเป็นโหมดใช้งานจริง |
 | [`bot_check_failed`](#bot_check_failed) | 403 | ยืนยันว่าไม่ใช่บอทไม่สำเร็จ กรุณาลองใหม่อีกครั้ง |
 | [`driver_app_not_enabled`](#driver_app_not_enabled) | 403 | บริษัทยังไม่ได้เปิดใช้แอปคนขับ ติดต่อฝ่ายจัดรถของบริษัท |
+| [`driver_carrier_use_link`](#driver_carrier_use_link) | 403 | คนขับรถร่วมใช้ลิงก์งานที่ฝ่ายจัดรถส่งให้ ติดต่อฝ่ายจัดรถของบริษัท |
 | [`driver_not_registered`](#driver_not_registered) | 403 | เบอร์นี้ยังไม่ได้ลงทะเบียน ติดต่อฝ่ายจัดรถของบริษัท |
+| [`driver_tenant_unavailable`](#driver_tenant_unavailable) | 403 | ตอนนี้ใช้แอปคนขับกับบริษัทนี้ไม่ได้ ติดต่อฝ่ายจัดรถของบริษัท |
 | [`edit_lock_user_required`](#edit_lock_user_required) | 403 | การล็อกเพื่อแก้ไขใช้ได้เฉพาะผู้ใช้ในระบบ |
 | [`erp_replace_self_approval`](#erp_replace_self_approval) | 403 | ผู้ขอแทนที่เอกสารในระบบบัญชี (ผู้ออกใบใหม่ ผู้ยกเลิกใบเดิม หรือผู้สั่งส่งซ้ำ) อนุมัติเองไม่ได้ ต้องให้ผู้อนุมัติคนอื่น |
 | [`feature_not_in_plan`](#feature_not_in_plan) | 403 | แพ็กเกจปัจจุบันยังไม่มีฟีเจอร์นี้ |
@@ -220,12 +221,6 @@ HTTP `401` · ต้องยืนยันเบอร์โทรด้วย
 
 อาจตอบได้จากหลาย endpoint
 
-## driver_selection_invalid {#driver_selection_invalid}
-
-HTTP `401` · หมดเวลาเลือกบริษัท ขอรหัส OTP ใหม่
-
-อาจตอบได้จากหลาย endpoint
-
 ## invalid_client {#invalid_client}
 
 HTTP `401` · client_id หรือ client_secret ไม่ถูกต้อง
@@ -316,9 +311,21 @@ HTTP `403` · บริษัทยังไม่ได้เปิดใช้
 
 อาจตอบได้จากหลาย endpoint
 
+## driver_carrier_use_link {#driver_carrier_use_link}
+
+HTTP `403` · คนขับรถร่วมใช้ลิงก์งานที่ฝ่ายจัดรถส่งให้ ติดต่อฝ่ายจัดรถของบริษัท
+
+อาจตอบได้จากหลาย endpoint
+
 ## driver_not_registered {#driver_not_registered}
 
 HTTP `403` · เบอร์นี้ยังไม่ได้ลงทะเบียน ติดต่อฝ่ายจัดรถของบริษัท
+
+อาจตอบได้จากหลาย endpoint
+
+## driver_tenant_unavailable {#driver_tenant_unavailable}
+
+HTTP `403` · ตอนนี้ใช้แอปคนขับกับบริษัทนี้ไม่ได้ ติดต่อฝ่ายจัดรถของบริษัท
 
 อาจตอบได้จากหลาย endpoint
 

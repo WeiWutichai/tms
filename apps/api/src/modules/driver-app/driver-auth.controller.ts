@@ -2,13 +2,10 @@ import { Body, Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common'
 import {
   ApiAcceptedResponse,
   ApiBearerAuth,
-  ApiForbiddenResponse,
-  ApiNoContentResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
   ApiTooManyRequestsResponse,
-  ApiUnauthorizedResponse,
   ApiUnprocessableEntityResponse,
 } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
@@ -17,37 +14,29 @@ import { ProblemException } from '../../common/problem';
 import { requestContext } from '../../common/request-context';
 import { DbService } from '../../db/db.service';
 import { encodeId } from '../../common/ids';
-import {
-  DriverAuthResultDto,
-  DriverLogoutDto,
-  DriverMeDto,
-  DriverOtpRequestDto,
-  DriverOtpRequestResultDto,
-  DriverOtpVerifyDto,
-  DriverRefreshDto,
-  DriverSelectTenantDto,
-} from './driver-auth.dto';
+import { DriverMeDto, DriverOtpRequestDto, DriverOtpRequestResultDto } from './driver-auth.dto';
 import { DriverAuthService, driverProfile } from './driver-auth.service';
 
 const noStore = (res: Response) => res.setHeader('Cache-Control', 'no-store');
 
 /**
- * P2-ST2-T01 เข้าสู่ระบบแอปคนขับ (docs/04 E2 M1 · A1 "Login คนขับ") — ไม่ใช้ token (ยืนยันตัวตนด้วย OTP / refresh token ของเครื่อง)
- * token ที่ได้ = scope `driver` เท่านั้น ใช้ได้กับ `/v1/driver/*` (route อื่นตอบ 403)
+ * P2-ST2-T01 ขอรหัส OTP ของแอปคนขับ (docs/01 §5.5 `POST /oauth/otp`) — ขั้นต่อไป `POST /v1/oauth/token` `grant_type=otp`
+ * (อยู่ใน AuthController — endpoint token เดียวกับเว็บ/client credentials)
  */
-@ApiTags('driver-auth')
+@ApiTags('auth')
 @Public()
-@Controller('driver-auth')
-export class DriverAuthController {
+@Controller('oauth')
+export class DriverOtpController {
   constructor(private readonly auth: DriverAuthService) {}
 
-  @Post('otp/request')
+  @Post('otp')
   @HttpCode(202)
   @ApiOperation({
-    summary: 'ขอรหัส OTP ทาง SMS (6 หลัก อายุ 5 นาที)',
+    summary: 'แอปคนขับ: ขอรหัส OTP ทาง SMS (6 หลัก อายุ 5 นาที)',
     description:
-      'ตอบเหมือนกันทุกเบอร์ (ไม่บอกว่าเบอร์ลงทะเบียนหรือไม่) · ขอใหม่ได้หลัง 60 วินาที (429 `otp_resend_too_soon`) · ' +
-      'ล็อกอยู่ = 429 `otp_locked` · เพดาน 3 ครั้ง/10 นาที และ 5 ครั้ง/ชม. ต่อเบอร์ + ต่อ IP (429 `rate_limited`) — มี Retry-After',
+      'ตอบ 202 เหมือนกันทุกเบอร์ (ไม่บอกว่าเบอร์ลงทะเบียนหรือไม่ — SMS ส่งเฉพาะคนขับที่เข้าแอปได้) · ขอใหม่ได้หลัง 60 วินาที (429 `otp_resend_too_soon`) · ' +
+      'ล็อกอยู่ = 429 `otp_locked` · เพดาน 3 ครั้ง/10 นาที และ 5 ครั้ง/ชม. ต่อเบอร์ + ต่อ IP (429 `rate_limited`) — มี Retry-After · ' +
+      'ขั้นต่อไป `POST /v1/oauth/token` `grant_type=otp`',
   })
   @ApiAcceptedResponse({ type: DriverOtpRequestResultDto })
   @ApiUnprocessableEntityResponse({ description: 'validation_failed — `phone` (invalid_mobile)' })
@@ -59,78 +48,6 @@ export class DriverAuthController {
   ): Promise<DriverOtpRequestResultDto> {
     noStore(res);
     return this.auth.requestOtp(body.phone, { ip: req.ip }, res);
-  }
-
-  @Post('otp/verify')
-  @HttpCode(200)
-  @ApiOperation({
-    summary: 'ยืนยันรหัส → token (บริษัทเดียว) หรือรายการบริษัทให้เลือก',
-    description:
-      'ผิด 5 ครั้ง → ล็อก 15 นาที · เบอร์เป็นคนขับหลายบริษัท → `status: select_tenant` + `selectionToken` · ' +
-      'ผ่านรหัสแล้วแต่ไม่ใช่คนขับ = 403 `driver_not_registered` · บริษัทไม่มี add-on = 403 `driver_app_not_enabled` · ' +
-      'บริษัทหมดวันใช้งาน/ระงับ/ยกเลิก = 403 `tenant_service_expired` / `tenant_suspended` / `tenant_cancelled`',
-  })
-  @ApiOkResponse({ type: DriverAuthResultDto })
-  @ApiUnprocessableEntityResponse({
-    description: 'otp_invalid (มี `attemptsLeft`) / otp_expired / validation_failed',
-  })
-  @ApiForbiddenResponse({
-    description:
-      'driver_not_registered / driver_app_not_enabled / tenant_service_expired / tenant_suspended / tenant_cancelled',
-  })
-  @ApiTooManyRequestsResponse({ description: 'otp_locked / rate_limited — มี Retry-After' })
-  verify(
-    @Body() body: DriverOtpVerifyDto,
-    @Req() req: Request,
-    @Res({ passthrough: true }) res: Response,
-  ): Promise<DriverAuthResultDto> {
-    noStore(res);
-    return this.auth.verifyOtp(body, { ip: req.ip }, res);
-  }
-
-  @Post('select-tenant')
-  @HttpCode(200)
-  @ApiOperation({ summary: 'เลือกบริษัท (เบอร์อยู่หลายบริษัท) → token' })
-  @ApiOkResponse({ type: DriverAuthResultDto })
-  @ApiUnauthorizedResponse({ description: 'driver_selection_invalid — หมดอายุ 5 นาที / ใช้ไปแล้ว' })
-  @ApiForbiddenResponse({
-    description: 'driver_app_not_enabled / tenant_* / driver_not_registered',
-  })
-  select(
-    @Body() body: DriverSelectTenantDto,
-    @Req() req: Request,
-    @Res({ passthrough: true }) res: Response,
-  ): Promise<DriverAuthResultDto> {
-    noStore(res);
-    return this.auth.selectTenant(body.selectionToken, body.tenantId, { ip: req.ip });
-  }
-
-  @Post('refresh')
-  @HttpCode(200)
-  @ApiOperation({
-    summary: 'ต่ออายุ token ด้วยเครื่องที่จำไว้ (ไม่ต้อง OTP)',
-    description:
-      'refresh token หมุนทุกครั้ง · ใช้ token เก่าซ้ำหลัง 30 วินาที = เพิกถอนเครื่อง · ' +
-      'เครื่องถูกเพิกถอน / ครบวันที่จำไว้ / installationId ไม่ตรง / คนขับถูกปิดใช้งาน = 401 `driver_reauth_required` (ต้อง OTP ใหม่)',
-  })
-  @ApiOkResponse({ type: DriverAuthResultDto })
-  @ApiUnauthorizedResponse({ description: 'driver_reauth_required' })
-  @ApiForbiddenResponse({ description: 'driver_app_not_enabled / tenant_*' })
-  refresh(
-    @Body() body: DriverRefreshDto,
-    @Req() req: Request,
-    @Res({ passthrough: true }) res: Response,
-  ): Promise<DriverAuthResultDto> {
-    noStore(res);
-    return this.auth.refresh(body, { ip: req.ip });
-  }
-
-  @Post('logout')
-  @HttpCode(204)
-  @ApiOperation({ summary: 'ออกจากระบบเครื่องนี้ (เพิกถอนการจำเครื่อง)' })
-  @ApiNoContentResponse({ description: 'ตอบ 204 เสมอ (ไม่บอกว่า token ถูกหรือไม่)' })
-  async logout(@Body() body: DriverLogoutDto, @Req() req: Request): Promise<void> {
-    await this.auth.logout(body.refreshToken, { ip: req.ip });
   }
 }
 

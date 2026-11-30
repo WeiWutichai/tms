@@ -312,8 +312,8 @@ import {
 import { CarrierDocsService } from './modules/carrier-docs/carrier-docs.service';
 import { DriversService } from './modules/drivers/drivers.service';
 import {
-  DriverAuthController,
   DriverMeController,
+  DriverOtpController,
 } from './modules/driver-app/driver-auth.controller';
 import { DriverAuthService } from './modules/driver-app/driver-auth.service';
 import { DriverDevicesController } from './modules/driver-app/driver-devices.controller';
@@ -478,7 +478,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     BillingAccountController,
     DriversController,
     DriverDevicesController,
-    DriverAuthController,
+    DriverOtpController,
     DriverMeController,
     VehicleDocumentsController,
     CarrierDocsController,

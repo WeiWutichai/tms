@@ -20,7 +20,7 @@
 | [`POST /v1/drivers/{id}/status`](#post-drivers-id-status) | `master:write` |
 | [`POST /v1/drivers/{id}/delete`](#post-drivers-id-delete) | `master:write` |
 | [`GET /v1/drivers/{id}/devices`](#get-drivers-id-devices) | `master:read` |
-| [`POST /v1/drivers/{id}/devices/{deviceId}/revoke`](#post-drivers-id-devices-deviceId-revoke) | `master:write` |
+| [`DELETE /v1/drivers/{id}/devices/{deviceId}`](#delete-drivers-id-devices-deviceId) | `master:write` |
 
 ## GET /v1/drivers/{id}/attachments {#get-drivers-id-attachments}
 
@@ -766,13 +766,13 @@ const { data, error } = await tms.GET('/v1/drivers/{id}/devices', {
 });
 ```
 
-## เพิกถอนเครื่อง (เครื่องหาย/เปลี่ยนเครื่อง) — เหตุผลบังคับ {#post-drivers-id-devices-deviceId-revoke}
+## เพิกถอนเครื่อง (เครื่องหาย/เปลี่ยนเครื่อง) — เหตุผลใน body บังคับ (≥ 10 ตัว) {#delete-drivers-id-devices-deviceId}
 
-`POST /v1/drivers/{id}/devices/{deviceId}/revoke`
+`DELETE /v1/drivers/{id}/devices/{deviceId}`
 
 scope: `master:write` · operationId: `DriverDevices_revoke`
 
-เพิกถอนแล้ว = 409 `invalid_state_transition` · เครื่องไม่ใช่ของคนขับนี้ = 404
+`DELETE /drivers/{id}/devices/{deviceId}` · ไม่ลบแถว (ตั้ง revokedAt + เหตุผล + audit) — token ของเครื่องใช้ไม่ได้ทันที · เพิกถอนแล้ว = 409 `invalid_state_transition` · เครื่องไม่ใช่ของคนขับนี้ = 404
 
 **Parameters**
 
@@ -791,7 +791,7 @@ scope: `master:write` · operationId: `DriverDevices_revoke`
 
 | สถานะ | ความหมาย | body |
 |---|---|---|
-| `200` |   | `DriverDeviceDto` |
+| `204` | เพิกถอนแล้ว |   |
 | `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
 | `403` | ไม่มีสิทธิ์ (`master:write`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
 | `404` | ไม่พบ (รวมข้อมูลของบริษัทอื่น — ไม่บอกว่ามีอยู่) — [not_found](errors.md#not_found) | `ProblemDto` |
@@ -801,15 +801,14 @@ scope: `master:write` · operationId: `DriverDevices_revoke`
 **ตัวอย่าง**
 
 ```bash
-curl -sS -X POST "$TMS_BASE_URL/v1/drivers/<id>/devices/<deviceId>/revoke" \
+curl -sS -X DELETE "$TMS_BASE_URL/v1/drivers/<id>/devices/<deviceId>" \
   -H "Authorization: Bearer $TMS_API_KEY" \
-  -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{"reason":"เลิกใช้บริการตั้งแต่ ธ.ค. 2569"}'
 ```
 
 ```ts
-const { data, error } = await tms.POST('/v1/drivers/{id}/devices/{deviceId}/revoke', {
+const { data, error } = await tms.DELETE('/v1/drivers/{id}/devices/{deviceId}', {
   params: { path: { id: "…", deviceId: "…" } },
   body: {
     "reason": "เลิกใช้บริการตั้งแต่ ธ.ค. 2569"
@@ -836,26 +835,6 @@ const { data, error } = await tms.POST('/v1/drivers/{id}/devices/{deviceId}/revo
 | `data` | ใช่ | `array<AuditEntryDto>` |   |   |   |
 | `nextCursor` | ใช่ | `string` | null ได้ |   |   |
 | `hasMore` | ใช่ | `boolean` |   |   |   |
-
-### DriverDeviceDto {#schema-DriverDeviceDto}
-
-
-
-| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
-|---|---|---|---|---|---|
-| `id` | ใช่ | `string` |   |   | `dev_0123456789abcdef0123456789abcdef` |
-| `platform` | ใช่ | `string` | ค่า: `android`, `ios`, `web` |   |   |
-| `model` | ใช่ | `string` | null ได้ |   | `Samsung SM-A155F` |
-| `osVersion` | ใช่ | `string` | null ได้ |   | `14` |
-| `appVersion` | ใช่ | `string` |   |   | `1.0.0` |
-| `status` | ใช่ | `string` | ค่า: `active`, `expired`, `revoked` | active = ใช้ได้ · expired = ครบวันที่จำไว้ (ต้อง OTP ใหม่) · revoked = ถูกเพิกถอน/ออกจากระบบ |   |
-| `remembered` | ใช่ | `boolean` |   | เลือก "จำเครื่องนี้ 30 วัน" |   |
-| `trustedUntil` | ใช่ | `string (date-time)` |   |   |   |
-| `lastSeenAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
-| `createdAt` | ใช่ | `string (date-time)` |   | เข้าสู่ระบบด้วย OTP เมื่อ |   |
-| `revokedAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
-| `revokedByKind` | ใช่ | `string` | ค่า: `admin`, `driver`, `system` · null ได้ | ผู้เพิกถอน: admin = ผู้ใช้ของบริษัท · driver = คนขับออกจากระบบเอง · system = ตรวจพบ token ถูกใช้ซ้ำ |   |
-| `revokeReason` | ใช่ | `string` | null ได้ |   |   |
 
 ### DriverDeviceListDto {#schema-DriverDeviceListDto}
 

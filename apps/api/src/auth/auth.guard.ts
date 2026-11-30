@@ -29,7 +29,11 @@ import { isRs256, verifyClientToken } from './signing-keys';
 import { canWrite, tenantStatusOut } from '../modules/tenants/tenant-status';
 import { expiredRow, serviceRowOf } from '../modules/tenants/service-until';
 import { Clock } from '../common/clock';
-import { assertDriverSession, DRIVER_APP_FEATURE } from '../modules/driver-app/driver-session';
+import {
+  assertDriverSession,
+  DRIVER_APP_FEATURE,
+  toDriverProblem,
+} from '../modules/driver-app/driver-session';
 import {
   signAccessToken,
   verifyAccessToken,
@@ -240,7 +244,10 @@ export class AuthGuard implements CanActivate {
     }
     // spec/01 PLT-001 ลำดับ: สถานะ tenant (ตรวจกับ tokenVersion แล้ว) → entitlement → สิทธิ์ role
     // P1-ST1-T03: read_only เขียนไม่ได้ · suspended/cancelled ใช้ได้เฉพาะเส้นทางที่ยกเว้น — tenant ของ token (sandbox ใช้สถานะบริษัทจริง)
-    await this.assertTenantAllowed(req, targets, claims.tid, claims.pt);
+    // P2-ST2-T01 คนขับ: problem สถานะบริษัทเป็นแบบของคนขับ (`driver_tenant_unavailable` — ไม่บอกเหตุผลการเงิน)
+    await this.assertTenantAllowed(req, targets, claims.tid, claims.pt).catch((e: unknown) => {
+      throw claims.pt === 'driver' ? toDriverProblem(e) : e;
+    });
     // P2-ST2-T01 ตาราง 1.6 แถว "แอปคนขับ": suspended/cancelled/หมดวันใช้งาน ✗ — `/v1/driver/*` ไม่อยู่ในเส้นทางยกเว้น (ตรวจข้างบนแล้ว)
     // · บริษัทต้องมี add-on Driver app (docs/02 §3.3) — ถอด add-on = token เดิมใช้ไม่ได้ในรอบ cache ถัดไป (≤ 60 วิ)
     if (

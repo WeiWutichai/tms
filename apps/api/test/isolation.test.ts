@@ -1148,6 +1148,8 @@ const BODY_FOR_SUFFIX: Record<string, object> = {
 
 /** body เฉพาะ route (suffix เดียวกันแต่ validation ต่างกัน) — มาก่อน BODY_FOR_SUFFIX */
 const BODY_FOR_PATH: Record<string, object> = {
+  // P2-ST2-T01 เพิกถอนเครื่องของคนขับ (DELETE + เหตุผลใน body)
+  'DELETE /v1/drivers/:id/devices/:deviceId': { reason: 'isolation test reason' },
   // PO 24 พ.ย. 2569 ไฟล์แนบคนขับ/ผู้รับเหมา (body ผ่าน validation → ไปถึงการตรวจ tenant)
   '/v1/drivers/:id/attachments': {
     documentId: 'doc_00000000000040008000000000000001',

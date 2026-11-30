@@ -1,5 +1,6 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 import type { AccessClaims } from '../../auth/tokens';
+import { encodeId } from '../../common/ids';
 import { ProblemException } from '../../common/problem';
 import { expiredRow, serviceRowOf } from '../tenants/service-until';
 import { ACCESS_TENANT_STATUSES } from '../tenants/tenant-status';
@@ -15,12 +16,21 @@ import { ACCESS_TENANT_STATUSES } from '../tenants/tenant-status';
  */
 export const DRIVER_APP_FEATURE = 'driver_app';
 
+/**
+ * DR-19 (plan/14): คนขับรถร่วม (`CARRIER_DRIVER`) ใช้ลิงก์ M10 ไม่ใช้แอป — ค่าตั้ง `driverApp.allowCarrierDrivers` ค่าเริ่ม false
+ * [OPEN] ค่าตั้งต่อบริษัทยังไม่มี (P2D-ST2-T05 ค่าตั้งแอป) — ใช้ค่าคงที่นี้ไปก่อน
+ */
+export const ALLOW_CARRIER_DRIVERS = false;
+
 type Db = PrismaClient | Prisma.TransactionClient;
 
 /** สถานะที่ไม่ให้เข้าแอป (ไม่ใช่ INACTIVE) */
 export const DRIVER_USABLE = { deletedAt: null, status: { not: 'INACTIVE' as const } };
 
-/** บริษัทนี้ใช้แอปคนขับไม่ได้เพราะสถานะ/วันใช้งาน → problem (null = ผ่าน) · ไม่ตรวจ add-on (ดู `EntitlementService`) */
+/**
+ * บริษัทนี้ใช้แอปคนขับไม่ได้เพราะสถานะ/วันใช้งาน → problem (null = ผ่าน) · ไม่ตรวจ add-on (ดู `EntitlementService`)
+ * คนขับไม่ใช่คู่สัญญาค่าบริการ → ไม่บอกเหตุผลการเงิน: `driver_tenant_unavailable` "ติดต่อฝ่ายจัดรถของบริษัท" + `tenantStatus` (plan/14 P2D-ST2-T01)
+ */
 export async function driverTenantProblem(
   db: Db,
   tenantId: string,
@@ -28,17 +38,19 @@ export async function driverTenantProblem(
 ): Promise<ProblemException | null> {
   const row = await serviceRowOf(db, tenantId);
   if (!row) return new ProblemException('not_found');
-  if (expiredRow(row, now))
-    return new ProblemException('tenant_service_expired', undefined, undefined, {
-      tenantStatus: 'service_expired',
-    });
+  if (expiredRow(row, now)) return driverTenantUnavailable('service_expired');
   if ((ACCESS_TENANT_STATUSES as readonly string[]).includes(row.status)) return null;
-  return new ProblemException(
-    row.status === 'CANCELLED' ? 'tenant_cancelled' : 'tenant_suspended',
-    undefined,
-    undefined,
-    { tenantStatus: row.status.toLowerCase() },
-  );
+  return driverTenantUnavailable(row.status.toLowerCase());
+}
+
+export const driverTenantUnavailable = (tenantStatus: string) =>
+  new ProblemException('driver_tenant_unavailable', undefined, undefined, { tenantStatus });
+
+/** problem สถานะบริษัทของ guard กลาง (`tenant_*`) → แบบของคนขับ (ไม่บอกเหตุผลการเงิน) */
+export function toDriverProblem(e: unknown): unknown {
+  if (!(e instanceof ProblemException) || !e.code.startsWith('tenant_')) return e;
+  const st = (e.extra?.tenantStatus as string | undefined) ?? e.code.replace(/^tenant_/, '');
+  return driverTenantUnavailable(st);
 }
 
 /**
@@ -56,7 +68,7 @@ export async function assertDriverSession(
       revokedAt: true,
       trustedUntil: true,
       lastSeenAt: true,
-      driver: { select: { status: true, deletedAt: true } },
+      driver: { select: { status: true, deletedAt: true, employmentType: true } },
     },
   });
   if (
@@ -64,11 +76,50 @@ export async function assertDriverSession(
     d.revokedAt ||
     d.trustedUntil <= now ||
     d.driver.deletedAt ||
-    d.driver.status === 'INACTIVE'
+    d.driver.status === 'INACTIVE' ||
+    (d.driver.employmentType === 'CARRIER_DRIVER' && !ALLOW_CARRIER_DRIVERS)
   )
     throw new ProblemException('unauthorized');
   if (!d.lastSeenAt || now.getTime() - d.lastSeenAt.getTime() > 60_000)
     await db.driverDevice
       .updateMany({ where: { id: claims.dev! }, data: { lastSeenAt: now } })
       .catch(() => undefined);
+}
+
+/**
+ * เบอร์คนขับเปลี่ยน (หน้าเว็บ/API) → เพิกถอนทุกเครื่องที่จำไว้ (เครื่องผูกกับเบอร์เดิม) — audit ผู้กระทำ `system` พร้อมเหตุผล
+ * เรียกใน transaction ของคำขอ (RLS ของบริษัท)
+ */
+export async function revokeDevicesOnPhoneChange(
+  tx: Prisma.TransactionClient,
+  tenantId: string,
+  driverId: string,
+  meta: { requestId?: string; ip?: string },
+): Promise<number> {
+  const reason = 'เบอร์โทรคนขับเปลี่ยน — เพิกถอนเครื่องที่จำไว้อัตโนมัติ (ต้อง OTP ด้วยเบอร์ใหม่)';
+  const active = await tx.driverDevice.findMany({
+    where: { driverId, revokedAt: null },
+    select: { id: true },
+  });
+  if (!active.length) return 0;
+  const now = new Date();
+  await tx.driverDevice.updateMany({
+    where: { id: { in: active.map((d) => d.id) }, revokedAt: null },
+    data: { revokedAt: now, revokedBy: 'system', revokeReason: reason },
+  });
+  for (const d of active)
+    await tx.auditLog.create({
+      data: {
+        tenantId,
+        actorId: 'system',
+        action: 'driver_device.revoked',
+        entityType: 'driver_device',
+        entityId: d.id,
+        after: { by: 'system', cause: 'phone_changed', driverId: encodeId('driver', driverId) },
+        reason,
+        requestId: meta.requestId ?? null,
+        ip: meta.ip ?? null,
+      },
+    });
+  return active.length;
 }

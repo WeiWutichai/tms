@@ -15,6 +15,7 @@ import { MasterReasonDto } from '../master/master-kit';
 
 /** P2-ST2-T01 DTO ของการเข้าสู่ระบบแอปคนขับ (docs/04 E2 M1 · spec/04 §8 DRV-M1) */
 
+/** `DriverDeviceInputDto` ใช้ภายใน (ประกอบจากฟิลด์ของ `POST /v1/oauth/token` grant_type=otp) */
 export class DriverOtpRequestDto {
   @ApiProperty({
     example: '0812345678',
@@ -81,75 +82,6 @@ export class DriverDeviceInputDto {
   pushToken?: string;
 }
 
-export class DriverOtpVerifyDto {
-  @ApiProperty({ example: '0812345678', description: 'เบอร์เดียวกับที่ขอรหัส' })
-  @IsString()
-  @MaxLength(20)
-  phone!: string;
-
-  @ApiProperty({ example: '123456', description: 'รหัส 6 หลักจาก SMS' })
-  @IsString()
-  @Matches(/^\d{6}$/)
-  code!: string;
-
-  @ApiProperty({ type: DriverDeviceInputDto })
-  @ValidateNested()
-  @Type(() => DriverDeviceInputDto)
-  device!: DriverDeviceInputDto;
-
-  @ApiPropertyOptional({
-    default: true,
-    description: '"จำเครื่องนี้ 30 วัน" (ต้นแบบ M1) — false = จำถึงสิ้นกะ 12 ชั่วโมง',
-  })
-  @IsOptional()
-  @IsBoolean()
-  remember?: boolean;
-}
-
-export class DriverSelectTenantDto {
-  @ApiProperty({
-    description:
-      '`selectionToken` จาก `POST /v1/driver-auth/otp/verify` (อายุ 5 นาที ใช้ครั้งเดียว)',
-  })
-  @IsString()
-  @Matches(/^[A-Za-z0-9_-]{20,200}$/)
-  selectionToken!: string;
-
-  @ApiProperty({ example: 'ten_0123456789abcdef0123456789abcdef', description: 'บริษัทที่เลือก' })
-  @IsString()
-  @IsNotEmpty()
-  @MaxLength(60)
-  tenantId!: string;
-}
-
-export class DriverRefreshDto {
-  @ApiProperty({ description: 'refresh token ล่าสุดของเครื่องนี้ (หมุนทุกครั้งที่ต่ออายุ)' })
-  @IsString()
-  @Matches(/^[A-Za-z0-9_-]{20,200}$/)
-  refreshToken!: string;
-
-  @ApiProperty({ description: 'installationId เดิมของเครื่อง — ไม่ตรง = ต้อง OTP ใหม่' })
-  @IsString()
-  @Matches(/^[A-Za-z0-9._:-]{8,100}$/)
-  installationId!: string;
-
-  @ApiPropertyOptional({
-    example: '1.0.1',
-    description: 'เวอร์ชันแอปปัจจุบัน (อัปเดตในรายการเครื่อง)',
-  })
-  @IsOptional()
-  @IsString()
-  @Matches(/^\d{1,4}\.\d{1,4}\.\d{1,6}([-+][0-9A-Za-z.-]{1,30})?$/)
-  appVersion?: string;
-}
-
-export class DriverLogoutDto {
-  @ApiProperty({ description: 'refresh token ของเครื่องนี้' })
-  @IsString()
-  @Matches(/^[A-Za-z0-9_-]{20,200}$/)
-  refreshToken!: string;
-}
-
 export class DriverTenantRefDto {
   @ApiProperty({ example: 'ten_0123456789abcdef0123456789abcdef' })
   id!: string;
@@ -206,41 +138,13 @@ export class DriverSessionDeviceDto {
   trustedUntil!: string;
 }
 
-export class DriverAuthResultDto {
+export class DriverTenantChoicesDto {
   @ApiProperty({
-    enum: ['authenticated', 'select_tenant'],
-    description:
-      '`authenticated` = ได้ token แล้ว · `select_tenant` = เบอร์อยู่หลายบริษัท → เลือกด้วย `POST /v1/driver-auth/select-tenant`',
-  })
-  status!: 'authenticated' | 'select_tenant';
-
-  @ApiPropertyOptional({ description: 'access token (JWT 15 นาที · scope `driver` เท่านั้น)' })
-  accessToken?: string;
-  @ApiPropertyOptional({ enum: ['Bearer'] })
-  tokenType?: 'Bearer';
-  @ApiPropertyOptional({ example: 900, description: 'อายุ access token (วินาที)' })
-  expiresIn?: number;
-  @ApiPropertyOptional({
-    description:
-      'refresh token ของเครื่องนี้ (แสดงครั้งเดียว · หมุนทุกครั้งที่ต่ออายุ · server เก็บแค่ hash)',
-  })
-  refreshToken?: string;
-  @ApiPropertyOptional({ type: DriverSessionDeviceDto })
-  device?: DriverSessionDeviceDto;
-  @ApiPropertyOptional({ type: DriverProfileDto })
-  driver?: DriverProfileDto;
-  @ApiPropertyOptional({ type: DriverTenantRefDto })
-  tenant?: DriverTenantRefDto;
-
-  @ApiPropertyOptional({ description: 'ใช้ครั้งเดียว อายุ 5 นาที (เฉพาะ `select_tenant`)' })
-  selectionToken?: string;
-  @ApiPropertyOptional({ example: 300, description: 'อายุ selectionToken (วินาที)' })
-  selectionExpiresIn?: number;
-  @ApiPropertyOptional({
     type: [DriverTenantChoiceDto],
-    description: 'บริษัทที่เบอร์นี้เป็นคนขับและเข้าแอปได้ (เฉพาะ `select_tenant`)',
+    description:
+      'HTTP 300 — เบอร์นี้เป็นคนขับหลายบริษัท: ส่ง `POST /v1/oauth/token` `grant_type=otp` ซ้ำ (เบอร์ + รหัสเดิม + deviceId) พร้อม `tenantId` ที่เลือก',
   })
-  tenants?: DriverTenantChoiceDto[];
+  tenants!: DriverTenantChoiceDto[];
 }
 
 export class DriverMeDto {

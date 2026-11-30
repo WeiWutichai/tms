@@ -32,33 +32,46 @@ import {
   otpKey,
   thaiMobileE164,
 } from '../signup/signup.service';
-import { DRIVER_APP_FEATURE, DRIVER_USABLE, driverTenantProblem } from './driver-session';
+import {
+  ALLOW_CARRIER_DRIVERS,
+  DRIVER_APP_FEATURE,
+  DRIVER_USABLE,
+  driverTenantProblem,
+} from './driver-session';
 import type {
-  DriverAuthResultDto,
   DriverDeviceInputDto,
   DriverOtpRequestResultDto,
   DriverProfileDto,
   DriverTenantChoiceDto,
+  DriverTenantRefDto,
+  DriverSessionDeviceDto,
 } from './driver-auth.dto';
 
 /**
  * P2-ST2-T01 เข้าสู่ระบบแอปคนขับด้วย OTP + จำเครื่อง (docs/04 E2 M1 · A1 "Login คนขับ" · docs/01 §3.9 / §5.5 · spec/04 §8)
  *
+ * ทางเข้า (docs/01 §5.5): `POST /v1/oauth/otp` ขอรหัส → `POST /v1/oauth/token` `grant_type=otp` (เบอร์ + รหัส + deviceId)
+ *   → บริษัทเดียว = token · หลายบริษัท = **300** `{tenants}` แล้วส่งซ้ำพร้อม `tenantId` (รหัสเดิมใช้ได้จนหมดอายุ/ใช้สำเร็จ)
+ *   → ต่ออายุ `grant_type=refresh_token` + `refreshToken` + `deviceId` (ไม่ใช้ cookie) · ออก `POST /v1/oauth/revoke` + `token` + `deviceId`
+ *
  * - OTP 6 หลัก อายุ 5 นาที · ขอใหม่ได้หลัง 60 วิ · ผิด 5 ครั้ง → ล็อก 15 นาที (ค่าเดียวกับการสมัคร P1-ST2-T03)
+ *   ตัวนับผิด: ปลดล็อกแล้วขอรหัสใหม่ = เริ่ม 0 · ไม่มีความเคลื่อนไหว 24 ชม. = เริ่ม 0 (แถวถูกลบโดยงานบำรุงรักษา)
+ *   [DECISION — lead 30 พ.ย. 2569, ย้อนได้]
  * - เพดานขอรหัส: ต่อเบอร์ 3 ครั้ง/10 นาที (docs/01 §5.5) + 5 ครั้ง/ชม. (spec/04 DRV-100) · ต่อ IP 30 ครั้ง/ชม. ·
  *   ยืนยันรหัส ต่อ IP 60 ครั้ง/ชม. (กันไล่เดาข้ามเบอร์) — ปรับด้วย env `DRIVER_OTP_*`
- * - กันไล่หาเบอร์ (anti-enumeration): ขอรหัสตอบเหมือนกันทุกเบอร์ (สร้างสถานะ OTP ทุกเบอร์ · ส่ง SMS เฉพาะเบอร์คนขับ) ·
- *   resend/ล็อก/รหัสผิด ทำงานเหมือนกัน · บอกว่า "ยังไม่ได้ลงทะเบียน" (DRV-101) ได้หลังยืนยันรหัสถูกเท่านั้น
- *   [DECISION — lead 30 พ.ย. 2569, ย้อนได้ — spec/12 §3]
- * - เบอร์อยู่หลายบริษัท → `select_tenant` + selectionToken (5 นาที ใช้ครั้งเดียว) · บริษัทเดียว → token ทันที
+ * - กันไล่หาเบอร์: ขอรหัสตอบ 202 เหมือนกันทุกเบอร์ · สร้างสถานะ OTP ทุกเบอร์ · SMS ส่ง**หลัง commit แบบไม่รอผล** (error ของผู้ให้บริการ
+ *   = log เท่านั้น) และส่งเฉพาะเบอร์ของคนขับที่เข้าแอปได้จริง (ไม่ใช่รถร่วม — DR-19, บริษัทใช้งานได้ + มีฟีเจอร์ `driver_app`)
  * - token: access JWT 15 นาที (`pt=driver`, scope `driver`, `dev` = driver_device) + refresh token ผูกเครื่อง เก็บ sha256 เท่านั้น ·
- *   หมุนทุกครั้ง (DRV-102) · จำเครื่อง 30 วันนับจาก OTP (ต่ออายุไม่ยืดวัน — docs/01 §3.9 `trusted_until`)
- * - ทุกขั้นก่อนรู้บริษัท → client platform (BYPASSRLS) เหมือน AuthService · audit ลง audit_log ของบริษัทที่เข้า
+ *   หมุนทุกครั้ง (DRV-102) · ใช้ตัวเก่าซ้ำหลัง 30 วิ = เพิกถอนเครื่อง · จำเครื่อง 30 วันนับจาก OTP (ต่ออายุไม่ยืดวัน)
+ * - audit `driver.login` (ออก token จาก OTP) · `driver.otp_failed` (รหัสผิด — ลงเฉพาะบริษัทที่เบอร์นี้เป็นคนขับ;
+ *   เบอร์ที่ไม่อยู่ในบริษัทใดไม่มี audit เพราะไม่รู้บริษัท [DECISION — lead 30 พ.ย. 2569, ย้อนได้])
+ * - ทุกขั้นก่อนรู้บริษัท → client platform (BYPASSRLS) เหมือน AuthService
  */
 export const DRIVER_TRUST_MS = 30 * 86_400_000;
 /** "จำเครื่องนี้ 30 วัน" ไม่ติ๊ก → จำถึงสิ้นกะ [DECISION — lead 30 พ.ย. 2569, ย้อนได้] */
 export const DRIVER_SHIFT_TRUST_MS = 12 * 3_600_000;
-export const DRIVER_SELECTION_TTL_MS = 5 * 60_000;
+/** ไม่มีความเคลื่อนไหวเท่านี้ → ตัวนับรหัสผิดเริ่มใหม่ / แถวถูกลบ */
+export const DRIVER_OTP_IDLE_MS = 24 * 3_600_000;
 
 const MIN_MS = 60_000;
 const HOUR_MS = 3_600_000;
@@ -78,12 +91,21 @@ export interface DriverClient {
 interface Candidate {
   tenantId: string;
   driverId: string;
+  employmentType: string;
 }
-interface Pending {
-  device: DriverDeviceInputDto;
-  remember: boolean;
-  candidates: Candidate[];
+
+export interface DriverTokens {
+  accessToken: string;
+  tokenType: 'Bearer';
+  expiresIn: number;
+  refreshToken: string;
+  refreshExpiresAt: string;
+  device: DriverSessionDeviceDto;
+  driver: DriverProfileDto;
+  tenant: DriverTenantRefDto;
 }
+export type OtpGrantResult =
+  { kind: 'tokens'; tokens: DriverTokens } | { kind: 'choose'; tenants: DriverTenantChoiceDto[] };
 
 const PLATFORM: Record<'android' | 'ios', DriverDevicePlatform> = {
   android: 'ANDROID',
@@ -98,6 +120,17 @@ export function hashDriverOtp(rowId: string, code: string, key = otpKey()): stri
   return createHmac('sha256', key).update(`driver-otp:${rowId}:${code}`).digest('base64url');
 }
 
+/** งานบำรุงรักษารายวัน: ลบสถานะ OTP ที่ไม่เคลื่อนไหว 24 ชม. และไม่ได้ล็อกอยู่ (ไม่มีค่าเก็บต่อ) */
+export async function purgeDriverOtp(db: PrismaClient, now = Date.now()): Promise<number> {
+  const r = await db.driverOtp.deleteMany({
+    where: {
+      updatedAt: { lt: new Date(now - DRIVER_OTP_IDLE_MS) },
+      OR: [{ otpLockedUntil: null }, { otpLockedUntil: { lt: new Date(now) } }],
+    },
+  });
+  return r.count;
+}
+
 const retryS = (until: Date, now: number) => Math.max(1, Math.ceil((until.getTime() - now) / 1000));
 const lockedErr = (until: Date, now: number) =>
   new ProblemException('otp_locked', undefined, undefined, { retryAfter: retryS(until, now) });
@@ -105,6 +138,8 @@ const invalidPhone = () =>
   new ProblemException('validation_failed', undefined, [
     { field: 'phone', code: 'invalid_mobile', message: 'Thai mobile number required' },
   ]);
+const isUniqueViolation = (e: unknown) =>
+  e instanceof Prisma.PrismaClientKnownRequestError && e.code === 'P2002';
 
 @Injectable()
 export class DriverAuthService {
@@ -123,7 +158,7 @@ export class DriverAuthService {
     return this.prisma.platform;
   }
 
-  // ───────────────────────── ขอรหัส ─────────────────────────
+  // ───────────────────────── ขอรหัส (POST /v1/oauth/otp) ─────────────────────────
 
   async requestOtp(
     phoneRaw: string,
@@ -149,6 +184,9 @@ export class DriverAuthService {
         'recipient',
       ),
     ];
+    // ตัดสินว่าจะส่ง SMS ไหมก่อนเปิด transaction — ทำทุกเบอร์ (ไม่ข้ามเมื่อไม่มีคนขับ)
+    const eligible = await this.eligible(await this.candidates(e164));
+    const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
     const row = await this.db.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`driver-otp:${pk}`}))`;
       const cur = await tx.driverOtp.findUnique({ where: { phoneKey: pk } });
@@ -160,29 +198,28 @@ export class DriverAuthService {
         });
       // นับเพดานหลังผ่านด่าน resend (กดซ้ำเร็ว ๆ ไม่กินโควตา) — เกิน = 429 rate_limited (ตอบเหมือนกันทุกเบอร์)
       await this.limiter.assert(buckets, res);
-      const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
       const id = cur?.id ?? randomUUID();
-      const lockExpired = !!cur?.otpLockedUntil;
+      // ตัวนับผิดเริ่มใหม่: ปลดล็อกแล้ว หรือไม่เคลื่อนไหว 24 ชม.
+      const reset =
+        !!cur?.otpLockedUntil || (!!cur && cur.updatedAt.getTime() + DRIVER_OTP_IDLE_MS < now);
       const data = {
         otpHash: hashDriverOtp(id, code, this.key),
         otpSentAt: new Date(now),
         otpExpiresAt: new Date(now + OTP_TTL_MS),
-        selectionTokenHash: null,
-        selectionExpiresAt: null,
-        pending: Prisma.DbNull,
-        ...(lockExpired ? { otpLockedUntil: null, otpFailedCount: 0 } : {}),
+        ...(reset ? { otpLockedUntil: null, otpFailedCount: 0 } : {}),
       };
-      const saved = cur
-        ? await tx.driverOtp.update({
+      return cur
+        ? tx.driverOtp.update({
             where: { id },
             data: { ...data, otpSendCount: { increment: 1 } },
           })
-        : await tx.driverOtp.create({ data: { id, phoneKey: pk, otpSendCount: 1, ...data } });
-      // ส่งเฉพาะเบอร์ของคนขับที่ยังใช้งานในบริษัทจริง (ไม่บอกผลในคำตอบ)
-      if ((await this.candidates(tx as unknown as PrismaClient, e164)).length > 0)
-        await this.deliver(tx, e164, code);
-      return saved;
+        : tx.driverOtp.create({ data: { id, phoneKey: pk, otpSendCount: 1, ...data } });
     });
+    // หลัง commit · ไม่รอผล (คำตอบ/เวลาตอบไม่ขึ้นกับว่าเบอร์ลงทะเบียน) · error ของผู้ให้บริการ = log
+    if (eligible.length > 0)
+      this.deliver(e164, code).catch((e: unknown) =>
+        this.log.error(`ส่ง OTP แอปคนขับไม่สำเร็จ: ${e instanceof Error ? e.message : String(e)}`),
+      );
     return {
       accepted: true,
       expiresAt: row.otpExpiresAt!.toISOString(),
@@ -191,10 +228,10 @@ export class DriverAuthService {
   }
 
   /** ช่องทาง OTP กลาง (P1-ST2-T03) — SMS เท่านั้นที่ถึงคนขับ (คนขับไม่มีอีเมล) */
-  private async deliver(tx: Prisma.TransactionClient, e164: string, code: string) {
+  private async deliver(e164: string, code: string) {
     const ch = this.otp.channel;
     if (ch.kind === 'sms') {
-      await ch.send(tx, {
+      await ch.send(this.db, {
         to: e164,
         code,
         locale: 'th',
@@ -210,40 +247,55 @@ export class DriverAuthService {
       this.log.warn('ส่ง OTP แอปคนขับไม่ได้ — ยังไม่มีผู้ให้บริการ SMS (OTP_CHANNEL=sms, X-04)');
   }
 
-  /** คนขับที่ใช้งานอยู่ (ไม่ลบ/ไม่ปิด) ของเบอร์นี้ในบริษัทจริง (ไม่รวม sandbox) */
-  private async candidates(db: PrismaClient, e164: string): Promise<Candidate[]> {
-    const norm = phoneNorm(e164);
-    const rows = await db.driver.findMany({
-      where: { phoneNorm: norm, ...DRIVER_USABLE },
-      select: { id: true, tenantId: true },
+  /** คนขับที่ไม่ลบ/ไม่ปิด ของเบอร์นี้ในบริษัทจริง (ไม่รวม sandbox) — ยังไม่กรองรถร่วม/สถานะบริษัท */
+  private async candidates(e164: string): Promise<Candidate[]> {
+    const rows = await this.db.driver.findMany({
+      where: { phoneNorm: phoneNorm(e164), ...DRIVER_USABLE },
+      select: { id: true, tenantId: true, employmentType: true },
     });
-    if (!rows.length) return [];
-    const live = await db.tenant.findMany({
-      where: { id: { in: rows.map((r) => r.tenantId) }, mode: 'live' },
-      select: { id: true },
-    });
+    const live = rows.length
+      ? await this.db.tenant.findMany({
+          where: { id: { in: rows.map((r) => r.tenantId) }, mode: 'live' },
+          select: { id: true },
+        })
+      : [];
     const ok = new Set(live.map((t) => t.id));
     return rows
       .filter((r) => ok.has(r.tenantId))
-      .map((r) => ({ tenantId: r.tenantId, driverId: r.id }));
+      .map((r) => ({ tenantId: r.tenantId, driverId: r.id, employmentType: r.employmentType }));
   }
 
-  /** ปัญหาของบริษัทนี้สำหรับแอปคนขับ (สถานะ/วันใช้งาน → add-on) — null = เข้าได้ */
-  private async blocked(tenantId: string): Promise<ProblemException | null> {
-    const p = await driverTenantProblem(this.db, tenantId, this.clock.now());
+  /** ปัญหาของคนขับ/บริษัทนี้สำหรับแอปคนขับ — null = เข้าได้ */
+  private async blocked(c: Candidate): Promise<ProblemException | null> {
+    // DR-19: คนขับรถร่วมใช้ลิงก์ M10 (ค่าเริ่ม `driverApp.allowCarrierDrivers = false`)
+    if (c.employmentType === 'CARRIER_DRIVER' && !ALLOW_CARRIER_DRIVERS)
+      return new ProblemException('driver_carrier_use_link');
+    const p = await driverTenantProblem(this.db, c.tenantId, this.clock.now());
     if (p) return p;
-    if (!(await this.entitlements.enabled(tenantId, DRIVER_APP_FEATURE)))
+    if (!(await this.entitlements.enabled(c.tenantId, DRIVER_APP_FEATURE)))
       return new ProblemException('driver_app_not_enabled');
     return null;
   }
 
-  // ───────────────────────── ยืนยันรหัส ─────────────────────────
+  private async eligible(cands: Candidate[]): Promise<Candidate[]> {
+    const out: Candidate[] = [];
+    for (const c of cands) if (!(await this.blocked(c))) out.push(c);
+    return out;
+  }
 
-  async verifyOtp(
-    input: { phone: string; code: string; device: DriverDeviceInputDto; remember?: boolean },
+  // ───────────────────────── grant_type=otp ─────────────────────────
+
+  async otpGrant(
+    input: {
+      phone: string;
+      otp: string;
+      device: DriverDeviceInputDto;
+      remember?: boolean;
+      tenantId?: string;
+    },
     client: DriverClient,
     res?: Response,
-  ): Promise<DriverAuthResultDto> {
+  ): Promise<OtpGrantResult> {
     const e164 = thaiMobileE164(input.phone);
     if (!e164) throw invalidPhone();
     await this.limiter.assert(
@@ -252,6 +304,7 @@ export class DriverAuthService {
     );
     const pk = driverPhoneKey(e164, this.key);
     const now = this.clock.now().getTime();
+    const all = await this.candidates(e164);
     // ผลผิด/ล็อกต้อง commit ก่อนโยน error (transaction ที่โยนจะ rollback ตัวนับ)
     const out = await this.db.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`driver-otp:${pk}`}))`;
@@ -261,63 +314,86 @@ export class DriverAuthService {
         return { err: lockedErr(row.otpLockedUntil, now) };
       if (!row.otpHash || !row.otpExpiresAt || row.otpExpiresAt.getTime() <= now)
         return { err: new ProblemException('otp_expired') };
-      const a = Buffer.from(hashDriverOtp(row.id, input.code, this.key));
+      const a = Buffer.from(hashDriverOtp(row.id, input.otp, this.key));
       const b = Buffer.from(row.otpHash);
       if (a.length !== b.length || !timingSafeEqual(a, b)) {
         const fails = row.otpFailedCount + 1;
-        if (fails >= OTP_MAX_FAILS) {
-          const until = new Date(now + OTP_LOCK_MS);
-          await tx.driverOtp.update({
-            where: { id: row.id },
-            data: { otpFailedCount: fails, otpLockedUntil: until, otpHash: null },
+        const locked = fails >= OTP_MAX_FAILS;
+        const until = new Date(now + OTP_LOCK_MS);
+        await tx.driverOtp.update({
+          where: { id: row.id },
+          data: locked
+            ? { otpFailedCount: fails, otpLockedUntil: until, otpHash: null }
+            : { otpFailedCount: fails },
+        });
+        // audit เฉพาะบริษัทที่รู้ (เบอร์นี้เป็นคนขับของบริษัทนั้น)
+        for (const c of all)
+          await tx.auditLog.create({
+            data: {
+              tenantId: c.tenantId,
+              actorId: null,
+              action: 'driver.otp_failed',
+              entityType: 'driver',
+              entityId: c.driverId,
+              after: { attemptsLeft: Math.max(0, OTP_MAX_FAILS - fails), locked },
+              ip: client.ip ?? null,
+            },
           });
-          return { err: lockedErr(until, now) };
-        }
-        await tx.driverOtp.update({ where: { id: row.id }, data: { otpFailedCount: fails } });
         return {
-          err: new ProblemException('otp_invalid', undefined, undefined, {
-            attemptsLeft: OTP_MAX_FAILS - fails,
-          }),
+          err: locked
+            ? lockedErr(until, now)
+            : new ProblemException('otp_invalid', undefined, undefined, {
+                attemptsLeft: OTP_MAX_FAILS - fails,
+              }),
         };
       }
-      await tx.driverOtp.update({
-        where: { id: row.id },
-        data: { otpHash: null, otpFailedCount: 0, otpLockedUntil: null },
-      });
-      return { rowId: row.id };
+      return { row };
     });
     if ('err' in out) throw out.err;
-
+    const row = out.row;
     // รหัสถูกแล้ว (เป็นเจ้าของเบอร์) → บอกเหตุได้
-    const all = await this.candidates(this.db, e164);
-    if (!all.length) throw new ProblemException('driver_not_registered');
+    const consume = async () => {
+      const n = await this.db.driverOtp.updateMany({
+        where: { id: row.id, otpHash: row.otpHash },
+        data: { otpHash: null, otpFailedCount: 0, otpLockedUntil: null },
+      });
+      // ใช้รหัสเดียวกันพร้อมกัน 2 คำขอ → ผ่านได้คำขอเดียว
+      if (n.count !== 1) throw new ProblemException('otp_expired');
+    };
+    const problems = new Map<string, ProblemException>();
     const usable: Candidate[] = [];
-    let firstProblem: ProblemException | null = null;
     for (const c of all) {
-      const p = await this.blocked(c.tenantId);
-      if (p) firstProblem ??= p;
+      const p = await this.blocked(c);
+      if (p) problems.set(c.tenantId, p);
       else usable.push(c);
     }
-    if (!usable.length) throw firstProblem!;
-    const remember = input.remember !== false;
-    if (usable.length === 1) return this.issue(usable[0]!, input.device, remember, client);
-
-    const { token, hash } = newOpaqueToken();
-    const pending: Pending = { device: input.device, remember, candidates: usable };
-    await this.db.driverOtp.update({
-      where: { id: out.rowId },
-      data: {
-        selectionTokenHash: hash,
-        selectionExpiresAt: new Date(now + DRIVER_SELECTION_TTL_MS),
-        pending: pending as unknown as Prisma.InputJsonValue,
-      },
-    });
-    return {
-      status: 'select_tenant',
-      selectionToken: token,
-      selectionExpiresIn: DRIVER_SELECTION_TTL_MS / 1000,
-      tenants: await this.choices(usable),
-    };
+    if (input.tenantId !== undefined) {
+      const tid = tryDecodeId('tenant', input.tenantId);
+      const pick = usable.find((c) => c.tenantId === tid);
+      if (!pick) {
+        const p = tid ? problems.get(tid) : undefined;
+        if (p) {
+          await consume();
+          throw p;
+        }
+        throw new ProblemException('validation_failed', undefined, [
+          { field: 'tenantId', code: 'not_a_choice', message: 'tenant is not one of the choices' },
+        ]);
+      }
+      await consume();
+      return { kind: 'tokens', tokens: await this.issue(pick, input.device, input, client) };
+    }
+    if (!usable.length) {
+      await consume();
+      if (!all.length) throw new ProblemException('driver_not_registered');
+      throw problems.get(all[0]!.tenantId)!;
+    }
+    if (usable.length === 1) {
+      await consume();
+      return { kind: 'tokens', tokens: await this.issue(usable[0]!, input.device, input, client) };
+    }
+    // หลายบริษัท → 300 · รหัสยังใช้ได้ (ส่งซ้ำพร้อม tenantId) จนหมดอายุ
+    return { kind: 'choose', tenants: await this.choices(usable) };
   }
 
   private async choices(cands: Candidate[]): Promise<DriverTenantChoiceDto[]> {
@@ -345,50 +421,15 @@ export class DriverAuthService {
       .sort((a, b) => a.name.localeCompare(b.name, 'th'));
   }
 
-  // ───────────────────────── เลือกบริษัท ─────────────────────────
-
-  async selectTenant(
-    selectionToken: string,
-    tenantRef: string,
-    client: DriverClient,
-  ): Promise<DriverAuthResultDto> {
-    const now = this.clock.now();
-    const hash = sha256(selectionToken);
-    const row = await this.db.driverOtp.findUnique({ where: { selectionTokenHash: hash } });
-    if (!row || !row.selectionExpiresAt || row.selectionExpiresAt <= now || !row.pending)
-      throw new ProblemException('driver_selection_invalid');
-    const pending = row.pending as unknown as Pending;
-    const tenantId = tryDecodeId('tenant', tenantRef);
-    const pick = pending.candidates.find((c) => c.tenantId === tenantId);
-    if (!pick)
-      throw new ProblemException('validation_failed', undefined, [
-        { field: 'tenantId', code: 'not_a_choice', message: 'tenant is not one of the choices' },
-      ]);
-    // ใช้ครั้งเดียว — แย่งกันใช้ token เดียวกัน ผ่านได้คำขอเดียว
-    const claimed = await this.db.driverOtp.updateMany({
-      where: { id: row.id, selectionTokenHash: hash },
-      data: { selectionTokenHash: null, selectionExpiresAt: null, pending: Prisma.DbNull },
-    });
-    if (claimed.count !== 1) throw new ProblemException('driver_selection_invalid');
-    // ระหว่างเลือก: คนขับอาจถูกปิด / บริษัทถูกระงับ / ถอด add-on → ตรวจซ้ำ
-    const d = await this.db.driver.findFirst({
-      where: { id: pick.driverId, tenantId: pick.tenantId, ...DRIVER_USABLE },
-      select: { id: true },
-    });
-    if (!d) throw new ProblemException('driver_not_registered');
-    const p = await this.blocked(pick.tenantId);
-    if (p) throw p;
-    return this.issue(pick, pending.device, pending.remember, client);
-  }
-
   // ───────────────────────── ออก token + จำเครื่อง ─────────────────────────
 
   private async issue(
     c: Candidate,
     device: DriverDeviceInputDto,
-    remember: boolean,
+    opts: { remember?: boolean },
     client: DriverClient,
-  ): Promise<DriverAuthResultDto> {
+  ): Promise<DriverTokens> {
+    const remember = opts.remember !== false;
     const now = this.clock.now();
     const { token, hash } = newOpaqueToken();
     const trustedUntil = new Date(
@@ -408,65 +449,68 @@ export class DriverAuthService {
       lastSeenAt: now,
       lastIp: client.ip?.slice(0, 64) ?? null,
     };
-    const dev = await this.db.$transaction(async (tx) => {
-      // เครื่องเดิม (installationId เดิม ยังไม่เพิกถอน) → OTP ใหม่ = เริ่มจำใหม่ 30 วัน (token เดิมของเครื่องใช้ไม่ได้)
-      const cur = await tx.driverDevice.findFirst({
-        where: {
-          tenantId: c.tenantId,
-          driverId: c.driverId,
-          deviceId: device.installationId,
-          revokedAt: null,
-        },
-        select: { id: true },
-      });
-      const saved = cur
-        ? await tx.driverDevice.update({ where: { id: cur.id }, data: fields })
-        : await tx.driverDevice.create({
-            data: {
-              tenantId: c.tenantId,
-              driverId: c.driverId,
-              deviceId: device.installationId,
-              ...fields,
-            },
-          });
-      await tx.auditLog.create({
-        data: {
-          tenantId: c.tenantId,
-          actorId: `driver:${c.driverId}`,
-          action: 'driver_device.signed_in',
-          entityType: 'driver_device',
-          entityId: saved.id,
-          after: {
-            driverId: encodeId('driver', c.driverId),
-            platform: device.platform,
-            model: device.model ?? null,
-            appVersion: device.appVersion,
-            remembered: remember,
-            trustedUntil: trustedUntil.toISOString(),
-          },
-          ip: client.ip ?? null,
-        },
-      });
-      return saved;
-    });
-    return {
-      status: 'authenticated',
-      ...(await this.tokens(c, dev.id, token)),
-      device: {
-        id: encodeId('driverDevice', dev.id),
-        remembered: dev.remembered,
-        trustedUntil: dev.trustedUntil.toISOString(),
-      },
+    const where = {
+      tenantId: c.tenantId,
+      driverId: c.driverId,
+      deviceId: device.installationId,
+      revokedAt: null,
     };
+    const save = () =>
+      this.db.$transaction(async (tx) => {
+        // เครื่องเดิม (installationId เดิม ยังไม่เพิกถอน) → OTP ใหม่ = เริ่มจำใหม่ (token เดิมของเครื่องใช้ไม่ได้)
+        const cur = await tx.driverDevice.findFirst({ where, select: { id: true } });
+        const saved = cur
+          ? await tx.driverDevice.update({ where: { id: cur.id }, data: fields })
+          : await tx.driverDevice.create({
+              data: {
+                tenantId: c.tenantId,
+                driverId: c.driverId,
+                deviceId: device.installationId,
+                ...fields,
+              },
+            });
+        await tx.auditLog.create({
+          data: {
+            tenantId: c.tenantId,
+            actorId: `driver:${c.driverId}`,
+            action: 'driver.login',
+            entityType: 'driver_device',
+            entityId: saved.id,
+            after: {
+              driverId: encodeId('driver', c.driverId),
+              platform: device.platform,
+              model: device.model ?? null,
+              appVersion: device.appVersion,
+              remembered: remember,
+              trustedUntil: trustedUntil.toISOString(),
+            },
+            ip: client.ip ?? null,
+          },
+        });
+        return saved;
+      });
+    let dev;
+    try {
+      dev = await save();
+    } catch (e) {
+      // login พร้อมกันจากเครื่องเดียวกัน → แถวถูกสร้างโดยอีกคำขอ (unique บางส่วน) → รอบสองเป็นการ update
+      if (!isUniqueViolation(e)) throw e;
+      dev = await save();
+    }
+    return this.tokens(c, dev, token);
   }
 
-  private async tokens(c: Candidate, deviceId: string, refreshToken: string) {
+  private async tokens(
+    c: { tenantId: string; driverId: string },
+    dev: { id: string; remembered: boolean; trustedUntil: Date },
+    refreshToken: string,
+  ): Promise<DriverTokens> {
     const accessToken = await signAccessToken({
       sub: c.driverId,
       tid: c.tenantId,
       scope: DRIVER_SCOPE,
       pt: 'driver',
-      dev: deviceId,
+      dev: dev.id,
     });
     const [driver, tenant] = await Promise.all([
       this.db.driver.findUniqueOrThrow({
@@ -480,20 +524,26 @@ export class DriverAuthService {
     ]);
     return {
       accessToken,
-      tokenType: 'Bearer' as const,
+      tokenType: 'Bearer',
       expiresIn: ACCESS_TTL_SECONDS,
       refreshToken,
+      refreshExpiresAt: dev.trustedUntil.toISOString(),
+      device: {
+        id: encodeId('driverDevice', dev.id),
+        remembered: dev.remembered,
+        trustedUntil: dev.trustedUntil.toISOString(),
+      },
       driver: driverProfile(driver),
       tenant: { id: encodeId('tenant', tenant.id), name: tenant.name },
     };
   }
 
-  // ───────────────────────── ต่ออายุ / ออกจากระบบ ─────────────────────────
+  // ───────────────────────── grant_type=refresh_token / revoke ─────────────────────────
 
   async refresh(
-    input: { refreshToken: string; installationId: string; appVersion?: string },
+    input: { refreshToken: string; deviceId: string; appVersion?: string },
     client: DriverClient,
-  ): Promise<DriverAuthResultDto> {
+  ): Promise<DriverTokens> {
     const now = this.clock.now();
     const hash = sha256(input.refreshToken);
     let dev = await this.db.driverDevice.findUnique({ where: { refreshTokenHash: hash } });
@@ -506,21 +556,25 @@ export class DriverAuthService {
       const inGrace =
         !!prev.refreshRotatedAt &&
         now.getTime() - prev.refreshRotatedAt.getTime() <= REFRESH_REUSE_GRACE_MS &&
-        prev.deviceId === input.installationId;
+        prev.deviceId === input.deviceId;
       if (!inGrace) {
         await this.revokeBySystem(prev.id, prev.tenantId, 'refresh_token_reuse', client);
         throw new ProblemException('driver_reauth_required');
       }
       dev = prev;
     }
-    if (dev.revokedAt || dev.trustedUntil <= now || dev.deviceId !== input.installationId)
+    if (dev.revokedAt || dev.trustedUntil <= now || dev.deviceId !== input.deviceId)
       throw new ProblemException('driver_reauth_required');
     const driver = await this.db.driver.findFirst({
       where: { id: dev.driverId, tenantId: dev.tenantId, ...DRIVER_USABLE },
-      select: { id: true },
+      select: { id: true, employmentType: true },
     });
     if (!driver) throw new ProblemException('driver_reauth_required');
-    const p = await this.blocked(dev.tenantId);
+    const p = await this.blocked({
+      tenantId: dev.tenantId,
+      driverId: dev.driverId,
+      employmentType: driver.employmentType,
+    });
     if (p) throw p;
 
     const { token, hash: next } = newOpaqueToken();
@@ -537,32 +591,21 @@ export class DriverAuthService {
     });
     // แพ้การแย่งกับคำขอที่มาพร้อมกัน → ให้แอปลองใหม่ด้วย token ล่าสุด (ไม่เพิกถอน)
     if (rotated.count !== 1) throw new ProblemException('invalid_grant');
-    return {
-      status: 'authenticated',
-      ...(await this.tokens({ tenantId: dev.tenantId, driverId: dev.driverId }, dev.id, token)),
-      device: {
-        id: encodeId('driverDevice', dev.id),
-        remembered: dev.remembered,
-        trustedUntil: dev.trustedUntil.toISOString(),
-      },
-    };
+    return this.tokens({ tenantId: dev.tenantId, driverId: dev.driverId }, dev, token);
   }
 
-  /** คนขับออกจากระบบ (M9) — เพิกถอนเครื่องนี้ · token ผิด/ไม่มี = ไม่บอก (ตอบ 204 เหมือนกัน) */
-  async logout(refreshToken: string, client: DriverClient): Promise<void> {
+  /** คนขับออกจากระบบ (M9) — เพิกถอนเครื่องนี้ · token/เครื่องผิด = ไม่บอก (ตอบ 204 เหมือนกัน) */
+  async logout(refreshToken: string, deviceId: string, client: DriverClient): Promise<void> {
     const dev = await this.db.driverDevice.findUnique({
       where: { refreshTokenHash: sha256(refreshToken) },
     });
-    if (!dev || dev.revokedAt) return;
+    if (!dev || dev.revokedAt || dev.deviceId !== deviceId) return;
     const now = this.clock.now();
+    const reason = 'ออกจากระบบจากแอปคนขับ';
     await this.db.$transaction(async (tx) => {
       const n = await tx.driverDevice.updateMany({
         where: { id: dev.id, revokedAt: null },
-        data: {
-          revokedAt: now,
-          revokedBy: `driver:${dev.driverId}`,
-          revokeReason: 'ออกจากระบบจากแอปคนขับ',
-        },
+        data: { revokedAt: now, revokedBy: `driver:${dev.driverId}`, revokeReason: reason },
       });
       if (n.count !== 1) return;
       await tx.auditLog.create({
@@ -573,7 +616,7 @@ export class DriverAuthService {
           entityType: 'driver_device',
           entityId: dev.id,
           after: { by: 'driver' },
-          reason: 'ออกจากระบบจากแอปคนขับ',
+          reason,
           ip: client.ip ?? null,
         },
       });
