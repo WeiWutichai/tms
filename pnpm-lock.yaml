@@ -221,6 +221,9 @@ importers:
       '@types/jest':
         specifier: 30.0.0
         version: 30.0.0
+      '@types/node':
+        specifier: ^22.20.7
+        version: 22.20.7
       '@types/react':
         specifier: ~19.3.0
         version: 19.3.3
