@@ -3,6 +3,7 @@ import { isLocalEnv } from './tokens';
 import { Body, Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
 import {
   ApiBadRequestResponse,
+  ApiBody,
   ApiConflictResponse,
   ApiConsumes,
   ApiForbiddenResponse,
@@ -166,8 +167,8 @@ export class DriverTokenFields {
   tenant_id?: string;
 
   @ApiPropertyOptional({
-    default: true,
-    description: 'grant otp — "จำเครื่องนี้ 30 วัน" (false = จำถึงสิ้นกะ 12 ชั่วโมง)',
+    description:
+      'grant otp — "จำเครื่องนี้ 30 วัน" (ไม่ส่ง = true · false = จำถึงสิ้นกะ 12 ชั่วโมง)',
   })
   @IsOptional()
   @Transform(({ value }) => (value === 'true' ? true : value === 'false' ? false : value))
@@ -687,6 +688,7 @@ export class AuthController {
 
   @Post('oauth/revoke')
   @HttpCode(204)
+  @ApiBody({ type: RevokeRequestDto, required: false })
   @ApiNoContentResponse({
     description:
       'เว็บ: ออกจากระบบด้วย cookie · แอปคนขับ: ส่ง `token` (refresh token) + `deviceId` → เพิกถอนเครื่องนี้ (ตอบ 204 เสมอ)',

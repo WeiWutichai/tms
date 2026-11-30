@@ -21915,7 +21915,7 @@ scope: — · operationId: `Auth_token`
 | `push_token` |   | `string` |   | เหมือน pushToken |   |
 | `tenantId` |   | `string` |   | grant otp — บริษัทที่เลือก (หลังได้ 300 `{tenants}`) | `ten_0123456789abcdef0123456789abcdef` |
 | `tenant_id` |   | `string` |   | เหมือน tenantId |   |
-| `remember` |   | `boolean` |   | grant otp — "จำเครื่องนี้ 30 วัน" (false = จำถึงสิ้นกะ 12 ชั่วโมง) |   |
+| `remember` |   | `boolean` |   | grant otp — "จำเครื่องนี้ 30 วัน" (ไม่ส่ง = true · false = จำถึงสิ้นกะ 12 ชั่วโมง) |   |
 | `refreshToken` |   | `string` |   | refresh_token ของแอปคนขับ (คู่กับ deviceId) — เว็บใช้ cookie `tms_rt` แทน |   |
 | `refresh_token` |   | `string` |   | RFC 6749 §6 — เหมือน refreshToken |   |
 | `grantType` |   | `string` | ค่า: `authorization_code`, `refresh_token`, `client_credentials`, `otp` | client_credentials = client ภายนอกด้วย API key: clientId `key_…` + clientSecret `tk_live_…` (หรือ HTTP Basic) → JWT RS256 1 ชม. · otp = แอปคนขับ: phone + otp + deviceId + platform + appVersion → JWT scope `driver` 15 นาที + refreshToken ผูกเครื่อง (หลายบริษัท = 300 `{tenants}` ส่งซ้ำพร้อม tenantId) · refresh_token + refreshToken + deviceId = ต่ออายุของแอปคนขับ (ไม่ใช้ cookie) · ต้องส่ง grantType หรือ grant_type |   |

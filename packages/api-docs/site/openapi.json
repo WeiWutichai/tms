@@ -184,7 +184,7 @@
           }
         ],
         "requestBody": {
-          "required": true,
+          "required": false,
           "content": {
             "application/json": {
               "schema": {
@@ -86655,8 +86655,7 @@
           },
           "remember": {
             "type": "boolean",
-            "default": true,
-            "description": "grant otp — \"จำเครื่องนี้ 30 วัน\" (false = จำถึงสิ้นกะ 12 ชั่วโมง)"
+            "description": "grant otp — \"จำเครื่องนี้ 30 วัน\" (ไม่ส่ง = true · false = จำถึงสิ้นกะ 12 ชั่วโมง)"
           },
           "refreshToken": {
             "type": "string",
