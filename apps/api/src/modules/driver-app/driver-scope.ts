@@ -4,6 +4,7 @@ import { Clock } from '../../common/clock';
 import { ProblemException } from '../../common/problem';
 import { requestContext } from '../../common/request-context';
 import { DbService } from '../../db/db.service';
+import { encodeId } from '../../common/ids';
 import { addDays, bangkokToday } from '../vehicle-documents/expiry';
 
 /**
@@ -36,6 +37,9 @@ export const DRIVER_WRITABLE_TRIP_STATUSES = [
   'DISPATCHED',
   'IN_PROGRESS',
 ] as const satisfies readonly TripStatus[];
+
+/** DR-22 ระยะทำงานออฟไลน์ (`driverApp.offlineMaxHours` ค่าเริ่ม 72 — ค่าตั้งต่อบริษัทใน P2D-ST2-T05) */
+export const DRIVER_OFFLINE_MAX_HOURS = 72;
 
 export interface DriverScopeOpts {
   /** true = เฉพาะเที่ยวที่บันทึกหน้างานได้ (`DRIVER_WRITABLE_TRIP_STATUSES`) — นอกนั้น 404 เหมือนไม่มี */
@@ -119,23 +123,109 @@ export class DriverScope {
   }
 
   /**
-   * P2D-ST2-T03 จุดแวะสำหรับ**บันทึก event** จากแอป (รวมจุดที่ถูกถอดแล้ว) — เที่ยวของคนขับ ±1 วัน สถานะที่เห็นได้ทั้งหมด
-   * (ไม่ใช่เฉพาะ writable): event ที่ค้างในคิวออฟไลน์แล้วมาหลังเที่ยวจบ/ยกเลิก/จุดถูกถอด ต้อง**รับเก็บ + ธง LATE**
+   * P2D-ST2-T03 ช่วงเวลาที่รับรายการจาก**คิวออฟไลน์** (DR-22 `driverApp.offlineMaxHours = 72` — ค่าตั้งต่อบริษัทมาใน P2D-ST2-T05)
+   * · `from` = เวลาเกิดเก่าสุดที่รับ · `days` = วันของเที่ยวที่รับได้: วันก่อนหน้าวันของ `from` (เที่ยวข้ามเที่ยงคืน) ถึงพรุ่งนี้ (เวลาไทย)
+   * [DECISION — lead 30 พ.ย. 2569 ตาม DR-22]
+   */
+  queueWindow(): { from: Date; days: string[] } {
+    const now = this.clock.now();
+    const from = new Date(now.getTime() - DRIVER_OFFLINE_MAX_HOURS * 3_600_000);
+    const first = addDays(bangkokToday(from), -1);
+    const last = addDays(bangkokToday(now), 1);
+    const days: string[] = [];
+    for (let d = first; d <= last; d = addDays(d, 1)) days.push(d);
+    return { from, days };
+  }
+
+  /**
+   * เที่ยวที่**เคย**ถูกจัดให้คนขับนี้เป็นคนขับหลัก/สำรอง (domain_event `trip.assigned`/`trip.dispatched` ที่ snapshot (TripDto)
+   * `driver.id` / `reliefDriver.id` = ตน) — ถูกเปลี่ยนคนขับหลังทำงานออฟไลน์ไปแล้ว event ที่ค้างในคิวยังต้องเข้า
+   */
+  private async formerTripIds(tripIds: string[]): Promise<Set<string>> {
+    if (!tripIds.length) return new Set();
+    const rows = await this.db.tx.domainEvent.findMany({
+      where: {
+        entityType: 'trip',
+        localId: { in: tripIds },
+        type: { in: ['trip.assigned', 'trip.dispatched'] },
+        OR: [
+          { snapshot: { path: ['driver', 'id'], equals: encodeId('driver', this.who().id) } },
+          {
+            snapshot: { path: ['reliefDriver', 'id'], equals: encodeId('driver', this.who().id) },
+          },
+        ],
+      },
+      select: { localId: true },
+    });
+    return new Set(rows.map((r) => r.localId));
+  }
+
+  /**
+   * P2D-ST2-T03 จุดแวะสำหรับ**บันทึก event จากแอป** (รวมจุดที่ถูกถอดแล้ว) — เที่ยวของตน (ปัจจุบัน/เคยเป็น) ทุกสถานะที่เห็นได้
+   * ภายในช่วงคิวออฟไลน์ (`queueWindow`) — event ที่ค้างในคิวแล้วมาหลังเที่ยวจบ/ยกเลิก/จุดถูกถอด ต้อง**รับเก็บ + ธง LATE**
    * (spec/04 DRV-072/075 · ST4-T02) — `StopEventsService` ตัดสินว่ารับ/ติดธง/ปฏิเสธ (ยังไม่ปล่อยรถ = 409) ตามกฎเดิม
-   * [DECISION — lead 30 พ.ย. 2569, ย้อนได้] · ไม่ใช่ของตน/นอกช่วงวัน = 404
+   * · ของตนแต่วันของเที่ยวเลยช่วง = 422 `driver_event_expired` · ไม่ใช่ของตน = 404
    */
   async requireEventStop(stopId: string) {
+    const select = {
+      id: true,
+      tripId: true,
+      type: true,
+      removedAt: true,
+      trip: { select: { tripDate: true, driverId: true, reliefDriverId: true, status: true } },
+      site: { select: { lat: true, lng: true, geofenceRadiusM: true } },
+    } as const;
     const s = await this.db.tx.tripStop.findFirst({
-      where: { id: stopId, trip: this.tripWhere(this.days()) },
-      select: {
-        id: true,
-        tripId: true,
-        type: true,
-        removedAt: true,
-        site: { select: { lat: true, lng: true, geofenceRadiusM: true } },
-      },
+      where: { id: stopId, trip: { status: { in: [...DRIVER_VISIBLE_TRIP_STATUSES] } } },
+      select,
     });
     if (!s) throw new ProblemException('not_found');
+    const me = this.who().id;
+    const own =
+      s.trip.driverId === me ||
+      s.trip.reliefDriverId === me ||
+      (await this.formerTripIds([s.tripId])).has(s.tripId);
+    if (!own) throw new ProblemException('not_found');
+    const day = s.trip.tripDate.toISOString().slice(0, 10);
+    if (!this.queueWindow().days.includes(day)) throw driverEventExpired();
     return s;
   }
+
+  /** P2D-ST2-T03 เที่ยวสำหรับรายการจากคิว (เลขไมล์ปิดเที่ยว) — กฎเดียวกับ `requireEventStop` */
+  async requireEventTrip(tripId: string) {
+    const t = await this.db.tx.trip.findFirst({
+      where: { id: tripId, status: { in: [...DRIVER_VISIBLE_TRIP_STATUSES] } },
+      select: {
+        id: true,
+        status: true,
+        vehicleId: true,
+        tripDate: true,
+        driverId: true,
+        reliefDriverId: true,
+      },
+    });
+    if (!t) throw new ProblemException('not_found');
+    const me = this.who().id;
+    const own =
+      t.driverId === me || t.reliefDriverId === me || (await this.formerTripIds([t.id])).has(t.id);
+    if (!own) throw new ProblemException('not_found');
+    if (!this.queueWindow().days.includes(t.tripDate.toISOString().slice(0, 10)))
+      throw driverEventExpired();
+    return t;
+  }
+
+  /**
+   * เวลาเกิดของรายการต้องอยู่ในช่วงคิวออฟไลน์ (72 ชม.) — ใช้เวลาเครื่องที่หัก `deviceClockOffsetMs` แล้ว (นาฬิกาเครื่องเพี้ยนไม่ทำให้
+   * งานจริงหาย · ค่าที่เก็บยังเป็น `occurredAt` เดิมตาม DR-13) · เก่าเกิน = 422 `driver_event_expired`
+   */
+  assertInQueueWindow(occurredAt: string, deviceClockOffsetMs: number | null | undefined): void {
+    const t = new Date(occurredAt).getTime() - (deviceClockOffsetMs ?? 0);
+    if (t < this.queueWindow().from.getTime()) throw driverEventExpired();
+  }
 }
+
+/** รายการจากคิวเก่าเกินช่วงที่รับ (DR-22) — ไม่ใช่ not_found: แอปแจ้งคนขับให้ติดต่อฝ่ายจัดรถ */
+export const driverEventExpired = () =>
+  new ProblemException('driver_event_expired', undefined, undefined, {
+    maxHours: DRIVER_OFFLINE_MAX_HOURS,
+  });

@@ -54,6 +54,18 @@ export interface StopEventInput {
   extra?: Omit<StopEventPayload, 'note' | 'reason' | 'photoDocumentIds'>;
 }
 
+/**
+ * P2D-ST2-T03 batch ของแอปคนขับ: ไล่ projection ครั้งเดียวต่อเที่ยว (แทนทุกรายการ) — `record`/`recordInfo` ที่ได้ batch
+ * เรียงลำดับ + ติดธงของจุดทันที แต่**ไม่ไล่** trip_stop → DO → trip → SO จนผู้เรียก `flush` (projection คำนวณใหม่ทั้งเที่ยวจาก event
+ * ทั้งหมด จึงได้สถานะ/ธง/domain_event ชุดเดียวกับไล่ทีละรายการ — ผู้เรียกต้อง flush ก่อนรายการที่ผลขึ้นกับสถานะที่ไล่แล้ว)
+ */
+export interface StopEventBatch {
+  /** ล็อกเที่ยวที่ถืออยู่แล้วใน transaction นี้ + สถานะ ณ projection ล่าสุด (ล้างเมื่อ flush / ย้อน savepoint) */
+  locks: Map<string, { status: TripStatus; dispatched: boolean }>;
+  /** เที่ยวที่มี event ใหม่ยังไม่ได้ไล่ projection */
+  dirty: Set<string>;
+}
+
 /** P2D-ST2-T03 ช่องของแอปคนขับใน `stop_event` (docs/01 §3.9 + DR-26) — server เป็นผู้คำนวณระยะ geofence */
 export interface DriverEventMeta {
   driverId: string;
@@ -135,8 +147,32 @@ export class StopEventsService {
   private async lockTrip(
     tx: Tx,
     tripId: string,
+    batch?: StopEventBatch,
   ): Promise<{ status: TripStatus; dispatched: boolean }> {
-    return this.projection.lockTrip(tx, tripId);
+    const held = batch?.locks.get(tripId);
+    if (held) return held;
+    const l = await this.projection.lockTrip(tx, tripId);
+    batch?.locks.set(tripId, l);
+    return l;
+  }
+
+  /**
+   * P2D-ST2-T03 ไล่ projection ของเที่ยวที่ค้างใน batch (ทั้งหมด หรือเฉพาะ `tripId`) — ล็อกแล้วคำนวณใหม่ทั้งเที่ยวครั้งเดียว
+   * สถานะเที่ยวอาจเปลี่ยน (เริ่ม/จบ) → จำสถานะใหม่ไว้ให้รายการถัดไป
+   */
+  async flush(batch: StopEventBatch, tripId?: string, tx: Tx = this.db.tx): Promise<void> {
+    for (const id of tripId ? [tripId] : [...batch.dirty]) {
+      if (!batch.dirty.has(id)) continue;
+      if (!batch.locks.has(id)) await this.projection.lockTrip(tx, id);
+      await this.projection.project(tx, id);
+      batch.dirty.delete(id);
+      // ยังถือล็อกอยู่ (transaction เดียวกัน) — อ่านสถานะเที่ยวหลังไล่ (เริ่ม/จบ) ให้รายการถัดไปใช้
+      const t = await tx.trip.findUniqueOrThrow({
+        where: { id },
+        select: { status: true, dispatchedAt: true },
+      });
+      batch.locks.set(id, { status: t.status as TripStatus, dispatched: t.dispatchedAt !== null });
+    }
   }
 
   /**
@@ -147,6 +183,7 @@ export class StopEventsService {
     type: StopEventType,
     input: StopEventInput,
     tx: Tx = this.db.tx,
+    batch?: StopEventBatch,
   ): Promise<{ event: StopEvent; replayed: boolean }> {
     const ctx = requestContext.require();
     const tenantId = ctx.tenantId!;
@@ -158,7 +195,7 @@ export class StopEventsService {
     // D-81 · D68-39: LOADED (ขึ้นของเสร็จ) ปิดได้เฉพาะจุดรับ (docs/01 §3.9)
     if (type === 'LOADED' && stop.type !== 'PICKUP')
       throw field422('type', 'not_applicable', 'LOADED is only for pickup stops');
-    const { status: tripStatus, dispatched } = await this.lockTrip(tx, stop.tripId);
+    const { status: tripStatus, dispatched } = await this.lockTrip(tx, stop.tripId, batch);
 
     // ส่งซ้ำ (หลังล็อก — คำขอพร้อมกันของเที่ยวเดียวกันเห็นแถวที่ commit แล้ว)
     const replay = await this.replayOf(tx, tenantId, input.clientEventId, stop.id, type);
@@ -242,7 +279,8 @@ export class StopEventsService {
       throw new ProblemException('concurrent_update'); // ชนกับ id อื่น (ไม่ควรเกิด) — ลองใหม่ได้
     }
     await this.resequence(tx, stop.id);
-    await this.projection.project(tx, stop.tripId);
+    if (batch) batch.dirty.add(stop.tripId);
+    else await this.projection.project(tx, stop.tripId);
     return {
       event: await tx.stopEvent.findFirstOrThrow({ where: { id: created.id } }),
       replayed: false,
@@ -274,6 +312,7 @@ export class StopEventsService {
     type: StopEventInfoType,
     input: StopEventInput,
     tx: Tx = this.db.tx,
+    batch?: StopEventBatch,
   ): Promise<{ event: StopEvent; replayed: boolean }> {
     const ctx = requestContext.require();
     const tenantId = ctx.tenantId!;
@@ -282,7 +321,7 @@ export class StopEventsService {
       select: { id: true, tripId: true, removedAt: true },
     });
     if (!stop) throw new ProblemException('not_found');
-    const { status: tripStatus, dispatched } = await this.lockTrip(tx, stop.tripId);
+    const { status: tripStatus, dispatched } = await this.lockTrip(tx, stop.tripId, batch);
     const replay = await this.replayOf(tx, tenantId, input.clientEventId, stop.id, type);
     if (replay) return { event: replay, replayed: true };
     if (stopEventAdmission(tripStatus, stop.removedAt !== null, dispatched).kind === 'reject')

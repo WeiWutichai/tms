@@ -231,8 +231,10 @@ export class StopProjectionService {
     // 2. trip_stop + stop.*
     const stopById = new Map(stops.map((s) => [s.id, s]));
     let stopsChanged = false;
+    const stopEvents: PendingStopEvent[] = [];
     for (const p of projections)
-      if (await this.writeStop(tx, stopById.get(p.id)!, p)) stopsChanged = true;
+      if (await this.writeStop(tx, stopById.get(p.id)!, p, stopEvents)) stopsChanged = true;
+    await this.emitStopEvents(tx, tripId, stopEvents);
     // ST4-T04: จุดเปลี่ยน = ตัวแทนของเที่ยว (TripDto stops[]) เปลี่ยน → version +1 ให้ ETag เปลี่ยน
     // (ไม่งั้น GET แบบมีเงื่อนไข/cache ของเบราว์เซอร์ได้ 304 + จุดเก่า) · ถือล็อกเที่ยวอยู่แล้ว
     if (stopsChanged)
@@ -520,7 +522,12 @@ export class StopProjectionService {
   }
 
   /** เขียน trip_stop เมื่อค่าเปลี่ยน + domain_event `stop.*` ตาม milestone ที่เพิ่งเกิด */
-  private async writeStop(tx: Tx, row: TripStop, p: StopProjection): Promise<boolean> {
+  private async writeStop(
+    tx: Tx,
+    row: TripStop,
+    p: StopProjection,
+    out: PendingStopEvent[],
+  ): Promise<boolean> {
     const changed = FIELDS.filter((f) => !same(row[f], p[f]));
     if (!changed.length) return false;
     await tx.tripStop.update({
@@ -540,28 +547,44 @@ export class StopProjectionService {
     if (row.status !== p.status && p.status === 'COMPLETED') types.push('stop.completed');
     if (row.status !== p.status && p.status === 'FAILED') types.push('stop.failed');
     if (!row.departedAt && p.departedAt) types.push('stop.departed');
-    const ctx = requestContext.require();
-    if (!types.length) return true;
-    // ST7-T06 (QA): data.object = จุดเดียวกับ `GET /v1/trips/{id}` → `stops[]` (+ `tripId`) — ไม่มีราคา
-    const trip = await this.trips.eventObject(row.tripId, tx);
-    const stopId = encodeId('tripStop', row.id);
-    const stop = (trip.stops as { id: string }[]).find((x) => x.id === stopId);
-    const object = { ...stop, tripId: trip.id };
-    for (const type of types)
-      await tx.domainEvent.create({
-        data: {
-          tenantId: ctx.tenantId!,
-          type,
-          entityType: 'trip_stop',
-          localId: row.id,
-          snapshot: JSON.parse(JSON.stringify(object)) as Prisma.InputJsonValue,
-          previousAttributes: JSON.parse(JSON.stringify(previous)) as Prisma.InputJsonValue,
-          requestId: ctx.requestId ?? null,
-          actorId: ctx.actorId ?? null,
-        },
-      });
+    if (types.length) out.push({ stopId: row.id, types, previous });
     return true;
   }
+
+  /**
+   * domain_event `stop.*` ของจุดที่เปลี่ยนในรอบนี้ — data.object = จุดเดียวกับ `GET /v1/trips/{id}` → `stops[]` (+ `tripId`, ไม่มีราคา)
+   * P2D-ST2-T03: โหลดตัวแทนเที่ยว**ครั้งเดียว**หลังเขียนทุกจุด (เดิมโหลดต่อจุด) — ข้อมูลของแต่ละจุดเท่าเดิม (ใช้เฉพาะรายการของจุดนั้น)
+   */
+  private async emitStopEvents(tx: Tx, tripId: string, pending: PendingStopEvent[]) {
+    if (!pending.length) return;
+    const ctx = requestContext.require();
+    // ST7-T06 (QA): data.object = จุดเดียวกับ `GET /v1/trips/{id}` → `stops[]` (+ `tripId`) — ไม่มีราคา
+    const trip = await this.trips.eventObject(tripId, tx);
+    for (const e of pending) {
+      const stopId = encodeId('tripStop', e.stopId);
+      const stop = (trip.stops as { id: string }[]).find((x) => x.id === stopId);
+      const object = { ...stop, tripId: trip.id };
+      for (const type of e.types)
+        await tx.domainEvent.create({
+          data: {
+            tenantId: ctx.tenantId!,
+            type,
+            entityType: 'trip_stop',
+            localId: e.stopId,
+            snapshot: JSON.parse(JSON.stringify(object)) as Prisma.InputJsonValue,
+            previousAttributes: JSON.parse(JSON.stringify(e.previous)) as Prisma.InputJsonValue,
+            requestId: ctx.requestId ?? null,
+            actorId: ctx.actorId ?? null,
+          },
+        });
+    }
+  }
+}
+
+interface PendingStopEvent {
+  stopId: string;
+  types: string[];
+  previous: Record<string, unknown>;
 }
 
 /**

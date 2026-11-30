@@ -35,6 +35,11 @@ export class ReadOnlyTripGate {
     return s?.status === 'READ_ONLY' ? (s.statusChangedAt ?? new Date(0)) : null;
   }
 
+  /** P2D-ST2-T03 บริษัทของคำขอนี้อยู่ในสถานะ read_only หรือไม่ (batch ตรวจครั้งเดียวแล้วข้าม `forStop` เมื่อไม่ใช่) */
+  async isReadOnly(): Promise<boolean> {
+    return (await this.readOnlySince(this.tenantId())) !== null;
+  }
+
   private tenantId(): string {
     return requestContext.require().tenantId!;
   }

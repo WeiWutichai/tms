@@ -13,7 +13,7 @@ import {
   type UpsertOrderInput,
 } from '../src/modules/orders/order-intake.service';
 import { createTenantWithDefaults } from '../src/modules/tenants/bootstrap';
-import { bangkokToday } from '../src/modules/vehicle-documents/expiry';
+import { addDays, bangkokToday } from '../src/modules/vehicle-documents/expiry';
 import {
   api,
   bootApp,
@@ -138,7 +138,7 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
         .expect(201)
     ).body as { id: string; name: string };
   };
-  const newDo = async (tid: string, token: string) => {
+  const newDo = async (tid: string, token: string, date = today) => {
     const unit = await unitOf(token);
     const customer = uuid(
       'customer',
@@ -164,7 +164,7 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
     const input: UpsertOrderInput = {
       source: 'MANUAL',
       customer: { id: customer },
-      requestedDate: today,
+      requestedDate: date,
       stops: [
         { type: 'PICKUP', siteId: origin },
         { type: 'DELIVERY', siteId: dest },
@@ -187,17 +187,24 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
     driver: { id: string };
     tid?: string;
     token?: string;
+    date?: string;
+    dispatch?: boolean;
   }) => {
     const tid = o.tid ?? tenantId;
     const token = o.token ?? admin;
-    const d = await newDo(tid, token);
+    const date = o.date ?? today;
+    const d = await newDo(tid, token, date);
     const t = (
       await api(app, token)
         .post('/v1/trips')
-        .send({ tripDate: today, deliveryOrderIds: [d.id], vehicleId: o.vehicle.id })
+        .send({ tripDate: date, deliveryOrderIds: [d.id], vehicleId: o.vehicle.id })
         .expect(201)
     ).body;
-    const body = { vehicleId: o.vehicle.id, driverId: o.driver.id, dispatch: true };
+    const body = {
+      vehicleId: o.vehicle.id,
+      driverId: o.driver.id,
+      ...(o.dispatch === false ? {} : { dispatch: true }),
+    };
     let a = await api(app, token).post(`/v1/trips/${t.id}/assign`).send(body);
     if (a.status === 409 && a.body.code === 'assignment_warnings')
       a = await api(app, token)
@@ -663,27 +670,197 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
     expect(bad.body.results[2].error.code).toBe('not_found');
   });
 
-  it('ประสิทธิภาพ: batch 100 รายการ — บันทึกเวลา (เกณฑ์ < 5 วิ บนฐาน dev)', async () => {
+  it('batch ไล่ projection ครั้งเดียวต่อเที่ยว แต่ผลสุดท้ายเท่ากับส่งทีละรายการ (สถานะจุด/เที่ยว/DO · ธงทุก event · domain_event)', async () => {
+    const driver = await newDriver();
+    const vehicle = await newVehicle();
+    const a = await dispatched({ vehicle, driver });
+    const b = await dispatched({ vehicle, driver });
+    const { token } = await tokenOf(tenantId, driver.id);
+    // ลำดับจากคิว: ปิดงานส่งมาก่อนถึงจุด (และก่อนรับของ — ธงจุดรับยังไม่ปิด) · NOTE/DELAY · หลังเที่ยวจบมี event มาช้า (LATE)
+    const base = Date.now();
+    const at = (min: number) => new Date(base + min * 60_000).toISOString();
+    const plan = (t: typeof a) => [
+      { stop: t.pickup, type: 'ARRIVE', occurredAt: at(-60) },
+      { stop: t.drop, type: 'COMPLETE', outcome: 'DELIVERED', occurredAt: at(-10), ...NEAR },
+      { stop: t.drop, type: 'NOTE', payload: { marker: 'WORK_START' }, occurredAt: at(-15) },
+      { stop: t.pickup, type: 'LOADED', occurredAt: at(-55) },
+      { stop: t.drop, type: 'DEPART', occurredAt: at(-50) },
+      { stop: t.drop, type: 'ARRIVE', occurredAt: at(-20), ...NEAR },
+      { stop: t.pickup, type: 'ARRIVE', occurredAt: at(-5) },
+      { stop: t.drop, type: 'COMPLETE', outcome: 'PARTIAL', occurredAt: at(-4), ...NEAR },
+    ];
+    const toItem = ({ stop, ...rest }: Record<string, unknown>) => ({
+      clientEventId: randomUUID(),
+      tripStopId: stop,
+      ...rest,
+    });
+    const t0 = new Date();
+    const batchItems = plan(a).map(toItem);
+    const r = await sync(token, { events: batchItems }).expect(207);
+    const one: string[] = [];
+    for (const it of plan(b).map(toItem)) {
+      const { tripStopId, ...body } = it;
+      const x = await api(app, token)
+        .post(`/v1/driver/stops/${tripStopId as string}/events`)
+        .send(body);
+      expect([200, 201], JSON.stringify(x.body)).toContain(x.status);
+      one.push(x.body.status);
+    }
+    const snap = async (t: typeof a, cids: string[]) => {
+      const tripId = uuid('trip', t.tripId);
+      const trip = await db.trip.findUniqueOrThrow({ where: { id: tripId } });
+      const stops = await db.tripStop.findMany({ where: { tripId }, orderBy: { sequence: 'asc' } });
+      const dO = await db.deliveryOrder.findUniqueOrThrow({ where: { id: t.do.uuid } });
+      const evs = await db.stopEvent.findMany({ where: { tripId } });
+      const byCid = new Map(evs.map((e) => [e.clientEventId, e]));
+      const ids = [tripId, t.do.uuid, ...stops.map((s) => s.id)];
+      const role = (id: string) =>
+        id === tripId
+          ? 'trip'
+          : id === t.do.uuid
+            ? 'do'
+            : `stop${stops.findIndex((s) => s.id === id)}`;
+      const des = await db.domainEvent.findMany({
+        where: { localId: { in: ids }, occurredAt: { gte: t0 } },
+      });
+      return {
+        trip: { status: trip.status, completedAt: trip.completedAt },
+        stops: stops.map((s) => ({
+          status: s.status,
+          outcome: s.outcome,
+          arrivedAt: s.arrivedAt,
+          departedAt: s.departedAt,
+          last: cids.indexOf(evs.find((e) => e.id === s.lastEventId)?.clientEventId ?? ''),
+        })),
+        do: { status: dO.status, podStatus: dO.podStatus },
+        events: cids.map((c) => {
+          const e = byCid.get(c)!;
+          return {
+            type: e.type,
+            sequenceConflict: e.sequenceConflict,
+            pickupPending: e.pickupPending,
+            outcomeMismatch: e.outcomeMismatch,
+            clockSkew: e.clockSkew,
+            lateReason: e.lateReason,
+            applied: e.appliedAt !== null,
+          };
+        }),
+        domainEvents: des.map((d) => `${role(d.localId)}:${d.type}`).sort(),
+      };
+    };
+    const bEvents = await db.stopEvent.findMany({
+      where: { tripId: uuid('trip', b.tripId) },
+      orderBy: { receivedAt: 'asc' },
+    });
+    const sa = await snap(
+      a,
+      batchItems.map((x) => x.clientEventId),
+    );
+    const sb = await snap(
+      b,
+      bEvents.map((e) => e.clientEventId),
+    );
+    expect(sa).toEqual(sb);
+    expect(sa.trip.status).toBe('COMPLETED');
+    expect(sa.events[6]!.lateReason).toBe('TRIP_COMPLETED');
+    // ผลต่อรายการของ batch = ธงหลังไล่ครบ (ทีละรายการ = ธง ณ เวลานั้น — ปิดงานก่อนถึงจุดเคยเป็น conflict)
+    expect(r.body.results[1].status).toBe('applied');
+    expect(one[1]).toBe('conflict');
+    expect(r.body.results[6].status).toBe('conflict');
+    expect(r.body.results[6].flags).toContain('LATE');
+  });
+
+  it('คิวออฟไลน์ 72 ชม. (DR-22): เก่าเกิน → rejected driver_event_expired (ไม่ใช่ not_found) · หักนาฬิกาเครื่องเพี้ยนได้ · เที่ยวเก่า 2 วันยังรับ · เคยเป็นคนขับของเที่ยว (ถูกเปลี่ยนคนขับ) ยังส่ง event ได้', async () => {
     const s = await setup();
-    await sync(s.token, {
-      events: [
-        ev(s.pickup, 'ARRIVE', { occurredAt: at(-90) }),
-        ev(s.pickup, 'LOADED', { occurredAt: at(-89) }),
+    const old = ev(s.pickup, 'ARRIVE', {
+      occurredAt: new Date(Date.now() - 73 * 3_600_000).toISOString(),
+    });
+    const r = await sync(s.token, { events: [old] }).expect(207);
+    expect(r.body.results[0]).toMatchObject({
+      status: 'rejected',
+      error: { code: 'driver_event_expired', status: 422 },
+    });
+    // เครื่องช้าไป 3 วัน: เวลาเครื่อง − offset อยู่ในช่วง → รับ (ธง clock_skew ไม่แก้เวลา)
+    const skewed = ev(s.pickup, 'ARRIVE', {
+      occurredAt: new Date(Date.now() - 4 * 86_400_000).toISOString(),
+      deviceClockOffsetMs: -4 * 86_400_000,
+    });
+    const k = await sync(s.token, { events: [skewed] }).expect(207);
+    expect(k.body.results[0]).toMatchObject({ status: 'conflict', flags: ['CLOCK_SKEW'] });
+    // single endpoint → problem 422
+    const one = await api(app, s.token)
+      .post(`/v1/driver/stops/${s.pickup}/events`)
+      .send({ clientEventId: randomUUID(), type: 'ARRIVE', occurredAt: old.occurredAt })
+      .expect(422);
+    expect(one.body).toMatchObject({ code: 'driver_event_expired', maxHours: 72 });
+
+    // เที่ยวเมื่อ 2 วันก่อน (ยังอยู่ในช่วง 72 ชม.) รับได้ · เที่ยว 6 วันก่อนของตน → expired · ของคนอื่น → not_found
+    const d2 = await dispatched({ vehicle: s.vehicle, driver: s.driver, date: addDays(today, -2) });
+    const d6 = await dispatched({ vehicle: s.vehicle, driver: s.driver, date: addDays(today, -6) });
+    const other1 = await setup();
+    const w = await sync(s.token, {
+      events: [ev(d2.pickup, 'ARRIVE'), ev(d6.pickup, 'ARRIVE'), ev(other1.pickup, 'ARRIVE')],
+    }).expect(207);
+    expect(w.body.results[0].status).toBe('applied');
+    expect(w.body.results[1].error.code).toBe('driver_event_expired');
+    expect(w.body.results[2].error.code).toBe('not_found');
+    // เลขไมล์ของเที่ยวเก่าเกิน → expired
+    const o = await sync(s.token, {
+      odometerReadings: [
+        {
+          clientEventId: randomUUID(),
+          vehicleId: s.vehicle.id,
+          tripId: d6.tripId,
+          readingKm: 1,
+          occurredAt: at(-1),
+        },
       ],
     }).expect(207);
-    // event จริงจากคิว: ถึง/ออกซ้ำ + บันทึก + ล่าช้า สลับกัน (ทุกรายการผ่าน service เดิม ล็อกเที่ยวเดียวกัน)
-    const types = ['ARRIVE', 'NOTE', 'DELAY', 'ARRIVE'];
-    const events = Array.from({ length: 100 }, (_, i) =>
-      ev(s.drop, types[i % types.length]!, { occurredAt: at(-80 + i * 0.5), ...NEAR }),
-    );
+    expect(o.body.results[0].error.code).toBe('driver_event_expired');
+
+    // เปลี่ยนคนขับหลังคนขับเดิมทำงานออฟไลน์ไปแล้ว: event ในคิวของคนขับเดิมยังเข้า (domain_event trip.assigned) · คนขับที่สามไม่ได้
+    const x = await newDriver();
+    const y = await newDriver();
+    const z = await newDriver();
+    const v2 = await newVehicle();
+    const t = await dispatched({ vehicle: v2, driver: x, dispatch: false });
+    const re = await api(app, admin)
+      .post(`/v1/trips/${t.tripId}/assign`)
+      .send({ vehicleId: v2.id, driverId: y.id, dispatch: true });
+    expect(re.status, JSON.stringify(re.body)).toBe(200);
+    const tx = await tokenOf(tenantId, x.id);
+    const tz = await tokenOf(tenantId, z.id);
+    const fx = await sync(tx.token, { events: [ev(t.pickup, 'ARRIVE')] }).expect(207);
+    expect(fx.body.results[0].status).toBe('applied');
+    const fz = await sync(tz.token, { events: [ev(t.pickup, 'ARRIVE')] }).expect(207);
+    expect(fz.body.results[0].error.code).toBe('not_found');
+  });
+
+  it('ประสิทธิภาพ: batch 100 รายการ (ถึง/ปิดงานปน 20 เที่ยว) < 5 วิ บนฐาน test', async () => {
+    const driver = await newDriver();
+    const vehicle = await newVehicle();
+    const trips = [];
+    for (let k = 0; k < 20; k++) trips.push(await dispatched({ vehicle, driver }));
+    const { token } = await tokenOf(tenantId, driver.id);
+    const events = trips.flatMap((t, k) => [
+      ev(t.pickup, 'ARRIVE', { occurredAt: at(-200 + k * 5) }),
+      ev(t.pickup, 'LOADED', { occurredAt: at(-199 + k * 5) }),
+      ev(t.drop, 'ARRIVE', { occurredAt: at(-198 + k * 5), ...NEAR }),
+      ev(t.drop, 'COMPLETE', { outcome: 'DELIVERED', occurredAt: at(-197 + k * 5), ...NEAR }),
+      ev(t.drop, 'NOTE', { payload: { marker: 'WORK_FINISH' }, occurredAt: at(-197.5 + k * 5) }),
+    ]);
     const t0 = Date.now();
-    const r = await sync(s.token, { events }).expect(207);
+    const r = await sync(token, { events }).expect(207);
     const ms = Date.now() - t0;
-    console.info(`[P2D-ST2-T03] batch 100 รายการ: ${ms} ms`);
+    console.info(
+      `[P2D-ST2-T03] batch 100 รายการ (ARRIVE/LOADED/COMPLETE/NOTE, 20 เที่ยว): ${ms} ms`,
+    );
     expect(r.body.results).toHaveLength(100);
     expect(r.body.results.every((x: { status: string }) => x.status === 'applied')).toBe(true);
-    // เกณฑ์ < 5 วิ วัดบนฐาน dev ที่ไม่มีงานอื่น (บันทึกใน PR/PROGRESS) — ใน CI ที่เครื่องมีงานขนานกันใช้เพดานกันถดถอยที่หลวมกว่า
-    // (เวลาต่อรายการขึ้นกับ projection เดิมของเที่ยว — StopProjectionService) · วัดจริงบนเครื่อง/เซิร์ฟเวอร์ = P2D-ST8-T01
-    expect(ms).toBeLessThan(Number(process.env.DRIVER_SYNC_BUDGET_MS ?? 15_000));
-  });
+    for (const t of trips)
+      expect(
+        (await db.trip.findUniqueOrThrow({ where: { id: uuid('trip', t.tripId) } })).status,
+      ).toBe('COMPLETED');
+    expect(ms).toBeLessThan(5000);
+  }, 300_000);
 });
