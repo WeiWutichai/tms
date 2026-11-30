@@ -505,12 +505,13 @@ export class FuelLogsService implements OnModuleInit {
     origin: string,
   ): Promise<FuelLogDto> {
     const ctx = requestContext.require();
-    // ลำดับล็อกเดียวกับการอนุมัติเคลียร์ (hook): เงินเบิกก่อน แล้วบันทึกน้ำมัน — กัน deadlock
+    // ลำดับล็อกเดียวกับการบันทึก (insert): key ต่อรถ → เงินเบิก → บันทึกน้ำมัน — กัน deadlock
     const peek = await this.db.tx.fuelLog.findUnique({
       where: { id },
-      select: { cashAdvanceId: true },
+      select: { cashAdvanceId: true, vehicleId: true },
     });
     if (!peek) throw new ProblemException('not_found');
+    await lockKey(this.db.tx, `fuel_log.vehicle:${peek.vehicleId}`);
     if (peek.cashAdvanceId)
       await this.db.tx
         .$queryRaw`SELECT id FROM cash_advance WHERE id = ${peek.cashAdvanceId}::uuid FOR UPDATE`;
