@@ -9,6 +9,7 @@ import {
 } from '@prisma/client';
 import {
   WORK_ORDER_EVENT_OMIT,
+  WORK_ORDER_HOLDING_STATUSES,
   WORK_ORDER_REASON_MIN,
   WORK_ORDER_TRANSITIONS,
   workOrderActions,
@@ -781,7 +782,11 @@ export class WorkOrdersService {
   /** ใบอื่นของรถคันเดียวกันที่ยังทำให้รถอยู่ในซ่อม (เข้าอู่แล้ว ยังไม่ปิด: IN_PROGRESS / DONE) */
   private otherHolding(w: WorkOrder) {
     return this.db.tx.workOrder.findFirst({
-      where: { vehicleId: w.vehicleId, status: { in: ['IN_PROGRESS', 'DONE'] }, id: { not: w.id } },
+      where: {
+        vehicleId: w.vehicleId,
+        status: { in: [...WORK_ORDER_HOLDING_STATUSES] },
+        id: { not: w.id },
+      },
       orderBy: { actualInAt: 'asc' },
     });
   }

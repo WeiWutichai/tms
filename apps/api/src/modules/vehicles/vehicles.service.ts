@@ -11,6 +11,7 @@ import {
   OPS_TRIP_ON_ROAD,
   scopeAllows,
   tripOdometerReading,
+  WORK_ORDER_HOLDING_STATUSES,
   type TransitionTable,
 } from '@tms/domain';
 import { AuditService } from '../../audit/audit.service';
@@ -994,7 +995,7 @@ export class VehiclesService {
     // P2D-ST5-T01: รถที่ใบสั่งซ่อมยังไม่ปิด (กำลังซ่อม/ซ่อมเสร็จรอปิด) — ระบบคืนสถานะเองตอนปิดงาน (docs/01 §3.8)
     if (current.status === 'MAINTENANCE' && status === 'ready') {
       const wo = await tx.workOrder.findFirst({
-        where: { vehicleId: id, status: { in: ['IN_PROGRESS', 'DONE'] } },
+        where: { vehicleId: id, status: { in: [...WORK_ORDER_HOLDING_STATUSES] } },
         select: { woNo: true },
       });
       if (wo)

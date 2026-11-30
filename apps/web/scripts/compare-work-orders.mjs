@@ -80,6 +80,17 @@ const types = (await (await W.request.get('/v1/vehicle-types?limit=50', { header
   .data;
 const vt = (c) => types.find((x) => x.code === c).id;
 // ตามรูปแบบ wos ของต้นแบบ (ทะเบียน/อาการ/อู่ สมมติ)
+// เลขไมล์ ณ วันแจ้ง (ต้นแบบคอลัมน์ "เลขไมล์" — docs/01 §3.8 work_order.odometer_km → ประวัติเลขไมล์ของรถ)
+const ODO = {
+  'DEMO-W01': 187140,
+  'DEMO-W02': 119545,
+  'DEMO-W03': 128900,
+  'DEMO-W04': 401750,
+  'DEMO-W05': 96320,
+  'DEMO-W06': 154210,
+  'DEMO-W07': 88760,
+  'DEMO-W08': 233480,
+};
 const WOS = [
   [
     'DEMO-W01',
@@ -178,6 +189,7 @@ for (const [ext, plate, type, workType, symptom, shop, shopName, est, until] of 
   if (has.length) continue;
   let w = await post(dp.page.request, '/v1/work-orders', dp.H, {
     vehicleId: vid,
+    odometerKm: ODO[ext],
     workType,
     symptom,
     ...(shop ? { workshopType: shop } : {}),

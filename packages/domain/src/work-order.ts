@@ -78,10 +78,15 @@ export function workOrderActions(status: WorkOrderStatus): WorkOrderEvent[] {
 }
 
 /**
- * docs/01 §4.6: รถเป็น `MAINTENANCE` เมื่อใบเข้า IN_PROGRESS และคืนค่าเดิมเมื่อ DONE
- * (ตารางสถานะ §4.6 "DONE → vehicle.status คืนค่าเดิม" — §3.8/docs/04 เขียน "เมื่อปิด" [DECISION spec/12 §3 — ยึดตาราง state machine])
- * → `hold` = ใบนี้ทำให้รถอยู่ในซ่อม · คืนสถานะเมื่อไม่มีใบอื่นของรถคันเดียวกันที่ยัง hold (spec/06 FLT-086)
+ * รถเป็น `MAINTENANCE` เมื่อใบเข้า IN_PROGRESS และคืนค่าเดิมเมื่อปิดงาน (CLOSED) — docs/01 §3.8 + docs/04 B2 ส่วน 4
+ * (ตาราง §4.6 เขียน "DONE → คืนค่าเดิม" — docs ขัดกันเอง [OPEN — PO spec/12 §3])
+ * → `hold` = ใบนี้ยังทำให้รถอยู่ในซ่อม (เข้าอู่แล้ว ยังไม่ปิด: IN_PROGRESS / DONE) · คืนสถานะเมื่อไม่มีใบอื่นของรถคันเดียวกันที่ยัง hold
+ * (spec/06 FLT-086) · ระหว่าง hold เปลี่ยนรถเป็น "พร้อมใช้" ด้วยมือไม่ได้
  */
 export function workOrderHoldsVehicle(status: WorkOrderStatus): boolean {
-  return status === 'IN_PROGRESS';
+  return status === 'IN_PROGRESS' || status === 'DONE';
 }
+
+/** สถานะที่ทำให้รถอยู่ในซ่อม (ใช้กรองในฐานข้อมูล) */
+export const WORK_ORDER_HOLDING_STATUSES: readonly WorkOrderStatus[] =
+  WORK_ORDER_STATUSES.filter(workOrderHoldsVehicle);

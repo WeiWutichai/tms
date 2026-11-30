@@ -53,7 +53,7 @@ describe('ใบสั่งซ่อม state machine (docs/01 §4.6)', () => {
     expect(workOrderActions('DONE')).toEqual(['rework', 'close']);
   });
 
-  it('รถอยู่ในซ่อมเฉพาะ IN_PROGRESS', () => {
-    expect(WORK_ORDER_STATUSES.filter(workOrderHoldsVehicle)).toEqual(['IN_PROGRESS']);
+  it('รถอยู่ในซ่อมตั้งแต่เข้าอู่จนปิดงาน (IN_PROGRESS, DONE)', () => {
+    expect(WORK_ORDER_STATUSES.filter(workOrderHoldsVehicle)).toEqual(['IN_PROGRESS', 'DONE']);
   });
 });

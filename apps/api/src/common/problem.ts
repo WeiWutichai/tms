@@ -171,13 +171,13 @@ export const PROBLEMS = {
     th: 'ไม่มีสิทธิ์ทำรายการนี้',
     en: 'You do not have permission for this action',
   },
-  /** ST4-T13 maker-checker: ผู้บันทึกยืนยัน/ปฏิเสธรายการของตัวเองไม่ได้ */
   /** P2D-ST5-T01 เปลี่ยนรถเป็น "พร้อมใช้" ด้วยมือขณะใบสั่งซ่อมยังไม่ปิด — ระบบคืนสถานะเองตอนปิดงาน (docs/01 §3.8) */
   vehicle_under_work_order: {
     status: 409,
     th: 'รถคันนี้มีใบสั่งซ่อมที่ยังไม่ปิด — ปิดงานใบสั่งซ่อมแล้วระบบจะคืนสถานะรถให้เอง',
     en: 'This vehicle has an open work order — close it and the vehicle status is restored automatically',
   },
+  /** ST4-T13 maker-checker: ผู้บันทึกยืนยัน/ปฏิเสธรายการของตัวเองไม่ได้ */
   self_approval_forbidden: {
     status: 403,
     th: 'ยืนยันหรือปฏิเสธรายการที่ตัวเองบันทึกไม่ได้ ต้องให้ผู้อื่นตรวจ',
