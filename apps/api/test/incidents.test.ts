@@ -746,5 +746,31 @@ describe('อุบัติเหตุและเคลม (incidents)', () =
     expect(rs.filter((r) => r.created)).toHaveLength(1);
     expect(rs[0]!.row.id).toBe(rs[1]!.row.id);
     expect(await db.incident.count({ where: { clientEventId: key } })).toBe(1);
+
+    // แอปคนขับ: ไม่บังคับหลักฐานแจ้งความ (spec/06 FLT-K) — ผู้บาดเจ็บ/เลขแจ้งความไม่มีสถานีหรือไฟล์ ยังแจ้งได้
+    const app2 = await app.get(DbService).withTenant(tenantId, (tx) =>
+      requestContext.run(
+        { requestId: randomUUID(), tenantId, actorId: 'driver:x', locale: 'th', tx },
+        async () =>
+          app.get(IncidentsService).report({
+            vehicleId: tryDecodeId('vehicle', v.id)!,
+            source: 'DRIVER_APP',
+            occurredAt: new Date('2026-11-29T04:00:00Z'),
+            locationText: 'ถ.สุขุมวิท',
+            incidentType: 'COLLISION',
+            severity: 'INJURY',
+            policeReportNo: '2611/9',
+            description: 'มีผู้บาดเจ็บเล็กน้อย รอตำรวจมาที่เกิดเหตุ',
+            photoDocumentIds: [tryDecodeId('document', await upload())!],
+            clientEventId: `evt-${randomUUID()}`,
+          }),
+      ),
+    );
+    expect(app2.created).toBe(true);
+    expect(app2.row).toMatchObject({
+      severity: 'INJURY',
+      policeReportNo: '2611/9',
+      policeStation: null,
+    });
   });
 });

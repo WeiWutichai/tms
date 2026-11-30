@@ -548,9 +548,11 @@ export class IncidentsService {
         throw field422('tripId', 'vehicle_mismatch', 'trip is for another vehicle');
     }
     // หลักฐานแจ้งความ (API-first — กฎเดียวกับฟอร์มเว็บ): มีเลขแจ้งความ → ต้องมีสถานีตำรวจ + ไฟล์ใบแจ้งความ · มีผู้บาดเจ็บ → ต้องมีเลขแจ้งความ
-    if (input.severity === 'INJURY' && !input.policeReportNo)
+    // บังคับเฉพาะที่มาจากหลังบ้าน (WEB / WORK_ORDER) — คนขับแจ้งจากแอปทันทีที่เกิดเหตุ ยังไม่มีใบแจ้งความ (spec/06 FLT-K policeReportNo ไม่บังคับ)
+    const backOffice = input.source === 'WEB' || input.source === 'WORK_ORDER';
+    if (backOffice && input.severity === 'INJURY' && !input.policeReportNo)
       throw field422('policeReportNo', 'required', 'police report number is required when injured');
-    if (input.policeReportNo) {
+    if (backOffice && input.policeReportNo) {
       if (!input.policeStation)
         throw field422('policeStation', 'required', 'police station is required');
       if (!input.policeReportDocumentId)
