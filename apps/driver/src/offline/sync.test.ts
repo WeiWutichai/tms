@@ -397,6 +397,44 @@ describe('ส่งเมื่อออนไลน์', () => {
     },
   );
 
+  it('blocked (403) → เน็ตหลุดแล้วกลับมา → ลองใหม่ทันที (ไม่ค้าง blocked ถาวร) → server รับแล้วส่งได้', async () => {
+    const { engine, server, network, scheduler } = await setup({ online: true });
+    server.setMode(() => ({ status: 403, code: 'tenant_service_expired' }));
+    await engine.recordStopEvent(ev());
+    await settle();
+    expect((await engine.status()).paused).toBe('blocked');
+    network.set(false);
+    server.setMode(() => 'ok');
+    network.set(true);
+    await settle();
+    await engine.syncNow();
+    expect(await engine.status()).toMatchObject({ paused: null, pauseError: null, pending: 0 });
+    expect(scheduler.pending()).toEqual([]);
+  });
+
+  it('blocked → กด "ส่งซ้ำ" (retryFailed) ระหว่างหยุด → ปลด blocked และส่งทันที', async () => {
+    const { engine, server } = await setup({ online: true });
+    server.setMode(() => ({ status: 409, code: 'conflict' }));
+    await engine.recordStopEvent(ev());
+    await settle();
+    expect((await engine.status()).paused).toBe('blocked');
+    server.setMode(() => 'ok');
+    await engine.retryFailed();
+    expect(await engine.status()).toMatchObject({ paused: null, pending: 0, failed: 0 });
+  });
+
+  it('S5 / 426 ไม่ถูกปลดด้วยเน็ตกลับมา (ต้อง resume หลังแก้ต้นเหตุ)', async () => {
+    const { engine, server, network } = await setup({ online: true });
+    server.setMode(() => ({ status: 426, code: 'upgrade_required' }));
+    await engine.recordStopEvent(ev());
+    await settle();
+    network.set(false);
+    network.set(true);
+    await settle();
+    expect((await engine.status()).paused).toBe('upgradeRequired');
+    expect(server.batches).toHaveLength(1);
+  });
+
   it('ส่งซ้ำรายการ failed (M17) → ส่งได้เมื่อ server รับ', async () => {
     const { engine, server, network } = await setup({ online: false });
     const id = await engine.recordStopEvent(ev());

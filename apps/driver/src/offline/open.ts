@@ -1,6 +1,6 @@
 import type { SecureKv } from '../api/session';
 import { migrate, setMeta, type SqlDb } from './db';
-import { bumpDbGen, currentDbGen, dbFileName, lookupDbKey } from './keys';
+import { bumpDbGen, currentDbGen, dbFileName, dbKeyName, lookupDbKey, safeId } from './keys';
 
 /**
  * เปิดฐานเข้ารหัสของ tenant (SQLCipher) — แยกจาก expo-sqlite เพื่อ test ได้ใน node (device.ts ส่งของจริงเข้ามา)
@@ -17,7 +17,61 @@ export interface OpenDeps {
   kv: SecureKv;
   randomBytes: (n: number) => Uint8Array;
   openDatabaseAsync: (name: string) => Promise<RawDb>;
+  /** ลบไฟล์ฐานที่ถูกกักเมื่อครบกำหนด (expo-sqlite `deleteDatabaseAsync`) — ไม่ส่ง = ไม่ลบ */
+  deleteDatabaseAsync?: (name: string) => Promise<void>;
   now: () => number;
+}
+
+/** ไฟล์ฐานที่ถูกกักเก็บไว้ 30 วัน (หรือจนคนขับรับทราบ) แล้วลบ — ข้อมูลในนั้นอ่านไม่ได้แล้ว (ไม่มีกุญแจที่ถูก) */
+export const QUARANTINE_KEEP_MS = 30 * 24 * 3600_000;
+
+interface QuarantineEntry {
+  file: string;
+  gen: number;
+  at: number;
+}
+
+export function quarantineListName(tenantId: string): string {
+  return `tms.driver.dbquarantine.${safeId(tenantId)}`;
+}
+
+async function readQuarantine(tenantId: string, deps: OpenDeps): Promise<QuarantineEntry[]> {
+  const raw = await deps.kv.getItemAsync(quarantineListName(tenantId));
+  try {
+    return raw ? (JSON.parse(raw) as QuarantineEntry[]) : [];
+  } catch {
+    return [];
+  }
+}
+
+/**
+ * ลบไฟล์ฐานที่ถูกกัก: ครบ 30 วัน หรือ `acknowledged` (คนขับกดรับทราบแจ้งเตือน recovery แล้ว) → ลบไฟล์ + กุญแจของช่องนั้น
+ * เรียกอัตโนมัติทุกครั้งที่เปิดฐาน · ลบไม่สำเร็จ = เก็บรายการไว้ลองใหม่ครั้งหน้า
+ */
+export async function cleanupQuarantine(
+  tenantId: string,
+  deps: OpenDeps,
+  o: { acknowledged?: boolean } = {},
+): Promise<string[]> {
+  const list = await readQuarantine(tenantId, deps);
+  if (!list.length || !deps.deleteDatabaseAsync) return [];
+  const keep: QuarantineEntry[] = [];
+  const deleted: string[] = [];
+  for (const q of list) {
+    if (!o.acknowledged && deps.now() - q.at < QUARANTINE_KEEP_MS) {
+      keep.push(q);
+      continue;
+    }
+    try {
+      await deps.deleteDatabaseAsync(q.file);
+      await deps.kv.deleteItemAsync(dbKeyName(tenantId, q.gen));
+      deleted.push(q.file);
+    } catch {
+      keep.push(q);
+    }
+  }
+  await deps.kv.setItemAsync(quarantineListName(tenantId), JSON.stringify(keep));
+  return deleted;
 }
 
 export interface DbRecovery {
@@ -31,6 +85,13 @@ export class SqlCipherMissingError extends Error {
 }
 
 class KeyMismatchError extends Error {}
+
+/** กุญแจผิด/ไฟล์ไม่ใช่ฐานที่เปิดด้วยกุญแจนี้ได้ = SQLITE_NOTADB (26) เท่านั้น — BUSY / IOERR / FULL ฯลฯ ไม่ใช่เหตุให้กักไฟล์ */
+export function isNotADatabase(e: unknown): boolean {
+  const code = (e as { code?: unknown } | null)?.code;
+  if (code === 26 || code === 'SQLITE_NOTADB' || code === 'ERR_SQLITE_NOTADB') return true;
+  return /file is not a database|SQLITE_NOTADB/i.test(String((e as Error)?.message ?? e));
+}
 
 async function tryOpen(deps: OpenDeps, file: string, key: string): Promise<RawDb> {
   const db = await deps.openDatabaseAsync(file);
@@ -47,7 +108,8 @@ async function tryOpen(deps: OpenDeps, file: string, key: string): Promise<RawDb
     try {
       await db.getFirstAsync('SELECT count(*) AS n FROM sqlite_master', []);
     } catch (e) {
-      throw new KeyMismatchError(String(e));
+      if (isNotADatabase(e)) throw new KeyMismatchError(String(e));
+      throw e; // ปัญหาอื่น (ฐานไม่ว่าง / ดิสก์ / I/O) — ไม่กัก ไม่ขยับช่อง ให้ผู้เรียกลองใหม่
     }
     await db.execAsync('PRAGMA journal_mode = WAL; PRAGMA foreign_keys = ON;');
     await migrate(db);
@@ -62,6 +124,7 @@ export async function openEncryptedDb(
   tenantId: string,
   deps: OpenDeps,
 ): Promise<{ db: RawDb; file: string; recovery: DbRecovery | null }> {
+  await cleanupQuarantine(tenantId, deps).catch(() => []);
   const gen = await currentDbGen(tenantId, deps.kv);
   const file = dbFileName(tenantId, gen);
   const k = await lookupDbKey(tenantId, deps.kv, deps.randomBytes, gen);
@@ -83,6 +146,9 @@ export async function openEncryptedDb(
   const nf = dbFileName(tenantId, next);
   const db = await tryOpen(deps, nf, nk.key);
   const recovery: DbRecovery = { reason, quarantinedFile: file, at: deps.now() };
+  const list = await readQuarantine(tenantId, deps);
+  list.push({ file, gen, at: recovery.at });
+  await deps.kv.setItemAsync(quarantineListName(tenantId), JSON.stringify(list));
   await setMeta(db, 'recovery', JSON.stringify(recovery));
   return { db, file: nf, recovery };
 }

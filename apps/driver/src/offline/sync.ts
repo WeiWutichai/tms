@@ -413,11 +413,19 @@ export function createSyncEngine(deps: SyncDeps) {
     }, delay);
   }
 
+  /**
+   * ล้าง backoff — timer เป็นทางปลด `blocked` ทางหนึ่ง จึงปลด `blocked` ไปด้วย (เน็ตกลับมา / ส่งซ้ำ / resume = ลองใหม่ทันที)
+   * ไม่ปลด S5 / 426 / tenantMismatch (ต้อง resume หลังแก้ต้นเหตุ)
+   */
   function clearRetry() {
     failures = 0;
     nextRetryAt = null;
     if (timer !== null) scheduler.clearTimeout(timer);
     timer = null;
+    if (paused === 'blocked') {
+      paused = null;
+      pauseError = null;
+    }
   }
 
   async function backToPending(rows: OutboxRow[], e: unknown) {

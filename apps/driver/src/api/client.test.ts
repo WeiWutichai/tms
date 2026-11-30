@@ -483,6 +483,12 @@ describe('refresh token หมุน / ช่วงผ่อนผัน / timeo
     await expect(api.today()).rejects.toBeInstanceOf(NetworkError);
   });
 
+  it('header มาแล้วแต่ body ค้าง → timeout คลุมการอ่าน body = NetworkError', async () => {
+    const stuck = new ReadableStream<Uint8Array>({ start() {} });
+    const { api } = setup(() => new Response(stuck, { status: 200 }), { timeoutMs: 20 });
+    await expect(api.today()).rejects.toBeInstanceOf(NetworkError);
+  });
+
   it('ออกจากระบบระหว่าง refresh → ผล refresh ถูกทิ้ง ไม่เขียน token กลับ', async () => {
     let release!: () => void;
     const gate = new Promise<void>((r) => (release = r));

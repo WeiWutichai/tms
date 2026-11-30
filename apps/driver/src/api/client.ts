@@ -158,30 +158,30 @@ export function createDriverApi(opts: DriverApiOptions) {
     });
     let res: Response;
     let timer: ReturnType<typeof setTimeout> | undefined;
+    // timeout เดียวคลุมทั้งรอ header และอ่าน body (เน็ตค้างกลาง body ก็หมดเวลา)
+    const expired = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        ac.abort();
+        reject(new Error('request timeout'));
+      }, timeout);
+    });
+    let text = '';
     try {
-      res = await Promise.race([
-        doFetch(req),
-        new Promise<never>((_, reject) => {
-          timer = setTimeout(() => {
-            ac.abort();
-            reject(new Error('request timeout'));
-          }, timeout);
-        }),
-      ]);
+      res = await Promise.race([doFetch(req), expired]);
+      if (res.status !== 204 && res.status !== 304)
+        text = await Promise.race([res.text(), expired]);
     } catch (e) {
       throw new NetworkError(e);
     } finally {
       clearTimeout(timer);
+      expired.catch(() => undefined);
     }
     let body: unknown = null;
-    if (res.status !== 204 && res.status !== 304) {
-      const text = await res.text().catch(() => '');
-      if (text) {
-        try {
-          body = JSON.parse(text);
-        } catch {
-          body = null; // เช่น HTML จาก proxy — ใช้ status แทน
-        }
+    if (text) {
+      try {
+        body = JSON.parse(text);
+      } catch {
+        body = null; // เช่น HTML จาก proxy — ใช้ status แทน
       }
     }
     if (res.status === 426) {

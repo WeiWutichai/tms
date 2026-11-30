@@ -18,6 +18,7 @@ export async function openTenantDb(tenantId: string) {
     kv: secureKv,
     randomBytes: getRandomBytes,
     openDatabaseAsync: (name) => SQLite.openDatabaseAsync(name),
+    deleteDatabaseAsync: (name) => SQLite.deleteDatabaseAsync(name),
     now: Date.now,
   });
 }
