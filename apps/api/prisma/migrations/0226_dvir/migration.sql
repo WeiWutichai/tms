@@ -25,6 +25,7 @@ CREATE TABLE "dvir_report" (
     "overridden_by" TEXT,
     "overridden_at" TIMESTAMPTZ(6),
     "signature_document_id" UUID,
+    "signature_client_document_id" TEXT,
     "template_version" TEXT NOT NULL,
     "recorded_via" TEXT NOT NULL,
     "created_by" TEXT,
@@ -111,7 +112,9 @@ BEGIN
      OR NEW.lat IS DISTINCT FROM OLD.lat OR NEW.lng IS DISTINCT FROM OLD.lng
      OR NEW.result <> OLD.result OR NEW.defect_count <> OLD.defect_count
      OR NEW.critical_defect_count <> OLD.critical_defect_count
-     OR NEW.signature_document_id IS DISTINCT FROM OLD.signature_document_id
+     -- ลายเซ็นจากแอปที่มาทีหลัง: ผูกได้ครั้งเดียว (ว่าง → ค่า) และ clientDocumentId ล้างได้อย่างเดียว
+     OR (OLD.signature_document_id IS NOT NULL AND NEW.signature_document_id IS DISTINCT FROM OLD.signature_document_id)
+     OR (NEW.signature_client_document_id IS NOT NULL AND NEW.signature_client_document_id IS DISTINCT FROM OLD.signature_client_document_id)
      OR NEW.template_version <> OLD.template_version OR NEW.recorded_via <> OLD.recorded_via THEN
     RAISE EXCEPTION 'dvir_report % inspection data is immutable', OLD.id USING ERRCODE = 'check_violation';
   END IF;

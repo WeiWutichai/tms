@@ -633,7 +633,7 @@ const { data, error } = await tms.GET('/v1/vehicles/{id}/work-orders', {
 | `workType` | ใช่ | `string` | ค่า: `BREAKDOWN`, `PM`, `ACCIDENT`, `INSPECTION`, `OTHER` |   |   |
 | `incidentId` | ใช่ | `string` | null ได้ | เคสอุบัติเหตุที่ผูก | `inc_…` |
 | `incidentNo` | ใช่ | `string` | null ได้ |   | `ACC-2611-0007` |
-| `dvirReportId` | ใช่ | `string` | null ได้ | ใบตรวจรถก่อนออกที่เปิดใบนี้ · รูปข้อบกพร่องของใบตรวจรวมอยู่ใน `photos` | `dvir_…` |
+| `dvirReportId` | ใช่ | `string` | null ได้ | ใบตรวจรถก่อนออกใบแรกที่ผูกกับใบนี้ · รูปข้อบกพร่องที่อัปโหลดเสร็จของทุกใบตรวจที่ผูกรวมอยู่ใน `photos` | `dvir_…` |
 | `priority` | ใช่ | `string` | ค่า: `LOW`, `NORMAL`, `URGENT` |   |   |
 | `symptom` | ใช่ | `string` |   |   |   |
 | `photos` | ใช่ | `array<WorkOrderFileDto>` |   | รูปอาการ (จากคนขับ/ผู้แจ้ง) |   |

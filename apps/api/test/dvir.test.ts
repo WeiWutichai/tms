@@ -759,13 +759,32 @@ describe('ตรวจรถก่อนออก (DVIR)', () => {
       .send(PNG)
       .expect(200);
     expect(await inCtx((svc) => svc.refreshAttachments(row.id))).toBe(1);
-    // ไฟล์ของ clientDocumentId มา (งานไฟล์ของแอปเป็นผู้ resolve) → 0 + ผูกกับใบ
+    // resolve ได้ไฟล์ที่ไม่ผ่านเกณฑ์ (ผูกกับรายการอื่นแล้ว) → ไม่ผูก ยังรอ · version ไม่เปลี่ยน
+    const taken = tryDecodeId('document', await upload())!;
+    await db.storedDocument.update({
+      where: { id: taken },
+      data: { entityType: 'work_order', entityId: randomUUID() },
+    });
+    const v0 = (await db.dvirReport.findUniqueOrThrow({ where: { id: row.id } })).version;
+    expect(
+      await inCtx((svc) =>
+        svc.refreshAttachments(row.id, async (ids) => new Map(ids.map((c) => [c, taken]))),
+      ),
+    ).toBe(1);
+    expect((await db.dvirReport.findUniqueOrThrow({ where: { id: row.id } })).version).toBe(v0);
+    // ไฟล์ของ clientDocumentId มา (งานไฟล์ของแอปเป็นผู้ resolve) → 0 + ผูกกับใบ + version/audit
     const late = tryDecodeId('document', await upload())!;
     expect(
       await inCtx((svc) =>
         svc.refreshAttachments(row.id, async (ids) => new Map(ids.map((c) => [c, late]))),
       ),
     ).toBe(0);
+    expect((await db.dvirReport.findUniqueOrThrow({ where: { id: row.id } })).version).toBe(v0 + 1);
+    expect(
+      await db.auditLog.count({
+        where: { entityId: row.id, action: 'dvir_report.attachments_added' },
+      }),
+    ).toBe(1);
     const dto = (
       await as('viewer')
         .get(`/v1/dvir-reports/${encodeId('dvirReport', row.id)}`)
@@ -775,5 +794,93 @@ describe('ตรวจรถก่อนออก (DVIR)', () => {
     expect((await db.storedDocument.findUniqueOrThrow({ where: { id: late } })).entityId).toBe(
       row.id,
     );
+  });
+  it('แอป: ลายเซ็นที่ยังไม่มา (clientDocumentId / ไฟล์ PENDING) นับใน attachmentsPending แล้วผูกเมื่อไฟล์มา · เว็บต้อง READY', async () => {
+    const v = await vehicle();
+    const d = await driver();
+    const inCtx = <T>(fn: (svc: DvirService) => Promise<T>) =>
+      app.get(DbService).withTenant(tenantId, (tx) =>
+        requestContext.run(
+          {
+            requestId: randomUUID(),
+            tenantId,
+            actorId: `driver:${tryDecodeId('driver', d)}`,
+            locale: 'th',
+            tx,
+          },
+          () => fn(app.get(DvirService)),
+        ),
+      );
+    const base = {
+      vehicleId: tryDecodeId('vehicle', v.id)!,
+      driverId: tryDecodeId('driver', d)!,
+      items: DVIR_DEFAULT_TEMPLATE.map((x) => ({ itemCode: x.code, status: 'PASS' as const })),
+      via: 'APP' as const,
+    };
+    // clientDocumentId
+    const sigClient = randomUUID();
+    const a = await inCtx((svc) =>
+      svc.submit({
+        ...base,
+        clientEventId: randomUUID(),
+        odometerKm: 10,
+        signatureClientDocumentId: sigClient,
+      }),
+    );
+    expect(a.row.attachmentsPending).toBe(1);
+    const sig = await as('owner')
+      .post('/v1/documents')
+      .send({ kind: 'SIGNATURE', mime: 'image/png', bytes: PNG.length, filename: 'sig.png' })
+      .expect(201);
+    await request(app.getHttpServer())
+      .put(new URL(sig.body.uploadUrl).pathname + new URL(sig.body.uploadUrl).search)
+      .set('Content-Type', 'application/octet-stream')
+      .send(PNG)
+      .expect(200);
+    const sigId = tryDecodeId('document', sig.body.id)!;
+    // รูป (ชนิดไม่ใช่ลายเซ็น) ไม่ผูกเป็นลายเซ็น
+    const photo = tryDecodeId('document', await upload())!;
+    expect(
+      await inCtx((svc) =>
+        svc.refreshAttachments(a.row.id, async (ids) => new Map(ids.map((c) => [c, photo]))),
+      ),
+    ).toBe(1);
+    expect(
+      await inCtx((svc) =>
+        svc.refreshAttachments(a.row.id, async (ids) => new Map(ids.map((c) => [c, sigId]))),
+      ),
+    ).toBe(0);
+    const r = await db.dvirReport.findUniqueOrThrow({ where: { id: a.row.id } });
+    expect(r).toMatchObject({
+      signatureDocumentId: sigId,
+      signatureClientDocumentId: null,
+      attachmentsPending: 0,
+    });
+    // ไฟล์ลายเซ็น PENDING
+    const sig2 = await as('owner')
+      .post('/v1/documents')
+      .send({ kind: 'SIGNATURE', mime: 'image/png', bytes: PNG.length, filename: 'sig2.png' })
+      .expect(201);
+    const b = await inCtx((svc) =>
+      svc.submit({
+        ...base,
+        clientEventId: randomUUID(),
+        odometerKm: 11,
+        signatureDocumentId: tryDecodeId('document', sig2.body.id)!,
+      }),
+    );
+    expect(b.row.attachmentsPending).toBe(1);
+    // เว็บอ้างลายเซ็น PENDING ไม่ได้
+    const w = await as('dispatcher')
+      .post('/v1/dvir-reports')
+      .send({
+        vehicleId: v.id,
+        driverId: d,
+        odometerKm: 12,
+        items: DVIR_DEFAULT_TEMPLATE.map((x) => ({ itemCode: x.code, status: 'PASS' })),
+        signatureDocumentId: sig2.body.id,
+      });
+    expect(w.status).toBe(422);
+    expect(w.body.errors[0]).toMatchObject({ field: 'signatureDocumentId' });
   });
 });

@@ -221,7 +221,10 @@ export class WorkOrdersService {
       symptom: w.symptom,
       photos: [
         ...w.symptomPhotoDocumentIds,
-        ...w.dvirReports.flatMap((d) => d.items.flatMap((i) => i.photoDocumentIds)),
+        // รูปจากใบตรวจ: เฉพาะที่อัปโหลดเสร็จ (แอปอาจยังส่งไม่ครบ)
+        ...w.dvirReports
+          .flatMap((d) => d.items.flatMap((i) => i.photoDocumentIds))
+          .filter((id) => files.get(id)?.status === 'READY'),
       ].flatMap((id) => {
         const f = file(id);
         return f ? [f] : [];

@@ -67,6 +67,7 @@ const ENTITY = 'dvir_report';
 const PHOTO_KINDS = ['POD_PHOTO', 'DVIR_PHOTO', 'OTHER'];
 const PHOTO_MIME = ['image/png', 'image/jpeg', 'image/webp'];
 const SIGNATURE_KINDS = ['SIGNATURE', 'POD_SIGNATURE'];
+const SIGNATURE_MIME = ['image/png', 'image/jpeg', 'image/webp', 'image/svg+xml'];
 const ZERO = '00000000-0000-0000-0000-000000000000';
 
 const field422 = (field: string, code: string, message: string) =>
@@ -163,7 +164,10 @@ export interface SubmitDvirInput {
      */
     pendingClientDocumentIds?: string[];
   }[];
+  /** ลายเซ็น (uuid ไฟล์) — เว็บต้อง READY · แอปยัง PENDING ได้ */
   signatureDocumentId?: string | null;
+  /** แอปเท่านั้น: clientDocumentId ของลายเซ็นที่ยังไม่มีแถวไฟล์ (ผูกภายหลังด้วย `refreshAttachments`) */
+  signatureClientDocumentId?: string | null;
   overrideReason?: string | null;
   via: DvirRecordedVia;
 }
@@ -489,20 +493,33 @@ export class DvirService {
    * รูปข้อบกพร่อง: ของ tenant นี้ (RLS) ชนิด/ไฟล์รูป ยังไม่ผูกกับรายการอื่น
    * เว็บ = อัปโหลดเสร็จแล้ว (READY) · แอป = ยัง PENDING ได้ (ไฟล์ส่งหลังใบ) → คืนจำนวนที่ยังไม่พร้อม
    */
+  /** ไฟล์ใช้ได้: ชนิด/MIME ตรง · ยังไม่ผูกรายการอื่น · READY (แอปยัง PENDING ได้ — อัปโหลดตามหลัง) */
+  private fileOk(
+    d: StoredDocument,
+    kinds: string[],
+    mimes: string[],
+    via: DvirRecordedVia,
+    selfId?: string,
+  ): boolean {
+    const okStatus = d.status === 'READY' || (via === 'APP' && d.status === 'PENDING');
+    const free =
+      (d.entityType === null && d.entityId === null) ||
+      (selfId !== undefined && d.entityType === ENTITY && d.entityId === selfId);
+    return okStatus && kinds.includes(d.kind) && mimes.includes(d.mimeType) && free;
+  }
+
+  /**
+   * รูปข้อบกพร่อง: ของ tenant นี้ (RLS) ชนิด/ไฟล์รูป ยังไม่ผูกกับรายการอื่น
+   * เว็บ = อัปโหลดเสร็จแล้ว (READY) · แอป = ยัง PENDING ได้ (ไฟล์ส่งหลังใบ) → คืนจำนวนที่ยังไม่พร้อม
+   */
   private async photos(ids: string[], field: string, via: DvirRecordedVia): Promise<number> {
     if (!ids.length) return 0;
     const docs = await this.db.tx.storedDocument.findMany({ where: { id: { in: ids } } });
     if (docs.length !== ids.length) throw field422(field, 'not_found', 'document not found');
-    const okStatus = (st: string) => st === 'READY' || (via === 'APP' && st === 'PENDING');
-    if (
-      docs.some(
-        (d) =>
-          !okStatus(d.status) || !PHOTO_KINDS.includes(d.kind) || !PHOTO_MIME.includes(d.mimeType),
-      )
-    )
-      throw field422(field, 'invalid_file', 'photos must be uploaded image documents');
     if (docs.some((d) => d.entityType !== null || d.entityId !== null))
       throw field422(field, 'file_in_use', 'file is already attached to another record');
+    if (docs.some((d) => !this.fileOk(d, PHOTO_KINDS, PHOTO_MIME, via)))
+      throw field422(field, 'invalid_file', 'photos must be uploaded image documents');
     return docs.filter((d) => d.status !== 'READY').length;
   }
 
@@ -609,14 +626,27 @@ export class DvirService {
     )
       throw field422('items', 'duplicate_photo', 'a photo can be attached to one item only');
     const notReady = await this.photos(allPhotos, 'items', input.via);
+    let sigPending = 0;
+    if (input.signatureDocumentId && input.signatureClientDocumentId)
+      throw field422('signatureDocumentId', 'invalid_file', 'send one signature reference');
+    if (input.signatureClientDocumentId) {
+      if (input.via !== 'APP' || !CLIENT_DOC_RE.test(input.signatureClientDocumentId))
+        throw field422(
+          'signatureDocumentId',
+          'invalid_file',
+          'signature must be an uploaded document',
+        );
+      sigPending = 1;
+    }
     if (input.signatureDocumentId) {
       const s = await tx.storedDocument.findFirst({ where: { id: input.signatureDocumentId } });
-      if (!s || s.status !== 'READY' || !SIGNATURE_KINDS.includes(s.kind) || s.entityId !== null)
+      if (!s || !this.fileOk(s, SIGNATURE_KINDS, SIGNATURE_MIME, input.via))
         throw field422(
           'signatureDocumentId',
           'invalid_file',
           'signature must be an uploaded SIGNATURE document',
         );
+      if (s.status !== 'READY') sigPending = 1;
     }
 
     const items = input.items.map((it) => {
@@ -664,7 +694,7 @@ export class DvirService {
         inspectedAt,
         odometerKm: new Prisma.Decimal(input.odometerKm),
         odometerFlag,
-        attachmentsPending: notReady + allPending.length,
+        attachmentsPending: notReady + allPending.length + sigPending,
         lat: input.lat ?? null,
         lng: input.lng ?? null,
         result: res.result,
@@ -674,6 +704,7 @@ export class DvirService {
         overriddenBy: keepOverride ? (ctx.actorId ?? null) : null,
         overriddenAt: keepOverride ? now : null,
         signatureDocumentId: input.signatureDocumentId ?? null,
+        signatureClientDocumentId: input.signatureClientDocumentId ?? null,
         templateVersion: dvirTemplateVersion(tpl.items),
         recordedVia: input.via,
         createdBy: ctx.actorId ?? null,
@@ -842,10 +873,11 @@ export class DvirService {
   }
 
   /**
-   * นับ/ผูกรูปของใบใหม่ (เรียกเมื่อไฟล์ของแอปอัปโหลดเสร็จ — สัญญาใน spec/12 §3):
+   * นับ/ผูกรูปและลายเซ็นของใบใหม่ (เรียกเมื่อไฟล์ของแอปอัปโหลดเสร็จ — สัญญาใน spec/12 §3):
    * - `resolve(clientDocumentIds)` → map clientDocumentId → uuid ไฟล์ (งานไฟล์ของแอปเป็นผู้ให้ — อ่าน `stored_document.client_document_id`)
-   *   ที่พบแล้วย้ายจาก `pending_client_document_ids` ไป `photo_document_ids` (ผูก entity กับใบนี้)
-   * - `attachments_pending` = ไฟล์ที่ยังไม่ READY + clientDocumentId ที่ยังไม่พบ · คืนค่าใหม่
+   *   ไฟล์ที่ได้ต้องผ่านเกณฑ์เดียวกับตอนส่ง (ของ tenant นี้ · ชนิด/MIME · ยังไม่ผูกรายการอื่น) — ไม่ผ่าน = ไม่ผูก (ยังรออยู่)
+   * - ผูกแล้ว: ย้ายจาก pending → `photo_document_ids` / `signature_document_id` · version +1 (ETag) · audit `dvir_report.attachments_added`
+   * - `attachments_pending` = ไฟล์ที่ยังไม่ READY + clientDocumentId ที่ยังไม่ผูก · คืนค่าใหม่
    */
   async refreshAttachments(
     reportId: string,
@@ -855,37 +887,91 @@ export class DvirService {
     await tx.$queryRaw`SELECT id FROM dvir_report WHERE id = ${reportId}::uuid FOR UPDATE`;
     const r = await tx.dvirReport.findUnique({ where: { id: reportId }, include: { items: true } });
     if (!r) throw new ProblemException('not_found');
-    const found = await resolve(r.items.flatMap((i) => i.pendingClientDocumentIds));
-    const newIds: string[] = [];
+    const via = r.recordedVia as DvirRecordedVia;
+    const asked = [
+      ...r.items.flatMap((i) => i.pendingClientDocumentIds),
+      ...(r.signatureClientDocumentId ? [r.signatureClientDocumentId] : []),
+    ];
+    const map = asked.length ? await resolve(asked) : new Map<string, string>();
+    const candidates = [...new Set([...map.values()])];
+    // RLS: ไฟล์ของ tenant อื่นไม่ถูกอ่าน → ไม่ผ่าน
+    const docs = new Map(
+      candidates.length
+        ? (await tx.storedDocument.findMany({ where: { id: { in: candidates } } })).map((d) => [
+            d.id,
+            d,
+          ])
+        : [],
+    );
+    const used = new Set<string>();
+    const okPhoto = (c: string) => {
+      const id = map.get(c);
+      const d = id ? docs.get(id) : undefined;
+      if (!d || used.has(d.id) || !this.fileOk(d, PHOTO_KINDS, PHOTO_MIME, via)) return null;
+      used.add(d.id);
+      return d.id;
+    };
+    const added: string[] = [];
     for (const it of r.items) {
-      const got = it.pendingClientDocumentIds.filter((c) => found.has(c));
+      const got = it.pendingClientDocumentIds.flatMap((c) => {
+        const id = okPhoto(c);
+        return id ? [[c, id] as const] : [];
+      });
       if (!got.length) continue;
-      const ids = got.map((c) => found.get(c)!);
-      newIds.push(...ids);
+      added.push(...got.map((g) => g[1]));
+      const done = new Set(got.map((g) => g[0]));
       await tx.dvirItem.update({
         where: { id: it.id },
         data: {
-          photoDocumentIds: [...it.photoDocumentIds, ...ids],
-          pendingClientDocumentIds: it.pendingClientDocumentIds.filter((c) => !found.has(c)),
+          photoDocumentIds: [...it.photoDocumentIds, ...got.map((g) => g[1])],
+          pendingClientDocumentIds: it.pendingClientDocumentIds.filter((c) => !done.has(c)),
         },
       });
     }
-    if (newIds.length)
+    let signature: string | null = null;
+    if (r.signatureClientDocumentId) {
+      const id = map.get(r.signatureClientDocumentId);
+      const d = id ? docs.get(id) : undefined;
+      if (d && !used.has(d.id) && this.fileOk(d, SIGNATURE_KINDS, SIGNATURE_MIME, via))
+        signature = d.id;
+    }
+    if (added.length || signature)
       await tx.storedDocument.updateMany({
-        where: { id: { in: newIds }, entityId: null },
+        where: { id: { in: [...added, ...(signature ? [signature] : [])] }, entityId: null },
         data: { entityType: ENTITY, entityId: reportId },
       });
     const items = await tx.dvirItem.findMany({ where: { dvirReportId: reportId } });
-    const docIds = items.flatMap((i) => i.photoDocumentIds);
+    const sigId = signature ?? r.signatureDocumentId;
+    const docIds = [...items.flatMap((i) => i.photoDocumentIds), ...(sigId ? [sigId] : [])];
     const ready = docIds.length
       ? await tx.storedDocument.count({ where: { id: { in: docIds }, status: 'READY' } })
       : 0;
     const pending =
-      docIds.length - ready + items.reduce((a, i) => a + i.pendingClientDocumentIds.length, 0);
-    if (pending !== r.attachmentsPending)
+      docIds.length -
+      ready +
+      items.reduce((a, i) => a + i.pendingClientDocumentIds.length, 0) +
+      (r.signatureClientDocumentId && !signature ? 1 : 0);
+    const changed = added.length > 0 || !!signature;
+    if (changed || pending !== r.attachmentsPending)
       await tx.dvirReport.update({
         where: { id: reportId },
-        data: { attachmentsPending: pending },
+        data: {
+          attachmentsPending: pending,
+          ...(signature ? { signatureDocumentId: signature, signatureClientDocumentId: null } : {}),
+          ...(changed ? { version: { increment: 1 } } : {}),
+        },
+      });
+    if (changed)
+      await this.audit.record({
+        action: 'dvir_report.attachments_added',
+        entityType: ENTITY,
+        entityId: reportId,
+        before: { attachmentsPending: r.attachmentsPending },
+        after: {
+          attachmentsPending: pending,
+          photoDocumentIds: added,
+          ...(signature ? { signatureDocumentId: signature } : {}),
+        },
       });
     return pending;
   }
