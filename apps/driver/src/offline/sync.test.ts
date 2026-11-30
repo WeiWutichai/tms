@@ -1,0 +1,630 @@
+import {
+  ApiProblemError,
+  NetworkError,
+  SessionExpiredError,
+  UpgradeRequiredError,
+} from '../api/errors';
+import { memoryKv } from '../api/session';
+import { seqUuid } from '../api/testing';
+import type { DriverSyncBatch, DriverSyncResult } from '../api/types';
+import { migrate, type SqlDb } from './db';
+import { dbFileName, dbKeyFor, dbKeyName } from './keys';
+import {
+  BACKOFF_MS,
+  FILE_WARN_BYTES,
+  createSyncEngine,
+  type Gps,
+  type QueuedFile,
+  type SyncDeps,
+} from './sync';
+import { fakeClock, fakeNetwork, fakeScheduler, nodeSqlite } from './testing';
+
+const T0 = Date.parse('2026-11-30T08:00:00+07:00');
+const UUID_V4 = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+const randomUuid = () => globalThis.crypto.randomUUID();
+
+type Mode =
+  'ok' | 'netBefore' | 'netAfter' | 'hang' | { status: number; code: string; retryAfter?: number };
+
+/** server ปลอมที่ idempotent ต่อ clientEventId เหมือนของจริง (P2D-ST2-T03) */
+function fakeServer(clock: { now(): number }) {
+  const applied = new Map<string, string>();
+  const reject = new Map<string, { code: string; status: number }>();
+  const batches: { key: string; batch: DriverSyncBatch }[] = [];
+  const uploads: QueuedFile[] = [];
+  let skewMs = 0;
+  let mode: (b: DriverSyncBatch) => Mode = () => 'ok';
+  let uploadMode: (f: QueuedFile) => Mode = () => 'ok';
+  const fail = (m: Exclude<Mode, 'ok' | 'netAfter' | 'hang'>) => {
+    if (m === 'netBefore') return new NetworkError();
+    if (m.status === 426)
+      return new UpgradeRequiredError({ type: 'x', title: 'x', status: 426, code: m.code });
+    if (m.code === 'session')
+      return new SessionExpiredError({ type: 'x', title: 'x', status: 401, code: 'invalid_grant' });
+    return new ApiProblemError(
+      { type: 'x', title: m.code, status: m.status, code: m.code },
+      m.retryAfter ?? null,
+    );
+  };
+  const transport: SyncDeps['transport'] = {
+    async syncBatch(batch, key) {
+      batches.push({ key, batch: JSON.parse(JSON.stringify(batch)) as DriverSyncBatch });
+      const m = mode(batch);
+      if (m === 'hang') return new Promise(() => undefined);
+      if (m !== 'ok' && m !== 'netAfter') throw fail(m);
+      const results: DriverSyncResult[] = [];
+      const items = [
+        ...(batch.events ?? []).map((e) => ['event', e.clientEventId] as const),
+        ...(batch.odometerReadings ?? []).map((e) => ['odometerReading', e.clientEventId] as const),
+      ];
+      for (const [kind, id] of items) {
+        const rj = reject.get(id);
+        if (rj) {
+          results.push({
+            kind,
+            clientEventId: id,
+            status: 'rejected',
+            serverId: null,
+            error: { ...rj, title: rj.code },
+          });
+        } else if (applied.has(id)) {
+          results.push({
+            kind,
+            clientEventId: id,
+            status: 'duplicate',
+            serverId: applied.get(id)!,
+          });
+        } else {
+          applied.set(id, `srv-${applied.size + 1}`);
+          results.push({
+            kind,
+            clientEventId: id,
+            status: 'applied',
+            serverId: applied.get(id)!,
+            flags: [],
+          });
+        }
+      }
+      if (m === 'netAfter') throw new NetworkError(); // server บันทึกแล้วแต่คำตอบหายระหว่างทาง
+      return { results, serverTime: new Date(clock.now() + skewMs).toISOString() };
+    },
+    async uploadFile(f) {
+      const m = uploadMode(f);
+      if (m === 'hang') return new Promise(() => undefined);
+      if (m !== 'ok' && m !== 'netAfter') throw fail(m);
+      uploads.push(f);
+      return { documentId: `doc-${uploads.length}` };
+    },
+  };
+  return {
+    transport,
+    applied,
+    reject,
+    batches,
+    uploads,
+    setMode(f: (b: DriverSyncBatch) => Mode) {
+      mode = f;
+    },
+    setUploadMode(f: (x: QueuedFile) => Mode) {
+      uploadMode = f;
+    },
+    setSkew(ms: number) {
+      skewMs = ms;
+    },
+    sentIds: () => batches.flatMap((b) => (b.batch.events ?? []).map((e) => e.clientEventId)),
+  };
+}
+
+async function setup(o: { online?: boolean; gps?: Gps | null; db?: SqlDb } = {}) {
+  const db = o.db ?? nodeSqlite();
+  await migrate(db);
+  const clock = fakeClock(T0);
+  const network = fakeNetwork(o.online ?? false);
+  const scheduler = fakeScheduler(clock);
+  const server = fakeServer(clock);
+  const removed: string[] = [];
+  const deps: SyncDeps = {
+    db,
+    transport: server.transport,
+    clock,
+    network,
+    scheduler,
+    newId: randomUuid,
+    location: {
+      current: async () => (o.gps === undefined ? { lat: 13.75, lng: 100.5, accuracyM: 8 } : o.gps),
+    },
+    removeFile: async (u) => {
+      removed.push(u);
+    },
+  };
+  const engine = createSyncEngine(deps);
+  await engine.start();
+  return { db, clock, network, scheduler, server, engine, deps, removed };
+}
+
+const ev = (stop = 'stop-1', over: Record<string, unknown> = {}) => ({
+  tripId: 'trip-1',
+  tripStopId: stop,
+  type: 'ARRIVE' as const,
+  ...over,
+});
+
+/** ให้ promise ที่ค้างทำจนจบ */
+async function settle() {
+  for (let i = 0; i < 50; i++) await Promise.resolve();
+}
+
+describe('ฐานในเครื่อง', () => {
+  it('migration รันซ้ำได้ และสร้างตารางครบ', async () => {
+    const db = nodeSqlite();
+    await migrate(db);
+    await migrate(db);
+    const t = await db.getAllAsync<{ name: string }>(
+      `SELECT name FROM sqlite_master WHERE type = 'table' ORDER BY name`,
+      [],
+    );
+    expect(t.map((x) => x.name)).toEqual(
+      expect.arrayContaining(['files', 'meta', 'outbox', 'today_cache', 'trip_seen']),
+    );
+    expect(await db.getFirstAsync('PRAGMA user_version', [])).toEqual({ user_version: 1 });
+  });
+
+  it('กุญแจ 256 bit ต่อ tenant ใน secure storage — คงที่ และแยกไฟล์ฐานต่อ tenant (DRV-103)', async () => {
+    const kv = memoryKv();
+    let n = 0;
+    const rnd = (len: number) => Uint8Array.from({ length: len }, () => (n++ * 37) % 256);
+    const a = await dbKeyFor('tenant-a', kv, rnd);
+    expect(a).toMatch(/^[0-9a-f]{64}$/);
+    expect(await dbKeyFor('tenant-a', kv, rnd)).toBe(a);
+    const b = await dbKeyFor('tenant-b', kv, rnd);
+    expect(b).not.toBe(a);
+    expect(kv.data.get(dbKeyName('tenant-a'))).toBe(a);
+    expect(dbFileName('tenant-a')).not.toBe(dbFileName('tenant-b'));
+    expect(dbKeyName('a/b c')).toBe('tms.driver.dbkey.a_b_c');
+  });
+});
+
+describe('บันทึกลง outbox', () => {
+  it('ทุก event: clientEventId UUIDv4 + occurredAt เวลาเครื่อง + GPS/accuracy + attachmentsPending', async () => {
+    const { engine, db } = await setup();
+    const id = await engine.recordStopEvent(
+      ev('stop-1', {
+        files: [{ kind: 'POD_PHOTO', uri: 'file://a.jpg', mime: 'image/jpeg', bytes: 1000 }],
+      }),
+    );
+    expect(id).toMatch(UUID_V4);
+    const [item] = await engine.items();
+    expect(item!.state).toBe('pending');
+    expect(item!.body).toMatchObject({
+      clientEventId: id,
+      tripStopId: 'stop-1',
+      type: 'ARRIVE',
+      occurredAt: new Date(T0).toISOString(),
+      lat: 13.75,
+      lng: 100.5,
+      accuracyM: 8,
+      attachmentsPending: 1,
+      deviceClockOffsetMs: null,
+    });
+    const files = await db.getAllAsync<{ state: string }>('SELECT state FROM files', []);
+    expect(files).toEqual([{ state: 'queued' }]);
+  });
+
+  it('ไม่ได้สิทธิ์ GPS → lat/lng/accuracyM = null (ยังบันทึกได้ ไม่บล็อก)', async () => {
+    const { engine } = await setup({ gps: null });
+    await engine.recordStopEvent(ev());
+    const [item] = await engine.items();
+    expect(item!.body).toMatchObject({ lat: null, lng: null, accuracyM: null });
+  });
+
+  it('ออฟไลน์: บันทึกได้ทันที ไม่ยิงเน็ต · สถานะ "รอส่ง"', async () => {
+    const { engine, server } = await setup({ online: false });
+    await engine.recordStopEvent(ev());
+    await engine.recordOdometer({ tripId: 'trip-1', vehicleId: 'veh-1', readingKm: 120500 });
+    await settle();
+    expect(server.batches).toHaveLength(0);
+    expect(await engine.status()).toMatchObject({ online: false, pending: 2, failed: 0 });
+  });
+});
+
+describe('ส่งเมื่อออนไลน์', () => {
+  it('เรียงตาม occurredAt (ไม่ใช่ลำดับที่บันทึก) และ batch ละ ≤ 50', async () => {
+    const { engine, server, network } = await setup({ online: false });
+    const ids: { id: string; at: number }[] = [];
+    for (let i = 0; i < 120; i++) {
+      const at = T0 + ((i * 7919) % 120) * 1000; // ลำดับเวลาสลับ
+      ids.push({ id: await engine.recordStopEvent(ev(`s${i}`, { occurredAt: at })), at });
+    }
+    network.set(true);
+    await engine.syncNow();
+    expect(server.batches.map((b) => b.batch.events!.length)).toEqual([50, 50, 20]);
+    const sent = server.sentIds();
+    const expected = [...ids].sort((a, b) => a.at - b.at).map((x) => x.id);
+    expect(sent).toEqual(expected);
+    expect(new Set(server.batches.map((b) => b.key)).size).toBe(3);
+    expect((await engine.status()).pending).toBe(0);
+  });
+
+  it('odometerReadings ไปใน batch เดียวกัน และจับคู่ผลตาม kind', async () => {
+    const { engine, server, network } = await setup({ online: false });
+    await engine.recordStopEvent(ev());
+    const odo = await engine.recordOdometer({
+      tripId: 'trip-1',
+      vehicleId: 'veh-1',
+      readingKm: 120500,
+    });
+    network.set(true);
+    await engine.syncNow();
+    expect(server.batches[0]!.batch.odometerReadings).toEqual([
+      expect.objectContaining({ clientEventId: odo, vehicleId: 'veh-1', readingKm: 120500 }),
+    ]);
+    const items = await engine.items({ includeSynced: true });
+    expect(items.every((x) => x.state === 'synced')).toBe(true);
+  });
+
+  it('เน็ตหลุดกลางการส่ง (server บันทึกแล้วแต่คำตอบหาย) → ส่งซ้ำได้ duplicate — ไม่ซ้ำ ไม่หาย', async () => {
+    const { engine, server, scheduler, clock, network } = await setup({ online: false });
+    for (let i = 0; i < 10; i++) await engine.recordStopEvent(ev(`s${i}`, { occurredAt: T0 + i }));
+    let first = true;
+    server.setMode(() => (first ? ((first = false), 'netAfter') : 'ok'));
+    network.set(true);
+    await engine.syncNow();
+    expect(server.applied.size).toBe(10);
+    let st = await engine.status();
+    expect(st.pending).toBe(10); // ยังไม่รู้ผล → รอส่งซ้ำ
+    expect(scheduler.pending()).toEqual([BACKOFF_MS[0]]);
+    clock.advance(BACKOFF_MS[0]);
+    await scheduler.tick();
+    await engine.syncNow();
+    st = await engine.status();
+    expect(st.pending).toBe(0);
+    expect(server.applied.size).toBe(10); // ไม่มี event ซ้ำฝั่ง server
+    const items = await engine.items({ includeSynced: true });
+    expect(items.map((x) => x.resultStatus)).toEqual(Array(10).fill('duplicate'));
+    expect(new Set(items.map((x) => x.serverId)).size).toBe(10);
+  });
+
+  it('backoff 5 วิ → 30 วิ → 2 นาที → 5 นาที → 5 นาที ... ไม่จำกัดครั้ง (เน็ต / 5xx / 408 / 429)', async () => {
+    const { engine, server, scheduler, clock } = await setup({ online: true });
+    const modes: Mode[] = [
+      'netBefore',
+      { status: 503, code: 'service_busy' },
+      { status: 408, code: 'timeout' },
+      { status: 429, code: 'rate_limited' },
+      { status: 500, code: 'server_error' },
+      'netBefore',
+    ];
+    let i = 0;
+    server.setMode(() => modes[i++] ?? 'ok');
+    await engine.recordStopEvent(ev());
+    await settle();
+    const delays: number[] = [];
+    for (let k = 0; k < modes.length; k++) {
+      const [d] = scheduler.pending();
+      delays.push(d!);
+      clock.advance(d!);
+      await scheduler.tick();
+      await settle();
+    }
+    expect(delays).toEqual([5_000, 30_000, 120_000, 300_000, 300_000, 300_000]);
+    const st = await engine.status();
+    expect(st).toMatchObject({ pending: 0, failed: 0, nextRetryAt: null });
+    const [item] = await engine.items({ includeSynced: true });
+    expect(item!.attempts).toBe(6);
+  });
+
+  it('429 Retry-After นานกว่า backoff → รอตาม Retry-After', async () => {
+    const { engine, server, scheduler } = await setup({ online: true });
+    server.setMode(() => ({ status: 429, code: 'rate_limited', retryAfter: 90 }));
+    await engine.recordStopEvent(ev());
+    await settle();
+    expect(scheduler.pending()).toEqual([90_000]);
+  });
+
+  it('รายการถูก rejected (4xx ถาวรต่อรายการ) → failed + เหตุผล; รายการอื่นใน batch ส่งสำเร็จ', async () => {
+    const { engine, server, network } = await setup({ online: false });
+    const a = await engine.recordStopEvent(ev('s1', { occurredAt: T0 }));
+    const b = await engine.recordStopEvent(ev('s2', { occurredAt: T0 + 1 }));
+    server.reject.set(a, { code: 'driver_event_expired', status: 422 });
+    network.set(true);
+    await engine.syncNow();
+    const items = await engine.items({ includeSynced: true });
+    const fa = items.find((x) => x.clientEventId === a)!;
+    expect(fa.state).toBe('failed');
+    expect(fa.error).toEqual({
+      code: 'driver_event_expired',
+      status: 422,
+      messageKey: 'problem.driver_event_expired',
+    });
+    expect(items.find((x) => x.clientEventId === b)!.state).toBe('synced');
+    expect(await engine.status()).toMatchObject({ pending: 0, failed: 1 });
+  });
+
+  it('ทั้ง batch ได้ 4xx ถาวร (422 schema) → แยกส่งทีละรายการ: ตัวที่ผิด failed ตัวอื่นไม่ตามไปด้วย', async () => {
+    const { engine, server, network } = await setup({ online: false });
+    const ids = [];
+    for (let i = 0; i < 3; i++)
+      ids.push(await engine.recordStopEvent(ev(`s${i}`, { occurredAt: T0 + i })));
+    const bad = ids[1]!;
+    server.setMode((batch) =>
+      (batch.events ?? []).some((e) => e.clientEventId === bad)
+        ? { status: 422, code: 'validation_failed' }
+        : 'ok',
+    );
+    network.set(true);
+    await engine.syncNow();
+    const items = await engine.items({ includeSynced: true });
+    expect(items.find((x) => x.clientEventId === bad)!.state).toBe('failed');
+    expect(items.filter((x) => x.state === 'synced')).toHaveLength(2);
+    expect([...server.applied.keys()].sort()).toEqual([ids[0], ids[2]].sort());
+  });
+
+  it('4xx ถาวรของทั้งคำขอ (403) → failed + เหตุผล แต่ยังอยู่ในเครื่อง · "ส่งซ้ำ" → ส่งได้เมื่อ server รับ', async () => {
+    const { engine, server, network } = await setup({ online: false });
+    const id = await engine.recordStopEvent(ev());
+    server.setMode(() => ({ status: 403, code: 'tenant_service_expired' }));
+    network.set(true);
+    await engine.syncNow();
+    let [item] = await engine.items();
+    expect(item!.state).toBe('failed');
+    expect(item!.error!.messageKey).toBe('problem.tenant_service_expired');
+    server.setMode(() => 'ok');
+    await engine.retryFailed([id]);
+    [item] = await engine.items({ includeSynced: true });
+    expect(item!.state).toBe('synced');
+  });
+
+  it('ฆ่าแอประหว่างส่ง → เปิดใหม่ส่งต่อ (sending → pending) ไม่ซ้ำ ไม่หาย', async () => {
+    const db = nodeSqlite();
+    const first = await setup({ db, online: false });
+    for (let i = 0; i < 5; i++)
+      await first.engine.recordStopEvent(ev(`s${i}`, { occurredAt: T0 + i }));
+    // server รับไว้แล้ว แต่แอปตายก่อนได้คำตอบ (คำขอค้างตลอดไป)
+    let hung = false;
+    first.server.setMode((b) => {
+      if (!hung) {
+        hung = true;
+        void first.server.transport.syncBatch; // noop
+        for (const e of b.events ?? [])
+          first.server.applied.set(e.clientEventId, `srv-${e.clientEventId}`);
+        return 'hang';
+      }
+      return 'ok';
+    });
+    first.network.set(true);
+    await settle();
+    expect(
+      (await db.getAllAsync<{ state: string }>(`SELECT DISTINCT state FROM outbox`, [])).map(
+        (x) => x.state,
+      ),
+    ).toEqual(['sending']);
+    first.engine.stop();
+
+    // เปิดแอปใหม่ (engine ใหม่ ฐานเดิม) — server ตัวเดิม (idempotent)
+    const clock = fakeClock(T0 + 60_000);
+    const network = fakeNetwork(true);
+    const engine2 = createSyncEngine({
+      ...first.deps,
+      clock,
+      network,
+      scheduler: fakeScheduler(clock),
+    });
+    await engine2.start();
+    const items = await engine2.items({ includeSynced: true });
+    expect(items.map((x) => x.state)).toEqual(Array(5).fill('synced'));
+    expect(items.map((x) => x.resultStatus)).toEqual(Array(5).fill('duplicate'));
+    expect(first.server.applied.size).toBe(5);
+  });
+
+  it('กลับมาออนไลน์ → ส่งทันที ไม่ต้องรอ backoff ที่ค้าง', async () => {
+    const { engine, server, network, scheduler } = await setup({ online: true });
+    server.setMode(() => 'netBefore');
+    await engine.recordStopEvent(ev());
+    await settle();
+    expect(scheduler.pending()).toEqual([5_000]);
+    network.set(false);
+    server.setMode(() => 'ok');
+    network.set(true);
+    await settle();
+    await engine.syncNow();
+    expect((await engine.status()).pending).toBe(0);
+    expect(scheduler.pending()).toEqual([]);
+  });
+
+  it('401 ที่ refresh ไม่ผ่าน (S5) / 426 → หยุดส่ง คิวคงอยู่ · resume() หลัง login ใหม่ส่งต่อ', async () => {
+    for (const m of [
+      { status: 401, code: 'session' },
+      { status: 426, code: 'upgrade_required' },
+    ] as const) {
+      const { engine, server, scheduler } = await setup({ online: true });
+      server.setMode(() => m);
+      await engine.recordStopEvent(ev());
+      await settle();
+      const st = await engine.status();
+      expect(st.paused).toBe(m.status === 401 ? 'sessionExpired' : 'upgradeRequired');
+      expect(st.pending).toBe(1);
+      expect(scheduler.pending()).toEqual([]);
+      await engine.recordStopEvent(ev('s2'));
+      await settle();
+      expect(server.batches).toHaveLength(1); // ระหว่างหยุดไม่ยิงซ้ำ
+      server.setMode(() => 'ok');
+      await engine.resume();
+      expect((await engine.status()).pending).toBe(0);
+    }
+  });
+});
+
+describe('ไฟล์ส่งหลัง event ที่อ้าง', () => {
+  const photo = (n: number) => ({
+    kind: 'POD_PHOTO',
+    uri: `file://p${n}.jpg`,
+    mime: 'image/jpeg',
+    bytes: 1000 * n,
+  });
+
+  it('event ยังไม่ sync (ล้มชั่วคราว) → ไม่ส่งไฟล์ · sync แล้ว → ส่งไฟล์พร้อม serverId ของ event', async () => {
+    const { engine, server, scheduler, clock } = await setup({ online: true });
+    server.setMode(() => 'netBefore');
+    const id = await engine.recordStopEvent(
+      ev('s1', { type: 'COMPLETE', files: [photo(1), photo(2)] }),
+    );
+    await settle();
+    expect(server.uploads).toHaveLength(0);
+    server.setMode(() => 'ok');
+    clock.advance(5_000);
+    await scheduler.tick();
+    await engine.syncNow();
+    expect(server.uploads.map((f) => [f.clientEventId, f.eventServerId, f.uri])).toEqual([
+      [id, 'srv-1', 'file://p1.jpg'],
+      [id, 'srv-1', 'file://p2.jpg'],
+    ]);
+    expect(server.uploads.every((f) => UUID_V4.test(f.clientDocumentId))).toBe(true);
+    expect(await engine.status()).toMatchObject({ pendingFiles: 0, pendingFileBytes: 0 });
+  });
+
+  it('อัปโหลดล้มชั่วคราว → กลับเข้าคิว + backoff · ถาวร → failed', async () => {
+    const { engine, server, scheduler, clock } = await setup({ online: true });
+    let n = 0;
+    server.setUploadMode((f) =>
+      f.uri.endsWith('p1.jpg')
+        ? n++ === 0
+          ? 'netBefore'
+          : 'ok'
+        : { status: 415, code: 'unsupported_media_type' },
+    );
+    await engine.recordStopEvent(ev('s1', { files: [photo(1)] }));
+    await engine.recordStopEvent(ev('s2', { files: [photo(2)] }));
+    await settle();
+    expect(scheduler.pending()).toEqual([5_000]);
+    clock.advance(5_000);
+    await scheduler.tick();
+    await engine.syncNow();
+    const st = await engine.status();
+    expect(st).toMatchObject({ pendingFiles: 0, failedFiles: 1 });
+    expect(server.uploads.map((f) => f.uri)).toEqual(['file://p1.jpg']);
+  });
+
+  it('event ถูก rejected → ไฟล์ของ event นั้นไม่ส่ง (failed)', async () => {
+    const { engine, server, network } = await setup({ online: false });
+    const id = await engine.recordStopEvent(ev('s1', { files: [photo(1)] }));
+    server.reject.set(id, { code: 'trip_not_in_progress', status: 409 });
+    network.set(true);
+    await engine.syncNow();
+    expect(server.uploads).toHaveLength(0);
+    expect(await engine.status()).toMatchObject({ failed: 1, failedFiles: 1, pendingFiles: 0 });
+  });
+
+  it('ไฟล์ค้าง ≥ 500 MB → เตือน', async () => {
+    const { engine } = await setup({ online: false });
+    const big = (b: number) => ({
+      kind: 'POD_PHOTO',
+      uri: 'file://x',
+      mime: 'image/jpeg',
+      bytes: b,
+    });
+    await engine.recordStopEvent(ev('s1', { files: [big(FILE_WARN_BYTES - 1)] }));
+    expect(await engine.status()).toMatchObject({
+      fileWarning: false,
+      pendingFileBytes: FILE_WARN_BYTES - 1,
+    });
+    await engine.recordStopEvent(ev('s2', { files: [big(1)] }));
+    expect(await engine.status()).toMatchObject({
+      fileWarning: true,
+      pendingFileBytes: FILE_WARN_BYTES,
+    });
+  });
+});
+
+describe('นาฬิกา ออฟไลน์นาน และ purge', () => {
+  it('วัด offset จาก serverTime → ส่งเป็น deviceClockOffsetMs (ไม่แก้ occurredAt — DR-13)', async () => {
+    const { engine, server, clock } = await setup({ online: true });
+    server.setSkew(90_000);
+    await engine.recordStopEvent(ev('s1'));
+    await settle();
+    expect((await engine.status()).clockOffsetMs).toBe(90_000);
+    clock.advance(1000);
+    const id = await engine.recordStopEvent(ev('s2'));
+    await settle();
+    const sent = server.batches
+      .flatMap((b) => b.batch.events ?? [])
+      .find((e) => e.clientEventId === id)!;
+    expect(sent.deviceClockOffsetMs).toBe(90_000);
+    expect(sent.occurredAt).toBe(new Date(T0 + 1000).toISOString());
+  });
+
+  it('ส่งข้อมูลไม่ได้ ≥ 72 ชม. (DR-22) → แบนเนอร์เตือน แต่ยังบันทึกได้', async () => {
+    const { engine, clock } = await setup({ online: false });
+    await engine.recordStopEvent(ev());
+    clock.advance(71 * 3600_000);
+    expect(await engine.status()).toMatchObject({ unsentHours: 71, offlineWarning: false });
+    clock.advance(3600_000);
+    expect(await engine.status()).toMatchObject({ unsentHours: 72, offlineWarning: true });
+    await engine.recordStopEvent(ev('s2'));
+    expect((await engine.status()).pending).toBe(2);
+  });
+
+  it('ไม่มีรายการค้าง → ไม่เตือนแม้ไม่ได้ต่อเน็ตนาน', async () => {
+    const { engine, clock } = await setup({ online: false });
+    clock.advance(100 * 3600_000);
+    expect(await engine.status()).toMatchObject({ unsentHours: 0, offlineWarning: false });
+  });
+
+  it('ลบเที่ยวที่ปิดและ sync ครบหลัง 7 วัน (DRV-069) · เที่ยวที่ยังค้าง/ไม่ปิด ไม่ลบ', async () => {
+    const { engine, clock, network, db, removed, server } = await setup({ online: false });
+    await engine.recordStopEvent({
+      ...ev('a1'),
+      tripId: 'done',
+      files: [{ kind: 'POD_PHOTO', uri: 'file://done.jpg', mime: 'image/jpeg', bytes: 10 }],
+    });
+    await engine.recordStopEvent({ ...ev('b1'), tripId: 'stuck' });
+    await engine.recordStopEvent({ ...ev('c1'), tripId: 'open' });
+    server.reject.set((await engine.items()).find((x) => x.tripId === 'stuck')!.clientEventId, {
+      code: 'validation_failed',
+      status: 422,
+    });
+    network.set(true);
+    await engine.syncNow();
+    await engine.observeTrips([
+      { id: 'done', status: 'COMPLETED' },
+      { id: 'stuck', status: 'CANCELLED' },
+      { id: 'open', status: 'IN_PROGRESS' },
+    ]);
+    clock.advance(6 * 24 * 3600_000);
+    await engine.observeTrips([{ id: 'open', status: 'IN_PROGRESS' }]);
+    expect(await engine.purge()).toEqual({ trips: 0, items: 0, files: 0 });
+    clock.advance(24 * 3600_000);
+    expect(await engine.purge()).toEqual({ trips: 1, items: 1, files: 1 });
+    expect(removed).toEqual(['file://done.jpg']);
+    const left = await db.getAllAsync<{ trip_id: string }>(
+      'SELECT DISTINCT trip_id FROM outbox ORDER BY trip_id',
+      [],
+    );
+    expect(left.map((x) => x.trip_id)).toEqual(['open', 'stuck']);
+  });
+
+  it('เที่ยวที่หายจาก /today ≥ 7 วัน (นอกช่วง ±1 วัน) และ sync ครบ → ลบ', async () => {
+    const { engine, clock } = await setup({ online: true });
+    await engine.recordStopEvent(ev());
+    await settle();
+    await engine.observeTrips([{ id: 'trip-1', status: 'IN_PROGRESS' }]);
+    clock.advance(7 * 24 * 3600_000);
+    expect((await engine.purge()).trips).toBe(1);
+  });
+
+  it('1,000 รายการในคิว: อ่านสถานะ + รายการหน้าแรกเร็ว (เปิดแอป < 2 วิ — วัดจริงบน emulator ภายหลัง)', async () => {
+    const { engine } = await setup({ online: false });
+    for (let i = 0; i < 1000; i++)
+      await engine.recordStopEvent(ev(`s${i}`, { occurredAt: T0 + i }));
+    const t = performance.now();
+    const st = await engine.status();
+    const items = await engine.items({ limit: 50 });
+    const ms = performance.now() - t;
+    expect(st.pending).toBe(1000);
+    expect(items).toHaveLength(50);
+    expect(ms).toBeLessThan(500);
+  });
+});
+
+it('seqUuid ของ test เป็นรูปแบบ v4', () => {
+  expect(seqUuid()).toMatch(UUID_V4);
+});

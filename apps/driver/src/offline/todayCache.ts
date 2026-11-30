@@ -1,0 +1,82 @@
+import { ApiProblemError, NetworkError } from '../api/errors';
+import type { TodayResult } from '../api/client';
+import type { DriverToday } from '../api/types';
+import { setMeta, type SqlDb } from './db';
+import type { Clock } from './sync';
+
+/**
+ * cache งานวันนี้ (docs/01 §5.5: "response นี้คือสิ่งที่แอป cache ไว้ใช้ offline ทั้งวัน; รองรับ If-None-Match → 304")
+ * เปิดแอป = อ่านจาก SQLite ทันที (ไม่รอเน็ต) แล้วค่อย refresh เบื้องหลัง
+ */
+export interface TodaySource {
+  today(o: { date?: string; etag?: string | null }): Promise<TodayResult>;
+}
+
+export interface CachedToday {
+  data: DriverToday;
+  etag: string | null;
+  fetchedAt: number;
+  /** มาจากไหนรอบนี้: network = ได้ของใหม่ · notModified = 304 · cache = ต่อเน็ตไม่ได้ ใช้ของเดิม */
+  source: 'network' | 'notModified' | 'cache';
+}
+
+export function createTodayCache(deps: {
+  db: SqlDb;
+  api: TodaySource;
+  clock: Clock;
+  /** เรียกทุกครั้งที่ได้ข้อมูลใหม่ (ให้ outbox รู้สถานะเที่ยว — purge) */
+  onTrips?: (trips: { id: string; status: string }[]) => Promise<void>;
+}) {
+  const { db, api, clock } = deps;
+  const keyOf = (date?: string) => date ?? 'all';
+
+  async function get(date?: string): Promise<Omit<CachedToday, 'source'> | null> {
+    const r = await db.getFirstAsync<{ etag: string | null; body: string; fetched_ms: number }>(
+      'SELECT etag, body, fetched_ms FROM today_cache WHERE k = ?',
+      [keyOf(date)],
+    );
+    if (!r) return null;
+    return { data: JSON.parse(r.body) as DriverToday, etag: r.etag, fetchedAt: r.fetched_ms };
+  }
+
+  return {
+    get,
+    /**
+     * ดึงใหม่ด้วย ETag เดิม · ต่อเน็ตไม่ได้ / server ล้มชั่วคราว → คืน cache (ถ้ามี)
+     * error ที่ต้องให้ผู้ใช้เห็น (401 → S5, 426, 4xx ถาวร) ส่งต่อ
+     */
+    async refresh(date?: string): Promise<CachedToday | null> {
+      const cached = await get(date);
+      const t0 = clock.now();
+      let r: TodayResult;
+      try {
+        r = await api.today({ date, etag: cached?.etag ?? null });
+      } catch (e) {
+        const transient =
+          e instanceof NetworkError || (e instanceof ApiProblemError && !e.permanent);
+        if (transient) return cached ? { ...cached, source: 'cache' } : null;
+        throw e;
+      }
+      const now = clock.now();
+      if (r.notModified) {
+        if (!cached) return null; // 304 โดยไม่มี cache ไม่ควรเกิด (ไม่ได้ส่ง ETag)
+        await db.runAsync('UPDATE today_cache SET fetched_ms = ? WHERE k = ?', [now, keyOf(date)]);
+        return { ...cached, fetchedAt: now, source: 'notModified' };
+      }
+      await db.runAsync(
+        `INSERT INTO today_cache (k, etag, body, fetched_ms) VALUES (?, ?, ?, ?)
+         ON CONFLICT (k) DO UPDATE SET etag = excluded.etag, body = excluded.body, fetched_ms = excluded.fetched_ms`,
+        [keyOf(date), r.etag, JSON.stringify(r.data), now],
+      );
+      // วัด offset นาฬิกาจาก serverTime (DR-13: ใช้เป็นข้อมูลประกอบ ไม่แก้ occurredAt)
+      const server = Date.parse(r.data.serverTime);
+      if (Number.isFinite(server)) {
+        await setMeta(db, 'clockOffsetMs', String(Math.round(server - (t0 + now) / 2)));
+      }
+      await deps.onTrips?.(r.data.trips.map((t) => ({ id: t.id, status: t.status })));
+      return { data: r.data, etag: r.etag, fetchedAt: now, source: 'network' };
+    },
+  };
+}
+
+export type TodayCache = ReturnType<typeof createTodayCache>;

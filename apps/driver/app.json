@@ -32,7 +32,14 @@
             "minSdkVersion": 26
           }
         }
-      ]
+      ],
+      [
+        "expo-sqlite",
+        {
+          "useSQLCipher": true
+        }
+      ],
+      ["expo-secure-store", { "faceIDPermission": false }]
     ],
     "extra": {
       "apiBaseUrl": null
