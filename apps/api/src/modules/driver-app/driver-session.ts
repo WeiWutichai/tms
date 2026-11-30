@@ -29,7 +29,7 @@ export const DRIVER_USABLE = { deletedAt: null, status: { not: 'INACTIVE' as con
 
 /**
  * บริษัทนี้ใช้แอปคนขับไม่ได้เพราะสถานะ/วันใช้งาน → problem (null = ผ่าน) · ไม่ตรวจ add-on (ดู `EntitlementService`)
- * คนขับไม่ใช่คู่สัญญาค่าบริการ → ไม่บอกเหตุผลการเงิน: `driver_tenant_unavailable` "ติดต่อฝ่ายจัดรถของบริษัท" + `tenantStatus` (plan/14 P2D-ST2-T01)
+ * คนขับไม่ใช่คู่สัญญาค่าบริการ → ไม่บอกเหตุผล: `driver_tenant_unavailable` "ติดต่อฝ่ายจัดรถของบริษัท" (plan/14 P2D-ST2-T01)
  */
 export async function driverTenantProblem(
   db: Db,
@@ -38,19 +38,22 @@ export async function driverTenantProblem(
 ): Promise<ProblemException | null> {
   const row = await serviceRowOf(db, tenantId);
   if (!row) return new ProblemException('not_found');
-  if (expiredRow(row, now)) return driverTenantUnavailable('service_expired');
+  if (expiredRow(row, now)) return driverTenantUnavailable();
   if ((ACCESS_TENANT_STATUSES as readonly string[]).includes(row.status)) return null;
-  return driverTenantUnavailable(row.status.toLowerCase());
+  return driverTenantUnavailable();
 }
 
-export const driverTenantUnavailable = (tenantStatus: string) =>
-  new ProblemException('driver_tenant_unavailable', undefined, undefined, { tenantStatus });
+/** ไม่มี `tenantStatus` ในคำตอบ — คนขับไม่ควรรู้สถานะการค้า/ชำระของบริษัท (security re-review) */
+export const driverTenantUnavailable = () => new ProblemException('driver_tenant_unavailable');
 
-/** problem สถานะบริษัทของ guard กลาง (`tenant_*`) → แบบของคนขับ (ไม่บอกเหตุผลการเงิน) */
+/**
+ * problem ของ guard กลางที่บอกเรื่องแพ็กเกจ/สถานะบริษัท (`tenant_*`, `feature_not_in_plan`) → แบบของคนขับ
+ * (`driver_tenant_unavailable` — ไม่บอกเหตุผลการเงิน/แพ็กเกจ)
+ */
 export function toDriverProblem(e: unknown): unknown {
-  if (!(e instanceof ProblemException) || !e.code.startsWith('tenant_')) return e;
-  const st = (e.extra?.tenantStatus as string | undefined) ?? e.code.replace(/^tenant_/, '');
-  return driverTenantUnavailable(st);
+  if (!(e instanceof ProblemException)) return e;
+  if (!e.code.startsWith('tenant_') && e.code !== 'feature_not_in_plan') return e;
+  return driverTenantUnavailable();
 }
 
 /**

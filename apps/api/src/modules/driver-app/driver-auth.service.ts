@@ -70,6 +70,24 @@ import type {
 export const DRIVER_TRUST_MS = 30 * 86_400_000;
 /** "จำเครื่องนี้ 30 วัน" ไม่ติ๊ก → จำถึงสิ้นกะ [DECISION — lead 30 พ.ย. 2569, ย้อนได้] */
 export const DRIVER_SHIFT_TRUST_MS = 12 * 3_600_000;
+/** เพดานรายวันต่อเบอร์: ผิดสะสม 15 ครั้งใน 24 ชม. → ล็อก 24 ชม. [DECISION — lead 30 พ.ย. 2569, ย้อนได้] */
+export const DRIVER_OTP_DAILY_MAX_FAILS = 15;
+export const DRIVER_OTP_DAY_MS = 24 * 3_600_000;
+/** ลำดับ problem เมื่อไม่มีบริษัทใดเข้าได้ (ไม่ขึ้นกับลำดับแถวในฐาน) */
+const PROBLEM_RANK = [
+  'driver_tenant_unavailable',
+  'driver_app_not_enabled',
+  'driver_carrier_use_link',
+  'not_found',
+];
+/** error ของผู้ให้บริการ/ระบบ → log เฉพาะชนิด/รหัส/สถานะ (ไม่ log ข้อความ — อาจมีเบอร์/รหัส) */
+export function errInfo(e: unknown): string {
+  const x = (e ?? {}) as { name?: unknown; code?: unknown; status?: unknown; statusCode?: unknown };
+  const name = typeof x.name === 'string' ? x.name : typeof e;
+  const code = typeof x.code === 'string' || typeof x.code === 'number' ? String(x.code) : '-';
+  const st = x.status ?? x.statusCode;
+  return `name=${name} code=${code} status=${typeof st === 'number' || typeof st === 'string' ? st : '-'}`;
+}
 /** ไม่มีความเคลื่อนไหวเท่านี้ → ตัวนับรหัสผิดเริ่มใหม่ / แถวถูกลบ */
 export const DRIVER_OTP_IDLE_MS = 24 * 3_600_000;
 
@@ -184,8 +202,6 @@ export class DriverAuthService {
         'recipient',
       ),
     ];
-    // ตัดสินว่าจะส่ง SMS ไหมก่อนเปิด transaction — ทำทุกเบอร์ (ไม่ข้ามเมื่อไม่มีคนขับ)
-    const eligible = await this.eligible(await this.candidates(e164));
     const code = String(randomInt(0, 1_000_000)).padStart(6, '0');
     const row = await this.db.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`driver-otp:${pk}`}))`;
@@ -199,7 +215,7 @@ export class DriverAuthService {
       // นับเพดานหลังผ่านด่าน resend (กดซ้ำเร็ว ๆ ไม่กินโควตา) — เกิน = 429 rate_limited (ตอบเหมือนกันทุกเบอร์)
       await this.limiter.assert(buckets, res);
       const id = cur?.id ?? randomUUID();
-      // ตัวนับผิดเริ่มใหม่: ปลดล็อกแล้ว หรือไม่เคลื่อนไหว 24 ชม.
+      // ตัวนับผิดรายรหัสเริ่มใหม่: ปลดล็อกแล้ว หรือไม่เคลื่อนไหว 24 ชม. (ตัวนับ 24 ชม. `dailyFailedCount` ไม่ล้าง)
       const reset =
         !!cur?.otpLockedUntil || (!!cur && cur.updatedAt.getTime() + DRIVER_OTP_IDLE_MS < now);
       const data = {
@@ -215,16 +231,34 @@ export class DriverAuthService {
           })
         : tx.driverOtp.create({ data: { id, phoneKey: pk, otpSendCount: 1, ...data } });
     });
-    // หลัง commit · ไม่รอผล (คำตอบ/เวลาตอบไม่ขึ้นกับว่าเบอร์ลงทะเบียน) · error ของผู้ให้บริการ = log
-    if (eligible.length > 0)
-      this.deliver(e164, code).catch((e: unknown) =>
-        this.log.error(`ส่ง OTP แอปคนขับไม่สำเร็จ: ${e instanceof Error ? e.message : String(e)}`),
-      );
+    // หลัง commit · ไม่รอผล — การตรวจว่าเป็นคนขับที่เข้าแอปได้ + ส่ง SMS อยู่นอกเส้นทางตอบทั้งหมด
+    // (คำตอบ/เวลาตอบ/งานฐานข้อมูลก่อนตอบ เท่ากันทุกเบอร์) · error = log เฉพาะชนิด/รหัส/สถานะ
+    this.track(this.sendIfEligible(e164, code));
     return {
       accepted: true,
       expiresAt: row.otpExpiresAt!.toISOString(),
       resendAvailableAt: new Date(row.otpSentAt!.getTime() + OTP_RESEND_MS).toISOString(),
     };
+  }
+
+  /** งานหลังตอบที่ยังไม่จบ (test รอด้วย `idle()` · ปิดแอปไม่ต้องรอ — แต่ละงาน catch เองแล้ว) */
+  private readonly background = new Set<Promise<void>>();
+  private track(p: Promise<void>): void {
+    this.background.add(p);
+    void p.finally(() => this.background.delete(p));
+  }
+  /** รองานหลังตอบ (SMS / audit) ให้จบ — ใช้ใน test */
+  async idle(): Promise<void> {
+    while (this.background.size) await Promise.all([...this.background]);
+  }
+
+  private async sendIfEligible(e164: string, code: string): Promise<void> {
+    try {
+      if ((await this.eligible(await this.candidates(e164))).length > 0)
+        await this.deliver(e164, code);
+    } catch (e) {
+      this.log.error(`ส่ง OTP แอปคนขับไม่สำเร็จ (${errInfo(e)})`);
+    }
   }
 
   /** ช่องทาง OTP กลาง (P1-ST2-T03) — SMS เท่านั้นที่ถึงคนขับ (คนขับไม่มีอีเมล) */
@@ -304,7 +338,6 @@ export class DriverAuthService {
     );
     const pk = driverPhoneKey(e164, this.key);
     const now = this.clock.now().getTime();
-    const all = await this.candidates(e164);
     // ผลผิด/ล็อกต้อง commit ก่อนโยน error (transaction ที่โยนจะ rollback ตัวนับ)
     const out = await this.db.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT pg_advisory_xact_lock(hashtext(${`driver-otp:${pk}`}))`;
@@ -318,39 +351,43 @@ export class DriverAuthService {
       const b = Buffer.from(row.otpHash);
       if (a.length !== b.length || !timingSafeEqual(a, b)) {
         const fails = row.otpFailedCount + 1;
-        const locked = fails >= OTP_MAX_FAILS;
-        const until = new Date(now + OTP_LOCK_MS);
+        // เพดานรายวัน: ผิดสะสม 15 ครั้งใน 24 ชม. → ล็อก 24 ชม. (หน้าต่างเริ่มที่ครั้งผิดแรก — ขอรหัสใหม่ไม่ล้าง)
+        const inWindow =
+          !!row.dailyWindowStart && row.dailyWindowStart.getTime() + DRIVER_OTP_DAY_MS > now;
+        const windowStart = inWindow ? row.dailyWindowStart! : new Date(now);
+        const daily = (inWindow ? row.dailyFailedCount : 0) + 1;
+        const dailyLock = daily >= DRIVER_OTP_DAILY_MAX_FAILS;
+        const locked = dailyLock || fails >= OTP_MAX_FAILS;
+        const until = new Date(now + (dailyLock ? DRIVER_OTP_DAY_MS : OTP_LOCK_MS));
         await tx.driverOtp.update({
           where: { id: row.id },
-          data: locked
-            ? { otpFailedCount: fails, otpLockedUntil: until, otpHash: null }
-            : { otpFailedCount: fails },
+          data: {
+            otpFailedCount: fails,
+            dailyFailedCount: daily,
+            dailyWindowStart: windowStart,
+            ...(locked ? { otpLockedUntil: until, otpHash: null } : {}),
+          },
         });
-        // audit เฉพาะบริษัทที่รู้ (เบอร์นี้เป็นคนขับของบริษัทนั้น)
-        for (const c of all)
-          await tx.auditLog.create({
-            data: {
-              tenantId: c.tenantId,
-              actorId: null,
-              action: 'driver.otp_failed',
-              entityType: 'driver',
-              entityId: c.driverId,
-              after: { attemptsLeft: Math.max(0, OTP_MAX_FAILS - fails), locked },
-              ip: client.ip ?? null,
-            },
-          });
+        const attemptsLeft = Math.max(
+          0,
+          Math.min(OTP_MAX_FAILS - fails, DRIVER_OTP_DAILY_MAX_FAILS - daily),
+        );
         return {
+          failed: { attemptsLeft, locked },
           err: locked
             ? lockedErr(until, now)
-            : new ProblemException('otp_invalid', undefined, undefined, {
-                attemptsLeft: OTP_MAX_FAILS - fails,
-              }),
+            : new ProblemException('otp_invalid', undefined, undefined, { attemptsLeft }),
         };
       }
       return { row };
     });
-    if ('err' in out) throw out.err;
+    if ('err' in out) {
+      // audit หลังตอบ (ไม่รอผล) — งานฐานข้อมูลก่อนตอบเท่ากันทุกเบอร์
+      if ('failed' in out && out.failed) this.track(this.auditOtpFailed(e164, out.failed, client));
+      throw out.err;
+    }
     const row = out.row;
+    const all = await this.candidates(e164);
     // รหัสถูกแล้ว (เป็นเจ้าของเบอร์) → บอกเหตุได้
     const consume = async () => {
       const n = await this.db.driverOtp.updateMany({
@@ -385,8 +422,11 @@ export class DriverAuthService {
     }
     if (!usable.length) {
       await consume();
-      if (!all.length) throw new ProblemException('driver_not_registered');
-      throw problems.get(all[0]!.tenantId)!;
+      // ลำดับแน่นอน: บริษัทใช้ไม่ได้ > ไม่มีฟีเจอร์ > รถร่วม > ไม่ได้ลงทะเบียน
+      const first = [...problems.values()].sort(
+        (x, y) => PROBLEM_RANK.indexOf(x.code) - PROBLEM_RANK.indexOf(y.code),
+      )[0];
+      throw first ?? new ProblemException('driver_not_registered');
     }
     if (usable.length === 1) {
       await consume();
@@ -394,6 +434,29 @@ export class DriverAuthService {
     }
     // หลายบริษัท → 300 · รหัสยังใช้ได้ (ส่งซ้ำพร้อม tenantId) จนหมดอายุ
     return { kind: 'choose', tenants: await this.choices(usable) };
+  }
+
+  private async auditOtpFailed(
+    e164: string,
+    f: { attemptsLeft: number; locked: boolean },
+    client: DriverClient,
+  ): Promise<void> {
+    try {
+      for (const c of await this.candidates(e164))
+        await this.db.auditLog.create({
+          data: {
+            tenantId: c.tenantId,
+            actorId: null,
+            action: 'driver.otp_failed',
+            entityType: 'driver',
+            entityId: c.driverId,
+            after: f,
+            ip: client.ip ?? null,
+          },
+        });
+    } catch (e) {
+      this.log.error(`บันทึก audit driver.otp_failed ไม่สำเร็จ (${errInfo(e)})`);
+    }
   }
 
   private async choices(cands: Candidate[]): Promise<DriverTenantChoiceDto[]> {
@@ -412,6 +475,7 @@ export class DriverAuthService {
         const t = tenants.find((x) => x.id === c.tenantId)!;
         const d = drivers.find((x) => x.id === c.driverId)!;
         return {
+          tenantId: encodeId('tenant', t.id),
           id: encodeId('tenant', t.id),
           name: t.name,
           employmentType: d.employmentType,

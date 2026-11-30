@@ -21937,7 +21937,7 @@ scope: — · operationId: `Auth_token`
 | `300` | grant otp: เบอร์นี้เป็นคนขับหลายบริษัท — ส่งซ้ำ (เบอร์ + รหัสเดิม + deviceId) พร้อม `tenantId` (รหัสใช้ได้จนหมดอายุ 5 นาที) | `DriverTenantChoicesDto` |
 | `400` | invalid_grant — code/refresh ไม่ถูกต้อง · แอปคนขับ: refresh token เพิ่งถูกหมุนโดยคำขอที่มาพร้อมกัน (ลองใหม่ด้วยตัวล่าสุด) |   |
 | `401` | แอปคนขับ: driver_reauth_required — เครื่องถูกเพิกถอน / ครบวันที่จำไว้ / deviceId ไม่ตรง / คนขับถูกปิด (ต้อง OTP ใหม่) |   |
-| `403` | แอปคนขับ: driver_not_registered (หลังรหัสถูก) / driver_carrier_use_link / driver_app_not_enabled / driver_tenant_unavailable (มี `tenantStatus`) |   |
+| `403` | แอปคนขับ: driver_not_registered (หลังรหัสถูก) / driver_carrier_use_link / driver_app_not_enabled / driver_tenant_unavailable |   |
 | `422` | grant otp: otp_invalid (มี `attemptsLeft`) / otp_expired / validation_failed (`tenantId` not_a_choice) |   |
 | `429` | rate_limited — เกิน 120 ครั้ง/นาที ต่อ IP หรือ 30 ครั้ง/นาที ต่อ client id (client_credentials) มี header Retry-After · grant otp: otp_locked (ผิด 5 ครั้ง ล็อก 15 นาที) | `ProblemDto` |
 

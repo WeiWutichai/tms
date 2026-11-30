@@ -302,8 +302,8 @@ export const PROBLEMS = {
     en: 'Your company has not enabled the driver app — contact your dispatcher',
   },
   /**
-   * P2-ST2-T01 บริษัทของคนขับใช้แอปไม่ได้ตอนนี้ (ระงับ/ยกเลิก/หมดวันใช้งาน/อ่านอย่างเดียว) — คนขับไม่ใช่คู่สัญญาค่าบริการ
-   * จึงไม่บอกเหตุผลการเงิน · มี `tenantStatus` (suspended / cancelled / service_expired / read_only)
+   * P2-ST2-T01 บริษัทของคนขับใช้แอปไม่ได้ตอนนี้ (ระงับ/ยกเลิก/หมดวันใช้งาน/อ่านอย่างเดียว/ไม่มีในแพ็กเกจ) — คนขับไม่ใช่คู่สัญญา
+   * ค่าบริการ จึงไม่บอกเหตุผลและไม่มีสถานะบริษัทในคำตอบ
    */
   driver_tenant_unavailable: {
     status: 403,

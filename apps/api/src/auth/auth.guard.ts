@@ -256,10 +256,12 @@ export class AuthGuard implements CanActivate {
     )
       throw new ProblemException('driver_app_not_enabled');
     const feature = this.reflector.getAllAndOverride<string>(REQUIRED_FEATURE, targets);
-    if (feature && !(await this.entitlements.enabled(claims.tid, feature)))
-      throw new ProblemException('feature_not_in_plan', undefined, undefined, {
+    if (feature && !(await this.entitlements.enabled(claims.tid, feature))) {
+      const e = new ProblemException('feature_not_in_plan', undefined, undefined, {
         featureKey: feature,
       }); // spec/01 PLT-078
+      throw claims.pt === 'driver' ? toDriverProblem(e) : e; // คนขับไม่เห็นเรื่องแพ็กเกจ
+    }
     const scopes = claims.scope ? claims.scope.split(' ') : [];
     const required = this.reflector.getAllAndOverride<string[]>(REQUIRED_SCOPE, targets);
     // spec/01 PLT-132: 403 permission_denied พร้อม module/action ของสิทธิ์ที่ขาด

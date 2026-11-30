@@ -52,17 +52,15 @@ CREATE TABLE "driver_otp" (
     "otp_failed_count" INTEGER NOT NULL DEFAULT 0,
     "otp_locked_until" TIMESTAMPTZ(6),
     "otp_send_count" INTEGER NOT NULL DEFAULT 0,
-    "selection_token_hash" TEXT,
-    "selection_expires_at" TIMESTAMPTZ(6),
-    "pending" JSONB,
+    "daily_failed_count" INTEGER NOT NULL DEFAULT 0,
+    "daily_window_start" TIMESTAMPTZ(6),
     "created_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL,
 
     CONSTRAINT "driver_otp_pkey" PRIMARY KEY ("id"),
     -- HMAC base64url เท่านั้น (กันเก็บรหัสดิบ 6 หลัก) · ตัวนับไม่ติดลบ
     CONSTRAINT "driver_otp_hash_chk" CHECK ("otp_hash" IS NULL OR "otp_hash" ~ '^[A-Za-z0-9_-]{43}$'),
-    CONSTRAINT "driver_otp_counts_chk" CHECK ("otp_failed_count" >= 0 AND "otp_send_count" >= 0),
-    CONSTRAINT "driver_otp_selection_chk" CHECK (("selection_token_hash" IS NULL) = ("selection_expires_at" IS NULL))
+    CONSTRAINT "driver_otp_counts_chk" CHECK ("otp_failed_count" >= 0 AND "otp_send_count" >= 0 AND "daily_failed_count" >= 0)
 );
 
 -- CreateIndex
@@ -73,7 +71,6 @@ CREATE INDEX "driver_device_tenant_id_driver_id_created_at_idx" ON "driver_devic
 CREATE UNIQUE INDEX "driver_device_one_active" ON "driver_device"("tenant_id", "driver_id", "device_id")
   WHERE "revoked_at" IS NULL;
 CREATE UNIQUE INDEX "driver_otp_phone_key_key" ON "driver_otp"("phone_key");
-CREATE UNIQUE INDEX "driver_otp_selection_token_hash_key" ON "driver_otp"("selection_token_hash");
 
 -- AddForeignKey
 ALTER TABLE "driver_device" ADD CONSTRAINT "driver_device_driver_id_fkey" FOREIGN KEY ("driver_id") REFERENCES "driver"("id") ON DELETE RESTRICT ON UPDATE CASCADE;

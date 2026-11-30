@@ -559,7 +559,7 @@ export class AuthController {
   })
   @ApiForbiddenResponse({
     description:
-      'แอปคนขับ: driver_not_registered (หลังรหัสถูก) / driver_carrier_use_link / driver_app_not_enabled / driver_tenant_unavailable (มี `tenantStatus`)',
+      'แอปคนขับ: driver_not_registered (หลังรหัสถูก) / driver_carrier_use_link / driver_app_not_enabled / driver_tenant_unavailable',
   })
   @ApiUnprocessableEntityResponse({
     description:
