@@ -29,3 +29,8 @@ export function resolveApiBaseUrl(
 export function assertConfig(): void {
   resolveApiBaseUrl();
 }
+
+/** เวอร์ชันแอปที่ส่งใน `X-App-Version` (docs/01 §5.5) = `expo.version` ใน app.json */
+export function resolveAppVersion(v: unknown = Constants.expoConfig?.version): string {
+  return typeof v === 'string' && v ? v : '0.0.0';
+}

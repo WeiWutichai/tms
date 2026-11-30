@@ -4,7 +4,7 @@
     "strict": true,
     "noUncheckedIndexedAccess": true,
     "forceConsistentCasingInFileNames": true,
-    "types": ["jest"]
+    "types": ["jest", "node"]
   },
   "include": ["index.ts", "App.tsx", "src", "jest.setup.ts"]
 }
