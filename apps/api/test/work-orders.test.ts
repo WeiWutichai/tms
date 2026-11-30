@@ -79,6 +79,12 @@ describe('ใบสั่งซ่อม (work orders)', () => {
         .send({ vehicleId, workType: 'BREAKDOWN', symptom: 'แอร์ไม่เย็น มีแต่ลมร้อน', ...extra })
         .expect(201)
     ).body;
+  /** เหตุผลมาตรฐานหมวด WORK_ORDER_REJECT (ค่าเริ่มต้นของ tenant) */
+  const rejectCode = async (code: string) =>
+    (
+      (await as('owner').get('/v1/reason-codes?category=WORK_ORDER_REJECT&limit=50').expect(200))
+        .body.data as { id: string; code: string }[]
+    ).find((r) => r.code === code)!.id;
   const act = (role: RoleCode, id: string, action: string, body: object = {}) =>
     as(role).post(`/v1/work-orders/${id}/${action}`).send(body);
   const approve = (id: string, body: object = {}) =>
@@ -123,17 +129,39 @@ describe('ใบสั่งซ่อม (work orders)', () => {
     await db.$disconnect();
   });
 
-  it('เปิดใบ: REPORTED + เลข WO-YYMM-NNNN + เลขไมล์ปัจจุบัน + audit/event + แจ้งผู้จ่ายงานและผู้อนุมัติ', async () => {
+  it('เปิดใบ: REPORTED + เลข WO-YYMM-NNNN + เลขไมล์ลงประวัติรถ (WORK_ORDER) + audit/event + แจ้งผู้จ่ายงานและผู้อนุมัติ', async () => {
     const v = await vehicle();
     await as('owner').post(`/v1/vehicles/${v.id}/odometer`).send({ readingKm: 182340 }).expect(201);
-    const w = await open(v.id, { priority: 'URGENT', estimatedAmount: '4500.5' });
+    // ไม่กรอกเลขไมล์ = null (ไม่เดาจากเลขไมล์ปัจจุบันของรถ)
+    const plain = await open(v.id);
+    expect(plain.odometerKm).toBeNull();
+    // ถอยหลังจากครั้งก่อน → 422 (กฎเดียวกับบันทึกมือ — docs/01 §3.8)
+    const back = await as('dispatcher')
+      .post('/v1/work-orders')
+      .send({ vehicleId: v.id, workType: 'BREAKDOWN', symptom: 'แอร์ไม่เย็น', odometerKm: 182000 })
+      .expect(422);
+    expect(back.body.errors[0]).toMatchObject({ field: 'odometerKm', code: 'odometer_backwards' });
+    const w = await open(v.id, {
+      priority: 'URGENT',
+      estimatedAmount: '4500.5',
+      odometerKm: 182400,
+    });
+    // เลขไมล์ของใบ → vehicle.odometer_km + ประวัติแหล่ง WORK_ORDER
+    expect((await as('owner').get(`/v1/vehicles/${v.id}`).expect(200)).body.odometerKm).toBe(
+      182400,
+    );
+    const rd = await db.vehicleOdometerReading.findFirst({
+      where: { vehicleId: tryDecodeId('vehicle', v.id)!, source: 'WORK_ORDER' },
+    });
+    expect(rd).toMatchObject({ note: w.woNo });
+    expect(Number(rd!.readingKm)).toBe(182400);
     expect(w).toMatchObject({
       status: 'REPORTED',
       origin: 'MANUAL',
       workType: 'BREAKDOWN',
       priority: 'URGENT',
       reportedVia: 'WEB',
-      odometerKm: 182340,
+      odometerKm: 182400,
       estimatedAmount: '4500.50',
       totalAmount: null,
       vehicle: { id: v.id, plate: v.plate },
@@ -159,10 +187,22 @@ describe('ใบสั่งซ่อม (work orders)', () => {
     // (ผู้เปิดเองถูกตัดเฉพาะ token ผู้ใช้จริง `pt=user` — token dev ของ test ไม่ตัด: selfExclude เดิมของศูนย์แจ้งเตือน)
     expect(to).toEqual(new Set([users.owner, users.manager, users.approver, users.dispatcher]));
     expect(notes[0]!.title).toBe('ใบสั่งซ่อมรออนุมัติ');
-    expect(notes[0]!.body).toContain('ด่วน');
+    expect(notes.some((n) => n.body.includes(w.woNo) && n.body.includes('ด่วน'))).toBe(true);
     // เลขรันต่อ
     const w2 = await open(v.id);
     expect(Number(w2.woNo.slice(-4))).toBe(Number(w.woNo.slice(-4)) + 1);
+    // docs/04 G sub-resource ของรถ = รายการเดียวกับ ?vehicleId=
+    const sub = await as('viewer').get(`/v1/vehicles/${v.id}/work-orders?limit=50`).expect(200);
+    const viaQuery = await as('viewer')
+      .get(`/v1/work-orders?vehicleId=${v.id}&limit=50`)
+      .expect(200);
+    expect(sub.body.data.map((x: { id: string }) => x.id)).toEqual(
+      viaQuery.body.data.map((x: { id: string }) => x.id),
+    );
+    expect(sub.body.data).toHaveLength(3);
+    await as('viewer')
+      .get(`/v1/vehicles/veh_${'0'.repeat(32)}/work-orders`)
+      .expect(404);
   });
 
   it('ตรวจข้อมูล: รถร่วม/ปลดระวาง/ไม่พบ → 422 · อาการ < 5 ตัว · อู่ภายนอกไม่มีชื่อ · รูปต้องเป็นรูปที่อัปโหลดแล้ว', async () => {
@@ -263,13 +303,18 @@ describe('ใบสั่งซ่อม (work orders)', () => {
       workshopType: 'INTERNAL',
     }).expect(403);
     expect(self.body.code).toBe('self_approval_forbidden');
+    // ไม่อนุมัติใช้สิทธิ์ตามปกติ (docs บังคับเฉพาะผู้อนุมัติ ≠ ผู้แจ้ง)
+    const mine2 = await open(v.id, {}, 'manager');
+    await act('manager', mine2.id, 'reject', {
+      reasonCodeId: await rejectCode('NOT_NEEDED'),
+    }).expect(200);
     await act('approver', mine.id, 'approve', {
       reason: 'ตรวจแล้วตรงอาการ',
       workshopType: 'INTERNAL',
     }).expect(200);
   });
 
-  it('flow เต็ม (อู่ภายนอก): อนุมัติ → เริ่มซ่อม (รถซ่อม) → ซ่อมเสร็จ (รถพร้อม) → ส่งกลับซ่อมต่อ → เสร็จ → ปิดงาน (vehicle_cost REPAIR 1 แถว)', async () => {
+  it('flow เต็ม (อู่ภายนอก): อนุมัติ → เริ่มซ่อม (รถซ่อม) → ซ่อมเสร็จ (รถยังซ่อม) → ส่งกลับซ่อมต่อ → เสร็จ → ปิดงาน (รถพร้อม + vehicle_cost REPAIR 1 แถว)', async () => {
     const v = await vehicle();
     const w = await open(v.id, { estimatedAmount: '12000' });
     // อนุมัติ: เหตุผล < 5 → 422 · ไม่เลือกอู่ → 422 · อู่ภายนอกไม่มีชื่อ → 422
@@ -328,7 +373,7 @@ describe('ใบสั่งซ่อม (work orders)', () => {
     expect(vh.map((h) => [h.fromStatus, h.toStatus, h.event])).toEqual([
       ['READY', 'MAINTENANCE', 'wo_start'],
     ]);
-    expect(vh[0]!.note).toContain(w.woNo);
+    expect(vh[0]!.note).toBe(w.woNo);
     expect(
       await db.auditLog.count({ where: { entityId: vid, action: 'vehicle.status_changed' } }),
     ).toBe(1);
@@ -336,7 +381,13 @@ describe('ใบสั่งซ่อม (work orders)', () => {
     const d = await act('dispatcher', w.id, 'complete').expect(200);
     expect(d.body).toMatchObject({ status: 'DONE', actions: ['rework', 'close'] });
     expect(d.body.actualOutAt).not.toBeNull();
-    expect(await vehicleStatus(v.id)).toBe('ready');
+    // docs/01 §3.8 + docs/04 B2: รถกลับ "พร้อม" เมื่อปิดงาน — ซ่อมเสร็จยังเป็น "ซ่อม" · เปลี่ยนเองระหว่างนี้ไม่ได้ (409)
+    expect(await vehicleStatus(v.id)).toBe('maintenance');
+    const manual = await as('owner')
+      .post(`/v1/vehicles/${v.id}/status`)
+      .send({ status: 'ready', reason: 'ซ่อมเสร็จแล้วใช้รถได้เลย' })
+      .expect(409);
+    expect(manual.body.code).toBe('vehicle_under_work_order');
 
     // ตรวจรับไม่ผ่าน — เหตุผลบังคับ ≥ 10 → รถกลับเข้าซ่อม
     await act('dispatcher', w.id, 'rework', { reason: 'ยังรั่ว' }).expect(422);
@@ -346,7 +397,7 @@ describe('ใบสั่งซ่อม (work orders)', () => {
     expect(rw.body).toMatchObject({ status: 'IN_PROGRESS', actualOutAt: null });
     expect(await vehicleStatus(v.id)).toBe('maintenance');
     await act('dispatcher', w.id, 'complete').expect(200);
-    expect(await vehicleStatus(v.id)).toBe('ready');
+    expect(await vehicleStatus(v.id)).toBe('maintenance');
 
     // ปิดงาน: อู่ภายนอกต้องมีเลขที่ + ไฟล์ใบเสร็จ (FLT-083)
     const noFile = await act('dispatcher', w.id, 'close', {
@@ -384,6 +435,15 @@ describe('ใบสั่งซ่อม (work orders)', () => {
       closedBy: { name: expect.stringContaining('dispatcher') },
       actions: [],
     });
+    expect(await vehicleStatus(v.id)).toBe('ready');
+    expect(
+      (
+        await db.docStatusHistory.findMany({
+          where: { docType: 'vehicle', docId: vid },
+          orderBy: { at: 'asc' },
+        })
+      ).map((h) => h.event),
+    ).toEqual(['wo_start', 'wo_done_ready']);
     const woId = tryDecodeId('workOrder', w.id)!;
     const costs = await db.vehicleCost.findMany({
       where: { sourceType: 'work_order', sourceId: woId },
@@ -461,23 +521,48 @@ describe('ใบสั่งซ่อม (work orders)', () => {
     ).toBe(0);
   });
 
-  it('ไม่อนุมัติ / ยกเลิก: เหตุผล ≥ 10 ลงใบ + audit + history · สถานะจบ · transition ผิด 409', async () => {
+  it('ไม่อนุมัติ (reason_code WORK_ORDER_REJECT + รายละเอียด) / ยกเลิก (เหตุผล ≥ 10) · audit + history · สถานะจบ · transition ผิด 409', async () => {
     const v = await vehicle();
     const w1 = await open(v.id);
-    await act('approver', w1.id, 'reject', { reason: 'สั้นไป' }).expect(422);
+    const notWorth = await rejectCode('NOT_WORTH'); // ต้องมีหมายเหตุ
+    await act('approver', w1.id, 'reject', { reason: 'ไม่ต้องซ่อมอาการปกติ' }).expect(422);
+    expect(
+      (await act('approver', w1.id, 'reject', { reasonCodeId: notWorth }).expect(422)).body
+        .errors[0].code,
+    ).toBe('note_required');
+    // เหตุผลหมวดอื่น → 422
+    const cancelCode = (
+      (await as('owner').get('/v1/reason-codes?category=CANCEL&limit=5').expect(200)).body.data as {
+        id: string;
+      }[]
+    )[0]!.id;
+    expect(
+      (await act('approver', w1.id, 'reject', { reasonCodeId: cancelCode }).expect(422)).body
+        .errors[0].code,
+    ).toBe('reason_category');
     const r = await act('approver', w1.id, 'reject', {
-      reason: 'ไม่ต้องซ่อม อาการปกติของรุ่นนี้',
+      reasonCodeId: notWorth,
+      note: 'รถอายุ 15 ปี เตรียมขาย',
     }).expect(200);
     expect(r.body).toMatchObject({
       status: 'REJECTED',
-      rejectedReason: 'ไม่ต้องซ่อม อาการปกติของรุ่นนี้',
+      rejectReason: {
+        reasonCodeId: notWorth,
+        code: 'NOT_WORTH',
+        label: 'ค่าซ่อมไม่คุ้ม',
+        note: 'รถอายุ 15 ปี เตรียมขาย',
+      },
       actions: [],
     });
     const id1 = tryDecodeId('workOrder', w1.id)!;
     expect(
       (await db.auditLog.findFirst({ where: { entityId: id1, action: 'work_order.rejected' } }))!
         .reason,
-    ).toBe('ไม่ต้องซ่อม อาการปกติของรุ่นนี้');
+    ).toBe('ค่าซ่อมไม่คุ้ม — รถอายุ 15 ปี เตรียมขาย');
+    const hist = await db.docStatusHistory.findFirst({
+      where: { docType: 'work_order', docId: id1, toStatus: 'REJECTED' },
+    });
+    expect(hist!.reasonCodeId).toBe(tryDecodeId('reasonCode', notWorth));
     await act('dispatcher', w1.id, 'cancel', { reason: 'ยกเลิกหลังไม่อนุมัติ' }).expect(409);
     await approve(w1.id).expect(409);
 
@@ -490,7 +575,9 @@ describe('ใบสั่งซ่อม (work orders)', () => {
     expect(c2.body).toMatchObject({ status: 'CANCELLED', cancelledReason: 'แจ้งซ้ำกับใบก่อนหน้า' });
     const w3 = await open(v.id);
     await approve(w3.id).expect(200);
-    await act('approver', w3.id, 'reject', { reason: 'ไม่อนุมัติหลังอนุมัติแล้ว' }).expect(409);
+    await act('approver', w3.id, 'reject', { reasonCodeId: await rejectCode('NOT_NEEDED') }).expect(
+      409,
+    );
     await act('dispatcher', w3.id, 'complete').expect(409);
     await act('dispatcher', w3.id, 'cancel', { reason: 'รถยังไม่เข้าอู่ ยกเลิกนัด' }).expect(200);
     const w4 = await open(v.id);
@@ -511,7 +598,7 @@ describe('ใบสั่งซ่อม (work orders)', () => {
     ).rejects.toThrow();
   });
 
-  it('สถานะรถ: 2 ใบซ่อมพร้อมกัน → คืนเมื่อใบสุดท้ายเสร็จ · รถจอดพักกลับเป็นจอดพัก · รถถูกเปลี่ยนเองระหว่างซ่อมไม่ถูกทับ', async () => {
+  it('สถานะรถ: 2 ใบซ่อมพร้อมกัน → คืนเมื่อใบสุดท้ายปิดงาน · รถจอดพักกลับเป็นจอดพัก · ใบที่ 2 ไม่ได้ "ซ่อม" เป็นสถานะเดิม', async () => {
     const v = await vehicle();
     const a = await open(v.id);
     const b = await open(v.id);
@@ -521,8 +608,12 @@ describe('ใบสั่งซ่อม (work orders)', () => {
     await act('dispatcher', b.id, 'start').expect(200);
     expect(await vehicleStatus(v.id)).toBe('maintenance');
     await act('dispatcher', a.id, 'complete').expect(200);
+    await act('dispatcher', a.id, 'close', { totalAmount: '0' }).expect(200);
     expect(await vehicleStatus(v.id)).toBe('maintenance');
     await act('dispatcher', b.id, 'complete').expect(200);
+    expect(await vehicleStatus(v.id)).toBe('maintenance');
+    // ใบ b เริ่มตอนรถเป็น "ซ่อม" เพราะใบ a — สถานะที่จะคืนคือ "พร้อมใช้" (ไม่ใช่ "ซ่อม")
+    await act('dispatcher', b.id, 'close', { totalAmount: '0' }).expect(200);
     expect(await vehicleStatus(v.id)).toBe('ready');
 
     const p = await vehicle();
@@ -535,18 +626,84 @@ describe('ใบสั่งซ่อม (work orders)', () => {
     await act('dispatcher', c.id, 'start').expect(200);
     expect(await vehicleStatus(p.id)).toBe('maintenance');
     await act('dispatcher', c.id, 'complete').expect(200);
+    expect(await vehicleStatus(p.id)).toBe('maintenance');
+    await act('dispatcher', c.id, 'close', { totalAmount: '0' }).expect(200);
     expect(await vehicleStatus(p.id)).toBe('parked');
 
+    // ระหว่างซ่อมเปลี่ยนรถเป็น "พร้อมใช้" เองไม่ได้ (409 ข้อความไทย) · ใบปิดแล้วเปลี่ยนได้ตามปกติ
     const m = await vehicle();
     const d = await open(m.id);
     await approve(d.id).expect(200);
     await act('dispatcher', d.id, 'start').expect(200);
-    await as('owner')
+    const blocked = await as('owner')
       .post(`/v1/vehicles/${m.id}/status`)
       .send({ status: 'ready', reason: 'ซ่อมเสร็จก่อนกำหนด ใช้รถได้' })
-      .expect(200);
+      .expect(409);
+    expect(blocked.body).toMatchObject({ code: 'vehicle_under_work_order' });
+    expect(blocked.body.title).toMatch(/ใบสั่งซ่อม/);
     await act('dispatcher', d.id, 'complete').expect(200);
+    await act('dispatcher', d.id, 'close', { totalAmount: '0' }).expect(200);
     expect(await vehicleStatus(m.id)).toBe('ready');
+  });
+
+  it('พร้อมกัน: อนุมัติ vs ยกเลิก = สำเร็จ 1 อีกตัว 409 · เริ่มซ่อม 2 ใบรถคันเดียวกัน = รถซ่อม + คืนเป็นพร้อมใช้ · ซ่อมเสร็จแข่งกับเริ่มซ่อมอีกใบ', async () => {
+    const v = await vehicle();
+    // อนุมัติ vs ยกเลิก (lock แถวใบ): ยกเลิกก่อน → อนุมัติ 409 · อนุมัติก่อน → ยกเลิกต่อได้ (APPROVED → CANCELLED ตาม docs)
+    // ทั้งสองลำดับต้องจบที่สถานะที่ถูกต้อง ไม่มีผลค้างครึ่งทาง
+    const w = await open(v.id);
+    const [ap, cn] = await Promise.all([
+      approve(w.id),
+      act('dispatcher', w.id, 'cancel', { reason: 'แจ้งซ้ำกับใบก่อนหน้า' }),
+    ]);
+    expect(cn.status).toBe(200);
+    expect([200, 409]).toContain(ap.status);
+    const final = (await as('viewer').get(`/v1/work-orders/${w.id}`).expect(200)).body;
+    expect(final.status).toBe('CANCELLED');
+    expect(final.approvedAt !== null).toBe(ap.status === 200);
+    // อนุมัติ vs ไม่อนุมัติ (ทางออกจาก REPORTED เท่านั้น) → สำเร็จ 1 · อีกตัว 409
+    const w2 = await open(v.id);
+    const notNeeded = await rejectCode('NOT_NEEDED');
+    const pair = await Promise.all([
+      act('manager', w2.id, 'approve', { reason: 'ตรวจแล้วตรงอาการ', workshopType: 'INTERNAL' }),
+      act('approver', w2.id, 'reject', { reasonCodeId: notNeeded }),
+    ]);
+    expect(pair.map((r) => r.status).sort()).toEqual([200, 409]);
+    const h2 = await db.docStatusHistory.count({
+      where: { docType: 'work_order', docId: tryDecodeId('workOrder', w2.id)! },
+    });
+    expect(h2).toBe(1);
+    // เริ่มซ่อม 2 ใบพร้อมกัน (lock ต่อรถ) → ทั้งคู่ IN_PROGRESS · สถานะเดิมที่เก็บ = READY ทั้งคู่
+    const v2 = await vehicle();
+    const [a, b] = [await open(v2.id), await open(v2.id)];
+    await approve(a.id).expect(200);
+    await approve(b.id).expect(200);
+    const starts = await Promise.all([
+      act('dispatcher', a.id, 'start'),
+      act('dispatcher', b.id, 'start'),
+    ]);
+    expect(starts.map((r) => r.status)).toEqual([200, 200]);
+    const rows = await db.workOrder.findMany({
+      where: { id: { in: [a.id, b.id].map((x) => tryDecodeId('workOrder', x)!) } },
+    });
+    expect(rows.map((r) => r.vehicleStatusBefore)).toEqual(['READY', 'READY']);
+    expect(await vehicleStatus(v2.id)).toBe('maintenance');
+    // ซ่อมเสร็จใบ a แข่งกับเริ่มซ่อมใบ c (รถคันเดียวกัน)
+    const c = await open(v2.id);
+    await approve(c.id).expect(200);
+    const race = await Promise.all([
+      act('dispatcher', a.id, 'complete'),
+      act('dispatcher', c.id, 'start'),
+    ]);
+    expect(race.map((r) => r.status)).toEqual([200, 200]);
+    for (const x of [a, b, c]) {
+      const cur = (await as('viewer').get(`/v1/work-orders/${x.id}`).expect(200)).body;
+      if (cur.status === 'IN_PROGRESS') await act('dispatcher', x.id, 'complete').expect(200);
+    }
+    const closes = await Promise.all(
+      [a, b, c].map((x) => act('dispatcher', x.id, 'close', { totalAmount: '0' })),
+    );
+    expect(closes.map((r) => r.status)).toEqual([200, 200, 200]);
+    expect(await vehicleStatus(v2.id)).toBe('ready');
   });
 
   it('รายการ/ตัวกรอง/summary/badge: ใหม่สุดก่อน · cursor ไม่ซ้ำไม่ขาด · การ์ดเดือนนี้ · badge wo = รออนุมัติ', async () => {
@@ -586,15 +743,20 @@ describe('ใบสั่งซ่อม (work orders)', () => {
     const s = (await as('viewer').get('/v1/work-orders/summary').expect(200)).body;
     expect(s.total).toBe(ids.length);
     expect(s.reported).toBe(rep.body.data.length);
-    expect(s.closed).toBe(2);
-    expect(s.closedThisMonth).toBe(2);
+    const closed = await db.workOrder.count({ where: { tenantId, status: 'CLOSED' } });
+    expect(closed).toBeGreaterThan(2);
+    expect(s.closed).toBe(closed);
+    expect(s.closedThisMonth).toBe(closed);
+    // ยอด 0 ไม่ลง ledger — ค่าซ่อมเดือนนี้ = ใบอู่ภายนอกใบเดียวที่มียอด
     expect(s.costThisMonth).toBe('14500.50');
     const doneMonth = await as('viewer')
       .get('/v1/work-orders?period=done_month&limit=200')
       .expect(200);
     expect(doneMonth.body.data.length).toBe(s.doneThisMonth);
-    const costMonth = await as('viewer').get('/v1/work-orders?period=cost_month').expect(200);
-    expect(costMonth.body.data.length).toBe(2);
+    const costMonth = await as('viewer')
+      .get('/v1/work-orders?period=cost_month&limit=200')
+      .expect(200);
+    expect(costMonth.body.data.length).toBe(closed);
 
     const badges = (await as('dispatcher').get('/v1/me/badges').expect(200)).body.data as {
       key: string;

@@ -1179,6 +1179,7 @@ const BODY_FOR_SUFFIX: Record<string, object> = {
 const BODY_FOR_PATH: Record<string, object> = {
   // P2D-ST5-T01 ปิดงานใบสั่งซ่อม (body ผ่าน validation → ไปถึงการตรวจ tenant)
   '/v1/work-orders/:id/close': { totalAmount: '1.00' },
+  '/v1/work-orders/:id/reject': { reasonCodeId: `rsn_${'0'.repeat(32)}` },
   // PO 24 พ.ย. 2569 ไฟล์แนบคนขับ/ผู้รับเหมา (body ผ่าน validation → ไปถึงการตรวจ tenant)
   '/v1/drivers/:id/attachments': {
     documentId: 'doc_00000000000040008000000000000001',

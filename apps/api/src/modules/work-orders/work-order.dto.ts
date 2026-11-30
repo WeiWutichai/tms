@@ -1,4 +1,4 @@
-import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
+import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
   ArrayMaxSize,
@@ -160,6 +160,29 @@ export class WorkOrderReasonDto {
   reason!: string;
 }
 
+/** ไม่อนุมัติ — docs/01 §4.6 reason_code (หมวด WORK_ORDER_REJECT) + รายละเอียด · เหตุผล + รายละเอียดรวม ≥ 10 ตัวอักษร */
+export class RejectWorkOrderDto {
+  @ApiProperty({
+    example: 'rsn_…',
+    description:
+      'เหตุผลมาตรฐานหมวด WORK_ORDER_REJECT (`GET /v1/reason-codes?category=WORK_ORDER_REJECT`)',
+  })
+  @IsString()
+  @MaxLength(120)
+  reasonCodeId!: string;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    maxLength: 500,
+    description: 'รายละเอียด — บังคับเมื่อเหตุผลตั้ง "ต้องมีหมายเหตุ"',
+  })
+  @IsNullable()
+  @CleanText()
+  @IsText(1, 500)
+  note?: string | null;
+}
+
 /** ปิดงาน (docs/01 §4.6 DONE → CLOSED) — ยอดจริงเขียน vehicle_cost หมวด REPAIR 1 แถว */
 export class CloseWorkOrderDto {
   @ApiProperty({
@@ -261,6 +284,11 @@ export class WorkOrderListQuery {
   period?: 'done_month' | 'cost_month';
 }
 
+/** `GET /v1/vehicles/{id}/work-orders` — ตัวกรองเดียวกับรายการหลัก (ยกเว้นรถ) */
+export class VehicleWorkOrderListQuery extends OmitType(WorkOrderListQuery, [
+  'vehicleId',
+] as const) {}
+
 export class WorkOrderVehicleDto {
   @ApiProperty({ example: 'veh_…' }) id!: string;
   @ApiProperty({ example: '70-1234' }) plate!: string;
@@ -277,6 +305,14 @@ export class WorkOrderFileDto {
 export class WorkOrderPersonDto {
   @ApiProperty({ description: 'usr_… / drv_… / id ภายใน' }) id!: string;
   @ApiProperty({ nullable: true, type: String }) name!: string | null;
+}
+
+export class WorkOrderRejectReasonDto {
+  @ApiProperty({ example: 'rsn_…' }) reasonCodeId!: string;
+  @ApiProperty({ example: 'NOT_NEEDED' }) code!: string;
+  @ApiProperty({ example: 'ตรวจแล้วไม่ต้องซ่อม' }) label!: string;
+  @ApiProperty({ nullable: true, type: String, description: 'รายละเอียดเพิ่ม' }) note!:
+    string | null;
 }
 
 export class WorkOrderDto {
@@ -301,12 +337,6 @@ export class WorkOrderDto {
     description: 'คนขับที่แจ้ง (แอป/ลิงก์)',
   })
   reportedByDriver!: WorkOrderPersonDto | null;
-  @ApiProperty({
-    nullable: true,
-    type: String,
-    description: 'incident (origin INCIDENT) — P2D-ST5-T02',
-  })
-  incidentId!: string | null;
   @ApiProperty({ nullable: true, enum: WORKSHOP_TYPES })
   workshopType!: (typeof WORKSHOP_TYPES)[number] | null;
   @ApiProperty({ nullable: true, type: String }) workshopName!: string | null;
@@ -339,7 +369,12 @@ export class WorkOrderDto {
   @ApiProperty({ nullable: true, type: String, format: 'date-time' }) approvedAt!: string | null;
   @ApiProperty({ nullable: true, type: String, description: 'เหตุผลอนุมัติ' })
   approvalNote!: string | null;
-  @ApiProperty({ nullable: true, type: String }) rejectedReason!: string | null;
+  @ApiProperty({
+    type: WorkOrderRejectReasonDto,
+    nullable: true,
+    description: 'เหตุผลไม่อนุมัติ (reason_code WORK_ORDER_REJECT — snapshot ณ เวลาเลือก)',
+  })
+  rejectReason!: WorkOrderRejectReasonDto | null;
   @ApiProperty({ nullable: true, type: String }) cancelledReason!: string | null;
   @ApiProperty({ nullable: true, type: String }) vendorInvoiceNo!: string | null;
   @ApiProperty({ type: WorkOrderFileDto, nullable: true, description: 'ใบเสร็จ/ใบแจ้งหนี้อู่' })

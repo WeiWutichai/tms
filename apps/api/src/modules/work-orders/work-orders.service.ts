@@ -8,7 +8,7 @@ import {
   type WorkOrder,
 } from '@prisma/client';
 import {
-  WORK_ORDER_APPROVER_EVENTS,
+  WORK_ORDER_EVENT_OMIT,
   WORK_ORDER_REASON_MIN,
   WORK_ORDER_TRANSITIONS,
   workOrderActions,
@@ -29,6 +29,8 @@ import { DbService } from '../../db/db.service';
 import { StateService } from '../../state/state.service';
 import { lockKey } from '../master/master-kit';
 import { NotificationEvents } from '../notifications/notification-events';
+import { ReasonCodesService } from '../reason-codes/reason-codes.service';
+import type { ReasonSnapshot } from '../reason-codes/snapshot';
 import { issueNumber } from '../sequences/sequences.service';
 import { actorNames } from '../stops/actor-names';
 import { bangkokToday } from '../vehicle-documents/expiry';
@@ -87,7 +89,6 @@ export interface ReportWorkOrderInput {
   workshopType?: WorkshopType | null;
   workshopName?: string | null;
   estimatedAmount?: string | null;
-  incidentId?: string | null;
 }
 
 /** ค่าที่ลง audit */
@@ -129,6 +130,7 @@ export class WorkOrdersService {
     private readonly vehicles: VehiclesService,
     private readonly notify: NotificationEvents,
     private readonly clock: Clock,
+    private readonly reasons: ReasonCodesService,
   ) {}
 
   // ---------- อ่าน ----------
@@ -202,7 +204,6 @@ export class WorkOrdersService {
       reportedByDriver: w.reportedByDriver
         ? { id: encodeId('driver', w.reportedByDriver.id), name: w.reportedByDriver.name }
         : null,
-      incidentId: w.incidentId,
       workshopType: w.workshopType as WorkshopType | null,
       workshopName: w.workshopName,
       odometerKm: w.odometerKm === null ? null : Number(w.odometerKm),
@@ -213,7 +214,17 @@ export class WorkOrdersService {
       approvedBy: person(w.approvedBy),
       approvedAt: iso(w.approvedAt),
       approvalNote: w.approvalNote,
-      rejectedReason: w.rejectedReason,
+      rejectReason: w.rejectedReasonSnapshot
+        ? {
+            reasonCodeId: encodeId(
+              'reasonCode',
+              (w.rejectedReasonSnapshot as unknown as ReasonSnapshot).sourceId,
+            ),
+            code: (w.rejectedReasonSnapshot as unknown as ReasonSnapshot).code,
+            label: (w.rejectedReasonSnapshot as unknown as ReasonSnapshot).label,
+            note: w.rejectedReason,
+          }
+        : null,
       cancelledReason: w.cancelledReason,
       vendorInvoiceNo: w.vendorInvoiceNo,
       vendorInvoice: w.vendorInvoiceDocumentId ? file(w.vendorInvoiceDocumentId) : null,
@@ -448,6 +459,8 @@ export class WorkOrdersService {
     }
     const now = this.clock.now();
     const reportedAt = input.reportedAt ?? now;
+    if (reportedAt.getTime() > now.getTime() + 5 * 60_000)
+      throw field422('reportedAt', 'future', 'reportedAt must not be in the future');
     const woNo = await this.woNumber(ctx.tenantId!, now);
     const created = await tx.workOrder.create({
       data: {
@@ -456,7 +469,6 @@ export class WorkOrdersService {
         vehicleId: v.id,
         origin: input.origin,
         workType: input.workType,
-        incidentId: input.incidentId ?? null,
         reportedByDriverId: input.reportedByDriverId ?? null,
         reportedVia: input.reportedVia,
         reportedBy: ctx.actorId ?? null,
@@ -467,16 +479,20 @@ export class WorkOrdersService {
         priority: input.priority ?? 'NORMAL',
         workshopType,
         workshopName,
+        // เลขไมล์เฉพาะที่ผู้แจ้งกรอก (ไม่เดาจากเลขไมล์ปัจจุบันของรถ)
         odometerKm:
           input.odometerKm !== undefined && input.odometerKm !== null
             ? new Prisma.Decimal(input.odometerKm)
-            : v.odometerKm,
+            : null,
         estimatedAmount: input.estimatedAmount ? new Prisma.Decimal(input.estimatedAmount) : null,
         createdBy: ctx.actorId ?? null,
       },
       include: INCLUDE,
     });
     await this.link(photoIds, created.id, 'photoDocumentIds');
+    // docs/01 §3.8: เลขไมล์ของใบ → vehicle.odometer_km (ประวัติเลขไมล์แหล่ง WORK_ORDER — กฎไม่ถอยหลังเดียวกับบันทึกมือ)
+    if (input.odometerKm !== undefined && input.odometerKm !== null)
+      await this.vehicles.recordFromWorkOrder(v.id, input.odometerKm, reportedAt, woNo);
     await this.audit.record({
       action: 'work_order.created',
       entityType: ENTITY,
@@ -508,9 +524,9 @@ export class WorkOrdersService {
     return { row: created, created: true };
   }
 
-  /** ตรวจสิทธิ์ตาม event + ผู้อนุมัติ ≠ ผู้แจ้ง (docs/01 §4.6 APPROVED "approved_by ≠ ผู้แจ้ง") */
+  /** ผู้อนุมัติ ≠ ผู้แจ้ง (docs/01 §4.6 APPROVED "approved_by ≠ ผู้แจ้ง") — เฉพาะการอนุมัติ · ไม่อนุมัติใช้สิทธิ์ตามปกติ */
   private assertActor(w: WorkOrder, event: WorkOrderEvent) {
-    if (!WORK_ORDER_APPROVER_EVENTS.includes(event)) return;
+    if (event !== 'approve') return;
     const ctx = requestContext.require();
     if (ctx.actorId && w.reportedBy && ctx.actorId === w.reportedBy && !w.reportedByDriverId)
       throw new ProblemException('self_approval_forbidden');
@@ -525,6 +541,7 @@ export class WorkOrdersService {
     event: WorkOrderEvent,
     opts: {
       reason?: string;
+      reasonCodeId?: string;
       expected?: number;
       data?: (w: Row) => Promise<Prisma.WorkOrderUncheckedUpdateInput>;
       after?: (before: Row, w: Row) => Promise<void>;
@@ -547,6 +564,7 @@ export class WorkOrdersService {
       from: w.status,
       event,
       note: opts.reason ?? null,
+      reasonCodeId: opts.reasonCodeId ?? null,
       eventType: 'work_order.status_changed',
       apply: async (to) => {
         const extra = opts.data ? await opts.data(w) : {};
@@ -564,8 +582,11 @@ export class WorkOrdersService {
           auditView(updated),
           opts.reason,
         );
+        // data.object ของ webhook = DTO ของ REST − ยอดเงิน (event-registry WORK_ORDER_EVENT_OMIT)
         const [dto] = await this.toDtos([updated]);
-        return dto as unknown as Record<string, unknown>;
+        const obj = { ...dto } as Record<string, unknown>;
+        for (const k of WORK_ORDER_EVENT_OMIT) delete obj[k];
+        return obj;
       },
     });
     if (opts.after) await opts.after(w, updated);
@@ -623,11 +644,32 @@ export class WorkOrdersService {
     });
   }
 
-  reject(id: string, reason: string, expected?: number): Promise<Row> {
+  /**
+   * ไม่อนุมัติ (REPORTED → REJECTED) — docs/01 §4.6 "reason_code (WORK_ORDER_REJECT)": เลือกเหตุผลมาตรฐาน + รายละเอียด
+   * (บังคับเมื่อเหตุผลตั้ง "ต้องมีหมายเหตุ") · ข้อความ + หมายเหตุรวม ≥ 10 ตัวอักษร (MD-222) · snapshot ลงใบ (ไม่ join master ตอนแสดง)
+   */
+  async reject(
+    id: string,
+    input: { reasonCodeId: string; note?: string | null },
+    expected?: number,
+  ): Promise<Row> {
+    await this.get(id); // ใบของบริษัทอื่น/ไม่มี → 404 ก่อนตรวจเหตุผล
+    const snap = await this.reasons.snapshotFor(input.reasonCodeId, 'WORK_ORDER_REJECT');
+    const note = (input.note ?? '').trim();
+    if (snap.flags.requiresNote && !note)
+      throw field422('note', 'note_required', 'this reason requires a note');
+    const reason = note ? `${snap.label} — ${note}` : snap.label;
+    if (reason.length < 10)
+      throw field422('note', 'too_short', 'reason + note must be at least 10 characters');
     return this.move(id, 'reject', {
       reason,
+      reasonCodeId: snap.sourceId,
       ...(expected !== undefined ? { expected } : {}),
-      data: async () => ({ rejectedReason: reason }),
+      data: async () => ({
+        rejectedReasonCodeId: snap.sourceId,
+        rejectedReasonSnapshot: snap as unknown as Prisma.InputJsonValue,
+        rejectedReason: note || null,
+      }),
     });
   }
 
@@ -639,7 +681,7 @@ export class WorkOrdersService {
     });
   }
 
-  /** เริ่มซ่อม (รถเข้าอู่) → รถ MAINTENANCE · เก็บสถานะเดิมไว้คืนตอนซ่อมเสร็จ */
+  /** เริ่มซ่อม (รถเข้าอู่) → รถ MAINTENANCE · เก็บสถานะเดิมไว้คืนตอนปิดงาน */
   start(id: string, expected?: number): Promise<Row> {
     return this.move(id, 'start', {
       ...(expected !== undefined ? { expected } : {}),
@@ -650,21 +692,20 @@ export class WorkOrdersService {
     });
   }
 
-  /** ตรวจรับไม่ผ่าน (DONE → IN_PROGRESS) — รถกลับเข้าซ่อม · เหตุผลบังคับ */
+  /** ตรวจรับไม่ผ่าน (DONE → IN_PROGRESS) — เหตุผลบังคับ · รถยังอยู่ในซ่อม (คืนตอนปิดงาน) · สถานะเดิมที่เก็บไว้คงเดิม */
   rework(id: string, reason: string, expected?: number): Promise<Row> {
     return this.move(id, 'rework', {
       reason,
       ...(expected !== undefined ? { expected } : {}),
-      data: async (w) => ({ actualOutAt: null, vehicleStatusBefore: await this.holdVehicle(w) }),
+      data: async () => ({ actualOutAt: null }),
     });
   }
 
-  /** ซ่อมเสร็จ → คืนสถานะรถเดิมเมื่อไม่มีใบอื่นของรถคันนี้ที่ยังซ่อมอยู่ */
+  /** ซ่อมเสร็จ (รถออกจากอู่) — รถยังเป็น "ซ่อม" จนปิดงาน (docs/01 §3.8 + docs/04 B2 "กลับพร้อมเมื่อปิด") */
   complete(id: string, expected?: number): Promise<Row> {
     return this.move(id, 'complete', {
       ...(expected !== undefined ? { expected } : {}),
       data: async () => ({ actualOutAt: this.clock.now() }),
-      after: async (_b, w) => this.releaseVehicle(w),
     });
   }
 
@@ -715,6 +756,7 @@ export class WorkOrdersService {
         };
       },
       after: async (_b, w) => {
+        await this.releaseVehicle(w);
         if (!w.totalAmount || w.totalAmount.isZero()) return;
         const ctx = requestContext.require();
         await this.db.tx.vehicleCost.create({
@@ -726,7 +768,7 @@ export class WorkOrdersService {
             occurredOn: asDate(bangkokToday(w.closedAt ?? this.clock.now())),
             sourceType: ENTITY,
             sourceId: w.id,
-            note: `ใบสั่งซ่อม ${w.woNo}`,
+            note: w.woNo,
             createdBy: ctx.actorId ?? null,
           },
         });
@@ -736,36 +778,39 @@ export class WorkOrdersService {
 
   // ---------- สถานะรถ ----------
 
-  /** ใบที่ยังซ่อมอยู่ของรถคันเดียวกัน (ไม่รวมใบนี้) */
-  private otherInProgress(w: WorkOrder) {
+  /** ใบอื่นของรถคันเดียวกันที่ยังทำให้รถอยู่ในซ่อม (เข้าอู่แล้ว ยังไม่ปิด: IN_PROGRESS / DONE) */
+  private otherHolding(w: WorkOrder) {
     return this.db.tx.workOrder.findFirst({
-      where: { vehicleId: w.vehicleId, status: 'IN_PROGRESS', id: { not: w.id } },
+      where: { vehicleId: w.vehicleId, status: { in: ['IN_PROGRESS', 'DONE'] }, id: { not: w.id } },
       orderBy: { actualInAt: 'asc' },
     });
   }
 
-  /** รถเข้าซ่อม → MAINTENANCE · คืนสถานะที่จะคืนตอนซ่อมเสร็จ (มีใบอื่นซ่อมอยู่แล้ว = ใช้สถานะเดิมของใบนั้น) */
-  private async holdVehicle(w: Row): Promise<VehicleStatus | null> {
+  /**
+   * รถเข้าซ่อม → MAINTENANCE (lock ต่อรถ — เริ่มซ่อม/ปิดงานของหลายใบบนรถคันเดียวกันเข้าคิว)
+   * คืน "สถานะที่จะคืนตอนปิดงาน": มีใบอื่นซ่อมอยู่ = ใช้ค่าของใบนั้น (รถเป็น MAINTENANCE เพราะใบนั้น ไม่ใช่สถานะเดิม)
+   */
+  private async holdVehicle(w: Row): Promise<VehicleStatus> {
     await lockKey(this.db.tx, `work_order.vehicle:${w.vehicleId}`);
-    const other = await this.otherInProgress(w);
-    const before = await this.vehicles.applyWorkOrderStatus(
-      w.vehicleId,
-      'MAINTENANCE',
-      `ใบสั่งซ่อม ${w.woNo} เริ่มซ่อม`,
-    );
-    if (other) return other.vehicleStatusBefore;
-    return before ?? (await this.db.tx.vehicle.findUnique({ where: { id: w.vehicleId } }))!.status;
+    const other = await this.otherHolding(w);
+    const v = await this.db.tx.vehicle.findUniqueOrThrow({ where: { id: w.vehicleId } });
+    if (v.status === 'RETIRED')
+      throw new ProblemException('conflict', 'vehicle is retired', [
+        { field: 'vehicleId', code: 'vehicle_retired', message: 'vehicle is retired' },
+      ]);
+    await this.vehicles.applyWorkOrderStatus(w.vehicleId, 'MAINTENANCE', w.woNo);
+    return other?.vehicleStatusBefore ?? v.status;
   }
 
-  /** ซ่อมเสร็จ → คืนสถานะเดิม (FLT-086: เฉพาะเมื่อไม่มีใบอื่นที่ยังซ่อมอยู่ · รถถูกเปลี่ยนเป็นอย่างอื่นแล้ว = ไม่แตะ) */
+  /** ปิดงาน → คืนสถานะเดิม (FLT-086: เมื่อไม่มีใบอื่นที่ยังซ่อม · รถถูกเปลี่ยนเป็นอย่างอื่นแล้ว = ไม่แตะ) */
   private async releaseVehicle(w: Row): Promise<void> {
     await lockKey(this.db.tx, `work_order.vehicle:${w.vehicleId}`);
-    if (await this.otherInProgress(w)) return;
+    if (await this.otherHolding(w)) return;
     const v = await this.db.tx.vehicle.findUnique({ where: { id: w.vehicleId } });
     const back = w.vehicleStatusBefore;
     if (!v || v.status !== 'MAINTENANCE' || !back || back === 'MAINTENANCE' || back === 'RETIRED')
       return;
-    await this.vehicles.applyWorkOrderStatus(w.vehicleId, back, `ใบสั่งซ่อม ${w.woNo} ซ่อมเสร็จ`);
+    await this.vehicles.applyWorkOrderStatus(w.vehicleId, back, w.woNo);
   }
 }
 

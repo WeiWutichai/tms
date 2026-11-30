@@ -1,6 +1,6 @@
 # work-orders
 
-12 endpoint · ทุกคำขอส่ง `Authorization: Bearer <API key>` — ดู [ยืนยันตัวตน](authentication.md) และ [แนวทางการใช้ API](conventions.md)
+13 endpoint · ทุกคำขอส่ง `Authorization: Bearer <API key>` — ดู [ยืนยันตัวตน](authentication.md) และ [แนวทางการใช้ API](conventions.md)
 
 | Endpoint | scope |
 |---|---|
@@ -16,6 +16,7 @@
 | [`POST /v1/work-orders/{id}/rework`](#post-work-orders-id-rework) | `work-orders:write` |
 | [`POST /v1/work-orders/{id}/close`](#post-work-orders-id-close) | `work-orders:write` |
 | [`POST /v1/work-orders/{id}/cancel`](#post-work-orders-id-cancel) | `work-orders:write` |
+| [`GET /v1/vehicles/{id}/work-orders`](#get-vehicles-id-work-orders) | `work-orders:read` |
 
 ## GET /v1/work-orders {#get-work-orders}
 
@@ -271,7 +272,7 @@ const { data, error } = await tms.POST('/v1/work-orders/{id}/approve', {
 });
 ```
 
-## ไม่อนุมัติ (REPORTED → REJECTED · ไม่ซ่อม) — เหตุผล ≥ 10 ตัวอักษร {#post-work-orders-id-reject}
+## ไม่อนุมัติ (REPORTED → REJECTED · ไม่ซ่อม) — เหตุผลมาตรฐานหมวด WORK_ORDER_REJECT + รายละเอียด (รวม ≥ 10 ตัวอักษร) {#post-work-orders-id-reject}
 
 `POST /v1/work-orders/{id}/reject`
 
@@ -284,11 +285,12 @@ scope: `work-orders:approve` · operationId: `WorkOrders_reject`
 | `id` | path | ใช่ | `string` |   |
 | `If-Match` | header |   | `string` | ETag (version) — ไม่ตรง → 412 |
 
-**Request body** `WorkOrderReasonDto`
+**Request body** `RejectWorkOrderDto`
 
 | ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
 |---|---|---|---|---|---|
-| `reason` | ใช่ | `string` | ยาว ≤ 500 · ยาว ≥ 10 |   | `แจ้งซ้ำกับใบก่อนหน้า ผิดคัน` |
+| `reasonCodeId` | ใช่ | `string` |   | เหตุผลมาตรฐานหมวด WORK_ORDER_REJECT (`GET /v1/reason-codes?category=WORK_ORDER_REJECT`) | `rsn_…` |
+| `note` |   | `string` | ยาว ≤ 500 · null ได้ | รายละเอียด — บังคับเมื่อเหตุผลตั้ง "ต้องมีหมายเหตุ" |   |
 
 **Responses**
 
@@ -310,14 +312,14 @@ curl -sS -X POST "$TMS_BASE_URL/v1/work-orders/<id>/reject" \
   -H "Authorization: Bearer $TMS_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
-  -d '{"reason":"แจ้งซ้ำกับใบก่อนหน้า ผิดคัน"}'
+  -d '{"reasonCodeId":"rsn_…"}'
 ```
 
 ```ts
 const { data, error } = await tms.POST('/v1/work-orders/{id}/reject', {
   params: { path: { id: "…" } },
   body: {
-    "reason": "แจ้งซ้ำกับใบก่อนหน้า ผิดคัน"
+    "reasonCodeId": "rsn_…"
   },
 });
 ```
@@ -557,6 +559,52 @@ const { data, error } = await tms.POST('/v1/work-orders/{id}/cancel', {
 });
 ```
 
+## GET /v1/vehicles/{id}/work-orders {#get-vehicles-id-work-orders}
+
+`GET /v1/vehicles/{id}/work-orders`
+
+scope: `work-orders:read` · operationId: `VehicleWorkOrders_list`
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `id` | path | ใช่ | `string` | id ของ resource หรือ `ext:{externalId}` (เลขของระบบต้นทาง — ASCII ที่พิมพ์ได้ 1–100 ตัว; ไม่พบ/ผิดรูปแบบ = 404) |
+| `limit` | query |   | `number` |   |
+| `cursor` | query |   | `string` | ค่า nextCursor จากหน้าก่อน |
+| `status` | query |   | `string` | คั่นด้วย, (REPORTED, APPROVED, IN_PROGRESS, DONE, CLOSED, REJECTED, CANCELLED) |
+| `workType` | query |   | `string` | คั่นด้วย, (BREAKDOWN, PM, ACCIDENT, INSPECTION, OTHER) |
+| `origin` | query |   | `string` | คั่นด้วย, (PM, DRIVER_REPORT, INCIDENT, DVIR, MANUAL) |
+| `woNo` | query |   | `string` | ค้นเลข WO (บางส่วน) |
+| `plate` | query |   | `string` | ค้นทะเบียน (บางส่วน) |
+| `symptom` | query |   | `string` | ค้นอาการ/งาน (บางส่วน) |
+| `workshop` | query |   | `string` | ค้นชื่ออู่ (บางส่วน · "ภายใน" = อู่ภายใน) |
+| `period` | query |   | `string` ค่า: `done_month`, `cost_month` | การ์ดของหน้า: done_month = ซ่อมเสร็จเดือนนี้ (DONE/CLOSED ที่ออกจากอู่เดือนนี้ เวลาไทย) · cost_month = ปิดงานเดือนนี้ (ค่าซ่อมเดือนนี้) |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` | ใบสั่งซ่อมของรถคันนี้ ใหม่สุดก่อน | `WorkOrderPageDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`work-orders:read`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `404` | ไม่พบใบสั่งซ่อม (รวมของบริษัทอื่น) — [not_found](errors.md#not_found) | `ProblemDto` |
+| `422` | ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง (query/body) — [validation_failed](errors.md#validation_failed) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X GET "$TMS_BASE_URL/v1/vehicles/<id>/work-orders" \
+  -H "Authorization: Bearer $TMS_API_KEY"
+```
+
+```ts
+const { data, error } = await tms.GET('/v1/vehicles/{id}/work-orders', {
+  params: { path: { id: "…" } },
+});
+```
+
 ## Schema ของ response {#schemas}
 
 ### AuditPageDto {#schema-AuditPageDto}
@@ -588,7 +636,6 @@ const { data, error } = await tms.POST('/v1/work-orders/{id}/cancel', {
 | `reportedAt` | ใช่ | `string (date-time)` |   |   |   |
 | `reportedBy` | ใช่ | `WorkOrderPersonDto` | null ได้ | ผู้แจ้ง (ผู้ใช้) |   |
 | `reportedByDriver` | ใช่ | `WorkOrderPersonDto` | null ได้ | คนขับที่แจ้ง (แอป/ลิงก์) |   |
-| `incidentId` | ใช่ | `string` | null ได้ | incident (origin INCIDENT) — P2D |   |
 | `workshopType` | ใช่ | `string` | ค่า: `INTERNAL`, `EXTERNAL` · null ได้ |   |   |
 | `workshopName` | ใช่ | `string` | null ได้ |   |   |
 | `odometerKm` | ใช่ | `number` | null ได้ | เลขไมล์ ณ วันแจ้ง (กม.) |   |
@@ -599,7 +646,7 @@ const { data, error } = await tms.POST('/v1/work-orders/{id}/cancel', {
 | `approvedBy` | ใช่ | `WorkOrderPersonDto` | null ได้ |   |   |
 | `approvedAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
 | `approvalNote` | ใช่ | `string` | null ได้ | เหตุผลอนุมัติ |   |
-| `rejectedReason` | ใช่ | `string` | null ได้ |   |   |
+| `rejectReason` | ใช่ | `WorkOrderRejectReasonDto` | null ได้ | เหตุผลไม่อนุมัติ (reason_code WORK_ORDER_REJECT — snapshot ณ เวลาเลือก) |   |
 | `cancelledReason` | ใช่ | `string` | null ได้ |   |   |
 | `vendorInvoiceNo` | ใช่ | `string` | null ได้ |   |   |
 | `vendorInvoice` | ใช่ | `WorkOrderFileDto` | null ได้ | ใบเสร็จ/ใบแจ้งหนี้อู่ |   |

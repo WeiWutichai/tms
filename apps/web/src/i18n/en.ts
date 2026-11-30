@@ -1079,6 +1079,8 @@ export const en: Partial<Record<MessageKey, string>> = {
   'wo.f.plate': 'Vehicle register',
   'wo.f.type': 'Type',
   'wo.f.job': 'Symptom / job',
+  'wo.f.odo': 'Odometer (km)',
+  'wo.rj.note': 'Details',
   'wo.dr.title': 'Driver repair reports',
   'wo.hist.created': 'Open work order',
   'wo.hist.approved': 'Approved',

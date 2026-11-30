@@ -991,6 +991,17 @@ export class VehiclesService {
     const current = await this.get(id);
     if (expected !== undefined && expected !== current.version)
       throw new ProblemException('precondition_failed');
+    // P2D-ST5-T01: รถที่ใบสั่งซ่อมยังไม่ปิด (กำลังซ่อม/ซ่อมเสร็จรอปิด) — ระบบคืนสถานะเองตอนปิดงาน (docs/01 §3.8)
+    if (current.status === 'MAINTENANCE' && status === 'ready') {
+      const wo = await tx.workOrder.findFirst({
+        where: { vehicleId: id, status: { in: ['IN_PROGRESS', 'DONE'] } },
+        select: { woNo: true },
+      });
+      if (wo)
+        throw new ProblemException('vehicle_under_work_order', undefined, [
+          { field: 'status', code: 'vehicle_under_work_order', message: wo.woNo },
+        ]);
+    }
     if (retire)
       await assertNotActivelyUsed([
         {
@@ -1257,6 +1268,32 @@ export class VehiclesService {
       reading: toReadingDto(r, floor === null ? null : input.readingKm - floor),
       vehicle: v,
     };
+  }
+
+  /**
+   * P2D-ST5-T01 เลขไมล์จากใบสั่งซ่อม (docs/01 §3.8 `work_order.odometer_km` → `vehicle.odometer_km`) — แหล่ง WORK_ORDER
+   * กฎเดียวกับบันทึกมือ: ไม่น้อยกว่าค่าก่อนหน้า (422 `odometer_backwards`) และไม่เกินค่าหลังจากนั้น · `note` = เลข WO
+   */
+  async recordFromWorkOrder(id: string, km: number, readAt: Date, woNo: string) {
+    const tx = this.db.tx;
+    const current = await this.lockOdometer(id);
+    const floor = await this.assertTimeline(id, km, readAt, 'odometerKm');
+    const r = await this.insertReading(id, km, readAt, 'WORK_ORDER', { note: woNo });
+    const v = await this.syncOdometer(current, 'WORK_ORDER');
+    await this.audit.changed(
+      'vehicle.odometer_recorded',
+      'vehicle',
+      id,
+      { odometerKm: num(current.odometerKm) },
+      { odometerKm: num(v.odometerKm) },
+    );
+    await emitMasterEvent(
+      tx,
+      'odometer.recorded',
+      'vehicle',
+      id,
+      toReadingDto(r, floor === null ? null : km - floor),
+    );
   }
 
   /**

@@ -47,6 +47,8 @@ const STEP_AT: Record<WorkOrder['status'], number> = {
 export interface WoCan {
   write: boolean;
   approve: boolean;
+  /** ผู้ใช้ปัจจุบันเป็นผู้แจ้งใบนี้ — อนุมัติเองไม่ได้ (docs/01 §4.6) แต่ไม่อนุมัติได้ตามสิทธิ์ */
+  self?: boolean;
 }
 
 /**
@@ -107,7 +109,14 @@ export function WorkOrderDrawer({
     },
     { k: t('wo.kv.reported'), v: dt(w.reportedAt) },
     ...(w.vendorInvoiceNo ? [{ k: t('wo.kv.invNo'), v: w.vendorInvoiceNo }] : []),
-    ...(w.rejectedReason ? [{ k: t('wo.kv.rejNote'), v: w.rejectedReason }] : []),
+    ...(w.rejectReason
+      ? [
+          {
+            k: t('wo.kv.rejNote'),
+            v: [w.rejectReason.label, w.rejectReason.note].filter(Boolean).join(' — '),
+          },
+        ]
+      : []),
     ...(w.cancelledReason ? [{ k: t('wo.kv.canNote'), v: w.cancelledReason }] : []),
   ];
 
@@ -152,11 +161,12 @@ export function WorkOrderDrawer({
       secondary.push({ label: t('wo.act.cancel'), onClick: () => onAct('cancel') });
     if (can.approve) {
       secondary.push({ label: t('wo.act.reject'), onClick: () => onAct('reject') });
-      primary = {
-        label: t('wo.act.approve'),
-        icon: 'circle-check',
-        onClick: () => onAct('approve'),
-      };
+      if (!can.self)
+        primary = {
+          label: t('wo.act.approve'),
+          icon: 'circle-check',
+          onClick: () => onAct('approve'),
+        };
     }
   } else if (w.status === 'APPROVED' && can.write) {
     secondary.push({ label: t('wo.act.cancel'), onClick: () => onAct('cancel') });

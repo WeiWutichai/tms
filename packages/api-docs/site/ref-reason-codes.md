@@ -83,7 +83,7 @@ scope: `master:write` · operationId: `ReasonCodes_create`
 | `autoReschedule` |   | `boolean` |   | นัดส่งใหม่อัตโนมัติ ใช้ได้เฉพาะหมวด DELIVERY_FAILED (อื่น → 422 `not_applicable`) |   |
 | `showOnTracking` |   | `boolean` |   | แสดงเหตุผลบนหน้า tracking ของผู้รับ — เฉพาะหมวด DELIVERY_FAILED / REJECTED_BY_RECEIVER / POD_MISSING / DELAY (อื่น → 422 `not_applicable`) |   |
 | `sortOrder` |   | `number` | ≥ 0 · ≤ 9998 | ลำดับในหมวด (น้อยขึ้นก่อน) — ไม่ส่งตอนสร้าง = ต่อท้ายหมวด (มากสุด + 10); "อื่น ๆ" ของระบบอยู่ท้ายเสมอ (9999) |   |
-| `category` | ใช่ | `string` | ค่า: `ORDER_HOLD`, `DELIVERY_FAILED`, `REJECTED_BY_RECEIVER`, `POD_MISSING`, `DELAY`, `SETTLEMENT_DISPUTE`, `CANCEL`, `OVERRIDE` | หมวด — เปลี่ยนไม่ได้หลังสร้าง |   |
+| `category` | ใช่ | `string` | ค่า: `ORDER_HOLD`, `DELIVERY_FAILED`, `REJECTED_BY_RECEIVER`, `POD_MISSING`, `DELAY`, `SETTLEMENT_DISPUTE`, `CANCEL`, `OVERRIDE`, `WORK_ORDER_REJECT` | หมวด — เปลี่ยนไม่ได้หลังสร้าง |   |
 | `label` | ใช่ | `string` |   | ข้อความเหตุผล — ห้ามซ้ำในหมวด (ไม่สนตัวพิมพ์) | `ลูกค้าปิดทำการ` |
 | `code` |   | `string` |   | รหัส (ตัวใหญ่ A-Z 0-9 _ -) ไม่ซ้ำในหมวด — ไม่ส่ง = ระบบออกเลขถัดไป `RSN-0001` | `SHOP_CLOSED` |
 | `externalId` |   | `string` |   | รหัสในระบบต้นทาง — เรียกด้วย ext:{externalId} ได้ |   |
@@ -213,7 +213,7 @@ scope: `master:write` · operationId: `ReasonCodes_upsertExternal`
 | `autoReschedule` |   | `boolean` |   | นัดส่งใหม่อัตโนมัติ ใช้ได้เฉพาะหมวด DELIVERY_FAILED (อื่น → 422 `not_applicable`) |   |
 | `showOnTracking` |   | `boolean` |   | แสดงเหตุผลบนหน้า tracking ของผู้รับ — เฉพาะหมวด DELIVERY_FAILED / REJECTED_BY_RECEIVER / POD_MISSING / DELAY (อื่น → 422 `not_applicable`) |   |
 | `sortOrder` |   | `number` | ≥ 0 · ≤ 9998 | ลำดับในหมวด (น้อยขึ้นก่อน) — ไม่ส่งตอนสร้าง = ต่อท้ายหมวด (มากสุด + 10); "อื่น ๆ" ของระบบอยู่ท้ายเสมอ (9999) |   |
-| `category` | ใช่ | `string` | ค่า: `ORDER_HOLD`, `DELIVERY_FAILED`, `REJECTED_BY_RECEIVER`, `POD_MISSING`, `DELAY`, `SETTLEMENT_DISPUTE`, `CANCEL`, `OVERRIDE` | หมวด — เปลี่ยนไม่ได้หลังสร้าง |   |
+| `category` | ใช่ | `string` | ค่า: `ORDER_HOLD`, `DELIVERY_FAILED`, `REJECTED_BY_RECEIVER`, `POD_MISSING`, `DELAY`, `SETTLEMENT_DISPUTE`, `CANCEL`, `OVERRIDE`, `WORK_ORDER_REJECT` | หมวด — เปลี่ยนไม่ได้หลังสร้าง |   |
 | `label` | ใช่ | `string` |   | ข้อความเหตุผล — ห้ามซ้ำในหมวด (ไม่สนตัวพิมพ์) | `ลูกค้าปิดทำการ` |
 | `code` |   | `string` |   | ใช้ตอนสร้างเท่านั้น | `SHOP_CLOSED` |
 
@@ -617,7 +617,7 @@ const { data, error } = await tms.POST('/v1/reason-codes/{id}/delete', {
 | ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
 |---|---|---|---|---|---|
 | `id` | ใช่ | `string` |   |   | `rsn_3f2a…` |
-| `category` | ใช่ | `string` | ค่า: `ORDER_HOLD`, `DELIVERY_FAILED`, `REJECTED_BY_RECEIVER`, `POD_MISSING`, `DELAY`, `SETTLEMENT_DISPUTE`, `CANCEL`, `OVERRIDE` |   |   |
+| `category` | ใช่ | `string` | ค่า: `ORDER_HOLD`, `DELIVERY_FAILED`, `REJECTED_BY_RECEIVER`, `POD_MISSING`, `DELAY`, `SETTLEMENT_DISPUTE`, `CANCEL`, `OVERRIDE`, `WORK_ORDER_REJECT` |   |   |
 | `code` | ใช่ | `string` |   |   | `SHOP_CLOSED` |
 | `label` | ใช่ | `string` |   |   | `ลูกค้าปิดทำการ` |
 | `labelEn` | ใช่ | `string` | null ได้ |   |   |

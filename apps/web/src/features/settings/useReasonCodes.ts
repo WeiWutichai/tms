@@ -21,6 +21,8 @@ export const CATEGORIES: ReasonCategory[] = [
   'ORDER_HOLD',
   'SETTLEMENT_DISPUTE',
   'OVERRIDE',
+  // P2D-ST5-T01 docs/01 §4.6 reason_code WORK_ORDER_REJECT (ต้นแบบไม่มีหมวดนี้)
+  'WORK_ORDER_REJECT',
 ];
 /** ธงที่ใช้ได้ตามหมวด — ตรงกับกฎของ API (422 not_applicable) */
 export const FLAG_ALLOWED: Record<ReasonFlag, (c: ReasonCategory) => boolean> = {

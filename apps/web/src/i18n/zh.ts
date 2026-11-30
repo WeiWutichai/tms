@@ -1069,6 +1069,8 @@ export const zh: Partial<Record<MessageKey, string>> = {
   'wo.f.plate': '车辆登记',
   'wo.f.type': '类型',
   'wo.f.job': '故障 / 作业',
+  'wo.f.odo': '里程（公里）',
+  'wo.rj.note': '详情',
   'wo.dr.title': '司机报修',
   'wo.hist.created': '开维修单',
   'wo.hist.approved': '已批准',

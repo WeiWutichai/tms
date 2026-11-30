@@ -37,7 +37,10 @@ const a = { list: await P.screenshot() };
 await P.locator('tbody tr').filter({ hasText: 'WO-2611-0023' }).first().click();
 await P.waitForTimeout(700);
 a.drawer = await P.screenshot();
-await P.locator('button').filter({ hasText: /^อนุมัติ$/ }).last().click();
+await P.locator('button')
+  .filter({ hasText: /^อนุมัติ$/ })
+  .last()
+  .click();
 await P.waitForTimeout(600);
 a.approve = await P.screenshot();
 
@@ -70,24 +73,92 @@ const login = async (ctx, email, uid) => {
 };
 const ctx = await b.newContext({ viewport: vp, locale: 'th-TH', baseURL: WEB });
 const { page: W, H } = await login(ctx, 'owner@demo-a.test', '01');
-const ap = await login(
-  await b.newContext({ baseURL: WEB }),
-  'approver@demo-a.test',
-  '08',
-);
+// ใบเปิดโดยผู้จ่ายงาน (เจ้าของที่ถ่ายภาพไม่ใช่ผู้แจ้ง → เห็นปุ่มอนุมัติ — docs/01 §4.6) · อนุมัติโดยผู้อนุมัติ
+const dp = await login(await b.newContext({ baseURL: WEB }), 'dispatcher@demo-a.test', '05');
+const ap = await login(await b.newContext({ baseURL: WEB }), 'approver@demo-a.test', '08');
 const types = (await (await W.request.get('/v1/vehicle-types?limit=50', { headers: H })).json())
   .data;
 const vt = (c) => types.find((x) => x.code === c).id;
 // ตามรูปแบบ wos ของต้นแบบ (ทะเบียน/อาการ/อู่ สมมติ)
 const WOS = [
-  ['DEMO-W01', '70-4521', '10W', 'BREAKDOWN', 'เกียร์ลงยาก มีเสียงดังที่เกียร์ 3', 'EXTERNAL', 'อู่ ช.เจริญการช่าง', '18600.00', 'start'],
-  ['DEMO-W02', '71-2290', '6W', 'PM', 'เปลี่ยนน้ำมันเครื่องและไส้กรอง', 'INTERNAL', null, '3620.00', 'start'],
-  ['DEMO-W03', '70-8812', '6W', 'PM', 'เปลี่ยนน้ำมันเครื่อง ครบ 15,000 กม.', 'INTERNAL', null, '4780.00', null],
-  ['DEMO-W04', '82-1145', '10W', 'ACCIDENT', 'กันชนหน้าเสียหายจากการเฉี่ยวชน', 'EXTERNAL', 'อู่ ศรีนครการช่าง', '25500.00', null],
+  [
+    'DEMO-W01',
+    '70-4521',
+    '10W',
+    'BREAKDOWN',
+    'เกียร์ลงยาก มีเสียงดังที่เกียร์ 3',
+    'EXTERNAL',
+    'อู่ ช.เจริญการช่าง',
+    '18600.00',
+    'start',
+  ],
+  [
+    'DEMO-W02',
+    '71-2290',
+    '6W',
+    'PM',
+    'เปลี่ยนน้ำมันเครื่องและไส้กรอง',
+    'INTERNAL',
+    null,
+    '3620.00',
+    'start',
+  ],
+  [
+    'DEMO-W03',
+    '70-8812',
+    '6W',
+    'PM',
+    'เปลี่ยนน้ำมันเครื่อง ครบ 15,000 กม.',
+    'INTERNAL',
+    null,
+    '4780.00',
+    null,
+  ],
+  [
+    'DEMO-W04',
+    '82-1145',
+    '10W',
+    'ACCIDENT',
+    'กันชนหน้าเสียหายจากการเฉี่ยวชน',
+    'EXTERNAL',
+    'อู่ ศรีนครการช่าง',
+    '25500.00',
+    null,
+  ],
   ['DEMO-W05', '70-1234', '6W', 'BREAKDOWN', 'แอร์ไม่เย็น', null, null, null, null],
-  ['DEMO-W06', '71-5530', '6W', 'PM', 'ตรวจเบรกและเปลี่ยนผ้าเบรก', 'INTERNAL', null, '8600.00', null],
-  ['DEMO-W07', '70-2281', '6W', 'PM', 'เปลี่ยนน้ำมันเครื่องและไส้กรอง', 'INTERNAL', null, '3620.00', 'close'],
-  ['DEMO-W08', '82-4410', '10W', 'BREAKDOWN', 'ยางหลังซ้ายรั่ว', 'EXTERNAL', 'ร้านยางบางนา', '1550.00', 'complete'],
+  [
+    'DEMO-W06',
+    '71-5530',
+    '6W',
+    'PM',
+    'ตรวจเบรกและเปลี่ยนผ้าเบรก',
+    'INTERNAL',
+    null,
+    '8600.00',
+    null,
+  ],
+  [
+    'DEMO-W07',
+    '70-2281',
+    '6W',
+    'PM',
+    'เปลี่ยนน้ำมันเครื่องและไส้กรอง',
+    'INTERNAL',
+    null,
+    '3620.00',
+    'close',
+  ],
+  [
+    'DEMO-W08',
+    '82-4410',
+    '10W',
+    'BREAKDOWN',
+    'ยางหลังซ้ายรั่ว',
+    'EXTERNAL',
+    'ร้านยางบางนา',
+    '1550.00',
+    'complete',
+  ],
 ];
 const post = async (req, url, headers, data) => {
   const r = await req.post(url, { headers, data });
@@ -105,7 +176,7 @@ for (const [ext, plate, type, workType, symptom, shop, shopName, est, until] of 
     await (await W.request.get(`/v1/work-orders?vehicleId=${vid}`, { headers: H })).json()
   ).data;
   if (has.length) continue;
-  let w = await post(W.request, '/v1/work-orders', H, {
+  let w = await post(dp.page.request, '/v1/work-orders', dp.H, {
     vehicleId: vid,
     workType,
     symptom,
@@ -127,13 +198,22 @@ for (const [ext, plate, type, workType, symptom, shop, shopName, est, until] of 
 await W.goto('/');
 await W.evaluate(() => sessionStorage.clear());
 await W.goto('/fleet/work-orders');
-await W.waitForTimeout(2000);
+// รอแถวจริง + ตัวนับการ์ด (เดิมรอเวลาคงที่ — เครื่องช้าแล้วถ่ายได้หน้าว่าง: review)
+await W.locator('tbody tr').filter({ hasText: 'WO-' }).first().waitFor({ timeout: 60_000 });
+await W.locator('.tms-kpi__value').filter({ hasText: /\d/ }).first().waitFor({ timeout: 60_000 });
+await W.waitForLoadState('networkidle');
 const c = { list: await W.screenshot() };
-await W.locator('tbody tr').filter({ hasText: 'เปลี่ยนน้ำมันเครื่อง ครบ 15,000 กม.' }).first().click();
-await W.waitForTimeout(900);
+await W.locator('tbody tr')
+  .filter({ hasText: 'เปลี่ยนน้ำมันเครื่อง ครบ 15,000 กม.' })
+  .first()
+  .click();
+await W.locator('.tms-drawer').getByText('สถานะใบสั่งซ่อม').waitFor({ timeout: 60_000 });
+await W.waitForLoadState('networkidle');
 c.drawer = await W.screenshot();
-await W.locator('.tms-drawer__foot button').filter({ hasText: /^อนุมัติ$/ }).click();
-await W.waitForTimeout(600);
+await W.locator('.tms-drawer__foot button')
+  .filter({ hasText: /^อนุมัติ$/ })
+  .click();
+await W.getByRole('dialog').filter({ hasText: 'อนุมัติใบสั่งซ่อม' }).waitFor({ timeout: 60_000 });
 c.approve = await W.screenshot();
 
 const pair = async (tag, left, right) => {

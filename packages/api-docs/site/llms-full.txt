@@ -1,7 +1,7 @@
 <!-- index.md -->
 # TMS API v1
 
-เอกสาร Open API ของ TMS — endpoint ชุดเดียวกับที่เว็บของ TMS ใช้ (API-first) · เวอร์ชันพฤติกรรมล่าสุด `2026-11-28` · 447 endpoint
+เอกสาร Open API ของ TMS — endpoint ชุดเดียวกับที่เว็บของ TMS ใช้ (API-first) · เวอร์ชันพฤติกรรมล่าสุด `2026-11-28` · 448 endpoint
 
 เริ่มที่ [Quickstart](quickstart.md) (สร้าง order แรกใน Sandbox ภายใน 15 นาที) · ดาวน์โหลด [Postman collection](tms-api.postman_collection.json) · [OpenAPI](openapi.json) · สำหรับ AI/LLM: [llms.txt](llms.txt), [llms-full.txt](llms-full.txt) · ทุกหน้ามีฉบับ Markdown (`<หน้า>.md`)
 
@@ -65,12 +65,12 @@
 - [payments](ref-payments.md) — 9 endpoint: GET /v1/payments, POST /v1/payments, GET /v1/payments/summary, GET /v1/payments/aging, GET /v1/payments/{id}, PUT /v1/payments/external/{externalId}, …
 - [reports](ref-reports.md) — 2 endpoint: GET /v1/reports/revenue, GET /v1/reports/unbilled-delivery-orders
 - [usage](ref-usage.md) — 2 endpoint: GET /v1/usage/metrics, GET /v1/usage/active-vehicles
-- [work-orders](ref-work-orders.md) — 12 endpoint: GET /v1/work-orders, POST /v1/work-orders, GET /v1/work-orders/summary, GET /v1/work-orders/{id}, GET /v1/work-orders/{id}/history, POST /v1/work-orders/{id}/approve, …
+- [work-orders](ref-work-orders.md) — 13 endpoint: GET /v1/work-orders, POST /v1/work-orders, GET /v1/work-orders/summary, GET /v1/work-orders/{id}, GET /v1/work-orders/{id}/history, POST /v1/work-orders/{id}/approve, …
 
 ## อ้างอิง
 
-- [Webhook events](webhook-events.md) — 31 event: connector.health_changed, credit_note.finalized, debit_note.finalized, delivery_order.status_changed, invoice.adjusted, invoice.finalized, invoice.paid, invoice.voided, …
-- [รหัส error](errors.md) — 169 code ของ problem+json
+- [Webhook events](webhook-events.md) — 32 event: connector.health_changed, credit_note.finalized, debit_note.finalized, delivery_order.status_changed, invoice.adjusted, invoice.finalized, invoice.paid, invoice.voided, …
+- [รหัส error](errors.md) — 170 code ของ problem+json
 - [Changelog](changelog.md) — ประวัติเวอร์ชันของ API (added/changed/deprecated)
 
 ---
@@ -7502,7 +7502,7 @@ scope: `settings:write` หรือ `webhooks:manage` · operationId: `Webhooks
 
 | ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
 |---|---|---|---|---|---|
-| `eventType` |   | `string` | ค่า: `order.created`, `order.updated`, `order.held`, `order.released`, `order.cancelled`, `trip.assigned`, `trip.dispatched`, `trip.started`, `trip.completed`, `trip.cancelled`, `stop.arrived`, `stop.departed`, `stop.completed`, `stop.failed`, `delivery_order.status_changed`, `pod.captured`, `invoice.finalized`, `invoice.adjusted`, `invoice.paid`, `invoice.voided`, `credit_note.finalized`, `debit_note.finalized`, `payment.recorded`, `payment.reversed`, `receipt.issued`, `settlement.approved`, `settlement.paid`, `wht_certificate.issued`, `connector.health_changed`, `reconcile.mismatch_found`, `job.completed` | event ตัวอย่างใน payload ของ `webhook.test` |   |
+| `eventType` |   | `string` | ค่า: `order.created`, `order.updated`, `order.held`, `order.released`, `order.cancelled`, `trip.assigned`, `trip.dispatched`, `trip.started`, `trip.completed`, `trip.cancelled`, `stop.arrived`, `stop.departed`, `stop.completed`, `stop.failed`, `delivery_order.status_changed`, `pod.captured`, `invoice.finalized`, `invoice.adjusted`, `invoice.paid`, `invoice.voided`, `credit_note.finalized`, `debit_note.finalized`, `payment.recorded`, `payment.reversed`, `receipt.issued`, `settlement.approved`, `settlement.paid`, `wht_certificate.issued`, `connector.health_changed`, `reconcile.mismatch_found`, `job.completed`, `work_order.status_changed` | event ตัวอย่างใน payload ของ `webhook.test` |   |
 
 **Responses**
 
@@ -7980,7 +7980,7 @@ scope: `settings:read` · operationId: `TestEvents_trigger`
 
 | ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
 |---|---|---|---|---|---|
-| `type` | ใช่ | `string` | ค่า: `order.created`, `order.updated`, `order.held`, `order.released`, `order.cancelled`, `trip.assigned`, `trip.dispatched`, `trip.started`, `trip.completed`, `trip.cancelled`, `stop.arrived`, `stop.departed`, `stop.completed`, `stop.failed`, `delivery_order.status_changed`, `pod.captured`, `invoice.finalized`, `invoice.paid`, `invoice.voided`, `payment.recorded`, `payment.reversed`, `settlement.approved`, `settlement.paid`, `connector.health_changed`, `job.completed` | event สาธารณะที่ยิงได้ในเฟสนี้ (`phase: active` ใน `GET /v1/webhooks/event-types`) — `data.object` = ตัวอย่างตาม schema ของ event (ข้อมูลสมมติ) | `order.created` |
+| `type` | ใช่ | `string` | ค่า: `order.created`, `order.updated`, `order.held`, `order.released`, `order.cancelled`, `trip.assigned`, `trip.dispatched`, `trip.started`, `trip.completed`, `trip.cancelled`, `stop.arrived`, `stop.departed`, `stop.completed`, `stop.failed`, `delivery_order.status_changed`, `pod.captured`, `invoice.finalized`, `invoice.paid`, `invoice.voided`, `payment.recorded`, `payment.reversed`, `settlement.approved`, `settlement.paid`, `connector.health_changed`, `job.completed`, `work_order.status_changed` | event สาธารณะที่ยิงได้ในเฟสนี้ (`phase: active` ใน `GET /v1/webhooks/event-types`) — `data.object` = ตัวอย่างตาม schema ของ event (ข้อมูลสมมติ) | `order.created` |
 
 **Responses**
 
@@ -12912,7 +12912,7 @@ scope: `master:write` · operationId: `ReasonCodes_create`
 | `autoReschedule` |   | `boolean` |   | นัดส่งใหม่อัตโนมัติ ใช้ได้เฉพาะหมวด DELIVERY_FAILED (อื่น → 422 `not_applicable`) |   |
 | `showOnTracking` |   | `boolean` |   | แสดงเหตุผลบนหน้า tracking ของผู้รับ — เฉพาะหมวด DELIVERY_FAILED / REJECTED_BY_RECEIVER / POD_MISSING / DELAY (อื่น → 422 `not_applicable`) |   |
 | `sortOrder` |   | `number` | ≥ 0 · ≤ 9998 | ลำดับในหมวด (น้อยขึ้นก่อน) — ไม่ส่งตอนสร้าง = ต่อท้ายหมวด (มากสุด + 10); "อื่น ๆ" ของระบบอยู่ท้ายเสมอ (9999) |   |
-| `category` | ใช่ | `string` | ค่า: `ORDER_HOLD`, `DELIVERY_FAILED`, `REJECTED_BY_RECEIVER`, `POD_MISSING`, `DELAY`, `SETTLEMENT_DISPUTE`, `CANCEL`, `OVERRIDE` | หมวด — เปลี่ยนไม่ได้หลังสร้าง |   |
+| `category` | ใช่ | `string` | ค่า: `ORDER_HOLD`, `DELIVERY_FAILED`, `REJECTED_BY_RECEIVER`, `POD_MISSING`, `DELAY`, `SETTLEMENT_DISPUTE`, `CANCEL`, `OVERRIDE`, `WORK_ORDER_REJECT` | หมวด — เปลี่ยนไม่ได้หลังสร้าง |   |
 | `label` | ใช่ | `string` |   | ข้อความเหตุผล — ห้ามซ้ำในหมวด (ไม่สนตัวพิมพ์) | `ลูกค้าปิดทำการ` |
 | `code` |   | `string` |   | รหัส (ตัวใหญ่ A-Z 0-9 _ -) ไม่ซ้ำในหมวด — ไม่ส่ง = ระบบออกเลขถัดไป `RSN-0001` | `SHOP_CLOSED` |
 | `externalId` |   | `string` |   | รหัสในระบบต้นทาง — เรียกด้วย ext:{externalId} ได้ |   |
@@ -13042,7 +13042,7 @@ scope: `master:write` · operationId: `ReasonCodes_upsertExternal`
 | `autoReschedule` |   | `boolean` |   | นัดส่งใหม่อัตโนมัติ ใช้ได้เฉพาะหมวด DELIVERY_FAILED (อื่น → 422 `not_applicable`) |   |
 | `showOnTracking` |   | `boolean` |   | แสดงเหตุผลบนหน้า tracking ของผู้รับ — เฉพาะหมวด DELIVERY_FAILED / REJECTED_BY_RECEIVER / POD_MISSING / DELAY (อื่น → 422 `not_applicable`) |   |
 | `sortOrder` |   | `number` | ≥ 0 · ≤ 9998 | ลำดับในหมวด (น้อยขึ้นก่อน) — ไม่ส่งตอนสร้าง = ต่อท้ายหมวด (มากสุด + 10); "อื่น ๆ" ของระบบอยู่ท้ายเสมอ (9999) |   |
-| `category` | ใช่ | `string` | ค่า: `ORDER_HOLD`, `DELIVERY_FAILED`, `REJECTED_BY_RECEIVER`, `POD_MISSING`, `DELAY`, `SETTLEMENT_DISPUTE`, `CANCEL`, `OVERRIDE` | หมวด — เปลี่ยนไม่ได้หลังสร้าง |   |
+| `category` | ใช่ | `string` | ค่า: `ORDER_HOLD`, `DELIVERY_FAILED`, `REJECTED_BY_RECEIVER`, `POD_MISSING`, `DELAY`, `SETTLEMENT_DISPUTE`, `CANCEL`, `OVERRIDE`, `WORK_ORDER_REJECT` | หมวด — เปลี่ยนไม่ได้หลังสร้าง |   |
 | `label` | ใช่ | `string` |   | ข้อความเหตุผล — ห้ามซ้ำในหมวด (ไม่สนตัวพิมพ์) | `ลูกค้าปิดทำการ` |
 | `code` |   | `string` |   | ใช้ตอนสร้างเท่านั้น | `SHOP_CLOSED` |
 
@@ -13446,7 +13446,7 @@ const { data, error } = await tms.POST('/v1/reason-codes/{id}/delete', {
 | ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
 |---|---|---|---|---|---|
 | `id` | ใช่ | `string` |   |   | `rsn_3f2a…` |
-| `category` | ใช่ | `string` | ค่า: `ORDER_HOLD`, `DELIVERY_FAILED`, `REJECTED_BY_RECEIVER`, `POD_MISSING`, `DELAY`, `SETTLEMENT_DISPUTE`, `CANCEL`, `OVERRIDE` |   |   |
+| `category` | ใช่ | `string` | ค่า: `ORDER_HOLD`, `DELIVERY_FAILED`, `REJECTED_BY_RECEIVER`, `POD_MISSING`, `DELAY`, `SETTLEMENT_DISPUTE`, `CANCEL`, `OVERRIDE`, `WORK_ORDER_REJECT` |   |   |
 | `code` | ใช่ | `string` |   |   | `SHOP_CLOSED` |
 | `label` | ใช่ | `string` |   |   | `ลูกค้าปิดทำการ` |
 | `labelEn` | ใช่ | `string` | null ได้ |   |   |
@@ -25296,7 +25296,7 @@ const { data, error } = await tms.GET('/v1/usage/active-vehicles');
 <!-- ref-work-orders.md -->
 # work-orders
 
-12 endpoint · ทุกคำขอส่ง `Authorization: Bearer <API key>` — ดู [ยืนยันตัวตน](authentication.md) และ [แนวทางการใช้ API](conventions.md)
+13 endpoint · ทุกคำขอส่ง `Authorization: Bearer <API key>` — ดู [ยืนยันตัวตน](authentication.md) และ [แนวทางการใช้ API](conventions.md)
 
 | Endpoint | scope |
 |---|---|
@@ -25312,6 +25312,7 @@ const { data, error } = await tms.GET('/v1/usage/active-vehicles');
 | [`POST /v1/work-orders/{id}/rework`](#post-work-orders-id-rework) | `work-orders:write` |
 | [`POST /v1/work-orders/{id}/close`](#post-work-orders-id-close) | `work-orders:write` |
 | [`POST /v1/work-orders/{id}/cancel`](#post-work-orders-id-cancel) | `work-orders:write` |
+| [`GET /v1/vehicles/{id}/work-orders`](#get-vehicles-id-work-orders) | `work-orders:read` |
 
 ## GET /v1/work-orders {#get-work-orders}
 
@@ -25567,7 +25568,7 @@ const { data, error } = await tms.POST('/v1/work-orders/{id}/approve', {
 });
 ```
 
-## ไม่อนุมัติ (REPORTED → REJECTED · ไม่ซ่อม) — เหตุผล ≥ 10 ตัวอักษร {#post-work-orders-id-reject}
+## ไม่อนุมัติ (REPORTED → REJECTED · ไม่ซ่อม) — เหตุผลมาตรฐานหมวด WORK_ORDER_REJECT + รายละเอียด (รวม ≥ 10 ตัวอักษร) {#post-work-orders-id-reject}
 
 `POST /v1/work-orders/{id}/reject`
 
@@ -25580,11 +25581,12 @@ scope: `work-orders:approve` · operationId: `WorkOrders_reject`
 | `id` | path | ใช่ | `string` |   |
 | `If-Match` | header |   | `string` | ETag (version) — ไม่ตรง → 412 |
 
-**Request body** `WorkOrderReasonDto`
+**Request body** `RejectWorkOrderDto`
 
 | ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
 |---|---|---|---|---|---|
-| `reason` | ใช่ | `string` | ยาว ≤ 500 · ยาว ≥ 10 |   | `แจ้งซ้ำกับใบก่อนหน้า ผิดคัน` |
+| `reasonCodeId` | ใช่ | `string` |   | เหตุผลมาตรฐานหมวด WORK_ORDER_REJECT (`GET /v1/reason-codes?category=WORK_ORDER_REJECT`) | `rsn_…` |
+| `note` |   | `string` | ยาว ≤ 500 · null ได้ | รายละเอียด — บังคับเมื่อเหตุผลตั้ง "ต้องมีหมายเหตุ" |   |
 
 **Responses**
 
@@ -25606,14 +25608,14 @@ curl -sS -X POST "$TMS_BASE_URL/v1/work-orders/<id>/reject" \
   -H "Authorization: Bearer $TMS_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
-  -d '{"reason":"แจ้งซ้ำกับใบก่อนหน้า ผิดคัน"}'
+  -d '{"reasonCodeId":"rsn_…"}'
 ```
 
 ```ts
 const { data, error } = await tms.POST('/v1/work-orders/{id}/reject', {
   params: { path: { id: "…" } },
   body: {
-    "reason": "แจ้งซ้ำกับใบก่อนหน้า ผิดคัน"
+    "reasonCodeId": "rsn_…"
   },
 });
 ```
@@ -25853,6 +25855,52 @@ const { data, error } = await tms.POST('/v1/work-orders/{id}/cancel', {
 });
 ```
 
+## GET /v1/vehicles/{id}/work-orders {#get-vehicles-id-work-orders}
+
+`GET /v1/vehicles/{id}/work-orders`
+
+scope: `work-orders:read` · operationId: `VehicleWorkOrders_list`
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `id` | path | ใช่ | `string` | id ของ resource หรือ `ext:{externalId}` (เลขของระบบต้นทาง — ASCII ที่พิมพ์ได้ 1–100 ตัว; ไม่พบ/ผิดรูปแบบ = 404) |
+| `limit` | query |   | `number` |   |
+| `cursor` | query |   | `string` | ค่า nextCursor จากหน้าก่อน |
+| `status` | query |   | `string` | คั่นด้วย, (REPORTED, APPROVED, IN_PROGRESS, DONE, CLOSED, REJECTED, CANCELLED) |
+| `workType` | query |   | `string` | คั่นด้วย, (BREAKDOWN, PM, ACCIDENT, INSPECTION, OTHER) |
+| `origin` | query |   | `string` | คั่นด้วย, (PM, DRIVER_REPORT, INCIDENT, DVIR, MANUAL) |
+| `woNo` | query |   | `string` | ค้นเลข WO (บางส่วน) |
+| `plate` | query |   | `string` | ค้นทะเบียน (บางส่วน) |
+| `symptom` | query |   | `string` | ค้นอาการ/งาน (บางส่วน) |
+| `workshop` | query |   | `string` | ค้นชื่ออู่ (บางส่วน · "ภายใน" = อู่ภายใน) |
+| `period` | query |   | `string` ค่า: `done_month`, `cost_month` | การ์ดของหน้า: done_month = ซ่อมเสร็จเดือนนี้ (DONE/CLOSED ที่ออกจากอู่เดือนนี้ เวลาไทย) · cost_month = ปิดงานเดือนนี้ (ค่าซ่อมเดือนนี้) |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` | ใบสั่งซ่อมของรถคันนี้ ใหม่สุดก่อน | `WorkOrderPageDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`work-orders:read`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `404` | ไม่พบใบสั่งซ่อม (รวมของบริษัทอื่น) — [not_found](errors.md#not_found) | `ProblemDto` |
+| `422` | ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง (query/body) — [validation_failed](errors.md#validation_failed) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X GET "$TMS_BASE_URL/v1/vehicles/<id>/work-orders" \
+  -H "Authorization: Bearer $TMS_API_KEY"
+```
+
+```ts
+const { data, error } = await tms.GET('/v1/vehicles/{id}/work-orders', {
+  params: { path: { id: "…" } },
+});
+```
+
 ## Schema ของ response {#schemas}
 
 ### AuditPageDto {#schema-AuditPageDto}
@@ -25884,7 +25932,6 @@ const { data, error } = await tms.POST('/v1/work-orders/{id}/cancel', {
 | `reportedAt` | ใช่ | `string (date-time)` |   |   |   |
 | `reportedBy` | ใช่ | `WorkOrderPersonDto` | null ได้ | ผู้แจ้ง (ผู้ใช้) |   |
 | `reportedByDriver` | ใช่ | `WorkOrderPersonDto` | null ได้ | คนขับที่แจ้ง (แอป/ลิงก์) |   |
-| `incidentId` | ใช่ | `string` | null ได้ | incident (origin INCIDENT) — P2D |   |
 | `workshopType` | ใช่ | `string` | ค่า: `INTERNAL`, `EXTERNAL` · null ได้ |   |   |
 | `workshopName` | ใช่ | `string` | null ได้ |   |   |
 | `odometerKm` | ใช่ | `number` | null ได้ | เลขไมล์ ณ วันแจ้ง (กม.) |   |
@@ -25895,7 +25942,7 @@ const { data, error } = await tms.POST('/v1/work-orders/{id}/cancel', {
 | `approvedBy` | ใช่ | `WorkOrderPersonDto` | null ได้ |   |   |
 | `approvedAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
 | `approvalNote` | ใช่ | `string` | null ได้ | เหตุผลอนุมัติ |   |
-| `rejectedReason` | ใช่ | `string` | null ได้ |   |   |
+| `rejectReason` | ใช่ | `WorkOrderRejectReasonDto` | null ได้ | เหตุผลไม่อนุมัติ (reason_code WORK_ORDER_REJECT — snapshot ณ เวลาเลือก) |   |
 | `cancelledReason` | ใช่ | `string` | null ได้ |   |   |
 | `vendorInvoiceNo` | ใช่ | `string` | null ได้ |   |   |
 | `vendorInvoice` | ใช่ | `WorkOrderFileDto` | null ได้ | ใบเสร็จ/ใบแจ้งหนี้อู่ |   |
@@ -25976,6 +26023,7 @@ const { data, error } = await tms.POST('/v1/work-orders/{id}/cancel', {
 | [`trip.dispatched`](#trip-dispatched) | ใช้งาน | `TripDto` | ปล่อยเที่ยววิ่งให้คนขับ |
 | [`trip.started`](#trip-started) | ใช้งาน | `TripDto` | คนขับเริ่มเที่ยววิ่ง |
 | [`wht_certificate.issued`](#wht_certificate-issued) | ยังไม่ส่ง (จองชื่อไว้) |   | ออกหนังสือรับรองการหักภาษี ณ ที่จ่ายแล้ว |
+| [`work_order.status_changed`](#work_order-status_changed) | ใช้งาน | `WorkOrderDto` | สถานะใบสั่งซ่อมเปลี่ยน (อนุมัติ / ไม่อนุมัติ / เริ่มซ่อม / ซ่อมเสร็จ / ส่งกลับซ่อมต่อ / ปิดงาน / ยกเลิก) |
 
 ## connector.health_changed {#connector-health_changed}
 
@@ -26869,6 +26917,48 @@ const { data, error } = await tms.POST('/v1/work-orders/{id}/cancel', {
 
 `data.object` = 
 
+## work_order.status_changed {#work_order-status_changed}
+
+สถานะใบสั่งซ่อมเปลี่ยน (อนุมัติ / ไม่อนุมัติ / เริ่มซ่อม / ซ่อมเสร็จ / ส่งกลับซ่อมต่อ / ปิดงาน / ยกเลิก)
+
+`data.object` = `WorkOrderDto`
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `id` | ใช่ | `string` |   |   | `wo_…` |
+| `woNo` | ใช่ | `string` |   |   | `WO-2611-0012` |
+| `vehicle` | ใช่ | `WorkOrderVehicleDto` |   |   |   |
+| `status` | ใช่ | `string` | ค่า: `REPORTED`, `APPROVED`, `IN_PROGRESS`, `DONE`, `CLOSED`, `REJECTED`, `CANCELLED` |   |   |
+| `origin` | ใช่ | `string` | ค่า: `PM`, `DRIVER_REPORT`, `INCIDENT`, `DVIR`, `MANUAL` |   |   |
+| `workType` | ใช่ | `string` | ค่า: `BREAKDOWN`, `PM`, `ACCIDENT`, `INSPECTION`, `OTHER` |   |   |
+| `priority` | ใช่ | `string` | ค่า: `LOW`, `NORMAL`, `URGENT` |   |   |
+| `symptom` | ใช่ | `string` |   |   |   |
+| `photos` | ใช่ | `array<WorkOrderFileDto>` |   | รูปอาการ (จากคนขับ/ผู้แจ้ง) |   |
+| `reportedVia` | ใช่ | `string` | ค่า: `APP`, `LINK`, `WEB` · null ได้ |   |   |
+| `reportedAt` | ใช่ | `string (date-time)` |   |   |   |
+| `reportedBy` | ใช่ | `WorkOrderPersonDto` | null ได้ | ผู้แจ้ง (ผู้ใช้) |   |
+| `reportedByDriver` | ใช่ | `WorkOrderPersonDto` | null ได้ | คนขับที่แจ้ง (แอป/ลิงก์) |   |
+| `workshopType` | ใช่ | `string` | ค่า: `INTERNAL`, `EXTERNAL` · null ได้ |   |   |
+| `workshopName` | ใช่ | `string` | null ได้ |   |   |
+| `odometerKm` | ใช่ | `number` | null ได้ | เลขไมล์ ณ วันแจ้ง (กม.) |   |
+| `estimatedAmount` | ใช่ | `string` | null ได้ |   | `4500.00` |
+| `totalAmount` | ใช่ | `string` | null ได้ | ยอดจริงตอนปิดงาน | `4820.00` |
+| `actualInAt` | ใช่ | `string (date-time)` | null ได้ | รถเข้าอู่ (เริ่มซ่อม) |   |
+| `actualOutAt` | ใช่ | `string (date-time)` | null ได้ | ซ่อมเสร็จ (ออกจากอู่) |   |
+| `approvedBy` | ใช่ | `WorkOrderPersonDto` | null ได้ |   |   |
+| `approvedAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
+| `approvalNote` | ใช่ | `string` | null ได้ | เหตุผลอนุมัติ |   |
+| `rejectReason` | ใช่ | `WorkOrderRejectReasonDto` | null ได้ | เหตุผลไม่อนุมัติ (reason_code WORK_ORDER_REJECT — snapshot ณ เวลาเลือก) |   |
+| `cancelledReason` | ใช่ | `string` | null ได้ |   |   |
+| `vendorInvoiceNo` | ใช่ | `string` | null ได้ |   |   |
+| `vendorInvoice` | ใช่ | `WorkOrderFileDto` | null ได้ | ใบเสร็จ/ใบแจ้งหนี้อู่ |   |
+| `closedBy` | ใช่ | `WorkOrderPersonDto` | null ได้ |   |   |
+| `closedAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
+| `actions` | ใช่ | `array<string>` |   | การกระทำที่สถานะนี้ทำได้ — สิทธิ์ของผู้เรียกตรวจแยก |   |
+| `version` | ใช่ | `number` |   |   |   |
+| `createdAt` | ใช่ | `string (date-time)` |   |   |   |
+| `updatedAt` | ใช่ | `string (date-time)` |   |   |   |
+
 ---
 
 <!-- errors.md -->
@@ -27016,6 +27106,7 @@ const { data, error } = await tms.POST('/v1/work-orders/{id}/cancel', {
 | [`trip_not_in_progress`](#trip_not_in_progress) | 409 | บันทึกสถานะหน้างานได้เฉพาะเที่ยวที่ปล่อยรถแล้วและยังไม่จบ |
 | [`trip_stops_open`](#trip_stops_open) | 409 | ยังมีจุดแวะที่ยังไม่จบ — ปิดเที่ยวได้เมื่อทุกจุดส่งสำเร็จ/ไม่สำเร็จ/ข้าม |
 | [`two_factor_not_enabled`](#two_factor_not_enabled) | 409 | ยังไม่ได้ตั้งการยืนยันตัวตน 2 ชั้น |
+| [`vehicle_under_work_order`](#vehicle_under_work_order) | 409 | รถคันนี้มีใบสั่งซ่อมที่ยังไม่ปิด — ปิดงานใบสั่งซ่อมแล้วระบบจะคืนสถานะรถให้เอง |
 | [`webhook_limit_reached`](#webhook_limit_reached) | 409 | จำนวน webhook endpoint ครบตามแพ็กเกจแล้ว |
 | [`precondition_failed`](#precondition_failed) | 412 | ข้อมูลถูกแก้ไขโดยผู้อื่นแล้ว กรุณาโหลดใหม่ |
 | [`payload_too_large`](#payload_too_large) | 413 | ไฟล์หรือข้อมูลมีขนาดใหญ่เกินกำหนด |
@@ -27142,7 +27233,7 @@ HTTP `401` · ไม่พบการสมัครนี้หรือหม
 
 HTTP `401` · ต้องเข้าสู่ระบบ
 
-พบใน: [`GET /v1/exports/tenant`](ref-exports.md#get-exports-tenant), [`POST /v1/exports/tenant`](ref-exports.md#post-exports-tenant), [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences`](ref-document-sequences.md#get-document-sequences), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs) และอีก 429 endpoint
+พบใน: [`GET /v1/exports/tenant`](ref-exports.md#get-exports-tenant), [`POST /v1/exports/tenant`](ref-exports.md#post-exports-tenant), [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences`](ref-document-sequences.md#get-document-sequences), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs) และอีก 430 endpoint
 
 ## api_disabled_by_platform {#api_disabled_by_platform}
 
@@ -27220,7 +27311,7 @@ HTTP `403` · ส่วนต่างเกินวงเงินที่ต
 
 HTTP `403` · ไม่มีสิทธิ์ทำรายการนี้
 
-พบใน: [`GET /v1/exports/tenant`](ref-exports.md#get-exports-tenant), [`POST /v1/exports/tenant`](ref-exports.md#post-exports-tenant), [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences`](ref-document-sequences.md#get-document-sequences), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs) และอีก 429 endpoint
+พบใน: [`GET /v1/exports/tenant`](ref-exports.md#get-exports-tenant), [`POST /v1/exports/tenant`](ref-exports.md#post-exports-tenant), [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences`](ref-document-sequences.md#get-document-sequences), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs) และอีก 430 endpoint
 
 ## sandbox_only {#sandbox_only}
 
@@ -27298,7 +27389,7 @@ HTTP `403` · บัญชีนี้ต้องตั้งการยืน
 
 HTTP `404` · ไม่พบข้อมูล
 
-พบใน: [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/documents/{id}`](ref-documents.md#get-documents-id), [`GET /v1/documents/{id}/content`](ref-documents.md#get-documents-id-content), [`PUT /v1/documents/{id}/content`](ref-documents.md#put-documents-id-content), [`GET /v1/jobs/{id}`](ref-jobs.md#get-jobs-id), [`PATCH /v1/customers/external/{externalId}`](ref-customers.md#patch-customers-external-externalId), [`GET /v1/customers/{id}`](ref-customers.md#get-customers-id), [`PATCH /v1/customers/{id}`](ref-customers.md#patch-customers-id), [`GET /v1/customers/{id}/history`](ref-customers.md#get-customers-id-history) และอีก 276 endpoint
+พบใน: [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/documents/{id}`](ref-documents.md#get-documents-id), [`GET /v1/documents/{id}/content`](ref-documents.md#get-documents-id-content), [`PUT /v1/documents/{id}/content`](ref-documents.md#put-documents-id-content), [`GET /v1/jobs/{id}`](ref-jobs.md#get-jobs-id), [`PATCH /v1/customers/external/{externalId}`](ref-customers.md#patch-customers-external-externalId), [`GET /v1/customers/{id}`](ref-customers.md#get-customers-id), [`PATCH /v1/customers/{id}`](ref-customers.md#patch-customers-id), [`GET /v1/customers/{id}/history`](ref-customers.md#get-customers-id-history) และอีก 277 endpoint
 
 ## method_not_allowed {#method_not_allowed}
 
@@ -27876,6 +27967,12 @@ HTTP `409` · ยังไม่ได้ตั้งการยืนยัน
 
 อาจตอบได้จากหลาย endpoint
 
+## vehicle_under_work_order {#vehicle_under_work_order}
+
+HTTP `409` · รถคันนี้มีใบสั่งซ่อมที่ยังไม่ปิด — ปิดงานใบสั่งซ่อมแล้วระบบจะคืนสถานะรถให้เอง
+
+อาจตอบได้จากหลาย endpoint
+
 ## webhook_limit_reached {#webhook_limit_reached}
 
 HTTP `409` · จำนวน webhook endpoint ครบตามแพ็กเกจแล้ว
@@ -27982,7 +28079,7 @@ HTTP `422` · ลำดับจุดไม่ถูกต้อง — จุ�
 
 HTTP `422` · ข้อมูลไม่ถูกต้อง
 
-พบใน: [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs), [`POST /v1/documents`](ref-documents.md#post-documents), [`PUT /v1/documents/{id}/content`](ref-documents.md#put-documents-id-content), [`GET /v1/customers`](ref-customers.md#get-customers), [`POST /v1/customers`](ref-customers.md#post-customers), [`GET /v1/customers/export`](ref-customers.md#get-customers-export), [`PUT /v1/customers/external/{externalId}`](ref-customers.md#put-customers-external-externalId), [`PATCH /v1/customers/external/{externalId}`](ref-customers.md#patch-customers-external-externalId) และอีก 304 endpoint
+พบใน: [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs), [`POST /v1/documents`](ref-documents.md#post-documents), [`PUT /v1/documents/{id}/content`](ref-documents.md#put-documents-id-content), [`GET /v1/customers`](ref-customers.md#get-customers), [`POST /v1/customers`](ref-customers.md#post-customers), [`GET /v1/customers/export`](ref-customers.md#get-customers-export), [`PUT /v1/customers/external/{externalId}`](ref-customers.md#put-customers-external-externalId), [`PATCH /v1/customers/external/{externalId}`](ref-customers.md#patch-customers-external-externalId) และอีก 305 endpoint
 
 ## webhook_event_expired {#webhook_event_expired}
 

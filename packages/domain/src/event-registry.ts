@@ -107,6 +107,9 @@ const SETTLEMENT = shape('SettlementDto', {
   ],
 });
 const JOB = shape('JobDto');
+/** P2D-ST5-T01 ใบสั่งซ่อม = `GET /v1/work-orders/{id}` − ยอดเงิน (event ไม่ส่งตัวเลขเงิน — แบบ order/invoice) */
+export const WORK_ORDER_EVENT_OMIT = ['estimatedAmount', 'totalAmount'] as const;
+const WORK_ORDER = shape('WorkOrderDto', { omit: WORK_ORDER_EVENT_OMIT });
 /**
  * invoice (ST5-T09; D-54 ใบแจ้งหนี้ ไม่ใช่ใบกำกับภาษี): `GET /v1/invoices/{id}` − บรรทัด (`lines`/`printLines` — ดูผ่าน REST) − id ผู้ใช้ −
  * ข้อความอิสระ (`note`, `cancelReason`) − `pdf` (render หลัง commit) · ยอด `sell*` ตัดอัตโนมัติ (ดูยอดผ่าน REST ด้วย `prices.sell:read`)
@@ -310,6 +313,12 @@ const DEFS: Record<WebhookEventType, Omit<EventDefinition, 'type'>> = {
     'งานเบื้องหลัง (นำเข้า/bulk/ส่งออก/รอบวางบิล) เสร็จ',
     'JobQueue.runOnce (งานที่ลงทะเบียน publicEvent — นำเข้าไฟล์, orders:bulk แบบ async)',
     JOB,
+  ),
+  'work_order.status_changed': active(
+    'work_order',
+    'สถานะใบสั่งซ่อมเปลี่ยน (อนุมัติ / ไม่อนุมัติ / เริ่มซ่อม / ซ่อมเสร็จ / ส่งกลับซ่อมต่อ / ปิดงาน / ยกเลิก)',
+    'WorkOrdersService (ทุก transition ผ่าน StateService — docs/01 §4.6)',
+    WORK_ORDER,
   ),
 };
 

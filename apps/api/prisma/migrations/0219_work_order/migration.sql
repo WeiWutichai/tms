@@ -4,6 +4,9 @@
 -- สิทธิ์ใหม่ `work-orders:read|write|approve` อยู่ใน SYSTEM_ROLES ของ @tms/domain — role ระบบของ tenant เดิมได้จาก `tenants:bootstrap`
 --   (ensureSystemRoles รันต่อจาก migrate ทุกครั้ง) · ชุดเลข WO สร้างเมื่อเปิดใบแรก (ไม่ INSERT ที่นี่ — document_series มี FORCE RLS)
 
+-- AlterEnum (docs/01 §4.6 REJECTED + reason_code WORK_ORDER_REJECT) — ค่าใหม่ยังไม่ถูกใช้ใน migration นี้
+ALTER TYPE "reason_category" ADD VALUE IF NOT EXISTS 'WORK_ORDER_REJECT';
+
 -- CreateEnum
 CREATE TYPE "work_order_status" AS ENUM ('REPORTED', 'APPROVED', 'IN_PROGRESS', 'DONE', 'CLOSED', 'REJECTED', 'CANCELLED');
 
@@ -36,6 +39,8 @@ CREATE TABLE "work_order" (
     "approved_by" TEXT,
     "approved_at" TIMESTAMPTZ(6),
     "approval_note" TEXT,
+    "rejected_reason_code_id" UUID,
+    "rejected_reason_snapshot" JSONB,
     "rejected_reason" TEXT,
     "cancelled_reason" TEXT,
     "vendor_invoice_no" TEXT,
@@ -62,7 +67,8 @@ CREATE TABLE "work_order" (
       ("estimated_amount" IS NULL OR "estimated_amount" >= 0) AND ("total_amount" IS NULL OR "total_amount" >= 0)),
     CONSTRAINT "work_order_odometer_chk" CHECK ("odometer_km" IS NULL OR "odometer_km" >= 0),
     -- เหตุผลบังคับตามสถานะ (CLAUDE.md: ยกเลิก/อนุมัติ ต้องมีเหตุผล)
-    CONSTRAINT "work_order_rejected_chk" CHECK ("status" <> 'REJECTED' OR "rejected_reason" IS NOT NULL),
+    CONSTRAINT "work_order_rejected_chk" CHECK (
+      "status" <> 'REJECTED' OR ("rejected_reason_code_id" IS NOT NULL AND "rejected_reason_snapshot" IS NOT NULL)),
     CONSTRAINT "work_order_cancelled_chk" CHECK ("status" <> 'CANCELLED' OR "cancelled_reason" IS NOT NULL),
     CONSTRAINT "work_order_approved_chk" CHECK (
       "status" NOT IN ('APPROVED', 'IN_PROGRESS', 'DONE', 'CLOSED') OR ("approved_at" IS NOT NULL AND "approval_note" IS NOT NULL)),
@@ -80,6 +86,12 @@ CREATE UNIQUE INDEX "work_order_tenant_id_client_event_id_key" ON "work_order"("
 -- AddForeignKey
 ALTER TABLE "work_order" ADD CONSTRAINT "work_order_vehicle_id_fkey" FOREIGN KEY ("vehicle_id") REFERENCES "vehicle"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
 ALTER TABLE "work_order" ADD CONSTRAINT "work_order_reported_by_driver_id_fkey" FOREIGN KEY ("reported_by_driver_id") REFERENCES "driver"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+ALTER TABLE "work_order" ADD CONSTRAINT "work_order_rejected_reason_code_id_fkey" FOREIGN KEY ("rejected_reason_code_id") REFERENCES "reason_code"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+
+-- ต้นทุนรถจากใบสั่งซ่อม 1 แถวต่อใบ (docs/01 §3.8 · ledger append-only — แถวกลับรายการภายหลังใช้ source_type อื่น)
+CREATE UNIQUE INDEX "vehicle_cost_work_order_once" ON "vehicle_cost"("tenant_id", "source_type", "source_id")
+  WHERE "source_type" = 'work_order';
 
 -- ปิดแล้วแก้ไม่ได้ (docs/01 §4.6 CLOSED immutable — แก้ด้วย WO ใหม่หรือแถวกลับรายการใน vehicle_cost)
 CREATE OR REPLACE FUNCTION tms_work_order_guard() RETURNS trigger LANGUAGE plpgsql AS $$

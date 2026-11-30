@@ -38,6 +38,8 @@ export const WEBHOOK_EVENT_TYPES = [
   'connector.health_changed',
   'reconcile.mismatch_found',
   'job.completed',
+  /** P2D-ST5-T01 docs/01 §4.6 + docs/04 G "webhook `work_order.status_changed`" */
+  'work_order.status_changed',
 ] as const;
 export type WebhookEventType = (typeof WEBHOOK_EVENT_TYPES)[number];
 

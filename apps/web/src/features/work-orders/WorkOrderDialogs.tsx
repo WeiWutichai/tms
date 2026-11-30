@@ -5,6 +5,7 @@ import { api, ApiError, unwrap } from '../../api';
 import { ProblemAlert } from '../../help/ProblemAlert';
 import { formatMoney, type T, useI18n } from '../../i18n';
 import { fieldErrors, problemText } from '../master/problems';
+import { useReasonCodes } from '../settings/useReasonCodes';
 import { Dialog, Fld } from '../vehicles/VehicleDocsTab';
 import { DOC_FILE_MAX, DOC_FILE_MIME } from '../vehicles/useVehicleDocs';
 import { vehPlate } from '../vehicles/useVehicles';
@@ -17,6 +18,7 @@ import {
   type WorkOrder,
   type WorkOrderApprove,
   type WorkOrderClose,
+  type WorkOrderReject,
 } from './useWorkOrders';
 
 const MONEY_RE = /^\d{1,12}(\.\d{1,2})?$/;
@@ -32,6 +34,7 @@ interface CreateForm {
   shop: 'INTERNAL' | 'EXTERNAL' | '';
   shopName: string;
   est: string;
+  odo: string;
   urgent: boolean;
 }
 
@@ -41,6 +44,7 @@ function validateCreate(f: CreateForm, t: T): Record<string, string> {
   if (f.symptom.trim().length < 5) e.symptom = t('wo.v.symptom');
   if (f.shop === 'EXTERNAL' && !f.shopName.trim()) e.workshopName = t('field.required');
   if (f.est && !MONEY_RE.test(moneyIn(f.est))) e.estimatedAmount = t('wo.v.money');
+  if (f.odo && !/^\d{1,8}(\.\d)?$/.test(moneyIn(f.odo))) e.odometerKm = t('wo.v.odo');
   return e;
 }
 
@@ -69,6 +73,7 @@ export function CreateWorkOrderDrawer({
     shop: '',
     shopName: '',
     est: '',
+    odo: '',
     urgent: false,
   };
   const [f, setF] = useState<CreateForm>(empty);
@@ -125,6 +130,7 @@ export function CreateWorkOrderDrawer({
           ...(f.shop ? { workshopType: f.shop } : {}),
           ...(f.shop === 'EXTERNAL' ? { workshopName: f.shopName.trim() } : {}),
           ...(f.est ? { estimatedAmount: moneyIn(f.est) } : {}),
+          ...(f.odo ? { odometerKm: Number(moneyIn(f.odo)) } : {}),
         },
       },
       {
@@ -256,6 +262,20 @@ export function CreateWorkOrderDrawer({
                 style={{ textAlign: 'right' }}
                 value={f.est}
                 onChange={(e) => set('est', e.target.value)}
+              />
+            )}
+          </FormField>
+          {/* docs/01 §3.8 work_order.odometer_km (ต้นแบบมีเลขไมล์ในใบแต่ไม่มีช่องกรอก) — ไม่บังคับ · กรอก = ลงประวัติเลขไมล์รถ */}
+          <FormField label={t('wo.f.odo')} error={errs.odometerKm} hint={t('wo.f.odoHint')}>
+            {(p) => (
+              <input
+                {...p}
+                name="odometerKm"
+                className="tms-input tms-num"
+                inputMode="decimal"
+                style={{ textAlign: 'right' }}
+                value={f.odo}
+                onChange={(e) => set('odo', e.target.value)}
               />
             )}
           </FormField>
@@ -413,6 +433,101 @@ export function ApproveDialog({
       <span style={{ fontSize: 13, color: n >= 5 ? '#17733F' : '#3B424C' }}>
         {n >= 5 ? t('wo.ap.hint') : t('wo.ap.need', { n })}
       </span>
+      {err && <span className="tms-field-error">{err}</span>}
+    </Dialog>
+  );
+}
+
+// ---------- ไม่อนุมัติ ----------
+
+/**
+ * docs/01 §4.6 REJECTED "+ reason_code (WORK_ORDER_REJECT)" — เลือกเหตุผลมาตรฐาน + รายละเอียด (รูปแบบเดียวกับ dialog ตีกลับ/ส่งไม่สำเร็จ)
+ * ต้นแบบมีแต่ "ตีกลับให้แก้" (ไม่มี dialog) [OPEN — PO spec/12 §3]
+ */
+export function RejectDialog({
+  w,
+  busy,
+  error,
+  onClose,
+  onOk,
+}: {
+  w: WorkOrder;
+  busy: boolean;
+  error: unknown;
+  onClose: () => void;
+  onOk: (b: WorkOrderReject) => void;
+}) {
+  const { t } = useI18n();
+  const reasons = useReasonCodes();
+  const opts = (reasons.data ?? []).filter(
+    (r) => r.category === 'WORK_ORDER_REJECT' && r.status === 'active',
+  );
+  const [reasonId, setReasonId] = useState('');
+  const [note, setNote] = useState('');
+  const sel = opts.find((o) => o.id === reasonId);
+  const text = sel ? (note.trim() ? `${sel.label} — ${note.trim()}` : sel.label) : '';
+  const needNote = !!sel?.requiresNote && !note.trim();
+  const ok = !!sel && !needNote && text.length >= 10 && !busy;
+  const err = error ? problemText(error, t) : null;
+  return (
+    <Dialog
+      title={t('wo.reject.title', { no: w.woNo })}
+      sub={t('wo.reject.desc')}
+      onClose={onClose}
+      foot={
+        <>
+          <button type="button" className="tms-dialog__cancel" onClick={onClose}>
+            {t('common.cancel')}
+          </button>
+          <button
+            type="button"
+            className="tms-drawer__pri"
+            style={{ height: 36, padding: '0 18px', opacity: ok ? 1 : 0.5 }}
+            disabled={!ok}
+            aria-busy={busy}
+            onClick={() =>
+              onOk({ reasonCodeId: reasonId, ...(note.trim() ? { note: note.trim() } : {}) })
+            }
+          >
+            <Icon n="x" s={16} />
+            {t('wo.act.reject')}
+          </button>
+        </>
+      }
+    >
+      <Fld label={t('wo.reason')} req>
+        {(id) => (
+          <select
+            id={id}
+            className="tms-select"
+            value={reasonId}
+            onChange={(e) => setReasonId(e.target.value)}
+          >
+            <option value="">{t('wo.rj.pick')}</option>
+            {opts.map((o) => (
+              <option key={o.id} value={o.id}>
+                {o.label}
+              </option>
+            ))}
+          </select>
+        )}
+      </Fld>
+      <Fld label={t('wo.rj.note')} req={!!sel?.requiresNote}>
+        {(id) => (
+          <textarea
+            id={id}
+            className="tms-textarea"
+            rows={3}
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+          />
+        )}
+      </Fld>
+      {sel && (needNote || text.length < 10) && (
+        <span style={{ fontSize: 13, color: '#3B424C' }}>
+          {needNote ? t('wo.rj.needNote') : t('wo.reasonHint', { n: text.length })}
+        </span>
+      )}
       {err && <span className="tms-field-error">{err}</span>}
     </Dialog>
   );

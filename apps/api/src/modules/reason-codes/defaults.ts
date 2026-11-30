@@ -239,6 +239,11 @@ export const DEFAULT_REASONS: readonly DefaultReason[] = [
   { category: 'CANCEL', code: 'POSTPONED', labelTh: 'เลื่อนไม่มีกำหนด' },
   { category: 'CANCEL', code: 'PRICE_NOT_AGREED', labelTh: 'ราคาไม่ตกลง' },
   other('CANCEL'),
+  // ไม่อนุมัติใบสั่งซ่อม — docs/01 §4.6 reason_code WORK_ORDER_REJECT (P2D-ST5-T01) · ข้อความ [PROPOSED] (docs/spec ไม่มีรายการ)
+  { category: 'WORK_ORDER_REJECT', code: 'NOT_NEEDED', labelTh: 'ตรวจแล้วไม่ต้องซ่อม' },
+  { category: 'WORK_ORDER_REJECT', code: 'NOT_WORTH', labelTh: 'ค่าซ่อมไม่คุ้ม', note: true },
+  { category: 'WORK_ORDER_REJECT', code: 'DEFER_TO_PM', labelTh: 'รวมไปซ่อมรอบ PM ถัดไป' },
+  other('WORK_ORDER_REJECT'),
   // ยกเว้นกฎ — spec/02 §9 dispatch_override
   { category: 'OVERRIDE', code: 'CUSTOMER_EMERGENCY', labelTh: 'ฉุกเฉินของลูกค้า', note: true },
   {

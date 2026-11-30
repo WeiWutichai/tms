@@ -24,6 +24,8 @@ import {
   WorkOrderDto,
   WorkOrderListQuery,
   WorkOrderPageDto,
+  RejectWorkOrderDto,
+  VehicleWorkOrderListQuery,
   WorkOrderReasonDto,
   WorkOrderSummaryDto,
 } from './work-order.dto';
@@ -165,21 +167,20 @@ export class WorkOrdersController {
   @HttpCode(200)
   @TenantResource('workOrder')
   @RequireScope('work-orders:approve')
-  @ApiOperation({ summary: 'ไม่อนุมัติ (REPORTED → REJECTED · ไม่ซ่อม) — เหตุผล ≥ 10 ตัวอักษร' })
+  @ApiOperation({
+    summary:
+      'ไม่อนุมัติ (REPORTED → REJECTED · ไม่ซ่อม) — เหตุผลมาตรฐานหมวด WORK_ORDER_REJECT + รายละเอียด (รวม ≥ 10 ตัวอักษร)',
+  })
   @ApiHeader(IF_MATCH)
   @ApiProblems(T403('work-orders:approve'), W404, T409('invalid_state_transition'), T412, T422)
   @ApiOkResponse({ type: WorkOrderDto })
   async reject(
     @Param('id') id: string,
-    @Body() body: WorkOrderReasonDto,
+    @Body() body: RejectWorkOrderDto,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<WorkOrderDto> {
-    const w = await this.svc.reject(
-      decodeIdOr404('workOrder', id),
-      body.reason,
-      expectedVersion(req),
-    );
+    const w = await this.svc.reject(decodeIdOr404('workOrder', id), body, expectedVersion(req));
     return this.send(res, w.id);
   }
 
@@ -289,5 +290,31 @@ export class WorkOrdersController {
       expectedVersion(req),
     );
     return this.send(res, w.id);
+  }
+}
+
+/** docs/04 G "resource `vehicles` เพิ่ม sub-resource `/work-orders`" — รายการเดียวกับ `GET /v1/work-orders?vehicleId=` */
+@ApiTags('work-orders')
+@ApiBearerAuth()
+@Controller('vehicles')
+export class VehicleWorkOrdersController {
+  constructor(
+    private readonly svc: WorkOrdersService,
+    private readonly db: DbService,
+  ) {}
+
+  @Get(':id/work-orders')
+  @TenantResource('vehicle')
+  @RequireScope('work-orders:read')
+  @ApiProblems(W404)
+  @ApiOkResponse({ type: WorkOrderPageDto, description: 'ใบสั่งซ่อมของรถคันนี้ ใหม่สุดก่อน' })
+  async list(
+    @Param('id') id: string,
+    @Query() q: VehicleWorkOrderListQuery,
+  ): Promise<WorkOrderPageDto> {
+    const vid = decodeIdOr404('vehicle', id);
+    const v = await this.db.tx.vehicle.findFirst({ where: { id: vid, deletedAt: null } });
+    if (!v) throw new ProblemException('not_found');
+    return this.svc.list({ ...q, vehicleId: id });
   }
 }

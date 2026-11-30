@@ -478,6 +478,48 @@ describe('event registry contract (ST7-T06)', () => {
       await rest(`/v1/connectors/${con.id}`, ['systemOfRecord']),
     );
 
+    // ---- work_order.status_changed (P2D-ST5-T01 docs/01 §4.6): ทุก transition · object = GET /v1/work-orders/{id} ----
+    const wv = (
+      await api(app, admin)
+        .post('/v1/vehicles')
+        .send({ plate: '84-0001', plateProvince: 'TH-10', vehicleTypeId: vt6, ownership: 'OWN' })
+        .expect(201)
+    ).body as { id: string };
+    const wo = (
+      await api(app, admin)
+        .post('/v1/work-orders')
+        .send({
+          vehicleId: wv.id,
+          workType: 'PM',
+          symptom: 'เปลี่ยนน้ำมันเครื่อง',
+          workshopType: 'INTERNAL',
+        })
+        .expect(201)
+    ).body as { id: string };
+    const woApprover = await tokenFor(tenantId, '*', 'u-event-wo-approver');
+    const woEvents = await newEvents(uuid('workOrder', wo.id), async () => {
+      await api(app, woApprover)
+        .post(`/v1/work-orders/${wo.id}/approve`)
+        .send({ reason: 'ตรวจแล้วตรงอาการ' })
+        .expect(200);
+      for (const a of ['start', 'complete'])
+        await api(app, admin).post(`/v1/work-orders/${wo.id}/${a}`).send({}).expect(200);
+      await api(app, admin)
+        .post(`/v1/work-orders/${wo.id}/close`)
+        .send({ totalAmount: '900.00' })
+        .expect(200);
+    });
+    expect(woEvents.map((e) => e.type)).toEqual(Array(4).fill('work_order.status_changed'));
+    expect(woEvents.map((e) => (e.previousAttributes as { status: string }).status)).toEqual([
+      'REPORTED',
+      'APPROVED',
+      'IN_PROGRESS',
+      'DONE',
+    ]);
+    expect((await latest('work_order.status_changed', uuid('workOrder', wo.id)))!.snapshot).toEqual(
+      await rest(`/v1/work-orders/${wo.id}`, ['estimatedAmount', 'totalAmount']),
+    );
+
     // ---- job.completed: งานนำเข้า (publicEvent) — งานระบบอื่นไม่ยิง ----
     const job = await db.job.create({
       data: { tenantId, type: 'import.validate', payload: { importJobId: randomUUID() } },

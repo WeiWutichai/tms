@@ -9,7 +9,7 @@ import {
   Toast,
   type Column,
 } from '@tms/ui';
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { ApiError } from '../../api';
 import { formatMoney, useI18n } from '../../i18n';
@@ -19,13 +19,17 @@ import { PageHeader } from '../../shell/Header';
 import { useMe } from '../../shell/AppShell';
 import { tableLabels } from '../companies/CompanySample';
 import { problemText } from '../master/problems';
+import { money } from '../rate-cards/rateFormat';
 import { listTotal, useSessionState } from '../master/useCursorList';
+import { SavedViewMenu } from '../views/SavedViewMenu';
+import { pick, useSavedViews } from '../views/useSavedViews';
 import { vehPlate } from '../vehicles/useVehicles';
 import {
   ApproveDialog,
   CloseDialog,
   CreateWorkOrderDrawer,
   DriverReportsDialog,
+  RejectDialog,
 } from './WorkOrderDialogs';
 import { shopText, useWoDate, woCost, WoBadge, WorkOrderDrawer } from './WorkOrderDrawer';
 import {
@@ -39,6 +43,7 @@ import {
   WO_TABS,
   WO_TYPES,
   woQuery,
+  reportedByMe,
   type WoAction,
   type WoFilters,
   type WoPeriod,
@@ -54,7 +59,13 @@ const EMPTY_FILTERS: WoFilters = {
   workshop: '',
   status: '',
 };
+const EMPTY_VIEW = { tab: 'all', period: '', ...EMPTY_FILTERS };
 const num = (n: number) => n.toLocaleString('th-TH');
+/** ยอดเงินบนการ์ด: รูปเดียวกับการ์ดเงินหน้าอื่น (money ของ rate card — "27,370.00") · ยาวเกินการ์ด → ตัวเล็กลงแทนการตัด */
+const kpiMoney = (v: string) => {
+  const s = money(v);
+  return s.length > 12 ? <span style={{ fontSize: s.length > 15 ? 18 : 22 }}>{s}</span> : s;
+};
 const cell = { color: '#101418', whiteSpace: 'nowrap' } as const;
 const sub = { color: '#3B424C', whiteSpace: 'nowrap' } as const;
 const clip = { overflow: 'hidden', textOverflow: 'ellipsis' } as const;
@@ -78,6 +89,21 @@ export function WorkOrdersPage() {
   const [filters, setFilters] = useSessionState<WoFilters>('tms.wo.filters', EMPTY_FILTERS);
   const [tab, setTab] = useSessionState<WoTab>('tms.wo.tab', 'all');
   const [period, setPeriod] = useSessionState<WoPeriod>('tms.wo.period', '');
+  const [hidden, setHidden] = useSessionState<string[] | null>('tms.wo.hidden', null);
+  // มุมมองที่บันทึกไว้ (ST9-T11): แท็บ + การ์ดเดือนนี้ + ตัวกรองคอลัมน์ + คอลัมน์ที่ซ่อน
+  const views = useSavedViews({
+    page: 'work-orders',
+    state: { tab, period, ...filters },
+    hidden,
+    empty: EMPTY_VIEW,
+    apply: (v) => {
+      const { tab: k, period: p, ...f } = pick(v.state, EMPTY_VIEW);
+      setTab(WO_TABS.includes(k as WoTab) ? (k as WoTab) : 'all');
+      setPeriod(p === 'done_month' || p === 'cost_month' ? p : '');
+      setFilters(f);
+      setHidden(v.hidden);
+    },
+  });
   const query = woQuery(tab, filters, period);
   const list = useWorkOrderList(query, 'tms.wo.page');
   const summary = useWorkOrderSummary();
@@ -315,7 +341,7 @@ export function WorkOrdersPage() {
     p: Exclude<WoPeriod, ''>,
     label: MessageKey,
     tone: 'ok' | 'neutral',
-    value: string | undefined,
+    value: ReactNode | undefined,
   ) => (
     <KpiCard
       key={p}
@@ -363,7 +389,7 @@ export function WorkOrdersPage() {
           'cost_month',
           'wo.kpi.cost',
           'neutral',
-          sum ? formatMoney(sum.costThisMonth) : undefined,
+          sum ? kpiMoney(sum.costThisMonth) : undefined,
         )}
       </div>
       <div className="tms-listbody">
@@ -376,6 +402,8 @@ export function WorkOrdersPage() {
           })}
         />
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 32 }}>
+          {/* ต้นแบบ: ชิป "มุมมอง: …" ซ้ายของจำนวนรายการ (ST9-T11 SavedViewMenu แบบทะเบียนรถ) */}
+          <SavedViewMenu b={views} onToast={setToast} />
           <span style={{ marginLeft: 'auto', color: '#3B424C', fontSize: 13 }}>
             {shownTotal !== undefined && t('table.total', { n: shownTotal })}
           </span>
@@ -401,11 +429,13 @@ export function WorkOrdersPage() {
             loading={list.loading}
             labels={tableLabels(t)}
             filters={{ ...filters }}
+            hiddenColumns={hidden}
+            onHiddenColumnsChange={setHidden}
             onFilterChange={(k, v) => setF(k as keyof WoFilters, v)}
             onRowClick={(x) => openWo(x.id)}
             rowMenu={(x) => [
               { label: t('wo.menu.view'), icon: 'eye', run: () => openWo(x.id) },
-              ...(x.status === 'REPORTED' && canApprove
+              ...(x.status === 'REPORTED' && canApprove && !reportedByMe(x, me.data?.actorId)
                 ? [
                     {
                       label: t('wo.act.approve'),
@@ -452,7 +482,7 @@ export function WorkOrdersPage() {
           w={w}
           tab={dtab}
           onTab={setDtab}
-          can={{ write: canWrite, approve: canApprove }}
+          can={{ write: canWrite, approve: canApprove, self: reportedByMe(w, me.data?.actorId) }}
           busy={act.isPending}
           onClose={closeWo}
           onAct={onAct}
@@ -468,6 +498,15 @@ export function WorkOrdersPage() {
           onOk={(b) => run(w, 'approve', b)}
         />
       )}
+      {w && asking === 'reject' && (
+        <RejectDialog
+          w={w}
+          busy={act.isPending}
+          error={act.error}
+          onClose={() => setAsking(null)}
+          onOk={(b) => run(w, 'reject', b)}
+        />
+      )}
       {w && asking === 'close' && (
         <CloseDialog
           w={w}
@@ -478,7 +517,7 @@ export function WorkOrdersPage() {
         />
       )}
       {w &&
-        (['reject', 'cancel', 'rework'] as const).map((a) => (
+        (['cancel', 'rework'] as const).map((a) => (
           <ReasonDialog
             key={a}
             open={asking === a}

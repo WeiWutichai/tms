@@ -61472,7 +61472,7 @@
           "content": {
             "application/json": {
               "schema": {
-                "$ref": "#/components/schemas/WorkOrderReasonDto"
+                "$ref": "#/components/schemas/RejectWorkOrderDto"
               }
             }
           }
@@ -61667,7 +61667,7 @@
             "bearer": []
           }
         ],
-        "summary": "ไม่อนุมัติ (REPORTED → REJECTED · ไม่ซ่อม) — เหตุผล ≥ 10 ตัวอักษร",
+        "summary": "ไม่อนุมัติ (REPORTED → REJECTED · ไม่ซ่อม) — เหตุผลมาตรฐานหมวด WORK_ORDER_REJECT + รายละเอียด (รวม ≥ 10 ตัวอักษร)",
         "tags": [
           "work-orders"
         ],
@@ -62736,6 +62736,188 @@
         ],
         "x-required-scopes": [
           "work-orders:write"
+        ]
+      }
+    },
+    "/v1/vehicles/{id}/work-orders": {
+      "get": {
+        "operationId": "VehicleWorkOrders_list",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "description": "id ของ resource หรือ `ext:{externalId}` (เลขของระบบต้นทาง — ASCII ที่พิมพ์ได้ 1–100 ตัว; ไม่พบ/ผิดรูปแบบ = 404)"
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50,
+              "type": "number"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "ค่า nextCursor จากหน้าก่อน",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "คั่นด้วย, (REPORTED, APPROVED, IN_PROGRESS, DONE, CLOSED, REJECTED, CANCELLED)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workType",
+            "required": false,
+            "in": "query",
+            "description": "คั่นด้วย, (BREAKDOWN, PM, ACCIDENT, INSPECTION, OTHER)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "origin",
+            "required": false,
+            "in": "query",
+            "description": "คั่นด้วย, (PM, DRIVER_REPORT, INCIDENT, DVIR, MANUAL)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "woNo",
+            "required": false,
+            "in": "query",
+            "description": "ค้นเลข WO (บางส่วน)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "plate",
+            "required": false,
+            "in": "query",
+            "description": "ค้นทะเบียน (บางส่วน)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "symptom",
+            "required": false,
+            "in": "query",
+            "description": "ค้นอาการ/งาน (บางส่วน)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "workshop",
+            "required": false,
+            "in": "query",
+            "description": "ค้นชื่ออู่ (บางส่วน · \"ภายใน\" = อู่ภายใน)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "period",
+            "required": false,
+            "in": "query",
+            "description": "การ์ดของหน้า: done_month = ซ่อมเสร็จเดือนนี้ (DONE/CLOSED ที่ออกจากอู่เดือนนี้ เวลาไทย) · cost_month = ปิดงานเดือนนี้ (ค่าซ่อมเดือนนี้)",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "done_month",
+                "cost_month"
+              ]
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ใบสั่งซ่อมของรถคันนี้ ใหม่สุดก่อน",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/WorkOrderPageDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_work-orders.read"
+          },
+          "404": {
+            "description": "ไม่พบใบสั่งซ่อม (รวมของบริษัทอื่น)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "code": "not_found",
+                      "status": 404
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "work-orders"
+        ],
+        "x-required-scopes": [
+          "work-orders:read"
         ]
       }
     },
@@ -70593,7 +70775,8 @@
               "DELAY",
               "SETTLEMENT_DISPUTE",
               "CANCEL",
-              "OVERRIDE"
+              "OVERRIDE",
+              "WORK_ORDER_REJECT"
             ],
             "description": "หมวด — เปลี่ยนไม่ได้หลังสร้าง"
           },
@@ -71655,7 +71838,8 @@
                 "wht_certificate.issued",
                 "connector.health_changed",
                 "reconcile.mismatch_found",
-                "job.completed"
+                "job.completed",
+                "work_order.status_changed"
               ]
             }
           },
@@ -82124,7 +82308,8 @@
               "DELAY",
               "SETTLEMENT_DISPUTE",
               "CANCEL",
-              "OVERRIDE"
+              "OVERRIDE",
+              "WORK_ORDER_REJECT"
             ]
           },
           "code": {
@@ -83018,6 +83203,25 @@
         "required": [
           "source",
           "redelivery"
+        ]
+      },
+      "RejectWorkOrderDto": {
+        "type": "object",
+        "properties": {
+          "reasonCodeId": {
+            "type": "string",
+            "example": "rsn_…",
+            "description": "เหตุผลมาตรฐานหมวด WORK_ORDER_REJECT (`GET /v1/reason-codes?category=WORK_ORDER_REJECT`)"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500,
+            "description": "รายละเอียด — บังคับเมื่อเหตุผลตั้ง \"ต้องมีหมายเหตุ\""
+          }
+        },
+        "required": [
+          "reasonCodeId"
         ]
       },
       "ReleaseDeliveryOrderDto": {
@@ -88644,7 +88848,8 @@
               "settlement.approved",
               "settlement.paid",
               "connector.health_changed",
-              "job.completed"
+              "job.completed",
+              "work_order.status_changed"
             ],
             "example": "order.created",
             "description": "event สาธารณะที่ยิงได้ในเฟสนี้ (`phase: active` ใน `GET /v1/webhooks/event-types`) — `data.object` = ตัวอย่างตาม schema ของ event (ข้อมูลสมมติ)"
@@ -91893,7 +92098,8 @@
                 "wht_certificate.issued",
                 "connector.health_changed",
                 "reconcile.mismatch_found",
-                "job.completed"
+                "job.completed",
+                "work_order.status_changed"
               ]
             }
           },
@@ -92634,7 +92840,8 @@
               "DELAY",
               "SETTLEMENT_DISPUTE",
               "CANCEL",
-              "OVERRIDE"
+              "OVERRIDE",
+              "WORK_ORDER_REJECT"
             ],
             "description": "หมวด — เปลี่ยนไม่ได้หลังสร้าง"
           },
@@ -99468,6 +99675,269 @@
           "startedAt"
         ]
       },
+      "WebhookEvent_work_order_status_changed": {
+        "type": "object",
+        "description": "`data.object` ของ work_order.status_changed — สถานะใบสั่งซ่อมเปลี่ยน (อนุมัติ / ไม่อนุมัติ / เริ่มซ่อม / ซ่อมเสร็จ / ส่งกลับซ่อมต่อ / ปิดงาน / ยกเลิก) · รูปเดียวกับ WorkOrderDto (ไม่มี field ราคา)",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "wo_…"
+          },
+          "woNo": {
+            "type": "string",
+            "example": "WO-2611-0012"
+          },
+          "vehicle": {
+            "$ref": "#/components/schemas/WorkOrderVehicleDto"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "REPORTED",
+              "APPROVED",
+              "IN_PROGRESS",
+              "DONE",
+              "CLOSED",
+              "REJECTED",
+              "CANCELLED"
+            ]
+          },
+          "origin": {
+            "type": "string",
+            "enum": [
+              "PM",
+              "DRIVER_REPORT",
+              "INCIDENT",
+              "DVIR",
+              "MANUAL"
+            ]
+          },
+          "workType": {
+            "type": "string",
+            "enum": [
+              "BREAKDOWN",
+              "PM",
+              "ACCIDENT",
+              "INSPECTION",
+              "OTHER"
+            ]
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "LOW",
+              "NORMAL",
+              "URGENT"
+            ]
+          },
+          "symptom": {
+            "type": "string"
+          },
+          "photos": {
+            "description": "รูปอาการ (จากคนขับ/ผู้แจ้ง)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/WorkOrderFileDto"
+            }
+          },
+          "reportedVia": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "APP",
+              "LINK",
+              "WEB"
+            ]
+          },
+          "reportedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reportedBy": {
+            "nullable": true,
+            "description": "ผู้แจ้ง (ผู้ใช้)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WorkOrderPersonDto"
+              }
+            ]
+          },
+          "reportedByDriver": {
+            "nullable": true,
+            "description": "คนขับที่แจ้ง (แอป/ลิงก์)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WorkOrderPersonDto"
+              }
+            ]
+          },
+          "workshopType": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "INTERNAL",
+              "EXTERNAL"
+            ]
+          },
+          "workshopName": {
+            "type": "string",
+            "nullable": true
+          },
+          "odometerKm": {
+            "type": "number",
+            "nullable": true,
+            "description": "เลขไมล์ ณ วันแจ้ง (กม.)"
+          },
+          "estimatedAmount": {
+            "type": "string",
+            "nullable": true,
+            "example": "4500.00"
+          },
+          "totalAmount": {
+            "type": "string",
+            "nullable": true,
+            "example": "4820.00",
+            "description": "ยอดจริงตอนปิดงาน"
+          },
+          "actualInAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "description": "รถเข้าอู่ (เริ่มซ่อม)"
+          },
+          "actualOutAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "description": "ซ่อมเสร็จ (ออกจากอู่)"
+          },
+          "approvedBy": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WorkOrderPersonDto"
+              }
+            ]
+          },
+          "approvedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "approvalNote": {
+            "type": "string",
+            "nullable": true,
+            "description": "เหตุผลอนุมัติ"
+          },
+          "rejectReason": {
+            "nullable": true,
+            "description": "เหตุผลไม่อนุมัติ (reason_code WORK_ORDER_REJECT — snapshot ณ เวลาเลือก)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WorkOrderRejectReasonDto"
+              }
+            ]
+          },
+          "cancelledReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "vendorInvoiceNo": {
+            "type": "string",
+            "nullable": true
+          },
+          "vendorInvoice": {
+            "nullable": true,
+            "description": "ใบเสร็จ/ใบแจ้งหนี้อู่",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WorkOrderFileDto"
+              }
+            ]
+          },
+          "closedBy": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WorkOrderPersonDto"
+              }
+            ]
+          },
+          "closedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "actions": {
+            "type": "array",
+            "description": "การกระทำที่สถานะนี้ทำได้ — สิทธิ์ของผู้เรียกตรวจแยก",
+            "items": {
+              "type": "string",
+              "enum": [
+                "approve",
+                "reject",
+                "start",
+                "complete",
+                "rework",
+                "close",
+                "cancel"
+              ]
+            }
+          },
+          "version": {
+            "type": "number"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "woNo",
+          "vehicle",
+          "status",
+          "origin",
+          "workType",
+          "priority",
+          "symptom",
+          "photos",
+          "reportedVia",
+          "reportedAt",
+          "reportedBy",
+          "reportedByDriver",
+          "workshopType",
+          "workshopName",
+          "odometerKm",
+          "estimatedAmount",
+          "totalAmount",
+          "actualInAt",
+          "actualOutAt",
+          "approvedBy",
+          "approvedAt",
+          "approvalNote",
+          "rejectReason",
+          "cancelledReason",
+          "vendorInvoiceNo",
+          "vendorInvoice",
+          "closedBy",
+          "closedAt",
+          "actions",
+          "version",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
       "WebhookHeaderDto": {
         "type": "object",
         "properties": {
@@ -99667,7 +100137,8 @@
               "wht_certificate.issued",
               "connector.health_changed",
               "reconcile.mismatch_found",
-              "job.completed"
+              "job.completed",
+              "work_order.status_changed"
             ],
             "description": "event ตัวอย่างใน payload ของ `webhook.test`"
           }
@@ -99811,11 +100282,6 @@
               }
             ]
           },
-          "incidentId": {
-            "type": "string",
-            "nullable": true,
-            "description": "incident (origin INCIDENT) — P2D"
-          },
           "workshopType": {
             "type": "string",
             "nullable": true,
@@ -99875,9 +100341,15 @@
             "nullable": true,
             "description": "เหตุผลอนุมัติ"
           },
-          "rejectedReason": {
-            "type": "string",
-            "nullable": true
+          "rejectReason": {
+            "nullable": true,
+            "description": "เหตุผลไม่อนุมัติ (reason_code WORK_ORDER_REJECT — snapshot ณ เวลาเลือก)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WorkOrderRejectReasonDto"
+              }
+            ]
           },
           "cancelledReason": {
             "type": "string",
@@ -99953,7 +100425,6 @@
           "reportedAt",
           "reportedBy",
           "reportedByDriver",
-          "incidentId",
           "workshopType",
           "workshopName",
           "odometerKm",
@@ -99964,7 +100435,7 @@
           "approvedBy",
           "approvedAt",
           "approvalNote",
-          "rejectedReason",
+          "rejectReason",
           "cancelledReason",
           "vendorInvoiceNo",
           "vendorInvoice",
@@ -100053,6 +100524,34 @@
         },
         "required": [
           "reason"
+        ]
+      },
+      "WorkOrderRejectReasonDto": {
+        "type": "object",
+        "properties": {
+          "reasonCodeId": {
+            "type": "string",
+            "example": "rsn_…"
+          },
+          "code": {
+            "type": "string",
+            "example": "NOT_NEEDED"
+          },
+          "label": {
+            "type": "string",
+            "example": "ตรวจแล้วไม่ต้องซ่อม"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true,
+            "description": "รายละเอียดเพิ่ม"
+          }
+        },
+        "required": [
+          "reasonCodeId",
+          "code",
+          "label",
+          "note"
         ]
       },
       "WorkOrderSummaryDto": {
@@ -101423,6 +101922,14 @@
       "schema": {
         "$ref": "#/components/schemas/WebhookEvent_job_completed"
       }
+    },
+    "work_order.status_changed": {
+      "description": "สถานะใบสั่งซ่อมเปลี่ยน (อนุมัติ / ไม่อนุมัติ / เริ่มซ่อม / ซ่อมเสร็จ / ส่งกลับซ่อมต่อ / ปิดงาน / ยกเลิก)",
+      "phase": "active",
+      "dto": "WorkOrderDto",
+      "schema": {
+        "$ref": "#/components/schemas/WebhookEvent_work_order_status_changed"
+      }
     }
   },
   "x-problem-codes": {
@@ -102250,6 +102757,11 @@
       "status": 422,
       "title": "ข้อมูลไม่ถูกต้อง",
       "titleEn": "Validation failed"
+    },
+    "vehicle_under_work_order": {
+      "status": 409,
+      "title": "รถคันนี้มีใบสั่งซ่อมที่ยังไม่ปิด — ปิดงานใบสั่งซ่อมแล้วระบบจะคืนสถานะรถให้เอง",
+      "titleEn": "This vehicle has an open work order — close it and the vehicle status is restored automatically"
     },
     "webhook_event_expired": {
       "status": 422,

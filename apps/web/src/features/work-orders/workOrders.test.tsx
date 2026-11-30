@@ -14,9 +14,31 @@ vi.mock('../../shell/AppShell', () => ({
   useMe: () => ({ data: { tenant: { yearStyle: 'BE' }, scopes: ['*'] } }),
 }));
 vi.mock('../master/HistoryTab', () => ({ HistoryTab: () => <div>history</div> }));
+vi.mock('../settings/useReasonCodes', () => ({
+  useReasonCodes: () => ({
+    data: [
+      {
+        id: 'rsn_a',
+        category: 'WORK_ORDER_REJECT',
+        status: 'active',
+        label: 'ตรวจแล้วไม่ต้องซ่อม',
+        requiresNote: false,
+      },
+      {
+        id: 'rsn_b',
+        category: 'WORK_ORDER_REJECT',
+        status: 'active',
+        label: 'ค่าซ่อมไม่คุ้ม',
+        requiresNote: true,
+      },
+      { id: 'rsn_c', category: 'CANCEL', status: 'active', label: 'สร้างซ้ำ', requiresNote: false },
+    ],
+  }),
+}));
 const { woQuery } = await import('./useWorkOrders');
 const { WorkOrderDrawer } = await import('./WorkOrderDrawer');
-const { ApproveDialog, CloseDialog } = await import('./WorkOrderDialogs');
+const { ApproveDialog, CloseDialog, RejectDialog } = await import('./WorkOrderDialogs');
+const { reportedByMe } = await import('./useWorkOrders');
 
 const wrap = (ui: ReactNode) =>
   render(
@@ -44,7 +66,6 @@ const base = (over: Partial<WorkOrder> = {}): WorkOrder => ({
   reportedAt: '2026-11-03T06:42:00.000Z',
   reportedBy: null,
   reportedByDriver: { id: 'drv_1', name: 'สมชาย ขับดี' },
-  incidentId: null,
   workshopType: null,
   workshopName: null,
   odometerKm: 182340,
@@ -55,7 +76,7 @@ const base = (over: Partial<WorkOrder> = {}): WorkOrder => ({
   approvedBy: null,
   approvedAt: null,
   approvalNote: null,
-  rejectedReason: null,
+  rejectReason: null,
   cancelledReason: null,
   vendorInvoiceNo: null,
   vendorInvoice: null,
@@ -68,7 +89,11 @@ const base = (over: Partial<WorkOrder> = {}): WorkOrder => ({
   ...over,
 });
 
-const drawer = (w: WorkOrder, can = { write: true, approve: true }, onAct = vi.fn()) => {
+const drawer = (
+  w: WorkOrder,
+  can: { write: boolean; approve: boolean; self?: boolean } = { write: true, approve: true },
+  onAct = vi.fn(),
+) => {
   wrap(
     <WorkOrderDrawer
       w={w}
@@ -119,6 +144,12 @@ describe('ใบสั่งซ่อม — drawer', () => {
     expect(onAct.mock.calls.map((c) => c[0])).toEqual(['approve', 'reject', 'cancel']);
   });
 
+  it('ผู้แจ้งเอง (มีสิทธิ์อนุมัติ) → ไม่มีปุ่มอนุมัติ แต่ไม่อนุมัติได้ (docs/01 §4.6 ผู้อนุมัติ ≠ ผู้แจ้ง)', () => {
+    drawer(base(), { write: true, approve: true, self: true });
+    expect(within(foot()).queryByText('อนุมัติ')).toBeNull();
+    expect(within(foot()).getByText('ไม่อนุมัติ')).toBeTruthy();
+  });
+
   it('ไม่มีสิทธิ์อนุมัติ → ไม่มีปุ่มอนุมัติ/ไม่อนุมัติ · ไม่มีสิทธิ์เขียน → ไม่มียกเลิก', () => {
     drawer(base(), { write: true, approve: false });
     expect(within(foot()).queryByText('อนุมัติ')).toBeNull();
@@ -159,15 +190,48 @@ describe('ใบสั่งซ่อม — drawer', () => {
   });
 
   it('ไม่อนุมัติ: ป้าย + เหตุผล · ไม่มีปุ่มดำเนินการ (มีแต่ดูโปรไฟล์รถ)', () => {
-    drawer(base({ status: 'REJECTED', actions: [], rejectedReason: 'ไม่ต้องซ่อม อาการปกติ' }));
+    drawer(
+      base({
+        status: 'REJECTED',
+        actions: [],
+        rejectReason: {
+          reasonCodeId: 'rsn_1',
+          code: 'NOT_WORTH',
+          label: 'ค่าซ่อมไม่คุ้ม',
+          note: 'รถจะขาย',
+        },
+      }),
+    );
     expect(screen.getAllByText('ไม่อนุมัติ').length).toBeGreaterThan(0);
-    expect(screen.getByText('ไม่ต้องซ่อม อาการปกติ')).toBeTruthy();
+    expect(screen.getByText('ค่าซ่อมไม่คุ้ม — รถจะขาย')).toBeTruthy();
     expect(within(foot()).getByText('ดูโปรไฟล์รถ')).toBeTruthy();
     expect(within(foot()).queryByText('อนุมัติ')).toBeNull();
   });
 });
 
 describe('ใบสั่งซ่อม — dialog', () => {
+  it('ไม่อนุมัติ: เลือกเหตุผลหมวด WORK_ORDER_REJECT เท่านั้น · เหตุผลที่ต้องมีหมายเหตุกดไม่ได้จนกรอก', () => {
+    const ok = vi.fn();
+    wrap(<RejectDialog w={base()} busy={false} error={null} onClose={() => {}} onOk={ok} />);
+    const sel = screen.getByRole('combobox') as HTMLSelectElement;
+    expect([...sel.options].map((o) => o.value)).toEqual(['', 'rsn_a', 'rsn_b']);
+    const btn = () => screen.getAllByText('ไม่อนุมัติ').at(-1)!.closest('button')!;
+    expect(btn().disabled).toBe(true);
+    fireEvent.change(sel, { target: { value: 'rsn_b' } });
+    expect(btn().disabled).toBe(true);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'รถจะขาย' } });
+    expect(btn().disabled).toBe(false);
+    fireEvent.click(btn());
+    expect(ok).toHaveBeenCalledWith({ reasonCodeId: 'rsn_b', note: 'รถจะขาย' });
+  });
+
+  it('ผู้แจ้ง = ผู้ใช้ปัจจุบัน เทียบ id สาธารณะกับ actorId', () => {
+    const w = base({ reportedBy: { id: 'usr_00000000000040008000000000000a01', name: 'x' } });
+    expect(reportedByMe(w, '00000000-0000-4000-8000-000000000a01')).toBe(true);
+    expect(reportedByMe(w, '00000000-0000-4000-8000-000000000a02')).toBe(false);
+    expect(reportedByMe(base(), '00000000-0000-4000-8000-000000000a01')).toBe(false);
+  });
+
   it('อนุมัติ: ยอดประเมิน · ต้องเลือกอู่ + เหตุผล ≥ 5 · อู่ภายนอกต้องมีชื่อ', () => {
     const ok = vi.fn();
     wrap(<ApproveDialog w={base()} busy={false} error={null} onClose={() => {}} onOk={ok} />);

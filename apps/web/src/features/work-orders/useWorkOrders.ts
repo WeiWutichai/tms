@@ -9,6 +9,7 @@ export type WorkOrderStatus = WorkOrder['status'];
 export type WorkOrderCreate = Schemas['CreateWorkOrderDto'];
 export type WorkOrderApprove = Schemas['ApproveWorkOrderDto'];
 export type WorkOrderClose = Schemas['CloseWorkOrderDto'];
+export type WorkOrderReject = Schemas['RejectWorkOrderDto'];
 
 const KEY = 'work-orders';
 
@@ -34,6 +35,11 @@ export const WO_TYPES = ['PM', 'BREAKDOWN', 'ACCIDENT'] as const;
 
 export const statusKey = (s: WorkOrderStatus) => `wo.st.${s}` as MessageKey;
 export const typeKey = (s: WorkOrder['workType']) => `wo.type.${s}` as MessageKey;
+
+/** ใบนี้ผู้ใช้ปัจจุบันเป็นผู้แจ้งไหม (docs/01 §4.6 ผู้อนุมัติ ≠ ผู้แจ้ง — ซ่อนปุ่มอนุมัติ) · actorId = uuid ของผู้ใช้ */
+export function reportedByMe(w: WorkOrder, actorId: string | null | undefined): boolean {
+  return !!actorId && !!w.reportedBy && w.reportedBy.id === `usr_${actorId.replace(/-/g, '')}`;
+}
 
 /** ตัวกรองหน้า (ช่องคอลัมน์ของตาราง) */
 export interface WoFilters {
@@ -127,7 +133,7 @@ export function useWorkOrderAction() {
     mutationFn: (v: {
       w: WorkOrder;
       action: WoAction;
-      body?: WorkOrderApprove | WorkOrderClose | { reason: string };
+      body?: WorkOrderApprove | WorkOrderClose | WorkOrderReject | { reason: string };
     }) => {
       const params = { path: { id: v.w.id } };
       const headers = { 'If-Match': `"${v.w.version}"` };
@@ -149,6 +155,13 @@ export function useWorkOrderAction() {
             }),
           );
         case 'reject':
+          return unwrap(
+            api.POST('/v1/work-orders/{id}/reject', {
+              params,
+              headers,
+              body: v.body as WorkOrderReject,
+            }),
+          );
         case 'rework':
         case 'cancel':
           return unwrap(

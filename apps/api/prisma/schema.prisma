@@ -1193,7 +1193,10 @@ model WorkOrder {
   approvedBy              String?         @map("approved_by")
   approvedAt              DateTime?       @map("approved_at") @db.Timestamptz(6)
   approvalNote            String?         @map("approval_note")
-  rejectedReason          String?         @map("rejected_reason")
+  rejectedReasonCodeId    String?         @map("rejected_reason_code_id") @db.Uuid /// docs/01 §4.6 reason_code WORK_ORDER_REJECT
+  rejectedReasonCode      ReasonCode?     @relation(fields: [rejectedReasonCodeId], references: [id], onDelete: Restrict)
+  rejectedReasonSnapshot  Json?           @map("rejected_reason_snapshot") /// snapshot ของเหตุผล ณ เวลาเลือก (reason-codes/snapshot.ts)
+  rejectedReason          String?         @map("rejected_reason") /// รายละเอียดเพิ่ม (ข้อความอิสระ)
   cancelledReason         String?         @map("cancelled_reason")
   vendorInvoiceNo         String?         @map("vendor_invoice_no")
   vendorInvoiceDocumentId String?         @map("vendor_invoice_document_id") @db.Uuid
@@ -1392,6 +1395,7 @@ enum ReasonCategory {
   OVERRIDE
   CANCEL
   DELAY /// ล่าช้า (docs/04 B Reason master, docs/01 §3.9 stop_event) — ST2-T12
+  WORK_ORDER_REJECT /// ไม่อนุมัติใบสั่งซ่อม (docs/01 §4.6 reason_code WORK_ORDER_REJECT) — P2D-ST5-T01
 
   @@map("reason_category")
 }
@@ -1421,11 +1425,12 @@ model ReasonCode {
   createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  heldOrders    SalesOrder[]
-  doLineRejects DeliveryOrderLine[]
-  tripCancels   Trip[]              @relation("TripCancelReason")
-  stopFailures  TripStop[]
-  stopEvents    StopEvent[]
+  heldOrders       SalesOrder[]
+  doLineRejects    DeliveryOrderLine[]
+  tripCancels      Trip[]              @relation("TripCancelReason")
+  stopFailures     TripStop[]
+  stopEvents       StopEvent[]
+  workOrderRejects WorkOrder[]
 
   @@unique([tenantId, category, code])
   @@unique([tenantId, externalId])
