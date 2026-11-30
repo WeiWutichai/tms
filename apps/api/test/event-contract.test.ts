@@ -3,6 +3,7 @@ import { randomUUID } from 'node:crypto';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import {
   ACTIVE_EVENT_TYPES,
+  DVIR_DEFAULT_TEMPLATE,
   EVENT_REGISTRY,
   PENDING_EVENT_TYPES,
   WEBHOOK_EVENT_TYPES,
@@ -518,6 +519,34 @@ describe('event registry contract (ST7-T06)', () => {
     ]);
     expect((await latest('work_order.status_changed', uuid('workOrder', wo.id)))!.snapshot).toEqual(
       await rest(`/v1/work-orders/${wo.id}`, ['estimatedAmount', 'totalAmount']),
+    );
+
+    // ---- dvir.submitted (P2D-ST7-T01 docs/01 §5.5): บันทึกผลตรวจ · object = GET /v1/dvir-reports/{id} − clientEventId ----
+    const dvDriver = (
+      await api(app, admin)
+        .post('/v1/drivers')
+        .send({
+          name: 'คนขับ ตรวจรถ',
+          phone: '0819990001',
+          employmentType: 'EMPLOYEE_SALARIED',
+          licenceClass: 'T2',
+          licenceExpiresOn: '2028-03-31',
+        })
+        .expect(201)
+    ).body as { id: string };
+    const dv = (
+      await api(app, admin)
+        .post('/v1/dvir-reports')
+        .send({
+          vehicleId: wv.id,
+          driverId: dvDriver.id,
+          odometerKm: 1200,
+          items: DVIR_DEFAULT_TEMPLATE.map((x) => ({ itemCode: x.code, status: 'PASS' })),
+        })
+        .expect(201)
+    ).body as { id: string };
+    expect((await latest('dvir.submitted', uuid('dvirReport', dv.id)))!.snapshot).toEqual(
+      await rest(`/v1/dvir-reports/${dv.id}`, ['clientEventId']),
     );
 
     // ---- job.completed: งานนำเข้า (publicEvent) — งานระบบอื่นไม่ยิง ----

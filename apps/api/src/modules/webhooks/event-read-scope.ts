@@ -23,6 +23,7 @@ const EVENT_READ_SCOPE: Record<string, string> = {
   reconcile: 'integrations:read',
   job: 'jobs:read',
   work_order: 'work-orders:read',
+  dvir: 'work-orders:read',
 };
 export function eventReadScope(type: string): string {
   return EVENT_READ_SCOPE[type.split('.')[0]!] ?? 'events:none';

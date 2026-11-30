@@ -19958,6 +19958,375 @@
       ]
     },
     {
+      "name": "dvir",
+      "item": [
+        {
+          "name": "GET /v1/dvir-reports",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/dvir-reports",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "dvir-reports"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "",
+                  "description": "",
+                  "disabled": true
+                },
+                {
+                  "key": "cursor",
+                  "value": "",
+                  "description": "ค่า nextCursor จากหน้าก่อน",
+                  "disabled": true
+                },
+                {
+                  "key": "vehicleId",
+                  "value": "",
+                  "description": "รถ (`veh_…`)",
+                  "disabled": true
+                },
+                {
+                  "key": "driverId",
+                  "value": "",
+                  "description": "คนขับ (`drv_…`)",
+                  "disabled": true
+                },
+                {
+                  "key": "result",
+                  "value": "",
+                  "description": "คั่นด้วย, (PASS, PASS_WITH_DEFECTS, FAIL)",
+                  "disabled": true
+                },
+                {
+                  "key": "from",
+                  "value": "",
+                  "description": "ตรวจตั้งแต่วันที่ (YYYY-MM-DD เวลาไทย)",
+                  "disabled": true
+                },
+                {
+                  "key": "to",
+                  "value": "",
+                  "description": "ตรวจถึงวันที่ (YYYY-MM-DD เวลาไทย รวมวันนั้น)",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "scope: work-orders:read"
+          }
+        },
+        {
+          "name": "บันทึกผลตรวจแทนคนขับ (ช่องทาง WEB — รถที่คนขับไม่มีแอป)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/dvir-reports",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "dvir-reports"
+              ]
+            },
+            "description": "scope: work-orders:write\n\nส่งครบทุกข้อของ checklist · ไม่ผ่าน = หมายเหตุ + รูป ≥ 1 · เลขไมล์ไม่ถอยหลัง (422 `odometer_backwards`) · ข้อวิกฤตไม่ผ่าน → ใบสั่งซ่อม REPORTED อัตโนมัติ (ไม่บล็อกการออกรถ) · `clientEventId` ซ้ำ = ใบเดิม (200)",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vehicleId\": \"veh_…\",\n  \"driverId\": \"drv_…\",\n  \"odometerKm\": 182450,\n  \"items\": [\n    {\n      \"itemCode\": \"BRAKES\",\n      \"status\": \"PASS\",\n      \"photoDocumentIds\": [\n        \"doc_…\"\n      ]\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "ผลตรวจประจำวัน — 1 แถวต่อรถบริษัท (ใบ PRE_TRIP ล่าสุดของวัน หรือยังไม่ตรวจ) + ตัวนับ",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/dvir-reports/daily",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "dvir-reports",
+                "daily"
+              ],
+              "query": [
+                {
+                  "key": "date",
+                  "value": "",
+                  "description": "วันที่ (YYYY-MM-DD เวลาไทย) — ไม่ส่ง = วันนี้",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "scope: work-orders:read"
+          }
+        },
+        {
+          "name": "checklist ของรถ (ตามประเภทรถ → ค่าตั้งบริษัท → ชุดระบบ 10 ข้อ) + templateVersion + requiredToday",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/dvir-reports/template?vehicleId=veh_…",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "dvir-reports",
+                "template"
+              ],
+              "query": [
+                {
+                  "key": "vehicleId",
+                  "value": "veh_…",
+                  "description": "",
+                  "disabled": false
+                },
+                {
+                  "key": "driverId",
+                  "value": "drv_…",
+                  "description": "คนขับ — ใช้คำนวณ `requiredToday`",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "scope: work-orders:read"
+          }
+        },
+        {
+          "name": "GET /v1/dvir-reports/{id}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/dvir-reports/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "dvir-reports",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: work-orders:read"
+          }
+        },
+        {
+          "name": "GET /v1/dvir-reports/{id}/history",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/dvir-reports/:id/history",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "dvir-reports",
+                ":id",
+                "history"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "",
+                  "description": "",
+                  "disabled": true
+                },
+                {
+                  "key": "cursor",
+                  "value": "",
+                  "description": "ค่า nextCursor จากหน้าก่อน",
+                  "disabled": true
+                }
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: work-orders:read"
+          }
+        },
+        {
+          "name": "เปิดใบสั่งซ่อมจากข้อบกพร่อง (ใบที่มีข้อไม่ผ่านและยังไม่มีใบสั่งซ่อม) — origin DVIR สถานะ REPORTED",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "If-Match",
+                "value": "",
+                "description": "ETag (version) — ไม่ตรง → 412",
+                "disabled": true
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/dvir-reports/:id/work-order",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "dvir-reports",
+                ":id",
+                "work-order"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: work-orders:write",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "อนุญาตออกรถทั้งที่ผลตรวจไม่ผ่าน (FAIL) — เหตุผลบังคับ + audit · ครั้งเดียวต่อใบ",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "If-Match",
+                "value": "",
+                "description": "ETag (version) — ไม่ตรง → 412",
+                "disabled": true
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/dvir-reports/:id/override",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "dvir-reports",
+                ":id",
+                "override"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: work-orders:write",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"string\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "incidents",
       "item": [
         {

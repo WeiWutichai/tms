@@ -40,6 +40,8 @@ export const WEBHOOK_EVENT_TYPES = [
   'job.completed',
   /** P2D-ST5-T01 docs/01 §4.6 + docs/04 G "webhook `work_order.status_changed`" */
   'work_order.status_changed',
+  /** P2D-ST7-T01 docs/01 §5.5 "เพิ่มเฉพาะ `dvir.submitted` (P2)" — ส่งผลตรวจรถก่อนออก */
+  'dvir.submitted',
 ] as const;
 export type WebhookEventType = (typeof WEBHOOK_EVENT_TYPES)[number];
 

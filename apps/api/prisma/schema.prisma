@@ -903,6 +903,7 @@ model Vehicle {
   acceptedOffers     SubconOffer[]            @relation("SubconOfferVehicle")
   workOrders         WorkOrder[]
   incidents          Incident[]
+  dvirReports        DvirReport[]
 
   @@unique([tenantId, externalId])
   @@index([tenantId, updatedAt, id])
@@ -987,6 +988,7 @@ model Driver {
   scheduleEntries    ScheduleEntry[]
   reportedWorkOrders WorkOrder[]
   incidents          Incident[]
+  dvirReports        DvirReport[]
 
   @@unique([tenantId, externalId])
   @@unique([tenantId, code])
@@ -1177,6 +1179,7 @@ model WorkOrder {
   workType                String          @map("work_type") /// BREAKDOWN / PM / ACCIDENT / INSPECTION / OTHER (spec/06 FLT-E type)
   incidentId              String?         @map("incident_id") @db.Uuid /// เคสอุบัติเหตุที่ผูก (P2D-ST5-T02 — เปิดจากเคส origin INCIDENT หรือผูกใบที่มีอยู่)
   incident                Incident?       @relation(fields: [incidentId], references: [id], onDelete: Restrict)
+  dvirReports             DvirReport[]
   reportedByDriverId      String?         @map("reported_by_driver_id") @db.Uuid
   reportedByDriver        Driver?         @relation(fields: [reportedByDriverId], references: [id], onDelete: Restrict)
   reportedVia             String?         @map("reported_via") /// APP / LINK / WEB
@@ -1311,6 +1314,73 @@ model Incident {
   @@index([tenantId, occurredAt, id])
   @@index([tenantId, id])
   @@map("incident")
+}
+
+/// P2D-ST7-T01 ใบตรวจรถก่อนออก (docs/01 §3.9 `dvir_report`) — ไม่มี hard delete · ส่วนผล/ข้อตรวจแก้ไม่ได้ (trigger)
+/// เขียนได้เพิ่มเฉพาะ: ผูกใบสั่งซ่อม (ครั้งเดียว) และเหตุผลอนุญาตออกรถ (ครั้งเดียว — DR-04)
+model DvirReport {
+  id                  String     @id @default(uuid()) @db.Uuid
+  tenantId            String     @map("tenant_id") @db.Uuid
+  clientEventId       String     @map("client_event_id") @db.Uuid /// id ฝั่งอุปกรณ์ — ส่งซ้ำได้ใบเดิม (เว็บ = server สร้าง/Idempotency-Key)
+  vehicleId           String     @map("vehicle_id") @db.Uuid
+  vehicle             Vehicle    @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  driverId            String     @map("driver_id") @db.Uuid
+  driver              Driver     @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  driverDeviceId      String?    @map("driver_device_id") @db.Uuid /// เครื่องที่ส่ง (ตาราง driver_device อยู่ที่งาน P2D-ST1 — ยังไม่ผูก FK)
+  tripId              String?    @map("trip_id") @db.Uuid
+  trip                Trip?      @relation(fields: [tripId], references: [id], onDelete: Restrict)
+  inspectionType      String     @map("inspection_type") /// PRE_TRIP / POST_TRIP
+  inspectedAt         DateTime   @map("inspected_at") @db.Timestamptz(3) /// occurredAt (เวลาเครื่อง)
+  odometerKm          Decimal    @map("odometer_km") @db.Decimal(10, 1)
+  lat                 Decimal?   @db.Decimal(9, 6)
+  lng                 Decimal?   @db.Decimal(9, 6)
+  result              String /// PASS / PASS_WITH_DEFECTS / FAIL
+  defectCount         Int        @map("defect_count")
+  criticalDefectCount Int        @map("critical_defect_count")
+  workOrderId         String?    @map("work_order_id") @db.Uuid
+  workOrder           WorkOrder? @relation(fields: [workOrderId], references: [id], onDelete: Restrict)
+  overrideReason      String?    @map("override_reason") /// เริ่มงานทั้งที่ FAIL — ไม่บล็อก แต่ต้องมีเหตุผล (docs/04 E2 M7)
+  overriddenBy        String?    @map("overridden_by")
+  overriddenAt        DateTime?  @map("overridden_at") @db.Timestamptz(6)
+  signatureDocumentId String?    @map("signature_document_id") @db.Uuid
+  templateVersion     String     @map("template_version")
+  recordedVia         String     @map("recorded_via") /// APP / WEB (บันทึกแทนคนขับ)
+  createdBy           String?    @map("created_by")
+  version             Int        @default(1)
+  createdAt           DateTime   @default(now()) @map("created_at") @db.Timestamptz(6) /// receivedAt
+  updatedAt           DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  items               DvirItem[]
+
+  @@unique([tenantId, clientEventId])
+  @@index([tenantId, inspectedAt, id])
+  @@index([tenantId, vehicleId, inspectedAt])
+  @@index([tenantId, driverId, inspectedAt])
+  @@index([tenantId, workOrderId])
+  @@index([tenantId, id])
+  @@map("dvir_report")
+}
+
+/// P2D-ST7-T01 ข้อตรวจในใบ (docs/01 §3.9 `dvir_item`) — แก้/ลบไม่ได้
+model DvirItem {
+  id               String     @id @default(uuid()) @db.Uuid
+  tenantId         String     @map("tenant_id") @db.Uuid
+  dvirReportId     String     @map("dvir_report_id") @db.Uuid
+  dvirReport       DvirReport @relation(fields: [dvirReportId], references: [id], onDelete: Restrict)
+  sequence         Int
+  itemCode         String     @map("item_code")
+  labelSnapshot    String     @map("label_snapshot")
+  isCritical       Boolean    @map("is_critical")
+  status           String /// PASS / FAIL / NA
+  note             String?
+  photoDocumentIds String[]   @default([]) @map("photo_document_ids") @db.Uuid
+  workOrderLineId  String?    @map("work_order_line_id") @db.Uuid /// docs: บรรทัดงานซ่อม — ยังไม่มีตาราง work_order_line (OPEN)
+  createdAt        DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([dvirReportId, itemCode])
+  @@index([tenantId, dvirReportId])
+  @@index([tenantId, id])
+  @@map("dvir_item")
 }
 
 enum VatType {
@@ -1988,6 +2058,7 @@ model Trip {
   deliveryOrders       DeliveryOrder[]
   stops                TripStop[]
   incidents            Incident[]
+  dvirReports          DvirReport[]
   subconOffers         SubconOffer[]
   stopEvents           StopEvent[]
   stopEventResolutions StopEventResolution[]

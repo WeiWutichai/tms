@@ -1298,6 +1298,33 @@ export class VehiclesService {
   }
 
   /**
+   * P2D-ST7-T01 เลขไมล์จากใบตรวจรถก่อนออก (docs/01 §3.9 `dvir_report.odometer_km` → `vehicle.odometer_km`, `odometer_source = DVIR`)
+   * กฎเดียวกับบันทึกมือ: ไม่น้อยกว่าค่าก่อนหน้าตามเวลา (422 `odometer_backwards` — docs/04 E2 M7 "ตรวจไม่ถอยหลัง")
+   * และไม่เกินค่าที่อ่านหลังจากนั้น · `note` = id ใบตรวจ · ผู้เรียกตรวจรถ/idempotency แล้ว
+   */
+  async recordFromDvir(id: string, km: number, readAt: Date, dvirPublicId: string) {
+    const tx = this.db.tx;
+    const current = await this.lockOdometer(id);
+    const floor = await this.assertTimeline(id, km, readAt, 'odometerKm');
+    const r = await this.insertReading(id, km, readAt, 'DVIR', { note: dvirPublicId });
+    const v = await this.syncOdometer(current, 'DVIR');
+    await this.audit.changed(
+      'vehicle.odometer_recorded',
+      'vehicle',
+      id,
+      { odometerKm: num(current.odometerKm) },
+      { odometerKm: num(v.odometerKm), source: 'DVIR' },
+    );
+    await emitMasterEvent(
+      tx,
+      'odometer.recorded',
+      'vehicle',
+      id,
+      toReadingDto(r, floor === null ? null : km - floor),
+    );
+  }
+
+  /**
    * แก้เลขไมล์ที่ผิด (FLT-285): ไม่ทับค่าเดิม — แถวใหม่ (source MANUAL + `originalReadingId`) + แถวเดิม SUPERSEDED
    * แก้แถวไหน = `readingId` (ไม่ส่ง = ล่าสุด) · ค่าใหม่ต้องอยู่ระหว่างค่าก่อน/หลังตามเวลา ยกเว้น METER_REPLACED
    */

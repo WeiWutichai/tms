@@ -1,6 +1,6 @@
 # TMS API v1
 
-เอกสาร Open API ของ TMS — endpoint ชุดเดียวกับที่เว็บของ TMS ใช้ (API-first) · เวอร์ชันพฤติกรรมล่าสุด `2026-11-28` · 460 endpoint
+เอกสาร Open API ของ TMS — endpoint ชุดเดียวกับที่เว็บของ TMS ใช้ (API-first) · เวอร์ชันพฤติกรรมล่าสุด `2026-11-28` · 468 endpoint
 
 เริ่มที่ [Quickstart](quickstart.md) (สร้าง order แรกใน Sandbox ภายใน 15 นาที) · ดาวน์โหลด [Postman collection](tms-api.postman_collection.json) · [OpenAPI](openapi.json) · สำหรับ AI/LLM: [llms.txt](llms.txt), [llms-full.txt](llms-full.txt) · ทุกหน้ามีฉบับ Markdown (`<หน้า>.md`)
 
@@ -60,6 +60,7 @@
 - [OAuth และระบบ (auth)](ref-auth.md) — 4 endpoint: POST /v1/oauth/token, GET /v1/.well-known/jwks.json, POST /v1/oauth/revoke, GET /v1/health
 - [billing-account](ref-billing-account.md) — 5 endpoint: GET /v1/billing/summary, GET /v1/billing/invoices, GET /v1/billing/invoices/{id}/pdf, GET /v1/billing/contact, GET /v1/billing/plan-options
 - [billing-notes](ref-billing-notes.md) — 15 endpoint: GET /v1/billing-notes/summary, GET /v1/billing-notes/candidates, GET /v1/billing-notes, POST /v1/billing-notes, GET /v1/billing-notes/{id}, PATCH /v1/billing-notes/{id}, …
+- [dvir](ref-dvir.md) — 8 endpoint: GET /v1/dvir-reports, POST /v1/dvir-reports, GET /v1/dvir-reports/daily, GET /v1/dvir-reports/template, GET /v1/dvir-reports/{id}, GET /v1/dvir-reports/{id}/history, …
 - [incidents](ref-incidents.md) — 12 endpoint: GET /v1/incidents, POST /v1/incidents, GET /v1/incidents/summary, GET /v1/incidents/{id}, GET /v1/incidents/{id}/history, POST /v1/incidents/{id}/file-claim, …
 - [invoices](ref-invoices.md) — 28 endpoint: GET /v1/invoices/queue, GET /v1/invoices/summary, POST /v1/invoices/preview, GET /v1/invoices, POST /v1/invoices, PUT /v1/invoices/external/{externalId}, …
 - [payments](ref-payments.md) — 9 endpoint: GET /v1/payments, POST /v1/payments, GET /v1/payments/summary, GET /v1/payments/aging, GET /v1/payments/{id}, PUT /v1/payments/external/{externalId}, …
@@ -69,6 +70,6 @@
 
 ## อ้างอิง
 
-- [Webhook events](webhook-events.md) — 32 event: connector.health_changed, credit_note.finalized, debit_note.finalized, delivery_order.status_changed, invoice.adjusted, invoice.finalized, invoice.paid, invoice.voided, …
+- [Webhook events](webhook-events.md) — 33 event: connector.health_changed, credit_note.finalized, debit_note.finalized, delivery_order.status_changed, dvir.submitted, invoice.adjusted, invoice.finalized, invoice.paid, …
 - [รหัส error](errors.md) — 170 code ของ problem+json
 - [Changelog](changelog.md) — ประวัติเวอร์ชันของ API (added/changed/deprecated)
