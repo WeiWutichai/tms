@@ -399,14 +399,21 @@ describe('stop events (ST4-T01)', () => {
     } finally {
       await owner.$disconnect();
     }
+    // P2D-ST2-T04: attachments_pending แอปแก้ได้แล้ว (GRANT 0224 — นับใหม่เมื่อไฟล์จากแอปมาครบ) · ช่องอื่นยังไม่ได้
     await expect(
       appDb.$transaction(async (tx) => {
         await tx.$executeRaw`SELECT set_config('app.tenant_id', ${tenantId}, true)`;
         await tx.$executeRawUnsafe(
-          `UPDATE stop_event SET attachments_pending = 1 WHERE id = '${row.id}'`,
+          `UPDATE stop_event SET occurred_at = now() WHERE id = '${row.id}'`,
         );
       }),
     ).rejects.toThrow(/permission denied/);
+    await appDb.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT set_config('app.tenant_id', ${tenantId}, true)`;
+      await tx.$executeRawUnsafe(
+        `UPDATE stop_event SET attachments_pending = 0 WHERE id = '${row.id}'`,
+      );
+    });
     // ST4-T03: แอปแก้ applied_at ได้ (GRANT เฉพาะคอลัมน์) แต่ช่องอื่นยังไม่ได้
     await appDb.$transaction(async (tx) => {
       await tx.$executeRaw`SELECT set_config('app.tenant_id', ${tenantId}, true)`;
