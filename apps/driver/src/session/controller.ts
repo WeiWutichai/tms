@@ -1,4 +1,5 @@
 import type { DriverApi, LoginResult } from '../api/client';
+import { SessionExpiredError } from '../api/errors';
 import type { DriverSession } from '../api/session';
 import type { DriverOtpRequestResult } from '../api/types';
 import type { SignOutCheck, SyncEngine } from '../offline/sync';
@@ -48,7 +49,11 @@ export interface AppDeps {
   onError?: (e: unknown) => void;
 }
 
-export type SignOutResult = { ok: true } | { ok: false; check: SignOutCheck };
+/**
+ * `ok: false` = มีคิวค้าง ไม่ลบฐาน · `signedOut: true` = token ถูกเพิกถอนไปแล้ว (มีรายการเข้าคิวระหว่างรอ server)
+ * — ออกจากระบบแล้วแต่คงฐานไว้ให้ login คนเดิมส่งต่อ
+ */
+export type SignOutResult = { ok: true } | { ok: false; check: SignOutCheck; signedOut?: boolean };
 
 export function createAppController(deps: AppDeps) {
   const now = deps.now ?? Date.now;
@@ -87,17 +92,24 @@ export function createAppController(deps: AppDeps) {
     }
   }
 
+  /** ระหว่าง boot ยังไม่แสดง S5 (จอยังไม่พร้อม) — จำไว้แล้วแสดงหลัง boot */
+  let expiredDuringBoot = false;
+
+  /** S5: หยุด outbox ทันที (ไม่ส่งอะไรจนกว่าจะ login และตรวจเจ้าของคิวใหม่) — คิวอยู่ในฐานครบ */
+  function showExpired() {
+    if (snap.phase === 'signedOut') return;
+    if (snap.phase === 'booting') {
+      expiredDuringBoot = true;
+      return;
+    }
+    if (snap.overlay?.kind === 'upgrade') return; // บังคับอัปเดตสำคัญกว่า
+    void serial(() => detach());
+    if (snap.overlay?.kind !== 'sess') set({ overlay: { kind: 'sess' } });
+  }
+
   deps.api.onStateChange((s) => {
     if (s.kind === 'upgradeRequired') set({ overlay: { kind: 'upgrade', storeUrl: s.storeUrl } });
-    else if (
-      s.kind === 'sessionExpired' &&
-      snap.phase !== 'signedOut' &&
-      snap.phase !== 'booting'
-    ) {
-      // หยุด outbox ทันที (ไม่ส่งอะไรจนกว่าจะ login และตรวจเจ้าของคิวใหม่) — คิวอยู่ในฐานครบ
-      void serial(() => detach());
-      set({ overlay: { kind: 'sess' } });
-    }
+    else if (s.kind === 'sessionExpired') showExpired();
   });
 
   async function phaseAfterLogin(): Promise<Phase> {
@@ -159,12 +171,23 @@ export function createAppController(deps: AppDeps) {
           return;
         }
         set({ session: s });
+        expiredDuringBoot = false;
         await attachEngine(s);
         set({ phase: await phaseAfterLogin() });
+        // token หมดอายุ/ถูกเพิกถอนระหว่างเปิดแอป (outbox ส่งตอน start แล้ว refresh ถูกปฏิเสธ) → S5
+        if (expiredDuringBoot || deps.api.state().kind === 'sessionExpired') showExpired();
       } catch (e) {
         deps.onError?.(e);
         set({ phase: 'signedOut', session: null, relogin: null });
       }
+    },
+
+    /**
+     * จอ/งานที่เรียก API เองส่ง error มาที่นี่ — SessionExpiredError ขณะยังไม่มี dialog → S5
+     * (ชั้น API แจ้ง `sessionExpired` ครั้งเดียวต่อการเปลี่ยนสถานะ — คำขอถัดไปที่ล้มซ้ำต้องขึ้น S5 ได้เหมือนกัน)
+     */
+    noteError(e: unknown): void {
+      if (e instanceof SessionExpiredError) showExpired();
     },
 
     /** M1 "ขอรหัส OTP" / "ส่งรหัสอีกครั้ง" — `phone` เป็น E.164 */
@@ -223,15 +246,33 @@ export function createAppController(deps: AppDeps) {
      */
     async signOut(): Promise<SignOutResult> {
       const c = cur;
-      if (c?.usable) {
+      const own = !!c?.usable;
+      if (c && own) {
         const check = await c.h.engine.prepareSignOut();
         if (!check.safe) return { ok: false, check };
       }
+      // ตั้งแต่นี้ UI ไม่ได้ engine แล้ว (กันบันทึกเพิ่มระหว่างรอ server) และหยุดส่ง
+      if (c) {
+        c.usable = false;
+        c.h.engine.stop();
+        set({});
+      }
       await deps.api.logout();
-      await serial(() => detach({ wipe: !!c?.usable }));
-      await deps.prefs.clearLastPhone().catch((e: unknown) => deps.onError?.(e));
+      // ตรวจซ้ำก่อนลบ (TOCTOU): มีรายการเข้าคิวระหว่างรอ revoke → ไม่ลบฐาน คงไว้ให้คนเดิม login แล้วส่งต่อ
+      const left = await serial(async () => {
+        if (c && own && cur === c) {
+          const again = await c.h.engine.signOutCheck();
+          if (!again.safe) {
+            await detach();
+            return again;
+          }
+        }
+        await detach({ wipe: own && cur === c });
+        return null;
+      });
+      if (!left) await deps.prefs.clearLastPhone().catch((e: unknown) => deps.onError?.(e));
       set({ phase: 'signedOut', session: null, relogin: null, overlay: null, foreignQueue: 0 });
-      return { ok: true };
+      return left ? { ok: false, check: left, signedOut: true } : { ok: true };
     },
   };
 }

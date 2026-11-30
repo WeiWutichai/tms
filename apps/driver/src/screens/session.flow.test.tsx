@@ -3,7 +3,8 @@ import { AppRoot as App } from '../../App';
 import { json, problem, type Seen } from '../api/testing';
 import type { DriverSyncBatch } from '../api/types';
 import { createSyncEngine, ForeignQueueError } from '../offline/sync';
-import { arrive, otpAccepted, session, testApp, token } from '../session/testing';
+import { SessionExpiredError } from '../api/errors';
+import { arrive, otpAccepted, session, testApp, token, T0 } from '../session/testing';
 
 /** เรียก controller/engine ตรง ๆ ระหว่างที่จอ render อยู่ — ห่อ act ให้ React อัปเดตครบก่อนตรวจ */
 async function run<T>(f: () => Promise<T>): Promise<T> {
@@ -292,5 +293,106 @@ describe('เปิดฐานไม่ได้ / boot ล้ม (DECISION 6)'
     await t.app.boot();
     expect(t.app.get().phase).toBe('signedOut');
     expect(String(t.errors[0])).toContain('keystore');
+  });
+});
+
+describe('review รอบ 2', () => {
+  it('R1 เปิดแอปแล้ว token หมดอายุ + refresh ถูกปฏิเสธระหว่าง boot → S5 และ engine ปิด', async () => {
+    const first = testApp(
+      () => {
+        throw new TypeError('offline');
+      },
+      { session: session(), permDone: true, withEngine: true },
+    );
+    await first.app.boot();
+    first.network.set(false);
+    for (let i = 0; i < 2; i++) await first.app.engine()!.recordStopEvent(arrive(`a${i}`));
+    const t = testApp(
+      (r) =>
+        r.path === '/v1/oauth/token' ? problem(400, 'invalid_grant') : problem(401, 'unauthorized'),
+      {
+        session: session({ accessExpiresAt: T0 - 1 }),
+        permDone: true,
+        withEngine: true,
+        device: { kv: first.kv, dbs: first.dbs },
+      },
+    );
+    await t.app.boot();
+    await waitFor(() => expect(t.app.get().overlay).toEqual({ kind: 'sess' }));
+    expect(t.app.get().phase).toBe('ready');
+    await waitFor(() => expect(t.app.engine()).toBeNull());
+  });
+
+  it('R1 คำขอที่ได้ SessionExpiredError ซ้ำ (สถานะ API ไม่เปลี่ยนแล้ว) ขณะไม่มี dialog → S5', async () => {
+    const t = testApp(() => json(200, {}), { session: session(), permDone: true });
+    await t.app.boot();
+    expect(t.app.get().overlay).toBeNull();
+    t.app.noteError(
+      new SessionExpiredError({ type: 'x', title: 'x', status: 401, code: 'invalid_grant' }),
+    );
+    expect(t.app.get().overlay).toEqual({ kind: 'sess' });
+  });
+
+  it('R2 signOut: มีรายการเข้าคิวระหว่างรอ revoke → ไม่ลบฐาน คืน ok:false (ออกแล้ว) · engine ไม่ให้ UI ระหว่างรอ', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const t = testApp(
+      async (r) => {
+        if (r.path === '/v1/oauth/revoke') {
+          await gate;
+          return json(200, {});
+        }
+        return json(207, { results: [], serverTime: new Date(T0).toISOString() });
+      },
+      { session: session(), permDone: true, withEngine: true },
+    );
+    await t.app.boot();
+    const held = t.app.engine()!; // UI ที่ถือ engine ไว้ก่อนกดออก
+    const p = t.app.signOut();
+    await waitFor(() => expect(t.app.engine()).toBeNull());
+    t.network.set(false);
+    await held.recordStopEvent(arrive('late'));
+    release();
+    const r = await p;
+    expect(r).toMatchObject({ ok: false, signedOut: true, check: { safe: false, pending: 1 } });
+    expect(t.dbs.has('t1')).toBe(true);
+    expect(t.app.get().phase).toBe('signedOut');
+  });
+
+  it('เปลี่ยนเจ้าของฐาน (คิวของคนก่อนว่าง) → ล้าง today_cache / trip_seen / แถวที่ส่งแล้วของคนก่อน', async () => {
+    const t = testApp(
+      (r) =>
+        r.path === '/v1/oauth/token'
+          ? json(200, token(5, { driver: 'd2' }))
+          : json(207, {
+              results: ((r.body as DriverSyncBatch).events ?? []).map((e) => ({
+                kind: 'event',
+                clientEventId: e.clientEventId,
+                status: 'applied',
+                serverId: 's',
+              })),
+              serverTime: new Date(T0).toISOString(),
+            }),
+      { session: session(), permDone: true, withEngine: true },
+    );
+    await t.app.boot();
+    await t.app.engine()!.recordStopEvent(arrive('a0'));
+    await t.app.engine()!.syncNow();
+    const db = t.dbs.get('t1')!;
+    await db.runAsync(
+      `INSERT INTO today_cache (k, etag, body, fetched_ms) VALUES ('x', null, '{}', 1)`,
+      [],
+    );
+    await db.runAsync(
+      `INSERT INTO trip_seen (trip_id, status, last_seen_ms) VALUES ('trip-1', 'IN_PROGRESS', 1)`,
+      [],
+    );
+    await t.app.login({ phone: '+66800000002', otp: '111111', remember: true }); // คนขับ d2
+    const n = async (tb: string) =>
+      (await db.getFirstAsync<{ n: number }>(`SELECT COUNT(*) AS n FROM ${tb}`, []))?.n;
+    expect(t.app.engine()).not.toBeNull();
+    expect(await n('outbox')).toBe(0);
+    expect(await n('today_cache')).toBe(0);
+    expect(await n('trip_seen')).toBe(0);
   });
 });

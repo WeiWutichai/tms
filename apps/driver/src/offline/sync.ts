@@ -359,6 +359,17 @@ export function createSyncEngine(deps: SyncDeps) {
         notify();
         return false;
       }
+      if (owner !== null) {
+        // เปลี่ยนเจ้าของ (คิวของคนก่อนส่งครบแล้ว) — ล้างข้อมูลที่เหลือของคนก่อน: งานวันนี้ / เที่ยวที่เห็น / แถวที่ส่งแล้ว
+        await serial(() =>
+          db.withTransactionAsync(async () => {
+            await db.runAsync(`DELETE FROM files WHERE state = 'uploaded'`, []);
+            await db.runAsync(`DELETE FROM outbox WHERE state = 'synced'`, []);
+            await db.runAsync(`DELETE FROM today_cache`, []);
+            await db.runAsync(`DELETE FROM trip_seen`, []);
+          }),
+        );
+      }
       await setMeta(db, 'ownerDriverId', deps.driverId);
     } else if ((await foreignUnsent()) > 0) {
       // แถวที่ไม่รู้เจ้าของ/ของคนอื่นปนอยู่ — ชั้นที่สอง (ไม่ควรเกิด)
