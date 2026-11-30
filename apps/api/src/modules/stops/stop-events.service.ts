@@ -1,4 +1,4 @@
-import { ATTACHMENTS_OVERDUE_MS } from '../driver-app/driver-files';
+import { ATTACHMENTS_OVERDUE_MS, OVERDUE_PODS_STATES } from '../driver-app/driver-files';
 import { Injectable } from '@nestjs/common';
 import { Prisma, type StopEvent, type StopEventResolution } from '@prisma/client';
 import {
@@ -659,7 +659,8 @@ export class StopEventsService {
     const conds: Prisma.Sql[] = [
       // P2D-ST2-T04 ไฟล์หลักฐานจากแอปค้างเกิน 24 ชม. (ไม่ขึ้นกับธง)
       q.attachmentsOverdue
-        ? Prisma.sql`e.attachments_pending > 0 AND e.received_at < ${this.overdueBefore()}`
+        ? Prisma.sql`e.attachments_pending > 0 AND e.received_at < ${this.overdueBefore()}
+            AND e.pods_state IN ('PENDING', 'WAITING')`
         : q.status === 'open'
           ? Prisma.sql`${flagged} AND e.resolution_id IS NULL`
           : q.status === 'resolved'
@@ -739,7 +740,11 @@ export class StopEventsService {
         where: { resolution: { createdAt: { gte: this.startOfToday() } } },
       }),
       this.db.tx.stopEvent.count({
-        where: { attachmentsPending: { gt: 0 }, receivedAt: { lt: this.overdueBefore() } },
+        where: {
+          attachmentsPending: { gt: 0 },
+          receivedAt: { lt: this.overdueBefore() },
+          podsState: { in: OVERDUE_PODS_STATES },
+        },
       }),
     ]);
     return { open, resolved, resolvedToday, attachmentsOverdue };

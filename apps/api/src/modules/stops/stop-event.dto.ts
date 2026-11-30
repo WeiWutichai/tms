@@ -248,7 +248,7 @@ export class StopEventDto {
   attachmentsPending?: number;
   @ApiPropertyOptional({
     description:
-      'P2D-ST2-T04 ธงให้ผู้จัดรถ: ไฟล์ค้าง (`attachmentsPending > 0`) เกิน 24 ชม. นับจากรับ event — ติดตามคนขับ/เติมหลักฐานในเว็บ (ระบบไม่ตัดเป็นบันทึกไม่ได้เอง)',
+      'P2D-ST2-T04 ธงให้ผู้จัดรถ: ไฟล์ค้าง (`attachmentsPending > 0` และหลักฐานยัง PENDING/WAITING) เกิน 24 ชม. นับจากรับ event — ติดตามคนขับ/เติมหลักฐานในเว็บ (ระบบไม่ตัดเป็นบันทึกไม่ได้เอง)',
   })
   attachmentsOverdue?: boolean;
 }

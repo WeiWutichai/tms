@@ -854,6 +854,78 @@ describe('P2D-ST2-T04 ไฟล์จากแอปคนขับ', () => {
       data: { revokedAt: new Date(), revokedBy: 'test', revokeReason: 'ทดสอบเพิกถอนเครื่อง' },
     });
     await put(r.body.uploadUrl, JPEG).expect(404);
+    // login ใหม่ด้วยเครื่องใหม่ → จองซ้ำ (clientDocumentId เดิม) = แถวเดิม ผูกกับเครื่องปัจจุบัน → อัปโหลดได้ (ไม่ค้างตลอด)
+    const { token } = await tokenOf(tenantId, s.driver.id);
+    const again = await reserve(token, {
+      clientDocumentId: (
+        await db.storedDocument.findUniqueOrThrow({ where: { id: uuid('document', r.body.id) } })
+      ).clientDocumentId,
+      kind: 'ISSUE_PHOTO',
+      mime: 'image/jpeg',
+      bytes: JPEG.length,
+    }).expect(201);
+    expect(again.body.id).toBe(r.body.id);
+    await put(again.body.uploadUrl, JPEG).expect(200);
+  });
+
+  it('event เลิกนับเพราะลำดับเปลี่ยน (ปิดงานที่เกิดก่อนมาทีหลัง) แล้วไฟล์มาครบ → FAILED `pod_event_ignored`', async () => {
+    const s = await setup();
+    const cid = randomUUID();
+    const close = closeWith(s, cid);
+    await sync(s.token, { events: [...toDrop(s), close] }).expect(207);
+    expect(await rowOf(close.clientEventId)).toMatchObject({ podsState: 'WAITING' });
+    // ปิดงานอีกรายการ (ไม่มีหลักฐาน) มาถึงทีหลัง → แข่งกัน · ผู้จัดรถ "ใช้" ตัวนั้น → event นี้ไม่นับแล้ว (ไม่ได้ถูก "ไม่ใช้" ตรง ๆ)
+    const earlier = ev(s.drop, 'COMPLETE', { outcome: 'DELIVERED', occurredAt: at(-15) });
+    await sync(s.token, { events: [earlier] }).expect(207);
+    await api(app, admin)
+      .post(
+        `/v1/stop-event-flags/${encodeId('event', (await rowOf(earlier.clientEventId)).id)}/resolve`,
+      )
+      .send({ decision: 'ACCEPT', reason: 'ผู้รับยืนยันเวลาส่งจริงทางโทรศัพท์' })
+      .expect(200);
+    const row = await rowOf(close.clientEventId);
+    expect(row.resolutionId).toBeNull();
+    const r = await reserveFor(s.token, close.clientEventId, cid);
+    await put(r.body.uploadUrl, JPEG).expect(200);
+    expect(await rowOf(close.clientEventId)).toMatchObject({ podsState: 'FAILED' });
+    expect(await podOf(s.do.uuid)).toHaveLength(1);
+    const a = await db.auditLog.findFirstOrThrow({
+      where: { tenantId, action: 'pod.app_failed', entityId: row.id },
+    });
+    expect(a.after).toMatchObject({ code: 'pod_event_ignored' });
+  });
+
+  it('คนขับคนเดิมมีฉบับใหม่จาก event อื่นของ DO เดียวกัน แล้วไฟล์ของ event แรกมาทีหลัง → ไม่ทับ: FAILED `pod_exists`', async () => {
+    const s = await setup();
+    const cid = randomUUID();
+    const close = closeWith(s, cid);
+    await sync(s.token, { events: [...toDrop(s), close] }).expect(207);
+    // ฉบับที่ 2 ของคนขับคนเดิมจาก event อื่น (แอปแก้ฉบับเองไม่ได้ — จำลองแถวตรง: source APP ผู้บันทึกเดียวกัน คนละ event)
+    const other = ev(s.drop, 'NOTE', { occurredAt: at(-5) });
+    await sync(s.token, { events: [other] }).expect(207);
+    const [v1] = await podOf(s.do.uuid);
+    const { id: _id, createdAt: _c, ...copy } = v1!;
+    await db.deliveryOrderPod.create({
+      data: {
+        ...copy,
+        version: 2,
+        reason: 'ฉบับที่สองจาก event อื่นของคนขับ',
+        stopEventId: (await rowOf(other.clientEventId)).id,
+        checks: copy.checks as object,
+        choices: copy.choices as object,
+        missing: copy.missing as object,
+        lines: copy.lines as object,
+      },
+    });
+    const r = await reserveFor(s.token, close.clientEventId, cid);
+    await put(r.body.uploadUrl, JPEG).expect(200);
+    const row = await rowOf(close.clientEventId);
+    expect(row).toMatchObject({ podsState: 'FAILED' });
+    expect(await podOf(s.do.uuid)).toHaveLength(2);
+    const a = await db.auditLog.findFirstOrThrow({
+      where: { tenantId, action: 'pod.app_failed', entityId: row.id },
+    });
+    expect(a.after).toMatchObject({ code: 'pod_exists' });
   });
 
   it('รูปเลขไมล์: clientEventId ของเลขไมล์ที่คนขับคนนี้บันทึกเท่านั้น', async () => {
@@ -883,6 +955,19 @@ describe('P2D-ST2-T04 ไฟล์จากแอปคนขับ', () => {
     const close = closeWith(s, randomUUID());
     await sync(s.token, { events: [...toDrop(s), close] }).expect(207);
     const id = encodeId('event', (await rowOf(close.clientEventId)).id);
+    // หลักฐานที่ไม่รอแล้ว (FAILED) แม้ไฟล์ค้าง = ไม่นับเป็นธง
+    const s2 = await setup();
+    const ignored = closeWith(s2, randomUUID());
+    await sync(s2.token, { events: [...toDrop(s2), ignored] }).expect(207);
+    const ig = await rowOf(ignored.clientEventId);
+    await run(
+      () => app.get(StopProjectionService).settleEventPods(app.get(DbService).tx, ig.id, 'IGNORE'),
+      tenantId,
+    );
+    expect(await rowOf(ignored.clientEventId)).toMatchObject({
+      podsState: 'FAILED',
+      attachmentsPending: 1,
+    });
     const list = async () =>
       (
         await api(app, admin)
@@ -895,7 +980,9 @@ describe('P2D-ST2-T04 ไฟล์จากแอปคนขับ', () => {
     try {
       const after = (await api(app, admin).get('/v1/stop-event-flags/summary').expect(200)).body;
       expect(after.attachmentsOverdue).toBeGreaterThan(before.attachmentsOverdue);
-      expect(await list()).toContain(id);
+      const ids = await list();
+      expect(ids).toContain(id);
+      expect(ids).not.toContain(encodeId('event', ig.id));
     } finally {
       app.get(Clock).set(null);
     }
@@ -903,12 +990,16 @@ describe('P2D-ST2-T04 ไฟล์จากแอปคนขับ', () => {
 
   it('ธงไฟล์ค้าง > 24 ชม. (attachmentsOverdue)', () => {
     const now = new Date('2026-12-02T12:00:00Z');
-    const e = (pending: number, hoursAgo: number) => ({
+    const e = (pending: number, hoursAgo: number, podsState: string | null = 'WAITING') => ({
       attachmentsPending: pending,
       receivedAt: new Date(now.getTime() - hoursAgo * 3_600_000),
+      podsState,
     });
     expect(attachmentsOverdue(e(1, 25), now)).toBe(true);
     expect(attachmentsOverdue(e(1, 23), now)).toBe(false);
     expect(attachmentsOverdue(e(0, 48), now)).toBe(false);
+    expect(attachmentsOverdue(e(1, 48, 'PENDING'), now)).toBe(true);
+    expect(attachmentsOverdue(e(1, 48, 'FAILED'), now)).toBe(false);
+    expect(attachmentsOverdue(e(1, 48, 'APPLIED'), now)).toBe(false);
   });
 });

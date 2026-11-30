@@ -154,11 +154,15 @@ export async function pendingFilesOf(
 
 /** ค้างเกินนี้ = ธงให้ผู้จัดรถ (plan/14 P2D-ST2-T04 "ไฟล์ค้าง > 24 ชม.") */
 export const ATTACHMENTS_OVERDUE_MS = 24 * 3_600_000;
+/** หลักฐานยังรอไฟล์ได้ (PENDING / WAITING) — APPLIED/FAILED แล้วไม่นับเป็นธงไฟล์ค้าง (review) */
+export const OVERDUE_PODS_STATES = ['PENDING', 'WAITING'];
 export const attachmentsOverdue = (
-  e: { attachmentsPending: number; receivedAt: Date },
+  e: { attachmentsPending: number; receivedAt: Date; podsState: string | null },
   now: Date,
 ): boolean =>
-  e.attachmentsPending > 0 && now.getTime() - e.receivedAt.getTime() > ATTACHMENTS_OVERDUE_MS;
+  e.attachmentsPending > 0 &&
+  OVERDUE_PODS_STATES.includes(e.podsState ?? '') &&
+  now.getTime() - e.receivedAt.getTime() > ATTACHMENTS_OVERDUE_MS;
 
 /**
  * review P2D-ST2-T04 (QA BUG-1/2): ล็อกงานไฟล์ของคนขับหนึ่งคน — sync (รับ event/ไล่ projection ที่ resolve ไฟล์) และอัปโหลดเสร็จ

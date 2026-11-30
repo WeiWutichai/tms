@@ -553,8 +553,14 @@ export class StopProjectionService {
     });
     if (r.podsState !== 'WAITING') return;
     // review M1: event ไม่มีผลแล้ว (ผู้จัดรถ "ไม่ใช้" / ลำดับเปลี่ยนจนไม่นับ) → ไม่เติม = FAILED
-    const decision = r.resolution?.decision ?? null;
-    if (decision === 'IGNORE' || (!r.appliedAt && decision !== 'ACCEPT')) {
+    // คำนวณลำดับของจุดสด ๆ (เที่ยวที่จบแล้ว projection ไม่ไล่ — `applied_at` ไม่อัปเดต)
+    const stopEvents = await tx.stopEvent.findMany({
+      where: { tripStopId: r.tripStopId, type: SEQ_EVENT_TYPES },
+      include: { resolutions: { orderBy: { createdAt: 'asc' } } },
+    });
+    const seq = effectiveStopSequence(stopEvents.map(toSeqEvent));
+    const counted = seq.events.find((x) => x.id === r.id)?.counted ?? false;
+    if (r.resolution?.decision === 'IGNORE' || !counted) {
       await tx.stopEvent.update({ where: { id: r.id }, data: { podsState: 'FAILED' } });
       await this.failAppPods(tx, r, 'pod_event_ignored', []);
       return;

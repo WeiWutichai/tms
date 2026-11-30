@@ -19,3 +19,6 @@ END $$;
 -- (ผู้จัดรถ/ช่องทางอื่นบันทึกฉบับใหม่กว่าแล้ว = ไม่ทับ) · ไม่มี FK (stop_event เป็นตาราง append-only ของตัวเอง)
 ALTER TABLE "delivery_order_pod" ADD COLUMN "stop_event_id" UUID;
 CREATE INDEX "delivery_order_pod_tenant_id_stop_event_id_idx" ON "delivery_order_pod"("tenant_id", "stop_event_id");
+
+-- ธงไฟล์ค้าง > 24 ชม. (ศูนย์ข้อยกเว้น — `attachmentsOverdue`) + หา event ที่รอไฟล์ตอนอัปโหลดเสร็จ: แถวที่ยังรอไฟล์เท่านั้น (partial)
+CREATE INDEX "stop_event_attachments_pending_idx" ON "stop_event"("tenant_id", "received_at") WHERE "attachments_pending" > 0;

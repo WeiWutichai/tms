@@ -525,8 +525,24 @@ export class DocumentsController {
       throw new ProblemException('duplicate', undefined, [
         { field: 'clientDocumentId', code: 'duplicate', message: 'clientDocumentId already used' },
       ]);
+    // review: จองซ้ำจากเครื่องใหม่ของคนขับคนเดิม (เครื่องเดิมถูกเพิกถอนแล้ว login ใหม่) → อัปโหลดด้วยเครื่องปัจจุบันได้ (ไม่ค้างตลอด)
+    let current = existing;
+    if (
+      existing?.status === 'PENDING' &&
+      driverMeta &&
+      (existing.metadata as { deviceId?: unknown } | null)?.deviceId !== driverMeta.deviceId
+    )
+      current = await tx.storedDocument.update({
+        where: { id: existing.id },
+        data: {
+          metadata: {
+            ...((existing.metadata as Record<string, unknown> | null) ?? {}),
+            deviceId: driverMeta.deviceId,
+          } as object,
+        },
+      });
     const doc =
-      existing ??
+      current ??
       (await tx.storedDocument.create({
         data: {
           tenantId: ctx.tenantId!,
