@@ -95,6 +95,7 @@ export const TENANT_EXPORT_DATASETS: readonly {
   { table: 'vehicle_document', group: 'master' },
   { table: 'vehicle_cost', group: 'master' },
   { table: 'vehicle_odometer_reading', group: 'master' },
+  { table: 'work_order', group: 'master' },
   { table: 'driver', group: 'master' },
   { table: 'route', group: 'master' },
   { table: 'unit', group: 'master' },

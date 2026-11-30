@@ -28,6 +28,7 @@ import { VehicleTypesPage } from './features/vehicle-types/VehicleTypesPage';
 import { CarriersPage } from './features/carriers/CarriersPage';
 import { VehiclesPage } from './features/vehicles/VehiclesPage';
 import { FleetDocsPage } from './features/vehicles/FleetDocsPage';
+import { WorkOrdersPage } from './features/work-orders/WorkOrdersPage';
 import { VehicleProfilePage } from './features/vehicles/VehicleProfilePage';
 import { Dashboard } from './pages/Dashboard';
 import { DesignSystem } from './pages/DesignSystem';
@@ -95,6 +96,7 @@ const READY: Record<string, () => ReactNode> = {
   '/fleet/drivers': () => <CarriersPage />,
   '/fleet/vehicles': () => <VehiclesPage />,
   '/fleet/documents': () => <FleetDocsPage />,
+  '/fleet/work-orders': () => <WorkOrdersPage />,
   '/settings/api': () => <ApiKeysPage />,
   // P1-ST3-T03 (ปลายทางปุ่ม "เลือกแพ็กเกจ/ชำระเงิน" ของแถบสถานะ P1-ST1-T05 ด้วย)
   '/billing': () => <BillingAccountPage />,

@@ -298,6 +298,8 @@ import { CarriersController } from './modules/carriers/carriers.controller';
 import { CarriersService } from './modules/carriers/carriers.service';
 import { VehicleDocumentsController } from './modules/vehicle-documents/vehicle-documents.controller';
 import { VehicleDocumentsService } from './modules/vehicle-documents/vehicle-documents.service';
+import { WorkOrdersController } from './modules/work-orders/work-orders.controller';
+import { WorkOrdersService } from './modules/work-orders/work-orders.service';
 import { Clock } from './common/clock';
 import { SubconTimeoutService } from './modules/trips/subcon-timeout.service';
 import { DepreciationService } from './modules/depreciation/depreciation.service';
@@ -472,6 +474,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     BillingAccountController,
     DriversController,
     VehicleDocumentsController,
+    WorkOrdersController,
     CarrierDocsController,
     CarrierDocsPublicController,
     MessagesController,
@@ -637,6 +640,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     WebhookRetentionService,
     RetentionService,
     VehicleDocumentsService,
+    WorkOrdersService,
     Clock,
     MonitorCollector,
     AlertEvaluator,

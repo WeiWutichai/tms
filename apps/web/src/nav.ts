@@ -192,6 +192,16 @@ export const NAV: NavGroup[] = [
         stage: 'ST2',
       },
       {
+        // P2D-ST5-T01 ใบสั่งซ่อม (ต้นแบบ vNav kid('wo') — ต่อจากทะเบียนรถ)
+        key: 'wo',
+        feature: 'fleet',
+        perm: ['work-orders:read'],
+        page: 'wo',
+        label: 'nav.fleet.wo',
+        path: '/fleet/work-orders',
+        stage: 'P2D-ST5',
+      },
+      {
         key: 'fdoc',
         feature: 'fleet',
         perm: ['master:read'],

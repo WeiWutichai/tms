@@ -100,6 +100,13 @@ export const VEHICLE_TRANSITIONS: TransitionTable<VehicleStatus, VehEvent> = {
   MAINTENANCE: { to_ready: 'READY', retire: 'RETIRED' },
   PARKED: { to_ready: 'READY', retire: 'RETIRED' },
 };
+type WoVehEvent = 'wo_start' | 'wo_done_ready' | 'wo_done_parked';
+/** P2D-ST5-T01 ใบสั่งซ่อมเข้าอู่ → ซ่อม (จากพร้อมใช้/จอดพัก) · ซ่อมเสร็จ → คืนค่าเดิม (docs/01 §4.6) */
+export const WORK_ORDER_VEHICLE_TRANSITIONS: TransitionTable<VehicleStatus, WoVehEvent> = {
+  READY: { wo_start: 'MAINTENANCE' },
+  PARKED: { wo_start: 'MAINTENANCE' },
+  MAINTENANCE: { wo_done_ready: 'READY', wo_done_parked: 'PARKED' },
+};
 /** เที่ยวที่ยังไม่จบ — ปลดระวางไม่ได้ (FLT-A "ไม่มีเที่ยวค้าง") */
 const OPEN_TRIP = ['PLANNING', 'OFFERED', 'ASSIGNED', 'DISPATCHED', 'IN_PROGRESS'] as const;
 /** เปลี่ยนประเภทรถไม่ได้ระหว่างเที่ยววิ่ง (FLT-002) */
@@ -1022,6 +1029,43 @@ export class VehiclesService {
       },
     });
     return updated;
+  }
+
+  /**
+   * P2D-ST5-T01 ใบสั่งซ่อมสลับสถานะรถอัตโนมัติ (docs/01 §3.8 `vehicle.status` + §4.6): เข้าซ่อม → MAINTENANCE · ซ่อมเสร็จ → คืนค่าเดิม
+   * ระบบทำแทนผู้ใช้ (ไม่ผ่านตารางของการเปลี่ยนมือ — จอดพัก → ซ่อม ได้เมื่อใบเข้าอู่) · เขียน doc_status_history + event + audit เหมือนเปลี่ยนมือ
+   * คืนสถานะเดิม (null = ไม่เปลี่ยน: สถานะเท่าเดิม / รถปลดระวาง)
+   */
+  async applyWorkOrderStatus(
+    id: string,
+    to: Exclude<VehicleStatus, 'RETIRED'>,
+    reason: string,
+  ): Promise<VehicleStatus | null> {
+    const current = await this.get(id);
+    if (current.status === to || current.status === 'RETIRED') return null;
+    const event = to === 'MAINTENANCE' ? 'wo_start' : `wo_done_${to.toLowerCase()}`;
+    await this.state.transition(this.db.tx, {
+      docType: 'vehicle',
+      docId: id,
+      table: WORK_ORDER_VEHICLE_TRANSITIONS,
+      from: current.status,
+      event: event as WoVehEvent,
+      note: reason,
+      eventType: 'vehicle.status_changed',
+      apply: async (s) => {
+        const v = await this.bumpVersion(current, { status: s, statusReason: reason });
+        await this.audit.changed(
+          'vehicle.status_changed',
+          'vehicle',
+          id,
+          auditView(current),
+          auditView(v),
+          reason,
+        );
+        return toVehicleDto(v, false) as unknown as Record<string, unknown>;
+      },
+    });
+    return current.status;
   }
 
   /** FLT-008: ลบได้เฉพาะรถที่ไม่เคยมีเที่ยว/เอกสาร/ค่าใช้จ่าย → soft delete; ไม่งั้น 409 `in_use` (ให้ปลดระวางแทน) */

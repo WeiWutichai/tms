@@ -19,6 +19,7 @@ const PAGE_ICON: [string, string][] = [
   ['dash', 'layout-dashboard'],
   ['plan', 'calendar-range'],
   ['fveh', 'truck'],
+  ['wo', 'wrench'],
   ['fdoc', 'file-badge'],
   ['so', 'clipboard-list'],
   ['bill', 'receipt'],

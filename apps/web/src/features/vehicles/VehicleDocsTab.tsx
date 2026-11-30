@@ -399,7 +399,7 @@ function DocRow({
 
 // ---------- dialog (ต้นแบบ RNW: กว้าง 560, มุม 20, หัว 18px) ----------
 
-function Dialog({
+export function Dialog({
   title,
   sub,
   children,
@@ -409,6 +409,7 @@ function Dialog({
   title: ReactNode;
   sub: ReactNode;
   children: ReactNode;
+  /** null = ไม่มีแถบปุ่ม (เช่น รายการแจ้งซ่อมจากคนขับ — ต้นแบบ DREP) */
   foot: ReactNode;
   onClose: () => void;
 }) {
@@ -443,15 +444,17 @@ function Dialog({
           </button>
         </div>
         <div className="tms-dialog__body">{children}</div>
-        <div className="tms-dialog__foot" style={{ borderTopColor: '#E4E6E0' }}>
-          {foot}
-        </div>
+        {foot !== null && (
+          <div className="tms-dialog__foot" style={{ borderTopColor: '#E4E6E0' }}>
+            {foot}
+          </div>
+        )}
       </div>
     </div>
   );
 }
 
-function Fld({
+export function Fld({
   label,
   req,
   span,

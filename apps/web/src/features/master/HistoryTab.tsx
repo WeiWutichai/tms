@@ -23,7 +23,8 @@ export type HistoryPath =
   | '/v1/rate-cards/{id}/history'
   | '/v1/api-keys/{id}/history'
   | '/v1/webhooks/{id}/history'
-  | '/v1/connectors/{id}/history';
+  | '/v1/connectors/{id}/history'
+  | '/v1/work-orders/{id}/history';
 
 const VERB: Record<
   string,

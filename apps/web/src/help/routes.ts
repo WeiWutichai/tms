@@ -33,6 +33,8 @@ export const HELP_ROUTES: Record<string, HelpTarget> = {
   // รถ
   fveh: { slug: 'import-data' },
   fprof: { slug: 'import-data' },
+  // P2D-ST5-T01 ใบสั่งซ่อม — ยังไม่มีบทความ (คู่มือผู้ดูแลแอปคนขับ = P2D-ST8-T04)
+  wo: { slug: 'index' },
   fdoc: { slug: 'import-data' },
   veh: { slug: 'import-data' },
   // รายงาน — ยังไม่มีบทความ

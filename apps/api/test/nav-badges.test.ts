@@ -75,6 +75,7 @@ describe('nav badges (D68-89)', () => {
       sub: 0,
       erp: 0,
       fdoc: 0,
+      wo: 0,
       rate: 0,
     });
 

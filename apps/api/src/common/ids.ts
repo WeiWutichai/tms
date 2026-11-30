@@ -111,6 +111,8 @@ export const ID_PREFIX = {
   subscriptionAddOn: 'sadn',
   /** P1-ST4-T04 คูปองที่ใช้กับ subscription (subscription_coupon) */
   subscriptionCoupon: 'scpn',
+  /** P2D-ST5-T01 ใบสั่งซ่อม (work_order — docs/01 §3.8 `wo_`) */
+  workOrder: 'wo',
 } as const;
 export type IdKind = keyof typeof ID_PREFIX;
 

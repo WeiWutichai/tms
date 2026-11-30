@@ -66,6 +66,9 @@ export function VehicleProfilePage() {
   const scopes = me.data?.scopes ?? [];
   const canWrite = can(scopes, 'master:write');
   const finance = can(scopes, 'reports.finance:read');
+  // P2D-ST5-T01 เปิดใบสั่งซ่อมของรถคันนี้ (รถบริษัทที่ยังไม่ปลดระวาง — รถร่วมไม่มีใบสั่งซ่อม docs/01 §3.8)
+  const canWo = can(scopes, 'work-orders:write');
+  const newWo = () => navigate(`/fleet/work-orders?new=${q.data?.id ?? id}`);
   const tenantName = me.data?.tenant.name ?? '';
   const ys = (me.data?.tenant.yearStyle as 'BE' | 'CE') ?? 'BE';
   const q = useVehicle(id);
@@ -78,15 +81,24 @@ export function VehicleProfilePage() {
   if (q.error instanceof ApiError && q.error.problem.status === 404) return <NotFound />;
   const v = q.data;
 
+  const woOk = canWo && !!v && v.ownership === 'OWN' && v.status !== 'retired';
+  const woButton = (variant: 'primary' | 'secondary') => (
+    <Button
+      variant={variant}
+      icon="wrench"
+      disabled={!woOk}
+      {...(woOk ? { onClick: newWo } : { title: t(canWo ? 'veh.woOwnOnly' : 'veh.woNoPerm') })}
+    >
+      {t('veh.newWo')}
+    </Button>
+  );
   const header = (
     <PageHeader
       title={t('page.fprof.title')}
       actions={
         <>
-          {/* ใบสั่งซ่อม / อุบัติเหตุ = P1 — แสดงตามต้นแบบแต่ยังกดไม่ได้ [OPEN spec/12 §3] */}
-          <Button variant="secondary" icon="wrench" disabled title={t('veh.woSoon')}>
-            {t('veh.newWo')}
-          </Button>
+          {/* ใบสั่งซ่อม (P2D-ST5-T01) · อุบัติเหตุ = P2D-ST5-T02 — แสดงตามต้นแบบแต่ยังกดไม่ได้ [OPEN spec/12 §3] */}
+          {woButton('secondary')}
           <Button variant="secondary" icon="siren" disabled title={t('vprof.accSoon')}>
             {t('vprof.acc')}
           </Button>
@@ -239,9 +251,7 @@ export function VehicleProfilePage() {
               {t('common.edit')}
             </Button>
           )}
-          <Button variant="primary" icon="wrench" disabled title={t('veh.woSoon')}>
-            {t('veh.newWo')}
-          </Button>
+          {woButton('primary')}
         </div>
       </div>
       <div className="tms-vprof__card tms-vprof__body">

@@ -98,6 +98,17 @@ export interface NotificationVars {
   'subcon_offer.rejected': { orderNo: string; customer: string; note: string };
   /** ST9-T08 ค่าใช้จ่ายหน้างานรอยืนยัน (docs/04 I "ขออนุมัติ"; ST4-T13) — ไม่ใส่ยอดเงิน (สิทธิ์เห็นราคาแยกฝั่ง) */
   'field_charge.pending': { tripNo: string; item: string; side: 'SELL' | 'BUY' | 'BOTH' };
+  /**
+   * P2D-ST5-T01 ใบสั่งซ่อมใหม่รออนุมัติ (docs/01 §4.6 REPORTED "แจ้ง dispatcher/fleet manager"; docs/04 I "ขออนุมัติ")
+   * driver = ชื่อคนขับที่แจ้งจากแอป/ลิงก์ (null = เปิดจากหน้าเว็บ) · urgent = รถวิ่งไม่ได้ · ไม่ใส่ยอดเงิน
+   */
+  'work_order.reported': {
+    woNo: string;
+    plate: string;
+    symptom: string;
+    driver: string | null;
+    urgent: boolean;
+  };
   /** ST6-T06 ใบสำคัญจ่ายรถร่วมมีรายการโต้แย้ง (docs/04 I "dispute") · ref = เลขใบ/งวด · count = รายการโต้แย้งค้าง — ไม่ใส่ยอดเงิน */
   'settlement.disputed': { carrier: string; ref: string; count: number };
   /** ST9-T08 connector หยุดทำงาน (status ERROR — docs/04 I "connector ล่ม") · label = รหัส adapter · code = รหัสปัญหา */
@@ -812,6 +823,16 @@ const TEMPLATES: {
     en: (v) => ({
       title: 'Field charge awaiting approval',
       body: `${v.tripNo} · ${v.item} (${SIDE_EN[v.side]}) — confirm or reject it on the trip.`,
+    }),
+  },
+  'work_order.reported': {
+    th: (v) => ({
+      title: v.driver ? 'คนขับแจ้งซ่อม' : 'ใบสั่งซ่อมรออนุมัติ',
+      body: `${v.woNo} · ${safeName(v.plate, 40)}${v.urgent ? ' (ด่วน — รถวิ่งไม่ได้)' : ''} — ${safeName(v.symptom, 120)}${v.driver ? ` · แจ้งโดย ${safeName(v.driver, 60)}` : ''}`,
+    }),
+    en: (v) => ({
+      title: v.driver ? 'Driver reported a breakdown' : 'Work order awaiting approval',
+      body: `${v.woNo} · ${safeName(v.plate, 40)}${v.urgent ? ' (urgent — vehicle cannot run)' : ''} — ${safeName(v.symptom, 120)}${v.driver ? ` · reported by ${safeName(v.driver, 60)}` : ''}`,
     }),
   },
   'settlement.disputed': {
