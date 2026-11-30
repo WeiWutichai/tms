@@ -1057,6 +1057,9 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
     console.info(
       `[P2D-ST2-T03] batch 100 รายการ (ARRIVE/LOADED/COMPLETE/NOTE, 20 เที่ยว): ${ms} ms`,
     );
+    // บันทึกเวลาลงไฟล์ (vitest ซ่อน stdout ของ test ที่ผ่าน)
+    if (process.env.DRIVER_SYNC_PERF_OUT)
+      (await import('node:fs')).appendFileSync(process.env.DRIVER_SYNC_PERF_OUT, `${ms}\n`);
     expect(r.body.results).toHaveLength(100);
     expect(r.body.results.every((x: { status: string }) => x.status === 'applied')).toBe(true);
     for (const t of trips)

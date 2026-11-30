@@ -3,6 +3,7 @@ import { Prisma, type StopEvent, type StopEventResolution } from '@prisma/client
 import {
   effectiveStopSequence,
   isClockSkewed,
+  isTripExecutable,
   stopEventAdmission,
   stopEventFlagsOf,
   stopEventReasonRule,
@@ -343,7 +344,9 @@ export class StopEventsService {
       if (again) return { event: again, replayed: true };
       throw new ProblemException('concurrent_update'); // ชนกับ id อื่น (ไม่ควรเกิด) — ลองใหม่ได้
     }
-    await this.resequence(tx, stop.id);
+    // batch + เที่ยวยังวิ่ง: ไม่เรียงลำดับตอนนี้ — flush ไล่ projection ซึ่งเขียนช่องลำดับ/ธงของทุก event ใหม่ทั้งเที่ยว
+    // (ผลเดียวกับ resequence แล้ว project) · เที่ยวจบ/ยกเลิก (projection ไม่ไล่) = เรียงลำดับทันทีตามเดิม
+    if (!batch || !isTripExecutable(tripStatus)) await this.resequence(tx, stop.id);
     // batch: ไม่อ่านแถวซ้ำ (ผู้เรียกอ่านธงล่าสุดทั้งชุดหลัง flush)
     if (batch) {
       batch.dirty.add(stop.tripId);

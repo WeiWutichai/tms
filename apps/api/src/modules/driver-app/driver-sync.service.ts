@@ -229,15 +229,26 @@ export class DriverSyncService {
   ): Promise<DriverSyncResultDto[]> {
     const tx = this.db.tx;
     const me = this.scope.who().id;
-    const tenantId = requestContext.require().tenantId!;
     const stops: StopCache = new Map();
     const sink: PodApplySink = new Map();
     const batch: StopEventBatch | undefined = deferred
       ? { locks: new Map(), dirty: new Set(), billed: new Map(), pods: sink }
       : undefined;
-    const gate: FlushGate = { failPending: new Set(), allClosed: new Map() };
+    const gate: FlushGate = { failPending: new Set(), open: new Map() };
     const settle: number[] = [];
     const results: DriverSyncResultDto[] = [];
+    // ส่งซ้ำ: อ่าน clientEventId ที่มีอยู่แล้วของทั้งชุดในคำสั่งเดียว (ซ้ำกันเองในชุด = กันที่ insert — skipDuplicates)
+    const cids = events.flatMap((raw) => {
+      const c =
+        raw && typeof raw === 'object' ? (raw as { clientEventId?: unknown }).clientEventId : null;
+      return typeof c === 'string' && /^[0-9a-f-]{36}$/i.test(c) ? [c] : [];
+    });
+    const priors = new Map(
+      (cids.length
+        ? await tx.stopEvent.findMany({ where: { clientEventId: { in: cids } } })
+        : []
+      ).map((e) => [e.clientEventId, e]),
+    );
     for (const [i, raw] of events.entries()) {
       const prefix = `events.${i}.`;
       // ตรวจรูปแบบ + ส่งซ้ำ + ขอบเขต (อ่านอย่างเดียว) นอก savepoint — ผิด = rejected
@@ -250,9 +261,7 @@ export class DriverSyncService {
         const stopId = tryDecodeId('tripStop', dto.tripStopId);
         if (!stopId) throw new ProblemException('not_found');
         // ส่งซ้ำ: clientEventId เดิมของคนขับคนนี้ (จุด + ชนิดเดิม) = ผลเดิม ก่อนตรวจขอบเขต (เที่ยวอาจจบ/เปลี่ยนคนขับไปแล้ว)
-        const prior = await tx.stopEvent.findUnique({
-          where: { tenantId_clientEventId: { tenantId, clientEventId: dto.clientEventId } },
-        });
+        const prior = priors.get(dto.clientEventId);
         if (prior) {
           if (prior.driverId !== me || prior.tripStopId !== stopId || prior.type !== dto.type)
             throw new ProblemException('stop_event_duplicate');
@@ -267,18 +276,20 @@ export class DriverSyncService {
       if (batch?.dirty.has(stop.tripId) && (await this.mustFlush(stop.tripId, gate, batch))) {
         await this.events.flush(batch, stop.tripId);
         gate.failPending.delete(stop.tripId);
+        gate.open.delete(stop.tripId); // ไล่แล้ว จุดที่ถูกข้ามอาจเปลี่ยน → อ่านใหม่
       }
       const run = () =>
         this.applyEvent(stop, dto, { appVersion, strictPod: false, fromQueue: true, batch, sink });
-      // DELAY/NOTE: ไม่มีการเขียนก่อนแถวสุดท้าย (ผิดกฎ = ยังไม่ได้เขียน) → ไม่ต้อง savepoint
-      const r = await (isStopInfoType(dto.type) ? run() : this.item(run, batch)).catch(
+      // ไม่ต้อง savepoint เมื่อรายการไม่มีการเขียนก่อนจุดที่อาจถูกปฏิเสธ: DELAY/NOTE และ event ของ batch ที่เลื่อน projection
+      // (ตรวจทั้งหมดก่อน insert · หลัง insert ไม่มี problem — ข้อผิดพลาดฐานข้อมูลทำให้ทั้งคำขอล้มอยู่แล้ว) · ไล่ทีละรายการ = savepoint
+      const r = await (isStopInfoType(dto.type) || batch ? run() : this.item(run, batch)).catch(
         (e: unknown) => rejected('event', raw, e, prefix),
       );
       results.push(r);
       if (r.status === 'applied' || r.status === 'conflict') {
         if (!isStopInfoType(dto.type)) settle.push(results.length - 1);
         if (isStopCloseType(dto.type)) {
-          gate.allClosed.delete(stop.tripId); // จุดที่ยังไม่มีการปิดลดลง → ตรวจใหม่
+          gate.open.get(stop.tripId)?.delete(stop.id); // จุดนี้มี event ปิดแล้ว
           if (isFailingClose(dto.type, dto.outcome ?? null)) gate.failPending.add(stop.tripId);
         }
       }
@@ -335,17 +346,18 @@ export class DriverSyncService {
     if (gate.failPending.has(tripId)) return true;
     const held = batch.locks.get(tripId);
     if (held && !isTripExecutable(held.status)) return false;
-    let all = gate.allClosed.get(tripId);
-    if (all === undefined) {
-      const [r] = await this.db.tx.$queryRaw<{ open: number }[]>`
-        SELECT count(*)::int AS open FROM trip_stop s
+    // จุดที่ยังใช้อยู่และยังไม่มี event ปิด — อ่านครั้งเดียวต่อเที่ยว แล้วตัดออกเมื่อรายการในชุดปิดจุดนั้น
+    let open = gate.open.get(tripId);
+    if (!open) {
+      const rows = await this.db.tx.$queryRaw<{ id: string }[]>`
+        SELECT s.id::text AS id FROM trip_stop s
          WHERE s.trip_id = ${tripId}::uuid AND s.removed_at IS NULL AND s.status <> 'SKIPPED'
            AND NOT EXISTS (SELECT 1 FROM stop_event e WHERE e.trip_stop_id = s.id
                             AND e.type::text IN ('COMPLETE', 'FAIL', 'LOADED'))`;
-      all = (r?.open ?? 1) === 0;
-      gate.allClosed.set(tripId, all);
+      open = new Set(rows.map((r) => r.id));
+      gate.open.set(tripId, open);
     }
-    return all;
+    return open.size === 0;
   }
 
   /** ผลของรายการหลังไล่ครบ: ธงล่าสุด → applied / conflict + สถานะหลักฐานส่ง */
@@ -738,8 +750,8 @@ export class DriverSyncService {
 /** สภาพที่ใช้ตัดสินว่าต้องไล่ projection ก่อนรายการถัดไป (ต่อเที่ยว) */
 interface FlushGate {
   failPending: Set<string>;
-  /** ทุกจุดที่ยังใช้อยู่มี event ปิดแล้ว (undefined = ต้องตรวจใหม่) */
-  allClosed: Map<string, boolean>;
+  /** จุดที่ยังใช้อยู่และยังไม่มี event ปิด ต่อเที่ยว (ไม่มี = ต้องอ่าน) */
+  open: Map<string, Set<string>>;
 }
 
 type StopInScope = Awaited<ReturnType<DriverScope['requireEventStop']>>;
