@@ -219,8 +219,10 @@ export class AuthGuard implements CanActivate {
       }
     }
     // P2-ST2-T01 แอปคนขับ: token `pt=driver` ใช้ได้เฉพาะ route @DriverApp และ route นั้นรับเฉพาะ token แอปคนขับ (docs/04 A3 role Driver)
-    const driverRoute = this.reflector.getAllAndOverride<boolean>(DRIVER_APP, targets) === true;
-    if ((claims.pt === 'driver') !== driverRoute)
+    const driverMeta = this.reflector.getAllAndOverride<boolean | 'shared'>(DRIVER_APP, targets);
+    const driverRoute = driverMeta === true;
+    // P2D-ST2-T04 `@AllowDriverApp` = route เดิมที่ทั้งสองแบบใช้ได้ (เช่น POST /documents)
+    if (driverMeta !== 'shared' && (claims.pt === 'driver') !== driverRoute)
       throw new ProblemException('permission_denied', undefined, undefined, {
         module: 'driver',
         action: driverRoute ? 'app' : 'route',

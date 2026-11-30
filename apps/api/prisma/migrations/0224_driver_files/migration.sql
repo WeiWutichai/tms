@@ -1,0 +1,16 @@
+-- P2D-ST2-T04 ไฟล์จากแอปคนขับ (docs/01 §3.9 `attachments_pending`, §5.5 `POST /documents` scope driver · docs/04 E2.2 รูปภาพ)
+-- · stop_event.pods_state: เพิ่ม WAITING = บันทึกหลักฐานลง DO แล้วด้วยไฟล์ที่มาถึง (PARTIAL) และรอไฟล์ที่เหลือ —
+--   ไฟล์ครบ → บันทึกฉบับใหม่อัตโนมัติ → APPLIED · ไม่มีหมดเวลาเป็น FAILED (ค้าง > 24 ชม. = ธงให้ผู้จัดรถ — [DECISION — lead 1 ธ.ค. 2569, ย้อนได้])
+-- · attachments_pending: server นับใหม่เมื่อไฟล์ที่อ้างอัปโหลดเสร็จ (เดิม tms_app แก้ไม่ได้ — append-only trigger ยกเว้นคอลัมน์นี้อยู่แล้ว)
+-- ไม่มีตารางใหม่ (ไฟล์ใช้ stored_document เดิม · EXIF เก็บใน stored_document.metadata ตาม docs/01 §5.5)
+
+ALTER TABLE "stop_event" DROP CONSTRAINT "stop_event_pods_state";
+ALTER TABLE "stop_event" ADD CONSTRAINT "stop_event_pods_state" CHECK (
+  "pods_state" IS NULL OR "pods_state" IN ('PENDING', 'WAITING', 'APPLIED', 'FAILED'));
+
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tms_app') THEN
+    EXECUTE 'GRANT UPDATE (attachments_pending) ON stop_event TO tms_app';
+  END IF;
+END $$;

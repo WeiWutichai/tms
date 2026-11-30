@@ -535,7 +535,9 @@ const { data, error } = await tms.POST('/v1/stop-event-flags/{id}/resolve', {
 | `flags` | ใช่ | `array<string>` |   | ธงที่รอผู้จัดรถตัดสิน (หน้า ศูนย์ข้อยกเว้น) — ว่าง = ปกติ |   |
 | `geofenceWarning` |   | `boolean` |   | P2D- แอปคนขับ: กดนอกรัศมี geofence ของสถานที่ (เตือนไม่บล็อก — นับผลตามปกติ · `geofenceDistanceM` = ระยะ) |   |
 | `geofenceDistanceM` |   | `number` | null ได้ | ระยะจากพิกัดสถานที่ (เมตร) |   |
-| `podsState` |   | `string` | ค่า: `PENDING`, `APPLIED`, `FAILED` · null ได้ | P2D- หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล ("ใช้" ในศูนย์ข้อยกเว้น = บันทึกให้ แม้เที่ยวจบแล้ว) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ หรือ "ไม่ใช้" event (เติมในเว็บ) · null = ไม่มี |   |
+| `podsState` |   | `string` | ค่า: `PENDING`, `WAITING`, `APPLIED`, `FAILED` · null ได้ | P2D- หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล ("ใช้" ในศูนย์ข้อยกเว้น = บันทึกให้ แม้เที่ยวจบแล้ว) · WAITING = บันทึกด้วยไฟล์ที่มาแล้ว รอไฟล์ที่เหลือจากแอป · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ หรือ "ไม่ใช้" event (เติมในเว็บ) · null = ไม่มี |   |
+| `attachmentsPending` |   | `number` | ≥ 0 | P2D- แอปคนขับ: จำนวนไฟล์ที่หลักฐานอ้างแต่ยังอัปโหลดไม่เสร็จ — 0 = ครบ |   |
+| `attachmentsOverdue` |   | `boolean` |   | P2D- ธงให้ผู้จัดรถ: ไฟล์ค้าง (`attachmentsPending > 0`) เกิน 24 ชม. นับจากรับ event — ติดตามคนขับ/เติมหลักฐานในเว็บ (ระบบไม่ตัดเป็นบันทึกไม่ได้เอง) |   |
 
 ### StopEventFlagDto {#schema-StopEventFlagDto}
 

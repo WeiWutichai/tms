@@ -1,0 +1,661 @@
+import { randomUUID } from 'node:crypto';
+import type { NestExpressApplication } from '@nestjs/platform-express';
+import request from 'supertest';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { encodeId, tryDecodeId } from '../src/common/ids';
+import { requestContext } from '../src/common/request-context';
+import { DbService } from '../src/db/db.service';
+import { DeliveryOrderService } from '../src/modules/delivery-orders/delivery-order.service';
+import { EntitlementService } from '../src/modules/entitlements/entitlement.service';
+import {
+  OrderIntakeService,
+  type UpsertOrderInput,
+} from '../src/modules/orders/order-intake.service';
+import { attachmentsOverdue } from '../src/modules/driver-app/driver-files';
+import { APP_FILES_REASON } from '../src/modules/stops/stop-projection.service';
+import { createTenantWithDefaults } from '../src/modules/tenants/bootstrap';
+import { addDays, bangkokToday } from '../src/modules/vehicle-documents/expiry';
+import {
+  api,
+  bootApp,
+  driverTokenFor,
+  platform,
+  tokenFor,
+  truncateAll,
+  validTaxId,
+} from './helpers';
+
+/**
+ * P2D-ST2-T04 ไฟล์จากแอปคนขับ (docs/01 §3.9 `attachments_pending`, §5.5 `POST /documents` scope driver · docs/04 E2.2 รูปภาพ)
+ * เกณฑ์ตรวจรับ (plan/14): อัปโหลดซ้ำ = 1 ไฟล์ · เกินขนาด/ผิด MIME 422 · event ก่อนไฟล์ → POD PARTIAL → ไฟล์ครบ → COMPLETE
+ * · คนขับอัปโหลดให้ stop ของคนอื่นไม่ได้ (404)
+ */
+describe('P2D-ST2-T04 ไฟล์จากแอปคนขับ', () => {
+  let app: NestExpressApplication;
+  const db = platform();
+  let tenantId: string;
+  let otherId: string;
+  let admin: string;
+  let other: string;
+  let seed = 0;
+  let unitTon: string;
+  let vt6: string;
+  const today = bangkokToday();
+  const uuid = (kind: Parameters<typeof tryDecodeId>[0], id: string) => tryDecodeId(kind, id)!;
+  const ADDR = { line1: '1 ถ.ทดสอบ', district: 'เมือง', province: 'ชลบุรี', postcode: '20000' };
+  const SITE = { lat: 13.4291, lng: 101.0198 };
+  const MB = 1024 * 1024;
+  const JPEG = Buffer.from([0xff, 0xd8, 0xff, 0xe0, 0x00, 0x10, 0x4a, 0x46, 0x49, 0x46, 0x00]);
+  const PNG = Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, 0x00, 0x00, 0x00, 0x0d]);
+
+  const run = <T>(fn: () => Promise<T>, tid: string) =>
+    app
+      .get(DbService)
+      .withTenant(tid, (tx) =>
+        requestContext.run(
+          { requestId: randomUUID(), tenantId: tid, actorId: 'user-test', locale: 'th', tx },
+          fn,
+        ),
+      );
+
+  async function company(tid: string) {
+    const c = await db.company.create({
+      data: {
+        tenantId: tid,
+        legalName: `บริษัท ผู้ออกบิล ${++seed}`,
+        taxId: validTaxId(800 + seed),
+      },
+    });
+    await db.branch.create({
+      data: {
+        tenantId: tid,
+        companyId: c.id,
+        branchCode: '00000',
+        branchLabel: 'สำนักงานใหญ่',
+        address: ADDR,
+        isDefaultIssuer: true,
+      },
+    });
+  }
+
+  beforeAll(async () => {
+    await truncateAll();
+    app = await bootApp();
+    tenantId = (await createTenantWithDefaults(db, { name: 'บริษัท ไฟล์แอป' })).id;
+    otherId = (await createTenantWithDefaults(db, { name: 'บริษัท อื่น' })).id;
+    await company(tenantId);
+    await company(otherId);
+    admin = await tokenFor(tenantId);
+    other = await tokenFor(otherId);
+  });
+  afterAll(async () => {
+    await app.close();
+    await db.$disconnect();
+  });
+
+  const unitOf = async (token: string) => {
+    if (token === admin && unitTon) return unitTon;
+    const us = (await api(app, token).get('/v1/units?limit=50').expect(200)).body.data as {
+      id: string;
+      code: string;
+    }[];
+    const u = uuid('unit', us.find((x) => x.code === 'TON')!.id);
+    if (token === admin) unitTon = u;
+    return u;
+  };
+  const vtOf = async (token: string) => {
+    if (token === admin && vt6) return vt6;
+    const types = (await api(app, token).get('/v1/vehicle-types?limit=50').expect(200)).body
+      .data as { id: string; code: string }[];
+    const v = types.find((t) => t.code === '6W')!.id;
+    if (token === admin) vt6 = v;
+    return v;
+  };
+  const newVehicle = async (token = admin) =>
+    (
+      await api(app, token)
+        .post('/v1/vehicles')
+        .send({
+          plate: `8${++seed % 10}-${String(2000 + seed)}`,
+          plateProvince: 'TH-10',
+          vehicleTypeId: await vtOf(token),
+          ownership: 'OWN',
+        })
+        .expect(201)
+    ).body as { id: string; plate: string };
+  const newDriver = async (token = admin) => {
+    const n = ++seed;
+    return (
+      await api(app, token)
+        .post('/v1/drivers')
+        .send({
+          name: `คนขับ ${n}`,
+          phone: `087-${String(n).padStart(3, '0')}-${String(n).padStart(4, '0')}`,
+          employmentType: 'EMPLOYEE_SALARIED',
+          licenceClass: 'T2',
+          licenceExpiresOn: '2030-03-31',
+        })
+        .expect(201)
+    ).body as { id: string; name: string };
+  };
+  const newDo = async (tid: string, token: string, date = today) => {
+    const unit = await unitOf(token);
+    const customer = uuid(
+      'customer',
+      (
+        await api(app, token)
+          .post('/v1/customers')
+          .send({ legalName: `ลูกค้า ${++seed}`, taxId: validTaxId(9300 + seed) })
+          .expect(201)
+      ).body.id,
+    );
+    const site = async (extra: object) =>
+      uuid(
+        'site',
+        (
+          await api(app, token)
+            .post('/v1/customer-sites')
+            .send({ name: `จุด ${++seed}`, kind: 'DROPOFF', address: ADDR, ...extra })
+            .expect(201)
+        ).body.id,
+      );
+    const origin = await site({ kind: 'PICKUP' });
+    const dest = await site({ ...SITE, geofenceRadiusM: 300 });
+    const input: UpsertOrderInput = {
+      source: 'MANUAL',
+      customer: { id: customer },
+      requestedDate: date,
+      stops: [
+        { type: 'PICKUP', siteId: origin },
+        { type: 'DELIVERY', siteId: dest },
+      ],
+      lines: [{ description: 'ปูนซีเมนต์', qty: '2', unitId: unit, weightKg: '2000' }],
+    };
+    const { order } = await run(
+      () => app.get(OrderIntakeService).upsertOrder(input, app.get(DbService).tx),
+      tid,
+    );
+    const [d] = await run(
+      () => app.get(DeliveryOrderService).listForOrder(order.id, {}, app.get(DbService).tx),
+      tid,
+    );
+    return { id: encodeId('deliveryOrder', d!.id), uuid: d!.id };
+  };
+  /** เที่ยวที่ปล่อยรถแล้ว 1 DO (จุดรับ → จุดส่ง) ของคนขับ */
+  const dispatched = async (o: {
+    vehicle: { id: string };
+    driver: { id: string };
+    tid?: string;
+    token?: string;
+    date?: string;
+    dispatch?: boolean;
+  }) => {
+    const tid = o.tid ?? tenantId;
+    const token = o.token ?? admin;
+    const date = o.date ?? today;
+    const d = await newDo(tid, token, date);
+    const t = (
+      await api(app, token)
+        .post('/v1/trips')
+        .send({ tripDate: date, deliveryOrderIds: [d.id], vehicleId: o.vehicle.id })
+        .expect(201)
+    ).body;
+    const body = {
+      vehicleId: o.vehicle.id,
+      driverId: o.driver.id,
+      ...(o.dispatch === false ? {} : { dispatch: true }),
+    };
+    let a = await api(app, token).post(`/v1/trips/${t.id}/assign`).send(body);
+    if (a.status === 409 && a.body.code === 'assignment_warnings')
+      a = await api(app, token)
+        .post(`/v1/trips/${t.id}/assign`)
+        .send({
+          ...body,
+          ruleKeys: a.body.warnings.map((w: { key: string }) => w.key),
+          overrideReason: 'ทดสอบ fixture หลายเที่ยวในวันเดียว',
+        });
+    expect(a.status, JSON.stringify(a.body)).toBe(200);
+    const stops = await db.tripStop.findMany({
+      where: { tripId: uuid('trip', t.id) },
+      orderBy: { sequence: 'asc' },
+    });
+    const pickup = encodeId('tripStop', stops.find((s) => s.type === 'PICKUP')!.id);
+    const drop = encodeId('tripStop', stops.find((s) => s.type === 'DELIVERY')!.id);
+    return { tripId: t.id as string, do: d, pickup, drop };
+  };
+  const tokenOf = async (tid: string, driverPublicId: string) => {
+    const r = await driverTokenFor(db, tid, uuid('driver', driverPublicId));
+    app.get(EntitlementService).invalidate();
+    return r;
+  };
+  /** คนขับ + รถ + เที่ยวที่ปล่อยแล้ว + token */
+  const setup = async () => {
+    const vehicle = await newVehicle();
+    const driver = await newDriver();
+    const t = await dispatched({ vehicle, driver });
+    const { token, deviceId } = await tokenOf(tenantId, driver.id);
+    return { ...t, vehicle, driver, token, deviceId };
+  };
+  const at = (min: number) => new Date(Date.now() + min * 60_000).toISOString();
+  const ev = (tripStopId: string, type: string, extra: object = {}) => ({
+    clientEventId: randomUUID(),
+    tripStopId,
+    type,
+    occurredAt: at(-30),
+    ...extra,
+  });
+  const sync = (token: string, body: object) =>
+    api(app, token).post('/v1/driver/events').set('X-App-Version', '1.4.2').send(body);
+  const rowOf = (cid: string) =>
+    db.stopEvent.findFirstOrThrow({ where: { tenantId, clientEventId: cid } });
+  const path = (url: string) => new URL(url).pathname + new URL(url).search;
+  const reserve = (token: string, body: object) => api(app, token).post('/v1/documents').send(body);
+  const put = (url: string, data: Buffer) =>
+    request(app.getHttpServer())
+      .put(path(url))
+      .set('Content-Type', 'application/octet-stream')
+      .send(data);
+  /** จอง + อัปโหลดไฟล์ของคนขับ (idempotent ด้วย clientDocumentId) */
+  const upload = async (
+    token: string,
+    o: { cid?: string; kind?: string; data?: Buffer; mime?: string; clientEventId?: string },
+  ) => {
+    const data = o.data ?? JPEG;
+    const r = await reserve(token, {
+      clientDocumentId: o.cid ?? randomUUID(),
+      kind: o.kind ?? 'POD_PHOTO',
+      mime: o.mime ?? 'image/jpeg',
+      bytes: data.length,
+      ...(o.clientEventId ? { clientEventId: o.clientEventId } : {}),
+    }).expect(201);
+    await put(r.body.uploadUrl, data).expect(200);
+    return r.body.id as string;
+  };
+  const podOf = (doUuid: string) =>
+    db.deliveryOrderPod.findMany({
+      where: { deliveryOrderId: doUuid },
+      orderBy: { version: 'asc' },
+    });
+  const doOf = (doUuid: string) => db.deliveryOrder.findUniqueOrThrow({ where: { id: doUuid } });
+  /** ถึงจุดรับ → ขึ้นของ → ถึงจุดส่ง */
+  const toDrop = (s: { pickup: string; drop: string }) => [
+    ev(s.pickup, 'ARRIVE', { occurredAt: at(-60) }),
+    ev(s.pickup, 'LOADED', { occurredAt: at(-55) }),
+    ev(s.drop, 'ARRIVE', { occurredAt: at(-20) }),
+  ];
+
+  it('POST /v1/documents ด้วย token คนขับ: จองซ้ำ = 1 ไฟล์ (ผลเดิม) · อัปโหลดซ้ำ 409 · EXIF เก็บใน metadata · ไฟล์ไม่ถูกแก้', async () => {
+    const s = await setup();
+    const cid = randomUUID();
+    const body = {
+      clientDocumentId: cid,
+      kind: 'POD_PHOTO',
+      mime: 'image/jpeg',
+      bytes: JPEG.length,
+      filename: 'pod.jpg',
+      exif: { takenAt: '2026-12-01T09:14:05+07:00', lat: 13.4291, lng: 101.0198 },
+    };
+    const r1 = await reserve(s.token, body).expect(201);
+    expect(r1.body).toMatchObject({ status: 'pending', kind: 'POD_PHOTO' });
+    expect(r1.body.uploadUrl).toBeTruthy();
+    // ต่อได้เมื่อหลุด: จองซ้ำ = แถวเดิม + URL ใหม่
+    const r2 = await reserve(s.token, body).expect(201);
+    expect(r2.body.id).toBe(r1.body.id);
+    await put(r2.body.uploadUrl, JPEG).expect(200);
+    expect((await put(r1.body.uploadUrl, JPEG)).status).toBe(409);
+    const r3 = await reserve(s.token, body).expect(201);
+    expect(r3.body).toMatchObject({ id: r1.body.id, status: 'ready' });
+    expect(await db.storedDocument.count({ where: { tenantId, clientDocumentId: cid } })).toBe(1);
+    const row = await db.storedDocument.findFirstOrThrow({ where: { clientDocumentId: cid } });
+    expect(row).toMatchObject({
+      createdBy: `driver:${uuid('driver', s.driver.id)}`,
+      metadata: {
+        source: 'APP',
+        exif: { takenAt: '2026-12-01T09:14:05+07:00', lat: 13.4291, lng: 101.0198 },
+      },
+      sizeBytes: JPEG.length,
+    });
+    // ข้อมูลเดิมแต่คนละคนขับ → 409 (ไม่ให้ URL อัปโหลดของคนอื่น)
+    const s2 = await setup();
+    await reserve(s2.token, body).expect(409);
+    // token คนขับใช้ได้เฉพาะ POST /documents — อ่าน/ดาวน์โหลดผ่าน /documents/{id} ไม่ได้
+    await api(app, s.token).get(`/v1/documents/${r1.body.id}`).expect(403);
+    // ผู้ใช้เว็บยังจองได้ตามเดิม (ไม่บังคับ clientDocumentId / เพดาน 10 MB)
+    await reserve(admin, { kind: 'POD_PHOTO', mime: 'image/jpeg', bytes: 5 * 1024 * 1024 }).expect(
+      201,
+    );
+  });
+
+  it('ข้อจำกัดของแอป: ชนิด/MIME/ขนาด (≤ 1 MB รูป POD · ≤ 2 MB ใบเสร็จ) → 422 · ตรวจ MIME จริงตอนอัปโหลด', async () => {
+    const s = await setup();
+    const base = { mime: 'image/jpeg', bytes: 1000 };
+    const code = async (b: object) => {
+      const r = await reserve(s.token, { clientDocumentId: randomUUID(), ...b }).expect(422);
+      return r.body.errors[0] as { field: string; code: string };
+    };
+    expect(await code({ ...base, kind: 'LOGO' })).toMatchObject({ code: 'kind_not_allowed' });
+    expect(await code({ ...base, kind: 'SIGNATURE' })).toMatchObject({ code: 'kind_not_allowed' });
+    expect(await code({ ...base, kind: 'INVOICE' })).toMatchObject({ field: 'kind' });
+    expect(await code({ kind: 'POD_PHOTO', mime: 'application/pdf', bytes: 1000 })).toMatchObject({
+      code: 'mime_not_allowed',
+    });
+    expect(await code({ kind: 'POD_PHOTO', mime: 'image/jpeg', bytes: MB + 1 })).toMatchObject({
+      field: 'bytes',
+      code: 'file_too_large',
+    });
+    expect(await code({ kind: 'ODOMETER_PHOTO', mime: 'image/jpeg', bytes: MB + 1 })).toMatchObject(
+      { code: 'file_too_large' },
+    );
+    expect(await code({ kind: 'RECEIPT', mime: 'image/jpeg', bytes: 2 * MB + 1 })).toMatchObject({
+      code: 'file_too_large',
+    });
+    await reserve(s.token, {
+      clientDocumentId: randomUUID(),
+      kind: 'RECEIPT',
+      mime: 'image/jpeg',
+      bytes: 2 * MB,
+    }).expect(201);
+    await reserve(s.token, {
+      clientDocumentId: randomUUID(),
+      kind: 'POD_PHOTO',
+      ...base,
+      bytes: MB,
+    }).expect(201);
+    // ต้องมี clientDocumentId แบบ UUID
+    expect(
+      (await reserve(s.token, { kind: 'POD_PHOTO', ...base }).expect(422)).body.errors[0],
+    ).toMatchObject({ field: 'clientDocumentId', code: 'required' });
+    expect(
+      (
+        await reserve(s.token, {
+          kind: 'POD_PHOTO',
+          ...base,
+          clientDocumentId: 'abc-12345678',
+        }).expect(422)
+      ).body.errors[0],
+    ).toMatchObject({ field: 'clientDocumentId' });
+    // เนื้อไฟล์ไม่ตรงชนิดที่ประกาศ / ใหญ่กว่าที่จอง → 422
+    const r = await reserve(s.token, {
+      clientDocumentId: randomUUID(),
+      kind: 'POD_SIGNATURE',
+      mime: 'image/jpeg',
+      bytes: PNG.length,
+    }).expect(201);
+    expect((await put(r.body.uploadUrl, PNG).expect(422)).body.errors[0].code).toBe(
+      'mime_mismatch',
+    );
+    const small = await reserve(s.token, {
+      clientDocumentId: randomUUID(),
+      kind: 'POD_PHOTO',
+      mime: 'image/jpeg',
+      bytes: 4,
+    }).expect(201);
+    expect((await put(small.body.uploadUrl, JPEG).expect(422)).body.errors[0].code).toBe(
+      'file_too_large',
+    );
+    // ลายเซ็นบนจอ = PNG
+    await upload(s.token, { kind: 'POD_SIGNATURE', mime: 'image/png', data: PNG });
+  });
+
+  it('clientEventId ของไฟล์: event ของตนเองเท่านั้น — คนขับอื่น/บริษัทอื่น/ยังไม่มี event = 404', async () => {
+    const s = await setup();
+    const arrive = ev(s.drop, 'ARRIVE', { occurredAt: at(-5) });
+    await sync(s.token, { events: [...toDrop(s).slice(0, 2), arrive] }).expect(207);
+    const ok = await upload(s.token, { clientEventId: arrive.clientEventId });
+    const row = await db.storedDocument.findUniqueOrThrow({ where: { id: uuid('document', ok) } });
+    expect(row.metadata).toMatchObject({ clientEventId: arrive.clientEventId });
+    const s2 = await setup();
+    const body = (clientEventId: string) => ({
+      clientDocumentId: randomUUID(),
+      kind: 'POD_PHOTO',
+      mime: 'image/jpeg',
+      bytes: JPEG.length,
+      clientEventId,
+    });
+    await reserve(s2.token, body(arrive.clientEventId)).expect(404);
+    await reserve(s.token, body(randomUUID())).expect(404);
+    // บริษัทอื่น (RLS) — event ของบริษัท A มองไม่เห็น
+    const ov = await newVehicle(other);
+    const od = await newDriver(other);
+    await dispatched({ vehicle: ov, driver: od, tid: otherId, token: other });
+    const { token: otherDriver } = await tokenOf(otherId, od.id);
+    await reserve(otherDriver, body(arrive.clientEventId)).expect(404);
+    expect(await db.storedDocument.count({ where: { tenantId: otherId } })).toBe(0);
+  });
+
+  it('เกณฑ์ตรวจรับ: event ก่อนไฟล์ → POD PARTIAL (WAITING) → ไฟล์ครบ → COMPLETE (APPLIED) · attachments_pending นับลง', async () => {
+    const s = await setup();
+    const photoCid = randomUUID();
+    const sigCid = randomUUID();
+    const close = ev(s.drop, 'COMPLETE', {
+      outcome: 'DELIVERED',
+      occurredAt: at(-10),
+      attachmentsPending: 2,
+      pods: [
+        {
+          deliveryOrderId: s.do.id,
+          photoDocumentIds: [photoCid],
+          signatureDocumentId: sigCid,
+          receiverName: 'สมศรี',
+        },
+      ],
+    });
+    const r = await sync(s.token, { events: [...toDrop(s), close] }).expect(207);
+    expect(r.body.results[3]).toMatchObject({
+      status: 'applied',
+      podsState: 'WAITING',
+      pods: [{ deliveryOrderId: s.do.id, podStatus: 'PARTIAL', doStatus: 'POD_PENDING' }],
+    });
+    expect(await rowOf(close.clientEventId)).toMatchObject({
+      attachmentsPending: 2,
+      podsState: 'WAITING',
+    });
+    expect(await podOf(s.do.uuid)).toHaveLength(1);
+    // หน้าเว็บของผู้จัดรถเห็นไฟล์ที่รอ
+    const view = await api(app, admin).get(`/v1/stops/${s.drop}/events`).expect(200);
+    const evDto = view.body.data.find(
+      (e: { clientEventId: string }) => e.clientEventId === close.clientEventId,
+    );
+    expect(evDto).toMatchObject({
+      attachmentsPending: 2,
+      attachmentsOverdue: false,
+      podsState: 'WAITING',
+    });
+
+    // ไฟล์แรกมา → ยังรออีก 1 (ยังไม่บันทึกฉบับใหม่)
+    await upload(s.token, { cid: photoCid, clientEventId: close.clientEventId });
+    expect(await rowOf(close.clientEventId)).toMatchObject({
+      attachmentsPending: 1,
+      podsState: 'WAITING',
+    });
+    expect(await podOf(s.do.uuid)).toHaveLength(1);
+    // ไฟล์สุดท้ายมา → ฉบับใหม่ที่มีไฟล์ครบ → COMPLETE · DO รอวางบิล
+    await upload(s.token, {
+      cid: sigCid,
+      kind: 'POD_SIGNATURE',
+      mime: 'image/png',
+      data: PNG,
+      clientEventId: close.clientEventId,
+    });
+    expect(await rowOf(close.clientEventId)).toMatchObject({
+      attachmentsPending: 0,
+      podsState: 'APPLIED',
+    });
+    const versions = await podOf(s.do.uuid);
+    expect(versions).toHaveLength(2);
+    const photo = await db.storedDocument.findFirstOrThrow({
+      where: { clientDocumentId: photoCid },
+    });
+    const sig = await db.storedDocument.findFirstOrThrow({ where: { clientDocumentId: sigCid } });
+    expect(versions[1]).toMatchObject({
+      version: 2,
+      source: 'APP',
+      podStatus: 'COMPLETE',
+      createdBy: `driver:${uuid('driver', s.driver.id)}`,
+      photoDocumentIds: [photo.id],
+      signatureDocumentId: sig.id,
+      receiverName: 'สมศรี',
+      reason: APP_FILES_REASON,
+    });
+    expect(await doOf(s.do.uuid)).toMatchObject({ status: 'UNBILLED' });
+    // ไฟล์ผูกกับ DO แล้ว · audit ฉบับแก้ (ผู้กระทำ = คนขับ)
+    expect(photo).toMatchObject({ entityType: 'delivery_order', entityId: s.do.uuid });
+    expect(
+      await db.auditLog.findFirst({
+        where: { tenantId, action: 'pod.amended', entityId: s.do.uuid },
+      }),
+    ).toMatchObject({ actorId: `driver:${uuid('driver', s.driver.id)}` });
+    // ส่ง event ซ้ำ = ผลปัจจุบัน
+    const dup = await sync(s.token, { events: [close] }).expect(207);
+    expect(dup.body.results[0]).toMatchObject({
+      status: 'duplicate',
+      podsState: 'APPLIED',
+      pods: [{ podStatus: 'COMPLETE', doStatus: 'UNBILLED' }],
+    });
+    // อัปโหลดซ้ำ (แอปส่งซ้ำหลังหลุด) = ไฟล์เดิม ไม่มีฉบับใหม่
+    const again = await reserve(s.token, {
+      clientDocumentId: photoCid,
+      kind: 'POD_PHOTO',
+      mime: 'image/jpeg',
+      bytes: JPEG.length,
+    }).expect(201);
+    expect(again.body).toMatchObject({ id: encodeId('document', photo.id), status: 'ready' });
+    expect(await podOf(s.do.uuid)).toHaveLength(2);
+  });
+
+  it('ไฟล์มาก่อนการปิดงานมีผล: ปิดงานขัดลำดับ (PENDING) → ไฟล์มา (นับลง) → event ครบลำดับ → บันทึกครั้งเดียว COMPLETE', async () => {
+    const s = await setup();
+    const photoCid = randomUUID();
+    const sigCid = randomUUID();
+    const [a1, l1, a2] = toDrop(s);
+    await sync(s.token, { events: [a1, l1] }).expect(207);
+    const close = ev(s.drop, 'COMPLETE', {
+      outcome: 'DELIVERED',
+      occurredAt: at(-10),
+      pods: [
+        { deliveryOrderId: s.do.id, photoDocumentIds: [photoCid], signatureDocumentId: sigCid },
+      ],
+    });
+    const r = await sync(s.token, { events: [close] }).expect(207);
+    expect(r.body.results[0]).toMatchObject({ status: 'conflict', podsState: 'PENDING' });
+    await upload(s.token, { cid: photoCid, clientEventId: close.clientEventId });
+    await upload(s.token, {
+      cid: sigCid,
+      kind: 'POD_SIGNATURE',
+      clientEventId: close.clientEventId,
+    });
+    expect(await rowOf(close.clientEventId)).toMatchObject({
+      attachmentsPending: 0,
+      podsState: 'PENDING',
+    });
+    expect(await podOf(s.do.uuid)).toHaveLength(0);
+    await sync(s.token, { events: [a2] }).expect(207);
+    expect(await rowOf(close.clientEventId)).toMatchObject({ podsState: 'APPLIED' });
+    const v = await podOf(s.do.uuid);
+    expect(v).toHaveLength(1);
+    expect(v[0]).toMatchObject({ podStatus: 'COMPLETE', reason: null });
+  });
+
+  it('ผู้จัดรถแก้หลักฐานในเว็บระหว่างรอไฟล์ → ไฟล์มาครบไม่ทับ: FAILED `pod_exists` + audit', async () => {
+    const s = await setup();
+    const photoCid = randomUUID();
+    const close = ev(s.drop, 'COMPLETE', {
+      outcome: 'DELIVERED',
+      occurredAt: at(-10),
+      pods: [{ deliveryOrderId: s.do.id, photoDocumentIds: [photoCid] }],
+    });
+    await sync(s.token, { events: [...toDrop(s), close] }).expect(207);
+    expect(await rowOf(close.clientEventId)).toMatchObject({ podsState: 'WAITING' });
+    await api(app, admin)
+      .put(`/v1/delivery-orders/${s.do.id}/pod`)
+      .set('If-Match', '"1"')
+      .send({ receiverName: 'ผู้จัดรถเติม', reason: 'ผู้รับแจ้งชื่อทางโทรศัพท์' })
+      .expect(200);
+    await upload(s.token, { cid: photoCid, clientEventId: close.clientEventId });
+    expect(await rowOf(close.clientEventId)).toMatchObject({
+      attachmentsPending: 0,
+      podsState: 'FAILED',
+    });
+    expect(await podOf(s.do.uuid)).toHaveLength(2);
+    const a = await db.auditLog.findFirstOrThrow({
+      where: {
+        tenantId,
+        action: 'pod.app_failed',
+        entityId: (await rowOf(close.clientEventId)).id,
+      },
+    });
+    expect(a.after).toMatchObject({ code: 'pod_exists' });
+  });
+
+  it('ความเป็นเจ้าของไฟล์: หลักฐานอ้างไฟล์ของคนขับอื่น (id หรือ clientDocumentId) / ไฟล์ของ event อื่น → not_found · คนขับส่ง POD ให้ stop ของคนอื่นไม่ได้ (404)', async () => {
+    const s = await setup();
+    const s2 = await setup();
+    const theirs = await upload(s2.token, {});
+    const theirCid = randomUUID();
+    await upload(s2.token, { cid: theirCid });
+    await sync(s.token, { events: toDrop(s) }).expect(207);
+    const r = await sync(s.token, {
+      events: [
+        ev(s.drop, 'COMPLETE', {
+          outcome: 'DELIVERED',
+          pods: [{ deliveryOrderId: s.do.id, photoDocumentIds: [theirs, theirCid] }],
+        }),
+      ],
+    }).expect(207);
+    expect(r.body.results[0]).toMatchObject({ status: 'rejected' });
+    expect(r.body.results[0].error.errors).toEqual([
+      expect.objectContaining({ field: 'events.0.pods.0.photoDocumentIds.0', code: 'not_found' }),
+      expect.objectContaining({ field: 'events.0.pods.0.photoDocumentIds.1', code: 'not_found' }),
+    ]);
+    // ไฟล์ของตนเองที่ผูกกับ event อื่นแล้ว
+    const other = ev(s.drop, 'NOTE', { occurredAt: at(-15) });
+    await sync(s.token, { events: [other] }).expect(207);
+    const bound = await upload(s.token, { clientEventId: other.clientEventId });
+    const r2 = await sync(s.token, {
+      events: [
+        ev(s.drop, 'COMPLETE', {
+          outcome: 'DELIVERED',
+          pods: [{ deliveryOrderId: s.do.id, photoDocumentIds: [bound] }],
+        }),
+      ],
+    }).expect(207);
+    expect(r2.body.results[0].error.errors[0]).toMatchObject({ code: 'not_found' });
+    // จุดของคนขับอื่น = 404 (ไฟล์ของตนเองก็ตาม)
+    const mine = randomUUID();
+    await api(app, s.token)
+      .post(`/v1/driver/stops/${s2.drop}/pod`)
+      .send({
+        clientEventId: randomUUID(),
+        type: 'COMPLETE',
+        outcome: 'DELIVERED',
+        occurredAt: at(-1),
+        pods: [{ deliveryOrderId: s2.do.id, photoDocumentIds: [mine] }],
+      })
+      .expect(404);
+    // `/pod` อ้างไฟล์ที่ยังไม่มา = ยอมให้ไม่ครบ (PARTIAL) แม้แอปไม่ส่ง attachmentsPending
+    const p = await api(app, s.token)
+      .post(`/v1/driver/stops/${s.drop}/pod`)
+      .send({
+        clientEventId: randomUUID(),
+        type: 'COMPLETE',
+        outcome: 'DELIVERED',
+        occurredAt: at(-1),
+        pods: [
+          { deliveryOrderId: s.do.id, photoDocumentIds: [mine], signatureDocumentId: randomUUID() },
+        ],
+      })
+      .expect(201);
+    expect(p.body).toMatchObject({ podsState: 'WAITING', pods: [{ podStatus: 'PARTIAL' }] });
+  });
+
+  it('ธงไฟล์ค้าง > 24 ชม. (attachmentsOverdue)', () => {
+    const now = new Date('2026-12-02T12:00:00Z');
+    const e = (pending: number, hoursAgo: number) => ({
+      attachmentsPending: pending,
+      receivedAt: new Date(now.getTime() - hoursAgo * 3_600_000),
+    });
+    expect(attachmentsOverdue(e(1, 25), now)).toBe(true);
+    expect(attachmentsOverdue(e(1, 23), now)).toBe(false);
+    expect(attachmentsOverdue(e(0, 48), now)).toBe(false);
+  });
+});

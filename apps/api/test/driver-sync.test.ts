@@ -256,7 +256,8 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
     );
   const rowOf = (cid: string) =>
     db.stopEvent.findFirstOrThrow({ where: { tenantId, clientEventId: cid } });
-  const doc = async (kind: string) =>
+  /** ไฟล์ที่อัปโหลดเสร็จแล้วของคนขับ `driverId` (P2D-ST2-T04: หลักฐานอ้างได้เฉพาะไฟล์ของตนเอง) */
+  const doc = async (kind: string, driverId: string) =>
     encodeId(
       'document',
       (
@@ -268,7 +269,7 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
             mimeType: 'image/jpeg',
             sizeBytes: 1234,
             filename: `${kind.toLowerCase()}-${++seed}.jpeg`,
-            createdBy: 'user-test',
+            createdBy: `driver:${uuid('driver', driverId)}`,
             fileKey: `k/${seed}`,
             sha256: 'x'.repeat(64),
           },
@@ -481,7 +482,7 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
         ev(s.drop, 'ARRIVE', { occurredAt: at(-20), ...NEAR }),
       ],
     }).expect(207);
-    const photo = await doc('POD_PHOTO');
+    const photo = await doc('POD_PHOTO', s.driver.id);
     const body = {
       clientEventId: randomUUID(),
       type: 'COMPLETE',
@@ -511,7 +512,8 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
       pods: [{ deliveryOrderId: s.do.id, podStatus: 'PARTIAL', doStatus: 'POD_PENDING' }],
     });
     const row = await rowOf(body.clientEventId);
-    expect(row).toMatchObject({ attachmentsPending: 1, source: 'APP' });
+    // P2D-ST2-T04: ค่าที่เก็บ = ไฟล์ที่ pods[] อ้างแต่ยังไม่มา (server นับเอง) — ลายเซ็นไม่ได้อ้าง → 0
+    expect(row).toMatchObject({ attachmentsPending: 0, source: 'APP' });
     expect((row.payload as { pods: unknown[] }).pods).toHaveLength(1);
     const pr = await db.deliveryOrderPod.findFirstOrThrow({
       where: { deliveryOrderId: s.do.uuid },
@@ -537,8 +539,8 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
       pods: [
         {
           deliveryOrderId: s2.do.id,
-          photoDocumentIds: [await doc('POD_PHOTO')],
-          signatureDocumentId: await doc('POD_SIGNATURE'),
+          photoDocumentIds: [await doc('POD_PHOTO', s2.driver.id)],
+          signatureDocumentId: await doc('POD_SIGNATURE', s2.driver.id),
           pin: '1234',
         },
       ],
@@ -565,27 +567,14 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
     expect(second.body).toMatchObject({ status: 'conflict', podsState: 'PENDING' });
     expect(await db.deliveryOrderPod.count({ where: { deliveryOrderId: s2.do.uuid } })).toBe(1);
 
-    // batch: หลักฐานบันทึกไม่ได้ (ไฟล์ยังอัปโหลดไม่เสร็จ) → การปิดงานยังมีผล + podsState FAILED + เหตุผล (ไม่ย้อน COMPLETE)
+    // batch: หลักฐานบันทึกไม่ได้ (ไฟล์ผิดชนิด) → การปิดงานยังมีผล + podsState FAILED + เหตุผล (ไม่ย้อน COMPLETE)
+    // (ไฟล์ที่ยังอัปโหลดไม่เสร็จ = WAITING ไม่ใช่ FAILED — P2D-ST2-T04 ดู driver-files.test.ts)
     const s3 = await setup();
-    const pending = encodeId(
-      'document',
-      (
-        await db.storedDocument.create({
-          data: {
-            tenantId,
-            status: 'PENDING',
-            kind: 'POD_PHOTO',
-            mimeType: 'image/jpeg',
-            sizeBytes: 1,
-            createdBy: 'user-test',
-          },
-        })
-      ).id,
-    );
+    const wrongKind = await doc('POD_SIGNATURE', s3.driver.id);
     const close = ev(s3.drop, 'COMPLETE', {
       outcome: 'DELIVERED',
       occurredAt: at(-10),
-      pods: [{ deliveryOrderId: s3.do.id, photoDocumentIds: [pending] }],
+      pods: [{ deliveryOrderId: s3.do.id, photoDocumentIds: [wrongKind] }],
     });
     const b3 = await sync(s3.token, {
       events: [
@@ -602,7 +591,7 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
     });
     expect(b3.body.results[3].podsError.errors[0]).toMatchObject({
       field: 'pods.0.photoDocumentIds.0',
-      code: 'not_ready',
+      code: 'invalid_kind',
     });
     expect(await db.deliveryOrder.findUniqueOrThrow({ where: { id: s3.do.uuid } })).toMatchObject({
       status: 'POD_PENDING',
@@ -637,11 +626,11 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
   it('B1: หลักฐานใน event ที่ยังไม่มีผล → บันทึกลง DO อัตโนมัติเมื่อ (ก) event มาครบลำดับ (ข) ผู้จัดรถกด "ใช้"', async () => {
     // (ก) ปิดงาน + หลักฐานมาก่อนถึงจุด (ส่งทีละรายการ) → conflict/PENDING → ถึงจุด (เวลาก่อนหน้า) มาทีหลัง → มีผล → POD
     const s = await setup();
-    const pods = async (d: { id: string }) => [
+    const pods = async (d: { id: string }, by: { id: string }) => [
       {
         deliveryOrderId: d.id,
-        photoDocumentIds: [await doc('POD_PHOTO')],
-        signatureDocumentId: await doc('POD_SIGNATURE'),
+        photoDocumentIds: [await doc('POD_PHOTO', by.id)],
+        signatureDocumentId: await doc('POD_SIGNATURE', by.id),
         pin: '4321',
       },
     ];
@@ -662,7 +651,7 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
       type: 'COMPLETE',
       outcome: 'DELIVERED',
       occurredAt: at(-10),
-      pods: await pods(s.do),
+      pods: await pods(s.do, s.driver),
     };
     const c = await one(s.drop, close).expect(201);
     expect(c.body).toMatchObject({ status: 'conflict', podsState: 'PENDING' });
@@ -696,7 +685,7 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
     const skewed = ev(s2.drop, 'COMPLETE', {
       outcome: 'DELIVERED',
       occurredAt: new Date(Date.now() - 2 * 86_400_000).toISOString(),
-      pods: await pods(s2.do),
+      pods: await pods(s2.do, s2.driver),
     });
     const r = await sync(s2.token, { events: [skewed] }).expect(207);
     expect(r.body.results[0]).toMatchObject({ status: 'conflict', podsState: 'PENDING' });
@@ -733,7 +722,7 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
       const e = ev(t.drop, 'COMPLETE', {
         outcome: 'DELIVERED',
         occurredAt: at(-14),
-        pods: await pods(t.do),
+        pods: await pods(t.do, t.driver),
       });
       const r = await sync(t.token, { events: [e] }).expect(207);
       expect(r.body.results[0]).toMatchObject({ status: 'conflict', podsState: 'PENDING' });
@@ -888,8 +877,8 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
     const podsFor = async (t: typeof a) => [
       {
         deliveryOrderId: t.do.id,
-        photoDocumentIds: [await doc('POD_PHOTO')],
-        signatureDocumentId: await doc('POD_SIGNATURE'),
+        photoDocumentIds: [await doc('POD_PHOTO', driver.id)],
+        signatureDocumentId: await doc('POD_SIGNATURE', driver.id),
       },
     ];
     const podsA = await podsFor(a);
@@ -1104,7 +1093,7 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
     const dropClose = ev(t.drop, 'COMPLETE', {
       outcome: 'DELIVERED',
       occurredAt: at(2),
-      pods: [{ deliveryOrderId: t.do.id, photoDocumentIds: [await doc('POD_PHOTO')] }],
+      pods: [{ deliveryOrderId: t.do.id, photoDocumentIds: [await doc('POD_PHOTO', x.id)] }],
     });
     const fp = await sync(tx.token, { events: [dropClose] }).expect(207);
     expect(fp.body.results[0]).toMatchObject({ status: 'conflict', podsState: 'PENDING' });
@@ -1132,8 +1121,8 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
         podsOf.set(t.tripId, [
           {
             deliveryOrderId: t.do.id,
-            photoDocumentIds: [await doc('POD_PHOTO')],
-            signatureDocumentId: await doc('POD_SIGNATURE'),
+            photoDocumentIds: [await doc('POD_PHOTO', driver.id)],
+            signatureDocumentId: await doc('POD_SIGNATURE', driver.id),
           },
         ]);
     const events = trips.flatMap((t, k) => [

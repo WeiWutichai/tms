@@ -13,6 +13,8 @@ import {
   ValidateNested,
 } from 'class-validator';
 import {
+  POD_FILES_MAX,
+  POD_PHOTOS_MAX,
   POD_STATUSES,
   STOP_EVENT_FLAGS,
   STOP_EVENT_KINDS,
@@ -22,6 +24,12 @@ import {
 import { IsDecimal, IsDateTimeWithOffset } from '../../common/validation';
 import { IsNullable } from '../master/master-kit';
 import { SubmitPodDto, PodMissingDto } from '../pod/pod.dto';
+import { DRIVER_DOC_REF } from './driver-files';
+
+/** P2D-ST2-T04 วิธีอ้างไฟล์ในหลักฐานจากแอป */
+const REF_NOTE =
+  'อ้างด้วย id ของไฟล์ (`doc_…`) หรือ `clientDocumentId` (UUID) ของไฟล์ที่จะอัปโหลดตามมา (P2D-ST2-T04 — ไฟล์ส่งหลัง event) · ' +
+  'ไฟล์ต้องเป็นของคนขับคนนี้ · ไฟล์ยังไม่มา = นับใน `attachmentsPending` (หลักฐานบันทึกเป็น PARTIAL แล้วบันทึกฉบับที่มีไฟล์ครบเมื่อไฟล์มาครบ)';
 import { StopEventBaseDto } from '../stops/stop-event.dto';
 
 /**
@@ -31,7 +39,7 @@ import { StopEventBaseDto } from '../stops/stop-event.dto';
 export const DRIVER_SYNC_MAX_ITEMS = 100;
 export const DRIVER_SYNC_STATUSES = ['applied', 'duplicate', 'conflict', 'rejected'] as const;
 export type DriverSyncStatus = (typeof DRIVER_SYNC_STATUSES)[number];
-export const DRIVER_PODS_STATES = ['PENDING', 'APPLIED', 'FAILED'] as const;
+export const DRIVER_PODS_STATES = ['PENDING', 'WAITING', 'APPLIED', 'FAILED'] as const;
 export const DRIVER_SYNC_KINDS = ['event', 'odometerReading'] as const;
 export type DriverSyncKind = (typeof DRIVER_SYNC_KINDS)[number];
 
@@ -40,13 +48,52 @@ export type DriverSyncKind = (typeof DRIVER_SYNC_KINDS)[number];
  * POD เก็บต่อ DO (D-81 · D68-38) จึงส่งเป็นรายการต่อ DO แทนช่องแบนของ docs/01 §5.5 — [DECISION — lead 30 พ.ย. 2569, ย้อนได้]
  * · ไม่มี `reason` (แอปแก้หลักฐานที่บันทึกแล้วไม่ได้ — แก้ = ผู้จัดรถในเว็บ) · ไม่มี `scanCodes` (ใช้ `barcodes`)
  */
-export class DriverPodDto extends OmitType(SubmitPodDto, ['reason', 'scanCodes'] as const) {
+export class DriverPodDto extends OmitType(SubmitPodDto, [
+  'reason',
+  'scanCodes',
+  'signatureDocumentId',
+  'photoDocumentIds',
+  'fileDocumentIds',
+] as const) {
   @ApiProperty({
     example: 'do_0123456789abcdef0123456789abcdef',
     description: 'DO ที่ส่งที่จุดนี้',
   })
   @Matches(/^do_[0-9a-f]{32}$/)
   deliveryOrderId!: string;
+
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    example: '0b8f3c52-6a1e-4f7d-9c2b-5e4a3d2c1b0a',
+    description: `ลายเซ็นผู้รับ — kind \`POD_SIGNATURE\` · ${REF_NOTE}`,
+  })
+  @IsOptional()
+  @IsNullable()
+  @Matches(DRIVER_DOC_REF)
+  signatureDocumentId?: string | null;
+
+  @ApiPropertyOptional({
+    type: [String],
+    maxItems: POD_PHOTOS_MAX,
+    description: `รูปหลักฐานส่ง — kind \`POD_PHOTO\` ไม่เกิน ${POD_PHOTOS_MAX} ใบ ไม่ซ้ำ · ${REF_NOTE}`,
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(POD_PHOTOS_MAX)
+  @Matches(DRIVER_DOC_REF, { each: true })
+  photoDocumentIds?: string[];
+
+  @ApiPropertyOptional({
+    type: [String],
+    maxItems: POD_FILES_MAX,
+    description: `ไฟล์อื่น — kind \`POD_FILE\` ไม่เกิน ${POD_FILES_MAX} ไฟล์ · ${REF_NOTE}`,
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(POD_FILES_MAX)
+  @Matches(DRIVER_DOC_REF, { each: true })
+  fileDocumentIds?: string[];
 }
 
 /** ข้อมูลเฉพาะชนิด (docs/01 §3.9 `payload`) — DELAY: `etaMinutes` · NOTE: `marker` (DR-15) */
@@ -102,7 +149,8 @@ export class DriverStopEventDto extends StopEventBaseDto {
     maximum: 50,
     default: 0,
     description:
-      'จำนวนไฟล์ที่อ้างแต่ยังอัปโหลดไม่เสร็จ (แอปส่ง event ก่อน ไฟล์ตามมา) — `/pod`: > 0 = ยอมให้หลักฐานยังไม่ครบ (PARTIAL)',
+      'จำนวนไฟล์ที่อ้างแต่ยังอัปโหลดไม่เสร็จ (แอปส่ง event ก่อน ไฟล์ตามมา) — `/pod`: > 0 = ยอมให้หลักฐานยังไม่ครบ (PARTIAL) · ' +
+      'ค่าที่เก็บใน event (`attachments_pending`) server นับเองจากไฟล์ที่ `pods[]` อ้างแต่ยังไม่มา และนับใหม่เมื่อไฟล์อัปโหลดเสร็จ (P2D-ST2-T04)',
   })
   @IsOptional()
   @IsInt()
@@ -258,7 +306,7 @@ export class DriverSyncResultDto {
   @ApiPropertyOptional({
     enum: DRIVER_PODS_STATES,
     description:
-      'หลักฐานส่งที่แนบมา: PENDING = รอการปิดงานมีผล (บันทึกให้อัตโนมัติเมื่อมีผล หรือเมื่อผู้จัดรถ "ใช้" แม้เที่ยวจบแล้ว) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ (`podsError`) หรือผู้จัดรถ "ไม่ใช้" event — ผู้จัดรถเติมในเว็บ',
+      'หลักฐานส่งที่แนบมา: PENDING = รอการปิดงานมีผล (บันทึกให้อัตโนมัติเมื่อมีผล หรือเมื่อผู้จัดรถ "ใช้" แม้เที่ยวจบแล้ว) · WAITING = บันทึกด้วยไฟล์ที่มาแล้ว รอไฟล์ที่อ้างด้วย `clientDocumentId` (ไฟล์ครบ → บันทึกฉบับที่มีไฟล์ครบอัตโนมัติ → APPLIED — P2D-ST2-T04) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ (`podsError`) หรือผู้จัดรถ "ไม่ใช้" event — ผู้จัดรถเติมในเว็บ',
   })
   podsState?: (typeof DRIVER_PODS_STATES)[number];
   @ApiPropertyOptional({ type: [DriverPodResultDto] }) pods?: DriverPodResultDto[];

@@ -233,13 +233,24 @@ export class StopEventDto {
   @ApiPropertyOptional({ type: Number, nullable: true, description: 'ระยะจากพิกัดสถานที่ (เมตร)' })
   geofenceDistanceM?: number | null;
   @ApiPropertyOptional({
-    enum: ['PENDING', 'APPLIED', 'FAILED'],
+    enum: ['PENDING', 'WAITING', 'APPLIED', 'FAILED'],
     nullable: true,
     type: String,
     description:
-      'P2D-ST2-T03 หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล ("ใช้" ในศูนย์ข้อยกเว้น = บันทึกให้ แม้เที่ยวจบแล้ว) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ หรือ "ไม่ใช้" event (เติมในเว็บ) · null = ไม่มี',
+      'P2D-ST2-T03 หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล ("ใช้" ในศูนย์ข้อยกเว้น = บันทึกให้ แม้เที่ยวจบแล้ว) · WAITING = บันทึกด้วยไฟล์ที่มาแล้ว รอไฟล์ที่เหลือจากแอป (P2D-ST2-T04) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ หรือ "ไม่ใช้" event (เติมในเว็บ) · null = ไม่มี',
   })
   podsState?: string | null;
+  @ApiPropertyOptional({
+    minimum: 0,
+    description:
+      'P2D-ST2-T04 แอปคนขับ: จำนวนไฟล์ที่หลักฐานอ้างแต่ยังอัปโหลดไม่เสร็จ (docs/01 §3.9 `attachments_pending`) — 0 = ครบ',
+  })
+  attachmentsPending?: number;
+  @ApiPropertyOptional({
+    description:
+      'P2D-ST2-T04 ธงให้ผู้จัดรถ: ไฟล์ค้าง (`attachmentsPending > 0`) เกิน 24 ชม. นับจากรับ event — ติดตามคนขับ/เติมหลักฐานในเว็บ (ระบบไม่ตัดเป็นบันทึกไม่ได้เอง)',
+  })
+  attachmentsOverdue?: boolean;
 }
 
 class StopEventResolutionDto {

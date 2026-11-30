@@ -529,6 +529,19 @@
 
 ## บันทึกรายวัน
 
+### 1 ธ.ค. 2569 (เฟส 2 lane p2b4: P2D-ST2-T04 ไฟล์จากแอปคนขับ (API) — `p2/st2-t04-driver-files` ซ้อนบน `p2/st2-t03-driver-sync` · migration **0224**)
+
+- **ทำแล้ว (docs/01 §3.9 `attachments_pending`, §5.5 `POST /documents` scope driver · docs/04 E2.2 รูปภาพ):**
+  - `POST /v1/documents` รับ token แอปคนขับด้วย (`@AllowDriverApp('documents:write')` — guard: metadata `DRIVER_APP = 'shared'`) · คนขับ: kind `POD_PHOTO/POD_SIGNATURE/RECEIPT/ISSUE_PHOTO/DVIR_PHOTO/ODOMETER_PHOTO` (3 ตัวหลังใหม่), รูป jpeg/png/webp, ≤ 1 MB (ใบเสร็จ 2 MB), `clientDocumentId` UUID บังคับ (จองซ้ำ = แถวเดิม), `exif` → `metadata.exif`, `clientEventId` ต้องเป็น event/เลขไมล์ของตน (ไม่ใช่ 404) · token คนขับได้ URL อัปโหลดของไฟล์ที่ตนจอง · ไฟล์ไม่ถูกแก้ (EXIF คงอยู่ตาม docs/04)
+  - หลักฐาน `pods[]` ของแอปอ้างไฟล์ด้วย `doc_…` หรือ `clientDocumentId` (UUID) ของไฟล์ที่จะตามมา · ไฟล์ต้องเป็นของคนขับคนนี้/ไม่ผูกกับ event อื่น (ไม่ใช่ = not_found — รวมรูปเลขไมล์) · `attachments_pending` server นับเอง (`driver-files.ts`)
+  - projection: ไฟล์ยังไม่ครบ → บันทึก POD ด้วยไฟล์ที่มี (PARTIAL) + `pods_state = WAITING` · อัปโหลดเสร็จ (`PUT content`) → `DriverFilesService.onReady` นับใหม่ (ถือ `lockTrip`) → ครบ → `completeWaitingPods` บันทึกฉบับใหม่อัตโนมัติ (เหตุผล `APP_FILES_REASON`, ผู้บันทึก = คนขับ) → APPLIED · ผู้จัดรถแก้ในเว็บไปแล้ว = ไม่ทับ → FAILED `pod_exists`
+  - `StopEventDto` (event จากแอป) + `attachmentsPending`, `attachmentsOverdue` (ค้าง > 24 ชม.) · `podsState` + WAITING · read_only จอง `ODOMETER_PHOTO` ได้
+- **migration 0224:** CHECK `pods_state` + `WAITING` · `GRANT UPDATE (attachments_pending) ON stop_event TO tms_app` (ไม่มีตารางใหม่)
+- **ไฟล์:** `apps/api/src/modules/driver-app/{driver-files,driver-files.service,driver-sync.service,driver-sync.dto}.ts`, `apps/api/src/modules/documents/documents.controller.ts`, `apps/api/src/modules/stops/{stop-projection.service,stop-event.dto,stops.controller}.ts`, `apps/api/src/common/decorators.ts`, `apps/api/src/auth/auth.guard.ts`, `apps/api/src/modules/tenants/read-only-gate.ts`, `apps/api/test/{driver-files,driver-sync}.test.ts`, OpenAPI/api-docs/help-center
+- **ทดสอบ:** `driver-files.test.ts` 8/8 (อัปโหลดซ้ำ = 1 ไฟล์ · ชนิด/MIME/ขนาด 422 · MIME จริง · clientEventId ของคนอื่น/บริษัทอื่น 404 · event ก่อนไฟล์ PARTIAL→COMPLETE · ไฟล์มาก่อนการปิดงานมีผล · ผู้จัดรถแก้ก่อน → FAILED · ความเป็นเจ้าของ) · `driver-sync.test.ts` ปรับ fixture ไฟล์เป็นของคนขับ + กรณีไฟล์ไม่พร้อม = WAITING · OpenAPI no breaking
+- **DECISION:** `spec/12` §3 แถว "แอปคนขับ ไฟล์จากแอป — API" (10 ข้อ)
+- **ค้าง / OPEN:** รูปเลขไมล์ที่มาทีหลัง (DR-25/M16) · เว็บแสดงธงไฟล์ค้าง (ไม่มีในต้นแบบ) · ชนิด ISSUE/DVIR/RECEIPT ยังไม่มีผู้ใช้ · สัญญาแอป P2D-ST3-T01 (`pods[]` ใส่ clientDocumentId, `uploadFile` ส่ง clientEventId/exif, 409 ระดับไฟล์) · object storage จริง (X-01) · แถวงานใน plan/14 ยังไม่ติดป้ายเสร็จ (ไฟล์อยู่ใน branch p2d0)
+
 ### 30 พ.ย. 2569 (เฟส 2 lane p2b3: P2D-ST2-T03 sync batch + POD ของแอปคนขับ (API) — `p2/st2-t03-driver-sync` ซ้อนบน `p2/st2-t02-driver-today` · migration **0220**)
 
 - **ทำแล้ว (API — docs/01 §3.9, §5.5):** `POST /v1/driver/events` (batch ≤ 100 รายการรวม `events[]` + `odometerReadings[]` → **207** `results[]` ต่อรายการ applied/duplicate/conflict/rejected, SAVEPOINT ต่อรายการ — ไม่ใช่ transaction เดียว) · `POST /v1/driver/stops/{id}/events` (201 / ซ้ำ 200 / ผิด = problem) · `POST /v1/driver/stops/{id}/pod` (COMPLETE/FAIL + `pods[]` ต่อ DO → ขาด checklist 422 `pod_incomplete` ยกเว้น `attachmentsPending > 0`)

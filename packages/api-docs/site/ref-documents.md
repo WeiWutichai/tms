@@ -4,7 +4,7 @@
 
 | Endpoint | scope |
 |---|---|
-| [`POST /v1/documents`](#post-documents) | `documents:write` |
+| [`POST /v1/documents`](#post-documents) | `documents:write` / `driver` |
 | [`GET /v1/documents/{id}`](#get-documents-id) | `documents:read` |
 | [`GET /v1/documents/{id}/content`](#get-documents-id-content) |   |
 | [`PUT /v1/documents/{id}/content`](#put-documents-id-content) |   |
@@ -13,18 +13,23 @@
 
 `POST /v1/documents`
 
-scope: `documents:write` · operationId: `Documents_create`
+scope: `documents:write` หรือ `driver` · operationId: `Documents_create`
 
 **Request body** `CreateDocumentDto`
 
 | ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
 |---|---|---|---|---|---|
-| `kind` | ใช่ | `string` | ค่า: `POD_PHOTO`, `POD_SIGNATURE`, `POD_FILE`, `SIGNATURE`, `LOGO`, `PDF`, `VEHICLE_DOC`, `RECEIPT`, `WHT_CERT`, `CONTRACT`, `IMPORT`, `OTHER` |   |   |
+| `kind` | ใช่ | `string` | ค่า: `POD_PHOTO`, `POD_SIGNATURE`, `POD_FILE`, `SIGNATURE`, `LOGO`, `PDF`, `VEHICLE_DOC`, `RECEIPT`, `WHT_CERT`, `CONTRACT`, `IMPORT`, `OTHER`, `ISSUE_PHOTO`, `DVIR_PHOTO`, `ODOMETER_PHOTO` |   |   |
 | `mime` | ใช่ | `string` | ค่า: `application/pdf`, `image/png`, `image/jpeg`, `image/webp`, `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, `text/csv`, `image/svg+xml` | ชนิดที่จะอัปโหลด — server ตรวจกับเนื้อไฟล์จริง · kind `LOGO` = `image/png` ≤ 2 MB หรือ `image/svg+xml` ≤ 512 KB (SVG ใช้ได้กับ LOGO เท่านั้น และถูกล้าง script/event handler/อ้างของภายนอก/foreignObject ก่อนเก็บ) |   |
 | `bytes` | ใช่ | `number` |   | ขนาดไฟล์ (byte) ไม่เกิน 10485760 | `182044` |
 | `filename` |   | `string` |   |   | `pod-SO-2611-0001.jpg` |
 | `clientDocumentId` |   | `string` |   | id ฝั่ง client (อุปกรณ์) — ส่งซ้ำได้ ไม่สร้างแถวใหม่ |   |
 | `entityType` |   | `string` |   |   | `trip_stop` |
+| `exif` |   | `DocumentExifDto` |   | P2D- EXIF ของรูปจากแอปคนขับ (เวลาถ่าย/พิกัด) — เก็บใน metadata ของไฟล์ · ตัวไฟล์ไม่ถูกแก้ (EXIF ในไฟล์คงอยู่) |   |
+| `exif.takenAt` |   | `string (date-time)` | null ได้ | DateTimeOriginal ของรูป (เวลาเครื่อง) | `2026-12-01T09:14:05+07:00` |
+| `exif.lat` |   | `number` | ≥ -90 · ≤ 90 · null ได้ |   |   |
+| `exif.lng` |   | `number` | ≥ -180 · ≤ 180 · null ได้ |   |   |
+| `clientEventId` |   | `string (uuid)` |   | P2D- แอปคนขับ: `clientEventId` ของ event (หรือเลขไมล์ปิดเที่ยว) ที่ไฟล์นี้เป็นหลักฐาน — ต้องเป็นของคนขับคนนี้และ sync แล้ว (ไฟล์ส่งหลัง event เสมอ) ไม่ใช่ = 404 · หลักฐานส่ง (`pods[]`) อ้างไฟล์ด้วย `clientDocumentId` (UUID) ได้ก่อนไฟล์มา |   |
 
 **Responses**
 
@@ -32,7 +37,7 @@ scope: `documents:write` · operationId: `Documents_create`
 |---|---|---|
 | `201` |   | `DocumentDto` |
 | `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
-| `403` | ไม่มีสิทธิ์ (`documents:write`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`documents:write` / `driver` — มีตัวใดตัวหนึ่งก็พอ) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
 | `409` | `clientDocumentId` นี้ถูกใช้แล้ว (คนอื่น/ชนิดอื่น/ขนาดอื่น) — [duplicate](errors.md#duplicate) | `ProblemDto` |
 | `422` | ชนิด/ขนาดไม่ถูกต้อง — `errors[]` รายช่อง — [validation_failed](errors.md#validation_failed) | `ProblemDto` |
 | `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
