@@ -1,16 +1,19 @@
 import { Injectable } from '@nestjs/common';
+import type { StopEvent } from '@prisma/client';
 import {
   isOutsideGeofence,
   isStopCloseType,
-  isTripExecutable,
   isStopInfoType,
+  isTripExecutable,
   type PodMissing,
+  type StopEventLateReason,
   type StopEventType,
 } from '@tms/domain';
 import { plainToInstance } from 'class-transformer';
 import { validate } from 'class-validator';
 import { AuditService } from '../../audit/audit.service';
 import { Clock } from '../../common/clock';
+import { FieldCipher } from '../../common/crypto';
 import { encodeId, tryDecodeId } from '../../common/ids';
 import { PROBLEMS, ProblemException, type FieldError } from '../../common/problem';
 import { requestContext } from '../../common/request-context';
@@ -18,12 +21,14 @@ import { flattenValidationErrors } from '../../common/validation';
 import { DbService } from '../../db/db.service';
 import { haversineKm } from '../geo/geo-provider';
 import { lockKey } from '../master/master-kit';
-import type { DeliveryOrderPodDto, SubmitPodDto } from '../pod/pod.dto';
+import type { DeliveryOrderPodDto } from '../pod/pod.dto';
 import { PodService } from '../pod/pod.service';
 import {
+  BatchFlushError,
   flagsOf,
   StopEventsService,
   type DriverEventMeta,
+  type PodApplySink,
   type StopEventBatch,
 } from '../stops/stop-events.service';
 import { ReadOnlyTripGate } from '../tenants/read-only-gate';
@@ -58,15 +63,28 @@ const ODOMETER_TRIP_STATUSES = new Set([
   'COSTED',
   'SETTLED',
 ]);
+/** รูปหน้าปัด: รูปภาพ · ชนิด ODOMETER_PHOTO มากับ P2D-ST2-T04 — ระหว่างนี้รับรูปหลักฐาน/อื่น ๆ (ไม่รับเอกสารการเงิน/ภาษี) */
+const ODOMETER_PHOTO_KINDS = ['ODOMETER_PHOTO', 'POD_PHOTO', 'OTHER'];
+const IMAGE_MIME = ['image/jpeg', 'image/png', 'image/webp'];
 
-/** DTO ผลต่อรายการจาก problem (ไม่มีราคา/ข้อมูลภายใน) */
-function errorOf(e: ProblemException): DriverSyncErrorDto {
+/** DTO ผลต่อรายการจาก problem (ไม่มีราคา/ข้อมูลภายใน) · ช่องของกฎธุรกิจอ้างตามตำแหน่งใน body เหมือน validation */
+function errorOf(e: ProblemException, prefix = ''): DriverSyncErrorDto {
   const missing = e.extra?.missing;
   return {
     code: e.code,
     status: PROBLEMS[e.code].status,
     title: PROBLEMS[e.code].th,
-    ...(e.errors?.length ? { errors: e.errors } : {}),
+    ...(e.errors?.length
+      ? {
+          errors: e.errors.map((x) => ({
+            ...x,
+            field:
+              prefix && !/^(events|odometerReadings)\./.test(x.field)
+                ? `${prefix}${x.field}`
+                : x.field,
+          })),
+        }
+      : {}),
     ...(Array.isArray(missing) ? { missing: missing as PodMissing[] } : {}),
   };
 }
@@ -74,18 +92,24 @@ function errorOf(e: ProblemException): DriverSyncErrorDto {
 /** ผล `rejected` จาก error — problem ชั่วคราว/ข้อผิดพลาดที่ไม่ใช่ problem = โยนต่อ (ทั้งคำขอล้ม แอปส่งใหม่) */
 function rejected(
   kind: DriverSyncResultDto['kind'],
-  raw: Record<string, unknown>,
+  raw: unknown,
   err: unknown,
+  prefix: string,
 ): DriverSyncResultDto {
   const e = toDriverProblem(err); // read_only ฯลฯ → `driver_tenant_unavailable` (ไม่บอกสถานะบริษัท)
   if (!(e instanceof ProblemException) || RETRYABLE.has(e.code)) throw e;
-  const cid = typeof raw.clientEventId === 'string' ? raw.clientEventId : null;
+  const cid =
+    raw &&
+    typeof raw === 'object' &&
+    typeof (raw as { clientEventId?: unknown }).clientEventId === 'string'
+      ? (raw as { clientEventId: string }).clientEventId
+      : null;
   return {
     kind,
     clientEventId: cid && /^[0-9a-f-]{36}$/i.test(cid) ? cid : null,
     status: 'rejected',
     serverId: null,
-    error: errorOf(e),
+    error: errorOf(e, prefix),
   };
 }
 
@@ -94,24 +118,29 @@ const isFailingClose = (type: string, outcome: string | null) =>
   type === 'FAIL' ||
   (type === 'COMPLETE' && (outcome === 'FAILED' || outcome === 'UNDELIVERED_RETAIN'));
 
-/** หลักฐานที่เก็บลง `stop_event.payload.pods` — ไม่เก็บ PIN ดิบ (เข้ารหัสเฉพาะใน `delivery_order_pod`) */
-function podEvidence(p: DriverPodDto): Record<string, unknown> {
+/**
+ * หลักฐานที่เก็บลง `stop_event.payload.pods` (projection บันทึกลง DO เมื่อการปิดงานมีผล) — PIN เข้ารหัส (`pinEnc`) ไม่เก็บดิบ
+ */
+function podEvidence(p: DriverPodDto, cipher: () => FieldCipher): Record<string, unknown> {
   const { pin, ...rest } = p;
-  return { ...rest, ...(pin ? { pinProvided: true } : {}) };
+  return { ...rest, ...(pin ? { pinEnc: cipher().encrypt(pin) } : {}) };
 }
 
 /**
  * P2D-ST2-T03 sync ของแอปคนขับ (docs/01 §5.5 · docs/04 E1 "Idempotent server", E2.2 Offline-first, E2 Geofence)
  *
- * - **เรียก domain service เดิม** (`StopEventsService.record` / `PodService.submit` / `VehiclesService`) — กฎ idempotent/ลำดับ/ธง/ล็อกบิล/
+ * - **เรียก domain service เดิม** (`StopEventsService` / `PodService` (ผ่าน projection) / `VehiclesService`) — กฎ idempotent/ลำดับ/ธง/ล็อกบิล/
  *   checklist POD/เลขไมล์ชุดเดียวกับเว็บและลิงก์ · source `APP` มาจากชนิดผู้เรียก (`stopEventSourceOf`)
- * - batch ≤ 100 รายการ: แต่ละรายการทำใน SAVEPOINT ของตัวเอง (ล้ม = ย้อนเฉพาะรายการนั้น ไม่กระทบรายการอื่น — "ไม่ใช่ transaction เดียว")
- *   [DECISION — lead 30 พ.ย. 2569, ย้อนได้] ปัญหาชั่วคราว (ชนกันพร้อมกัน ฯลฯ) = ทั้งคำขอล้ม → แอปส่งใหม่ (ทุกรายการ idempotent)
- * - ขอบเขต: เฉพาะเที่ยวของคนขับ ±1 วัน (`DriverScope`) — ของคนอื่น/บริษัทอื่น = `rejected` `not_found`
- * - geofence: server คำนวณระยะจากพิกัดสถานที่ → `geofence_distance_m` · เกินรัศมี (ถึง/ขึ้นของ/ปิดงาน/ไม่สำเร็จ) ต้องมีเหตุผล (เตือนไม่บล็อก)
+ * - batch ≤ 100 รายการ: รายการที่เปลี่ยนสถานะทำใน SAVEPOINT ของตัวเอง (ล้ม = ย้อนเฉพาะรายการนั้น — "ไม่ใช่ transaction เดียว") ·
+ *   ไล่ projection ครั้งเดียวต่อเที่ยว (`StopEventBatch`) · ไล่รวมล้ม = ย้อนทั้งชุดแล้วไล่ทีละรายการ · ปัญหาชั่วคราว = ทั้งคำขอล้มให้แอปส่งใหม่
+ * - ขอบเขต: เที่ยวที่ตนเป็น/เคยเป็นคนขับ (`DriverScope.requireEventStop`) — ของคนอื่น/บริษัทอื่น = `rejected` `not_found`
+ * - คิวออฟไลน์ (DR-22 เตือน ไม่ทิ้ง): เกิน 72 ชม. = รับเก็บ + LATE `QUEUE_EXPIRED` · หลังถูกเปลี่ยนคนขับ = LATE `DRIVER_UNASSIGNED`
+ * - geofence: server คำนวณระยะ → `geofence_distance_m` + `geofence_warning` (เตือนไม่บล็อก — นับผลตามปกติ) · ส่งทันทีต้องมีเหตุผล ·
+ *   จากคิวไม่บังคับ (เหตุการณ์เกิดไปแล้ว)
  */
 @Injectable()
 export class DriverSyncService {
+  private cipherInstance?: FieldCipher;
   constructor(
     private readonly db: DbService,
     private readonly scope: DriverScope,
@@ -122,6 +151,8 @@ export class DriverSyncService {
     private readonly audit: AuditService,
     private readonly clock: Clock,
   ) {}
+
+  private cipher = (): FieldCipher => (this.cipherInstance ??= new FieldCipher());
 
   /** เวอร์ชันแอปของเครื่องนี้ (snapshot ลง event) — header `X-App-Version` ก่อน แล้วค่าที่เครื่องลงทะเบียนไว้ */
   private async appVersion(header: string | undefined): Promise<string | null> {
@@ -148,66 +179,26 @@ export class DriverSyncService {
         `at most ${DRIVER_SYNC_MAX_ITEMS} items per request (events + odometerReadings)`,
       );
     const appVersion = await this.appVersion(appHeader);
-    // จุดที่ตรวจขอบเขต + read_only แล้วในคำขอนี้ (batch ส่ง event ของจุดเดิมหลายรายการ — ไม่ query ซ้ำ)
-    const stops: StopCache = new Map();
-    // ไล่ projection ครั้งเดียวต่อเที่ยว (StopEventBatch) — flush ก่อนรายการที่ผลขึ้นกับสถานะที่ไล่แล้ว และท้าย batch
-    const batch: StopEventBatch = { locks: new Map(), dirty: new Set() };
-    const gate: FlushGate = { failPending: new Set(), allClosed: new Map() };
-    const deferred: number[] = [];
-    const results: DriverSyncResultDto[] = [];
-    for (const [i, raw] of events.entries()) {
-      // ตรวจรูปแบบ + ขอบเขต (อ่านอย่างเดียว) นอก savepoint — ผิด = rejected
-      let dto: DriverBatchEventDto;
-      let stop: StopInScope;
-      try {
-        dto = await this.parse(DriverBatchEventDto, raw, `events.${i}`);
-        const stopId = tryDecodeId('tripStop', dto.tripStopId);
-        if (!stopId) throw new ProblemException('not_found');
-        stop = await this.stopInScope(stopId, stops);
-      } catch (e) {
-        results.push(rejected('event', raw, e));
-        continue;
-      }
-      const withPod = !!dto.pods?.length;
-      if (
-        batch.dirty.has(stop.tripId) &&
-        (withPod || (await this.mustFlush(stop.tripId, gate, batch)))
-      ) {
-        await this.events.flush(batch, stop.tripId);
-        gate.failPending.delete(stop.tripId);
-      }
-      const r = await this.item(
-        'event',
-        raw,
-        i,
-        () =>
-          this.applyEvent(stop.id, dto, {
-            appVersion,
-            strictPod: false,
-            stops,
-            // รายการที่มีหลักฐานส่ง: ต้องรู้ผลการปิดงานทันที (DO ส่งแล้ว) → ไล่ projection ตามปกติ
-            batch: withPod ? undefined : batch,
-          }),
-        batch,
-      );
-      results.push(r);
-      if (!withPod && (r.status === 'applied' || r.status === 'conflict')) {
-        deferred.push(results.length - 1);
-        if (isStopCloseType(dto.type)) {
-          gate.allClosed.delete(stop.tripId); // จุดที่ยังไม่มีการปิดลดลง → ตรวจใหม่
-          if (isFailingClose(dto.type, dto.outcome ?? null)) gate.failPending.add(stop.tripId);
-        }
-      }
+    const tx = this.db.tx;
+    // ไล่ projection รวมต่อเที่ยว · การไล่รวมล้ม → ย้อนทั้งชุด แล้วไล่ทีละรายการ (ผลเท่ากัน ช้ากว่า)
+    let results: DriverSyncResultDto[];
+    await tx.$executeRawUnsafe('SAVEPOINT tms_driver_batch');
+    try {
+      results = await this.runEvents(events, appVersion, true);
+      await tx.$executeRawUnsafe('RELEASE SAVEPOINT tms_driver_batch');
+    } catch (e) {
+      if (!(e instanceof BatchFlushError)) throw e;
+      await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT tms_driver_batch');
+      await tx.$executeRawUnsafe('RELEASE SAVEPOINT tms_driver_batch');
+      results = await this.runEvents(events, appVersion, false);
     }
-    // ท้ายรายการ event: ไล่ทุกเที่ยวที่ค้าง แล้วอ่านธงล่าสุดของรายการที่เลื่อนไว้ (ธงจาก projection เช่น จุดรับยังไม่ปิด)
-    await this.events.flush(batch);
-    await this.settleDeferred(results, deferred);
     for (const [i, raw] of readings.entries())
       results.push(
-        await this.item('odometerReading', raw, i + events.length, async () => {
-          const dto = await this.parse(DriverOdometerReadingDto, raw, `odometerReadings.${i}`);
-          return this.applyOdometer(dto);
-        }),
+        await this.item(() =>
+          this.parse(DriverOdometerReadingDto, raw, `odometerReadings.${i}`).then((dto) =>
+            this.applyOdometer(dto),
+          ),
+        ).catch((e: unknown) => rejected('odometerReading', raw, e, `odometerReadings.${i}.`)),
       );
     const ms = Date.now() - started;
     await this.count(results, ms);
@@ -230,27 +221,89 @@ export class DriverSyncService {
     return { results, serverTime: this.clock.now().toISOString() };
   }
 
-  /** รายการเดียวใน SAVEPOINT — problem ที่ไม่ใช่ปัญหาชั่วคราว = `rejected` (ย้อนเฉพาะรายการนี้) */
-  private async item(
-    kind: DriverSyncResultDto['kind'],
-    raw: Record<string, unknown>,
-    i: number,
-    fn: () => Promise<DriverSyncResultDto>,
-    batch?: StopEventBatch,
-  ): Promise<DriverSyncResultDto> {
+  /** รายการ event ของ batch — `deferred` = ไล่ projection รวมต่อเที่ยว (false = ไล่ทีละรายการ — ทางสำรอง) */
+  private async runEvents(
+    events: unknown[],
+    appVersion: string | null,
+    deferred: boolean,
+  ): Promise<DriverSyncResultDto[]> {
     const tx = this.db.tx;
-    const sp = `tms_driver_sync_${i}`;
-    await tx.$executeRawUnsafe(`SAVEPOINT ${sp}`);
+    const me = this.scope.who().id;
+    const tenantId = requestContext.require().tenantId!;
+    const stops: StopCache = new Map();
+    const sink: PodApplySink = new Map();
+    const batch: StopEventBatch | undefined = deferred
+      ? { locks: new Map(), dirty: new Set(), billed: new Map(), pods: sink }
+      : undefined;
+    const gate: FlushGate = { failPending: new Set(), allClosed: new Map() };
+    const settle: number[] = [];
+    const results: DriverSyncResultDto[] = [];
+    for (const [i, raw] of events.entries()) {
+      const prefix = `events.${i}.`;
+      // ตรวจรูปแบบ + ส่งซ้ำ + ขอบเขต (อ่านอย่างเดียว) นอก savepoint — ผิด = rejected
+      let dto: DriverBatchEventDto;
+      let stop: StopInScope;
+      try {
+        if (!raw || typeof raw !== 'object' || Array.isArray(raw))
+          throw field422(`events.${i}`, 'isObject', `events.${i} must be an object`);
+        dto = await this.parse(DriverBatchEventDto, raw as Record<string, unknown>, `events.${i}`);
+        const stopId = tryDecodeId('tripStop', dto.tripStopId);
+        if (!stopId) throw new ProblemException('not_found');
+        // ส่งซ้ำ: clientEventId เดิมของคนขับคนนี้ (จุด + ชนิดเดิม) = ผลเดิม ก่อนตรวจขอบเขต (เที่ยวอาจจบ/เปลี่ยนคนขับไปแล้ว)
+        const prior = await tx.stopEvent.findUnique({
+          where: { tenantId_clientEventId: { tenantId, clientEventId: dto.clientEventId } },
+        });
+        if (prior) {
+          if (prior.driverId !== me || prior.tripStopId !== stopId || prior.type !== dto.type)
+            throw new ProblemException('stop_event_duplicate');
+          results.push(await this.duplicateOf(prior));
+          continue;
+        }
+        stop = await this.stopInScope(stopId, stops);
+      } catch (e) {
+        results.push(rejected('event', raw, e, prefix));
+        continue;
+      }
+      if (batch?.dirty.has(stop.tripId) && (await this.mustFlush(stop.tripId, gate, batch))) {
+        await this.events.flush(batch, stop.tripId);
+        gate.failPending.delete(stop.tripId);
+      }
+      const run = () =>
+        this.applyEvent(stop, dto, { appVersion, strictPod: false, fromQueue: true, batch, sink });
+      // DELAY/NOTE: ไม่มีการเขียนก่อนแถวสุดท้าย (ผิดกฎ = ยังไม่ได้เขียน) → ไม่ต้อง savepoint
+      const r = await (isStopInfoType(dto.type) ? run() : this.item(run, batch)).catch(
+        (e: unknown) => rejected('event', raw, e, prefix),
+      );
+      results.push(r);
+      if (r.status === 'applied' || r.status === 'conflict') {
+        if (!isStopInfoType(dto.type)) settle.push(results.length - 1);
+        if (isStopCloseType(dto.type)) {
+          gate.allClosed.delete(stop.tripId); // จุดที่ยังไม่มีการปิดลดลง → ตรวจใหม่
+          if (isFailingClose(dto.type, dto.outcome ?? null)) gate.failPending.add(stop.tripId);
+        }
+      }
+    }
+    // ท้ายรายการ event: ไล่ทุกเที่ยวที่ค้าง แล้วอ่านธง/สถานะหลักฐานล่าสุดของรายการ
+    if (batch) await this.events.flush(batch);
+    await this.settle(results, settle, sink);
+    return results;
+  }
+
+  /** รายการเดียวใน SAVEPOINT — ล้ม = ย้อนเฉพาะรายการนี้แล้วโยนต่อ (ผู้เรียกแปลงเป็น `rejected`) */
+  private async item<T>(fn: () => Promise<T>, batch?: StopEventBatch): Promise<T> {
+    const tx = this.db.tx;
+    await tx.$executeRawUnsafe('SAVEPOINT tms_driver_sync_item');
     try {
       const r = await fn();
-      await tx.$executeRawUnsafe(`RELEASE SAVEPOINT ${sp}`);
+      await tx.$executeRawUnsafe('RELEASE SAVEPOINT tms_driver_sync_item');
       return r;
     } catch (err) {
-      await tx.$executeRawUnsafe(`ROLLBACK TO SAVEPOINT ${sp}`);
-      await tx.$executeRawUnsafe(`RELEASE SAVEPOINT ${sp}`);
-      // ล็อกที่ได้หลัง savepoint ถูกปล่อยพร้อมการย้อน → ล็อกใหม่ในรายการถัดไป
+      await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT tms_driver_sync_item');
+      await tx.$executeRawUnsafe('RELEASE SAVEPOINT tms_driver_sync_item');
+      // ล็อก/ค่าที่จำไว้หลัง savepoint ถูกย้อน → อ่านใหม่ในรายการถัดไป
       batch?.locks.clear();
-      return rejected(kind, raw, err);
+      batch?.billed.clear();
+      throw err;
     }
   }
 
@@ -295,31 +348,79 @@ export class DriverSyncService {
     return all;
   }
 
-  /** ผลของรายการที่เลื่อน projection: อ่านธงล่าสุดหลัง flush → applied / conflict */
-  private async settleDeferred(results: DriverSyncResultDto[], idx: number[]): Promise<void> {
+  /** ผลของรายการหลังไล่ครบ: ธงล่าสุด → applied / conflict + สถานะหลักฐานส่ง */
+  private async settle(
+    results: DriverSyncResultDto[],
+    idx: number[],
+    sink: PodApplySink,
+  ): Promise<void> {
     if (!idx.length) return;
     const ids = idx.map((i) => tryDecodeId('event', results[i]!.serverId!)!);
     const rows = await this.db.tx.stopEvent.findMany({ where: { id: { in: ids } } });
     const byId = new Map(rows.map((r) => [r.id, r]));
     idx.forEach((i, k) => {
       const row = byId.get(ids[k]!);
-      if (!row) return;
-      const flags = flagsOf(row);
-      results[i] = {
-        ...results[i]!,
-        flags,
-        status: flags.every((f) => f === 'OUTCOME_MISMATCH') ? 'applied' : 'conflict',
-      };
+      if (row) results[i] = { ...results[i]!, ...this.eventOutcome(row, sink) };
     });
+  }
+
+  /** applied/conflict + ธง + หลักฐานส่งของ event (หลังไล่ projection แล้ว) */
+  private eventOutcome(row: StopEvent, sink: PodApplySink): Partial<DriverSyncResultDto> {
+    const flags = flagsOf(row);
+    const applied = sink.get(row.id);
+    return {
+      flags,
+      // มีผล = ไม่ติดธงที่รอผู้จัดรถ (ธงแจ้ง OUTCOME_MISMATCH ไม่กระทบการนับ)
+      status: flags.every((f) => f === 'OUTCOME_MISMATCH') ? 'applied' : 'conflict',
+      geofenceWarning: row.geofenceWarning,
+      ...(row.podsState ? { podsState: row.podsState as DriverSyncResultDto['podsState'] } : {}),
+      ...(applied?.ok
+        ? { pods: applied.results.map((x) => podResult(x.deliveryOrderId, x.pod)) }
+        : {}),
+      ...(applied && !applied.ok && applied.error instanceof ProblemException
+        ? { podsError: errorOf(applied.error) }
+        : {}),
+    };
+  }
+
+  /** ส่งซ้ำ = ผลเดิม (ธงปัจจุบัน + หลักฐานส่งปัจจุบันของ DO ใน payload) */
+  private async duplicateOf(prior: StopEvent): Promise<DriverSyncResultDto> {
+    const doIds = (
+      ((prior.payload as { pods?: { deliveryOrderId?: string }[] } | null)?.pods ?? []) as {
+        deliveryOrderId?: string;
+      }[]
+    )
+      .map((p) => (p.deliveryOrderId ? tryDecodeId('deliveryOrder', p.deliveryOrderId) : null))
+      .filter((x): x is string => !!x);
+    const pods: DriverPodResultDto[] = [];
+    for (const id of doIds)
+      pods.push(podResult(encodeId('deliveryOrder', id), await this.pods.view(id)));
+    return {
+      kind: 'event',
+      clientEventId: prior.clientEventId,
+      status: 'duplicate',
+      serverId: encodeId('event', prior.id),
+      flags: flagsOf(prior),
+      geofenceDistanceM: prior.geofenceDistanceM?.toNumber() ?? null,
+      geofenceWarning: prior.geofenceWarning,
+      ...(prior.podsState
+        ? { podsState: prior.podsState as DriverSyncResultDto['podsState'] }
+        : {}),
+      ...(pods.length ? { pods } : {}),
+    };
   }
 
   /** ตรวจรายการแยกตัว (รูปแบบเดียวกับ ValidationPipe — field แปลกปลอม = 422) · ชื่อช่องอ้างตามตำแหน่งใน body */
   private async parse<T extends object>(
     cls: new () => T,
-    raw: Record<string, unknown>,
+    raw: unknown,
     prefix: string,
   ): Promise<T> {
-    const dto = plainToInstance(cls, raw, { enableImplicitConversion: false });
+    if (!raw || typeof raw !== 'object' || Array.isArray(raw))
+      throw field422(prefix, 'isObject', `${prefix} must be an object`);
+    const dto = plainToInstance(cls, raw as Record<string, unknown>, {
+      enableImplicitConversion: false,
+    });
     const errs = await validate(dto, { whitelist: true, forbidNonWhitelisted: true });
     if (errs.length)
       throw new ProblemException(
@@ -368,42 +469,54 @@ export class DriverSyncService {
       if (!dto.pods?.length)
         throw field422('pods', 'required', 'at least one delivery order proof is required');
     }
-    return this.applyEvent(stopId, dto, {
-      appVersion: await this.appVersion(opts.appHeader),
-      strictPod: opts.pod,
-    }).catch((e: unknown) => {
+    try {
+      const tx = this.db.tx;
+      const prior = await tx.stopEvent.findUnique({
+        where: {
+          tenantId_clientEventId: {
+            tenantId: requestContext.require().tenantId!,
+            clientEventId: dto.clientEventId,
+          },
+        },
+      });
+      if (prior) {
+        if (
+          prior.driverId !== this.scope.who().id ||
+          prior.tripStopId !== stopId ||
+          prior.type !== dto.type
+        )
+          throw new ProblemException('stop_event_duplicate');
+        return await this.duplicateOf(prior);
+      }
+      const stop = await this.stopInScope(stopId, new Map() as StopCache);
+      return await this.applyEvent(stop, dto, {
+        appVersion: await this.appVersion(opts.appHeader),
+        strictPod: opts.pod,
+        fromQueue: false,
+        sink: new Map(),
+      });
+    } catch (e) {
       throw toDriverProblem(e); // read_only ฯลฯ → `driver_tenant_unavailable` (ไม่บอกสถานะบริษัท)
-    });
+    }
   }
 
   // ---------------------------------------------------------------------------------------------
   // event
 
   private async applyEvent(
-    stopId: string,
+    stop: StopInScope,
     dto: DriverStopEventDto,
     opts: {
       appVersion: string | null;
       strictPod: boolean;
-      stops?: StopCache;
+      /** จากคิว (batch) — นอกรัศมีไม่บังคับเหตุผล (เหตุการณ์เกิดไปแล้ว) */
+      fromQueue: boolean;
       batch?: StopEventBatch;
+      sink: PodApplySink;
     },
   ): Promise<DriverSyncResultDto> {
     const tx = this.db.tx;
     const me = this.scope.who();
-    const stop = await this.stopInScope(stopId, opts.stops ?? (new Map() as StopCache));
-    // DR-22 คิวออฟไลน์ 72 ชม.: เก่าเกิน = `driver_event_expired` (ส่งซ้ำของรายการที่รับไปแล้ว = ผลเดิม ไม่ตรวจช่วงเวลา)
-    const prior = await tx.stopEvent.findUnique({
-      where: {
-        tenantId_clientEventId: {
-          tenantId: requestContext.require().tenantId!,
-          clientEventId: dto.clientEventId,
-        },
-      },
-      select: { id: true },
-    });
-    if (!prior) this.scope.assertInQueueWindow(dto.occurredAt, dto.deviceClockOffsetMs);
-
     const info = isStopInfoType(dto.type);
     if (dto.pods?.length && (info || !(dto.type === 'COMPLETE' || dto.type === 'FAIL')))
       throw field422('pods', 'not_applicable', 'pods are accepted only with COMPLETE or FAIL');
@@ -434,11 +547,22 @@ export class DriverSyncService {
       deviceClockOffsetMs: dto.deviceClockOffsetMs ?? null,
       geofenceDistanceM: distance,
       outsideGeofence: outside,
+      requireGeofenceReason: !opts.fromQueue,
       attachmentsPending: dto.attachmentsPending ?? 0,
+      withPods: !!dto.pods?.length,
     };
 
-    // DO ของหลักฐานต้องส่งที่จุดนี้ (ไม่บอกใบ้ DO นอกจุด/เที่ยว — not_found)
-    const podDos = await this.podTargets(stop.id, stop.tripId, dto.pods ?? []);
+    // มาช้าที่รู้จากฝั่งแอป: หลังถูกเปลี่ยนคนขับ (DRIVER_UNASSIGNED) / ค้างคิวเกิน 72 ชม. (QUEUE_EXPIRED — DR-22 เตือน ไม่ทิ้ง)
+    const eff = this.scope.effectiveTime(dto.occurredAt, dto.deviceClockOffsetMs);
+    const lateReason: StopEventLateReason | undefined =
+      stop.unassignedAt && eff.at > stop.unassignedAt.getTime()
+        ? 'DRIVER_UNASSIGNED'
+        : this.scope.isQueueExpired(eff.at)
+          ? 'QUEUE_EXPIRED'
+          : undefined;
+
+    // DO + ไฟล์ของหลักฐานต้องอยู่ที่จุดนี้/บริษัทนี้ (ไม่บอกใบ้ — not_found)
+    await this.checkPods(stop.id, stop.tripId, dto.pods ?? []);
     const reasonCodeId = dto.reasonCodeId ? tryDecodeId('reasonCode', dto.reasonCodeId) : null;
     if (dto.reasonCodeId && !reasonCodeId)
       throw field422('reasonCodeId', 'not_found', 'reason not found');
@@ -453,63 +577,67 @@ export class DriverSyncService {
       reasonCodeId,
       note: dto.note ?? null,
       app,
+      lateReason,
+      forceClockSkew: eff.distrustClock,
       extra: {
         ...(dto.payload?.etaMinutes != null ? { etaMinutes: dto.payload.etaMinutes } : {}),
         ...(dto.payload?.marker ? { marker: dto.payload.marker } : {}),
-        ...(dto.pods?.length ? { pods: dto.pods.map(podEvidence) } : {}),
+        ...(dto.pods?.length ? { pods: dto.pods.map((p) => podEvidence(p, this.cipher)) } : {}),
       },
     };
+    const recOpts = { batch: opts.batch, replayChecked: true, pods: opts.sink };
     let out;
     try {
       out = info
-        ? await this.events.recordInfo(stop.id, dto.type as 'DELAY' | 'NOTE', input, tx, opts.batch)
-        : await this.events.record(stop.id, dto.type as StopEventType, input, tx, opts.batch);
+        ? await this.events.recordInfo(stop.id, dto.type as 'DELAY' | 'NOTE', input, tx, recOpts)
+        : await this.events.record(stop.id, dto.type as StopEventType, input, tx, recOpts);
     } catch (e) {
       // clientEventId ชนกับ event อื่น → 409 โดยไม่ส่ง id ของ event นั้น (อาจเป็นของคนขับ/เที่ยวอื่น)
       if (e instanceof ProblemException && e.code === 'stop_event_duplicate')
         throw new ProblemException('stop_event_duplicate');
       throw e;
     }
-    const base = {
-      kind: 'event' as const,
+    if (out.replayed) return this.duplicateOf(out.event);
+    const result: DriverSyncResultDto = {
+      kind: 'event',
       clientEventId: dto.clientEventId,
       serverId: encodeId('event', out.event.id),
-      flags: flagsOf(out.event),
-      geofenceDistanceM: out.event.geofenceDistanceM?.toNumber() ?? null,
+      geofenceDistanceM: distance,
+      status: 'applied',
+      ...this.eventOutcome(out.event, opts.sink),
     };
-    if (out.replayed) {
-      const pods = podDos.length ? await this.podResults(podDos.map((d) => d.id)) : undefined;
-      return { ...base, status: 'duplicate', ...(pods ? { pods } : {}) };
-    }
-    // มีผล = ไม่ติดธงที่รอผู้จัดรถตัดสิน (ขัดลำดับ/ปิดแข่งกัน/เวลาเพี้ยน/มาหลังปิด/จุดรับยังไม่ปิด) — ธงแจ้ง OUTCOME_MISMATCH ไม่กระทบการนับ
-    // (`record` คำนวณลำดับ + ไล่สถานะแล้วอ่านแถวใหม่ — ธงบนแถวเป็นผลล่าสุด ไม่ต้องคำนวณลำดับซ้ำ)
-    const counted = base.flags.every((f) => f === 'OUTCOME_MISMATCH');
-    // หลักฐานส่ง: บันทึกเมื่อการปิดงานมีผลเท่านั้น (DO เปลี่ยนเป็นส่งแล้ว/ไม่สำเร็จ) — ไม่มีผล = เก็บใน payload ของ event รอผู้จัดรถ
-    let pods: DriverPodResultDto[] | undefined;
-    if (counted && podDos.length) {
-      pods = [];
-      for (const [i, d] of podDos.entries())
-        pods.push(
-          await this.submitPod(d.id, dto.pods![i]!, i, opts.strictPod, app.attachmentsPending),
+    // batch: ผลจริงอ่านหลังไล่ projection ครบ (`settle`)
+    if (opts.batch || !opts.strictPod) return result;
+    // `/pod`: หลักฐานต้องบันทึกได้และครบ checklist (ไฟล์ค้าง = ยอมให้ไม่ครบ) — ไม่ผ่าน = ยกเลิกทั้งคำขอ (รวม event)
+    const applied = opts.sink.get(out.event.id);
+    if (applied && !applied.ok) throw applied.error;
+    if (applied?.ok && app.attachmentsPending === 0) {
+      const missing = applied.results.flatMap((x, i) => x.pod.missing.map((m) => ({ i, m })));
+      if (missing.length)
+        throw new ProblemException(
+          'pod_incomplete',
+          undefined,
+          missing.map(({ i, m }) => ({
+            field: `pods.${i}`,
+            code: m.code,
+            message: `${m.type} ${m.key} is ${m.code}`,
+          })),
+          { missing: missing.map((x) => x.m) },
         );
     }
-    return {
-      ...base,
-      status: counted ? 'applied' : 'conflict',
-      ...(pods ? { pods } : {}),
-    };
+    return result;
   }
 
-  /** DO ของแต่ละหลักฐาน: ต้องส่งที่จุดนี้ ไม่ซ้ำกัน (ลำดับตาม `pods`) */
-  private async podTargets(stopId: string, tripId: string, pods: DriverPodDto[]) {
-    if (!pods.length) return [];
+  /**
+   * หลักฐานในคำขอ: DO ต้องส่งที่จุดนี้ ไม่ซ้ำกัน · ไฟล์ที่อ้างต้องมีในบริษัทนี้ (สถานะ/ชนิดตรวจตอนบันทึกจริงที่ `PodService`)
+   * — ตรวจตั้งแต่รับ แม้การปิดงานยังไม่มีผล (หลักฐานรอใน payload)
+   */
+  private async checkPods(stopId: string, tripId: string, pods: DriverPodDto[]) {
+    if (!pods.length) return;
+    const tx = this.db.tx;
     const ids = pods.map((p) => tryDecodeId('deliveryOrder', p.deliveryOrderId));
-    const found = await this.db.tx.deliveryOrder.findMany({
-      where: {
-        id: { in: ids.filter((x): x is string => !!x) },
-        tripId,
-        tripStopId: stopId,
-      },
+    const found = await tx.deliveryOrder.findMany({
+      where: { id: { in: ids.filter((x): x is string => !!x) }, tripId, tripStopId: stopId },
       select: { id: true },
     });
     const ok = new Set(found.map((d) => d.id));
@@ -527,58 +655,32 @@ export class DriverSyncService {
         errors.push({ field, code: 'duplicate', message: 'the same delivery order is sent twice' });
       if (id) seen.add(id);
     });
-    if (errors.length) throw new ProblemException('validation_failed', undefined, errors);
-    return ids.map((id) => ({ id: id! }));
-  }
-
-  /**
-   * บันทึกหลักฐานผ่าน `PodService.submit` (source APP, ฉบับแรกเท่านั้น — แอปแก้หลักฐานไม่ได้: มีแล้ว = 409 `pod_exists`)
-   * `/pod` (strict): ไม่ครบ checklist → 422 `pod_incomplete` (ยกเลิกทั้งคำขอ รวม event) ยกเว้นมีไฟล์ค้าง (`attachmentsPending > 0`)
-   * batch: ไม่ครบ = บันทึกเป็น PARTIAL (ส่งจากคิวออฟไลน์แล้ว ไม่ปฏิเสธหลักฐานที่เก็บมา — docs/01 §5.5)
-   */
-  private async submitPod(
-    doId: string,
-    p: DriverPodDto,
-    i: number,
-    strict: boolean,
-    attachmentsPending: number,
-  ): Promise<DriverPodResultDto> {
-    const { deliveryOrderId: _do, ...rest } = p;
-    const input: SubmitPodDto = { ...rest };
-    let v: DeliveryOrderPodDto;
-    try {
-      v = await this.pods.submit(doId, input, { source: 'APP', expectedVersion: 0 });
-    } catch (e) {
-      if (e instanceof ProblemException && e.code === 'precondition_failed')
-        throw new ProblemException('pod_exists');
-      if (e instanceof ProblemException && e.errors?.length)
-        throw new ProblemException(
-          e.code,
-          e.detail,
-          e.errors.map((x) => ({ ...x, field: `pods.${i}.${x.field}` })),
-          e.extra,
-        );
-      throw e;
-    }
-    if (strict && v.missing.length && attachmentsPending === 0)
-      throw new ProblemException(
-        'pod_incomplete',
-        undefined,
-        v.missing.map((m) => ({
-          field: `pods.${i}`,
-          code: m.code,
-          message: `${m.type} ${m.key} is ${m.code}`,
-        })),
-        { missing: v.missing },
+    const docRefs = pods.flatMap((p, i) => [
+      ...(p.photoDocumentIds ?? []).map((d, k) => ({
+        d,
+        field: `pods.${i}.photoDocumentIds.${k}`,
+      })),
+      ...(p.fileDocumentIds ?? []).map((d, k) => ({ d, field: `pods.${i}.fileDocumentIds.${k}` })),
+      ...(p.signatureDocumentId
+        ? [{ d: p.signatureDocumentId, field: `pods.${i}.signatureDocumentId` }]
+        : []),
+    ]);
+    if (docRefs.length) {
+      const uuids = docRefs.map((r) => tryDecodeId('document', r.d));
+      const docs = new Set(
+        (
+          await tx.storedDocument.findMany({
+            where: { id: { in: uuids.filter((x): x is string => !!x) } },
+            select: { id: true },
+          })
+        ).map((d) => d.id),
       );
-    return podResult(encodeId('deliveryOrder', doId), v);
-  }
-
-  private async podResults(doIds: string[]): Promise<DriverPodResultDto[]> {
-    const out: DriverPodResultDto[] = [];
-    for (const id of doIds)
-      out.push(podResult(encodeId('deliveryOrder', id), await this.pods.view(id)));
-    return out;
+      docRefs.forEach((r, k) => {
+        if (!uuids[k] || !docs.has(uuids[k]))
+          errors.push({ field: r.field, code: 'not_found', message: 'document not found' });
+      });
+    }
+    if (errors.length) throw new ProblemException('validation_failed', undefined, errors);
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -604,7 +706,6 @@ export class DriverSyncService {
         return { ...base, status: 'duplicate', serverId: encodeId('odometerReading', prior.id) };
       throw new ProblemException('stop_event_duplicate');
     }
-    this.scope.assertInQueueWindow(dto.occurredAt, null);
     if (!ODOMETER_TRIP_STATUSES.has(trip.status))
       throw new ProblemException('trip_not_in_progress', undefined, undefined, {
         tripStatus: trip.status,
@@ -614,9 +715,14 @@ export class DriverSyncService {
     if (dto.photoDocumentId) {
       photo = tryDecodeId('document', dto.photoDocumentId);
       const doc = photo
-        ? await tx.storedDocument.findFirst({ where: { id: photo }, select: { id: true } })
+        ? await tx.storedDocument.findFirst({
+            where: { id: photo },
+            select: { kind: true, mimeType: true },
+          })
         : null;
       if (!doc) throw field422('photoDocumentId', 'not_found', 'document not found');
+      if (!ODOMETER_PHOTO_KINDS.includes(doc.kind) || !IMAGE_MIME.includes(doc.mimeType))
+        throw field422('photoDocumentId', 'invalid_kind', 'document must be an odometer photo');
     }
     const r = await this.vehicles.recordTripReading(vehicleId, {
       readingKm: dto.readingKm,

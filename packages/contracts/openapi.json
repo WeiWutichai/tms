@@ -80061,7 +80061,7 @@
     },
     "/v1/driver/events": {
       "post": {
-        "description": "docs/01 §5.5: `events[]` (ถึง/ออก/ขึ้นของ/ปิดงาน/ไม่สำเร็จ/ล่าช้า/บันทึก + หลักฐานส่งต่อ DO) และ `odometerReadings[]` (เลขไมล์ปิดเที่ยว — DR-25) รวม ≤ 100 รายการ · ตอบ **207** `results[]` เรียงตามที่ส่ง (events ก่อน แล้ว odometerReadings): `applied` บันทึกและมีผล · `duplicate` clientEventId เดิม (ผลเดิม ไม่สร้างแถวใหม่) · `conflict` บันทึกแล้วแต่ติดธงรอผู้จัดรถ (ขัดลำดับ/เวลาเครื่องเพี้ยน/มาหลังปิด — ไม่แก้เวลา) · `rejected` ไม่บันทึก + `error` (รูปแบบผิด / ไม่ใช่งานของตน / ขัดกฎ) · **ไม่ใช่ transaction เดียว**: รายการที่ผ่านมีผลแม้รายการอื่นถูกปฏิเสธ · หลักฐานส่งที่ไม่ครบใน batch = บันทึกเป็น PARTIAL (ไม่ปฏิเสธ) · ไม่มีราคา/ต้นทุนในคำตอบ · `issues[]`/`expenses[]`/`dvirReports[]` เพิ่มภายหลัง (DR-24)",
+        "description": "docs/01 §5.5: `events[]` (ถึง/ออก/ขึ้นของ/ปิดงาน/ไม่สำเร็จ/ล่าช้า/บันทึก + หลักฐานส่งต่อ DO) และ `odometerReadings[]` (เลขไมล์ปิดเที่ยว — DR-25) รวม ≤ 100 รายการ · ตอบ **207** `results[]` เรียงตามที่ส่ง (events ก่อน แล้ว odometerReadings): `applied` บันทึกและมีผล · `duplicate` clientEventId เดิม (ผลเดิม ไม่สร้างแถวใหม่) · `conflict` บันทึกแล้วแต่ติดธงรอผู้จัดรถ (ขัดลำดับ/เวลาเครื่องเพี้ยน/มาหลังปิด — ไม่แก้เวลา) · `rejected` ไม่บันทึก + `error` (รูปแบบผิด / ไม่ใช่งานของตน / ขัดกฎ) · **ไม่ใช่ transaction เดียว**: รายการที่ผ่านมีผลแม้รายการอื่นถูกปฏิเสธ · หลักฐานส่ง (`pods[]`) เก็บใน event และบันทึกลง DO เมื่อการปิดงานมีผล (`podsState`) — ไม่ครบ = PARTIAL · บันทึกไม่ได้ (มีแล้ว/ไฟล์ไม่พร้อม) = `FAILED` แต่การปิดงานยังมีผล · นอกรัศมี geofence = รับเก็บ + `geofenceWarning` (ไม่บังคับเหตุผล — เหตุการณ์เกิดไปแล้ว) · ค้างในเครื่องเกิน 72 ชม. (DR-22) / เกิดหลังถูกเปลี่ยนคนขับ = รับเก็บ + ธง LATE ไม่นับจนผู้จัดรถ \"ใช้\" · **webhook `stop.*`/`trip.*`/`delivery_order.*` ของ batch ยิงตอนไล่สถานะครั้งเดียวต่อเที่ยว** — ชนิดครบเท่าส่งทีละรายการ แต่ลำดับ/เวลา/snapshot เป็นสถานะท้ายชุด (ผู้รับห้ามพึ่งลำดับหรือ snapshot ระหว่างทาง — ใช้ `occurredAt` ของ event) · ไม่มีราคา/ต้นทุนในคำตอบ · `issues[]`/`expenses[]`/`dvirReports[]` เพิ่มภายหลัง (DR-24)",
         "operationId": "DriverSync_batch",
         "parameters": [
           {
@@ -80238,7 +80238,7 @@
     },
     "/v1/driver/stops/{id}/events": {
       "post": {
-        "description": "body = รายการหนึ่งของ `events[]` (จุดจาก path) · ผลรูปเดียวกับ `results[]` ของ batch: 201 `applied`/`conflict`, 200 `duplicate` · ถูกปฏิเสธ = problem ตามปกติ (404/409/422) · กดถึง/ปิดงานนอกรัศมี geofence ต้องมี `reasonCodeId` (เตือนไม่บล็อก)",
+        "description": "body = รายการหนึ่งของ `events[]` (จุดจาก path) · ผลรูปเดียวกับ `results[]` ของ batch: 201 `applied`/`conflict`, 200 `duplicate` · ถูกปฏิเสธ = problem ตามปกติ (404/409/422) · กดถึง/ปิดงานนอกรัศมี geofence ต้องมี `reasonCodeId` (ออนไลน์ — คนขับเลือกเหตุผลได้; จากคิวใช้ batch ที่ไม่บังคับ)",
         "operationId": "DriverSync_event",
         "parameters": [
           {
@@ -80398,7 +80398,7 @@
             }
           },
           "404": {
-            "description": "ไม่ใช่จุดแวะในเที่ยวของคนขับนี้ (เมื่อวาน–พรุ่งนี้) / บริษัทอื่น",
+            "description": "ไม่ใช่จุดแวะในเที่ยวที่คนขับนี้เป็น/เคยเป็นคนขับหลักหรือสำรอง / บริษัทอื่น",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -80511,7 +80511,7 @@
     },
     "/v1/driver/stops/{id}/pod": {
       "post": {
-        "description": "docs/01 §5.5: event `COMPLETE` (หรือ `FAIL`) + `pods[]` (หลักฐานต่อ DO ที่ส่งที่จุดนี้ — ชื่อช่องเดียวกับ `PUT /v1/delivery-orders/{id}/pod`) ในคำขอเดียว · ตรวจกับ checklist POD ของลูกค้า: ขาด → **422 `pod_incomplete`** + `missing[]` (ไม่บันทึกทั้ง event และหลักฐาน) ยกเว้น `attachmentsPending > 0` (ไฟล์ตามมาทีหลัง) → บันทึกเป็น PARTIAL · DO มีหลักฐานแล้ว → 409 `pod_exists` · การปิดงานไม่มีผล (ขัดลำดับ/มาหลังปิด) → `conflict` เก็บหลักฐานไว้ใน event รอผู้จัดรถ · domain_event `pod.captured` / webhook `stop.*` จาก projection เดิม",
+        "description": "docs/01 §5.5: event `COMPLETE` (หรือ `FAIL`) + `pods[]` (หลักฐานต่อ DO ที่ส่งที่จุดนี้ — ชื่อช่องเดียวกับ `PUT /v1/delivery-orders/{id}/pod`) ในคำขอเดียว · ตรวจกับ checklist POD ของลูกค้า: ขาด → **422 `pod_incomplete`** + `missing[]` (ไม่บันทึกทั้ง event และหลักฐาน) ยกเว้น `attachmentsPending > 0` (ไฟล์ตามมาทีหลัง) → บันทึกเป็น PARTIAL · DO มีหลักฐานแล้ว → 409 `pod_exists` · การปิดงานไม่มีผล (ขัดลำดับ/มาหลังปิด) → `conflict` + `podsState = PENDING` (บันทึกให้อัตโนมัติเมื่อมีผล) · domain_event `pod.captured` / webhook `stop.*` จาก projection เดิม",
         "operationId": "DriverSync_pod",
         "parameters": [
           {
@@ -80671,7 +80671,7 @@
             }
           },
           "404": {
-            "description": "ไม่ใช่จุดแวะในเที่ยวของคนขับนี้ (เมื่อวาน–พรุ่งนี้) / บริษัทอื่น",
+            "description": "ไม่ใช่จุดแวะในเที่ยวที่คนขับนี้เป็น/เคยเป็นคนขับหลักหรือสำรอง / บริษัทอื่น",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -99274,7 +99274,7 @@
               "API",
               "GPS"
             ],
-            "description": "WEB = ผู้ใช้บันทึกแทนผ่านเว็บ/ผู้ใช้ภายใน · LINK = ลิงก์รถร่วม · API = ระบบภายนอก"
+            "description": "APP = แอปคนขับ · WEB = ผู้ใช้บันทึกแทนผ่านเว็บ/ผู้ใช้ภายใน · LINK = ลิงก์รถร่วม · API = ระบบภายนอก"
           },
           "recordedBy": {
             "type": "string",
@@ -99315,10 +99315,12 @@
               "STOP_REMOVED",
               "TRIP_CANCELLED",
               "TRIP_COMPLETED",
-              "BILLING_LOCKED"
+              "BILLING_LOCKED",
+              "QUEUE_EXPIRED",
+              "DRIVER_UNASSIGNED"
             ],
             "nullable": true,
-            "description": "event มาหลังจุดถูกถอด / เที่ยวยกเลิก / เที่ยวจบ — รับเก็บเป็นประวัติ ไม่นับจนกว่าผู้จัดรถยอมรับ"
+            "description": "event มาหลังจุดถูกถอด / เที่ยวยกเลิก / เที่ยวจบ / DO ส่งบัญชีแล้ว · แอปคนขับ: ค้างในเครื่องเกิน 72 ชม. (QUEUE_EXPIRED) / เกิดหลังคนขับถูกเปลี่ยนออก (DRIVER_UNASSIGNED) — รับเก็บเป็นประวัติ ไม่นับจนกว่าผู้จัดรถยอมรับ"
           },
           "flags": {
             "type": "array",
@@ -99333,6 +99335,25 @@
                 "OUTCOME_MISMATCH"
               ]
             }
+          },
+          "geofenceWarning": {
+            "type": "boolean",
+            "description": "P2D-ST2-T03 แอปคนขับ: กดนอกรัศมี geofence ของสถานที่ (เตือนไม่บล็อก — นับผลตามปกติ · `geofenceDistanceM` = ระยะ)"
+          },
+          "geofenceDistanceM": {
+            "type": "number",
+            "nullable": true,
+            "description": "ระยะจากพิกัดสถานที่ (เมตร)"
+          },
+          "podsState": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPLIED",
+              "FAILED"
+            ],
+            "nullable": true,
+            "description": "P2D-ST2-T03 หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล (ตัดสินธงแล้วบันทึกให้อัตโนมัติ) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ (เติมในเว็บ) · null = ไม่มี"
           }
         },
         "required": [
@@ -118539,7 +118560,7 @@
               "API",
               "GPS"
             ],
-            "description": "WEB = ผู้ใช้บันทึกแทนผ่านเว็บ/ผู้ใช้ภายใน · LINK = ลิงก์รถร่วม · API = ระบบภายนอก"
+            "description": "APP = แอปคนขับ · WEB = ผู้ใช้บันทึกแทนผ่านเว็บ/ผู้ใช้ภายใน · LINK = ลิงก์รถร่วม · API = ระบบภายนอก"
           },
           "recordedBy": {
             "type": "string",
@@ -118580,10 +118601,12 @@
               "STOP_REMOVED",
               "TRIP_CANCELLED",
               "TRIP_COMPLETED",
-              "BILLING_LOCKED"
+              "BILLING_LOCKED",
+              "QUEUE_EXPIRED",
+              "DRIVER_UNASSIGNED"
             ],
             "nullable": true,
-            "description": "event มาหลังจุดถูกถอด / เที่ยวยกเลิก / เที่ยวจบ — รับเก็บเป็นประวัติ ไม่นับจนกว่าผู้จัดรถยอมรับ"
+            "description": "event มาหลังจุดถูกถอด / เที่ยวยกเลิก / เที่ยวจบ / DO ส่งบัญชีแล้ว · แอปคนขับ: ค้างในเครื่องเกิน 72 ชม. (QUEUE_EXPIRED) / เกิดหลังคนขับถูกเปลี่ยนออก (DRIVER_UNASSIGNED) — รับเก็บเป็นประวัติ ไม่นับจนกว่าผู้จัดรถยอมรับ"
           },
           "flags": {
             "type": "array",
@@ -118598,6 +118621,25 @@
                 "OUTCOME_MISMATCH"
               ]
             }
+          },
+          "geofenceWarning": {
+            "type": "boolean",
+            "description": "P2D-ST2-T03 แอปคนขับ: กดนอกรัศมี geofence ของสถานที่ (เตือนไม่บล็อก — นับผลตามปกติ · `geofenceDistanceM` = ระยะ)"
+          },
+          "geofenceDistanceM": {
+            "type": "number",
+            "nullable": true,
+            "description": "ระยะจากพิกัดสถานที่ (เมตร)"
+          },
+          "podsState": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPLIED",
+              "FAILED"
+            ],
+            "nullable": true,
+            "description": "P2D-ST2-T03 หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล (ตัดสินธงแล้วบันทึกให้อัตโนมัติ) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ (เติมในเว็บ) · null = ไม่มี"
           },
           "seqStatus": {
             "type": "string",
@@ -119048,7 +119090,7 @@
               "API",
               "GPS"
             ],
-            "description": "WEB = ผู้ใช้บันทึกแทนผ่านเว็บ/ผู้ใช้ภายใน · LINK = ลิงก์รถร่วม · API = ระบบภายนอก"
+            "description": "APP = แอปคนขับ · WEB = ผู้ใช้บันทึกแทนผ่านเว็บ/ผู้ใช้ภายใน · LINK = ลิงก์รถร่วม · API = ระบบภายนอก"
           },
           "recordedBy": {
             "type": "string",
@@ -119089,10 +119131,12 @@
               "STOP_REMOVED",
               "TRIP_CANCELLED",
               "TRIP_COMPLETED",
-              "BILLING_LOCKED"
+              "BILLING_LOCKED",
+              "QUEUE_EXPIRED",
+              "DRIVER_UNASSIGNED"
             ],
             "nullable": true,
-            "description": "event มาหลังจุดถูกถอด / เที่ยวยกเลิก / เที่ยวจบ — รับเก็บเป็นประวัติ ไม่นับจนกว่าผู้จัดรถยอมรับ"
+            "description": "event มาหลังจุดถูกถอด / เที่ยวยกเลิก / เที่ยวจบ / DO ส่งบัญชีแล้ว · แอปคนขับ: ค้างในเครื่องเกิน 72 ชม. (QUEUE_EXPIRED) / เกิดหลังคนขับถูกเปลี่ยนออก (DRIVER_UNASSIGNED) — รับเก็บเป็นประวัติ ไม่นับจนกว่าผู้จัดรถยอมรับ"
           },
           "flags": {
             "type": "array",
@@ -119107,6 +119151,25 @@
                 "OUTCOME_MISMATCH"
               ]
             }
+          },
+          "geofenceWarning": {
+            "type": "boolean",
+            "description": "P2D-ST2-T03 แอปคนขับ: กดนอกรัศมี geofence ของสถานที่ (เตือนไม่บล็อก — นับผลตามปกติ · `geofenceDistanceM` = ระยะ)"
+          },
+          "geofenceDistanceM": {
+            "type": "number",
+            "nullable": true,
+            "description": "ระยะจากพิกัดสถานที่ (เมตร)"
+          },
+          "podsState": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPLIED",
+              "FAILED"
+            ],
+            "nullable": true,
+            "description": "P2D-ST2-T03 หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล (ตัดสินธงแล้วบันทึกให้อัตโนมัติ) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ (เติมในเว็บ) · null = ไม่มี"
           },
           "seqStatus": {
             "type": "string",
@@ -128182,7 +128245,7 @@
           },
           "pods": {
             "maxItems": 20,
-            "description": "หลักฐานส่งต่อ DO ที่จุดนี้ — ใช้กับ COMPLETE / FAIL ของจุดส่ง (บันทึกเมื่อการปิดงานมีผล · ไม่มีผล = เก็บใน event รอผู้จัดรถ)",
+            "description": "หลักฐานส่งต่อ DO ที่จุดนี้ — ใช้กับ COMPLETE / FAIL ของจุดส่ง · เก็บใน event และบันทึกลง DO เมื่อการปิดงานมีผล (ทันที หรือภายหลังเมื่อ event มาครบลำดับ/ผู้จัดรถ \"ใช้\")",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/DriverPodDto"
@@ -128400,11 +128463,32 @@
             "nullable": true,
             "description": "ระยะจากสถานที่ (เมตร)"
           },
+          "geofenceWarning": {
+            "type": "boolean",
+            "description": "เกินรัศมี geofence ของสถานที่ (เตือนไม่บล็อก — นับผลตามปกติ, docs/01 §3.9 `geofence_warning`)"
+          },
+          "podsState": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPLIED",
+              "FAILED"
+            ],
+            "description": "หลักฐานส่งที่แนบมา: PENDING = รอการปิดงานมีผล (ขัดลำดับ/รอผู้จัดรถ — บันทึกให้อัตโนมัติเมื่อมีผล) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ (`podsError` — การปิดงานยังมีผล ผู้จัดรถเติมในเว็บ)"
+          },
           "pods": {
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/DriverPodResultDto"
             }
+          },
+          "podsError": {
+            "description": "ทำไมบันทึกหลักฐานไม่ได้ (`podsState = FAILED`)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DriverSyncErrorDto"
+              }
+            ]
           },
           "error": {
             "$ref": "#/components/schemas/DriverSyncErrorDto"
@@ -128535,7 +128619,7 @@
           },
           "pods": {
             "maxItems": 20,
-            "description": "หลักฐานส่งต่อ DO ที่จุดนี้ — ใช้กับ COMPLETE / FAIL ของจุดส่ง (บันทึกเมื่อการปิดงานมีผล · ไม่มีผล = เก็บใน event รอผู้จัดรถ)",
+            "description": "หลักฐานส่งต่อ DO ที่จุดนี้ — ใช้กับ COMPLETE / FAIL ของจุดส่ง · เก็บใน event และบันทึกลง DO เมื่อการปิดงานมีผล (ทันที หรือภายหลังเมื่อ event มาครบลำดับ/ผู้จัดรถ \"ใช้\")",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/DriverPodDto"
@@ -136044,11 +136128,6 @@
       "status": 403,
       "title": "คนขับรถร่วมใช้ลิงก์งานที่ฝ่ายจัดรถส่งให้ ติดต่อฝ่ายจัดรถของบริษัท",
       "titleEn": "Subcontractor drivers use the job link sent by the dispatcher — contact your dispatcher"
-    },
-    "driver_event_expired": {
-      "status": 422,
-      "title": "รายการนี้ค้างในเครื่องนานเกินกว่าที่ระบบรับได้ — แจ้งฝ่ายจัดรถให้บันทึกแทน",
-      "titleEn": "This queued item is too old to be accepted — ask your dispatcher to record it"
     },
     "driver_not_registered": {
       "status": 403,

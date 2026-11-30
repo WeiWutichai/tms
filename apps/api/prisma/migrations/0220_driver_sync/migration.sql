@@ -1,5 +1,5 @@
 -- P2D-ST2-T03 Sync batch + POD ของแอปคนขับ (docs/01 §3.9 `stop_event`, §5.5 `POST /driver/events` · docs/04 E1, E2.2, E2 Geofence)
--- · stop_event: คนขับ/เครื่อง/เวอร์ชันแอป/ระยะ geofence (docs/01 §3.9) + device_clock_offset_ms (นอก docs → DR-26 [OPEN — PO])
+-- · stop_event: คนขับ/เครื่อง/เวอร์ชันแอป/ระยะ geofence + geofence_warning (docs/01 §3.9) + pods_state · late_reason QUEUE_EXPIRED/DRIVER_UNASSIGNED + device_clock_offset_ms (นอก docs → DR-26 [OPEN — PO])
 -- · ชนิด event DELAY / NOTE (docs/01 §3.9) = ข้อมูลประกอบ ไม่ขับสถานะจุด
 -- · vehicle_odometer_reading: เลขไมล์ปิดเที่ยวจากแอป (DR-25 [OPEN — PO]) — idempotent ด้วย client_event_id
 -- · driver_sync_stat: ตัวนับผล sync ต่อบริษัท×วัน (เกณฑ์ (ข) — ตารางนอก docs → DR-26 [OPEN — PO])
@@ -26,6 +26,38 @@ ALTER TABLE "stop_event" ADD CONSTRAINT "stop_event_app_driver" CHECK (
   ("source" = 'APP') = ("driver_id" IS NOT NULL AND "driver_device_id" IS NOT NULL));
 ALTER TABLE "stop_event" ADD CONSTRAINT "stop_event_geofence_distance_nonneg" CHECK (
   "geofence_distance_m" IS NULL OR "geofence_distance_m" >= 0);
+
+-- docs/01 §3.9 `geofence_warning`: เกินรัศมีของสถานที่ (เตือนไม่บล็อก — docs/04 E2) · pods_state: หลักฐานส่งที่แอปแนบกับการปิดงาน
+-- (payload.pods) — PENDING = รอการปิดงานมีผล · APPLIED = บันทึกลง delivery_order_pod แล้ว · FAILED = บันทึกไม่ได้ (ผู้จัดรถเติมในเว็บ)
+ALTER TABLE "stop_event" ADD COLUMN "geofence_warning" BOOLEAN NOT NULL DEFAULT false,
+ADD COLUMN "pods_state" VARCHAR(10);
+ALTER TABLE "stop_event" ADD CONSTRAINT "stop_event_pods_state" CHECK (
+  "pods_state" IS NULL OR "pods_state" IN ('PENDING', 'APPLIED', 'FAILED'));
+-- มาช้าแบบใหม่ของแอปคนขับ: ค้างในคิวเกิน 72 ชม. (DR-22) · เกิดหลังคนขับถูกเปลี่ยนออก
+ALTER TABLE "stop_event" DROP CONSTRAINT "stop_event_late_reason";
+ALTER TABLE "stop_event" ADD CONSTRAINT "stop_event_late_reason"
+  CHECK ("late_reason" IS NULL OR "late_reason" IN ('STOP_REMOVED', 'TRIP_CANCELLED', 'TRIP_COMPLETED', 'BILLING_LOCKED', 'QUEUE_EXPIRED', 'DRIVER_UNASSIGNED'));
+-- append-only: เพิ่ม pods_state ในช่องที่ projection แก้ได้
+CREATE OR REPLACE FUNCTION tms_stop_event_append_only() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_OP = 'DELETE' THEN
+    RAISE EXCEPTION 'stop_event is append-only' USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  IF (to_jsonb(NEW) - 'attachments_pending' - 'sequence_conflict' - 'applied_at' - 'resolution_id'
+        - 'pickup_pending' - 'outcome_mismatch' - 'pods_state')
+     IS DISTINCT FROM (to_jsonb(OLD) - 'attachments_pending' - 'sequence_conflict' - 'applied_at' - 'resolution_id'
+        - 'pickup_pending' - 'outcome_mismatch' - 'pods_state') THEN
+    RAISE EXCEPTION 'stop_event is append-only (only attachments_pending, sequence_conflict, applied_at, resolution_id, pickup_pending, outcome_mismatch, pods_state may change)'
+      USING ERRCODE = 'insufficient_privilege';
+  END IF;
+  RETURN NEW;
+END $$;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tms_app') THEN
+    EXECUTE 'GRANT UPDATE (pods_state) ON stop_event TO tms_app';
+  END IF;
+END $$;
 
 -- AlterTable
 ALTER TABLE "vehicle_odometer_reading" ADD COLUMN     "client_event_id" UUID,

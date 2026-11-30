@@ -524,15 +524,18 @@ const { data, error } = await tms.POST('/v1/stop-event-flags/{id}/resolve', {
 | `lat` | ใช่ | `number` | null ได้ |   |   |
 | `lng` | ใช่ | `number` | null ได้ |   |   |
 | `accuracyM` | ใช่ | `number` | null ได้ |   |   |
-| `source` | ใช่ | `string` | ค่า: `APP`, `LINK`, `WEB`, `API`, `GPS` | WEB = ผู้ใช้บันทึกแทนผ่านเว็บ/ผู้ใช้ภายใน · LINK = ลิงก์รถร่วม · API = ระบบภายนอก |   |
+| `source` | ใช่ | `string` | ค่า: `APP`, `LINK`, `WEB`, `API`, `GPS` | APP = แอปคนขับ · WEB = ผู้ใช้บันทึกแทนผ่านเว็บ/ผู้ใช้ภายใน · LINK = ลิงก์รถร่วม · API = ระบบภายนอก |   |
 | `recordedBy` | ใช่ | `string` | null ได้ | ผู้บันทึก (user id) |   |
 | `reason` | ใช่ | `StopEventReasonDto` | null ได้ |   |   |
 | `note` | ใช่ | `string` | null ได้ |   |   |
 | `photoDocumentIds` | ใช่ | `array<string>` |   | รูปประกอบที่แนบกับ event (เช่น รับบางส่วนที่จุดรับผ่านลิงก์รถร่วม — Q-LINK) · เปิดไฟล์ด้วย `GET /v1/documents/{id}` · ว่าง = ไม่มี |   |
 | `sequenceConflict` | ใช่ | `boolean` |   | ขัด state machine ของจุดเมื่อเรียงตาม occurredAt (เช่น ปิดงานก่อนถึงจุด) — คำนวณใหม่ทุกครั้งที่มี event/การตัดสินใหม่ของจุด |   |
 | `clockSkew` | ใช่ | `boolean` |   | occurredAt อนาคตเกิน 5 นาที หรือย้อนหลังเกิน 24 ชม. จาก receivedAt (ธง ไม่แก้เวลา) |   |
-| `lateReason` | ใช่ | `string` | ค่า: `STOP_REMOVED`, `TRIP_CANCELLED`, `TRIP_COMPLETED`, `BILLING_LOCKED` · null ได้ | event มาหลังจุดถูกถอด / เที่ยวยกเลิก / เที่ยวจบ — รับเก็บเป็นประวัติ ไม่นับจนกว่าผู้จัดรถยอมรับ |   |
+| `lateReason` | ใช่ | `string` | ค่า: `STOP_REMOVED`, `TRIP_CANCELLED`, `TRIP_COMPLETED`, `BILLING_LOCKED`, `QUEUE_EXPIRED`, `DRIVER_UNASSIGNED` · null ได้ | event มาหลังจุดถูกถอด / เที่ยวยกเลิก / เที่ยวจบ / DO ส่งบัญชีแล้ว · แอปคนขับ: ค้างในเครื่องเกิน 72 ชม. (QUEUE_EXPIRED) / เกิดหลังคนขับถูกเปลี่ยนออก (DRIVER_UNASSIGNED) — รับเก็บเป็นประวัติ ไม่นับจนกว่าผู้จัดรถยอมรับ |   |
 | `flags` | ใช่ | `array<string>` |   | ธงที่รอผู้จัดรถตัดสิน (หน้า ศูนย์ข้อยกเว้น) — ว่าง = ปกติ |   |
+| `geofenceWarning` |   | `boolean` |   | P2D- แอปคนขับ: กดนอกรัศมี geofence ของสถานที่ (เตือนไม่บล็อก — นับผลตามปกติ · `geofenceDistanceM` = ระยะ) |   |
+| `geofenceDistanceM` |   | `number` | null ได้ | ระยะจากพิกัดสถานที่ (เมตร) |   |
+| `podsState` |   | `string` | ค่า: `PENDING`, `APPLIED`, `FAILED` · null ได้ | P2D- หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล (ตัดสินธงแล้วบันทึกให้อัตโนมัติ) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ (เติมในเว็บ) · null = ไม่มี |   |
 
 ### StopEventFlagDto {#schema-StopEventFlagDto}
 

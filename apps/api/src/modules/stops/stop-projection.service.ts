@@ -22,13 +22,16 @@ import {
 } from '@tms/domain';
 import { AuditService } from '../../audit/audit.service';
 import { Clock } from '../../common/clock';
-import { encodeId } from '../../common/ids';
+import { FieldCipher } from '../../common/crypto';
+import { encodeId, tryDecodeId } from '../../common/ids';
 import { ProblemException } from '../../common/problem';
 import { requestContext } from '../../common/request-context';
 import type { Tx } from '../../db/db.service';
 import { DeliveryOrderService } from '../delivery-orders/delivery-order.service';
 import { OrderStateService } from '../orders/order-state.service';
+import type { DeliveryOrderPodDto, SubmitPodDto } from '../pod/pod.dto';
 import { PodService } from '../pod/pod.service';
+import type { PodApplySink } from './stop-events.service';
 import { TripService } from '../trips/trip.service';
 import { VehiclesService } from '../vehicles/vehicles.service';
 import { readSettings } from '../settings/settings.service';
@@ -146,7 +149,7 @@ export class StopProjectionService {
   }
 
   /** คำนวณและเขียน projection ทั้งเที่ยว — ผู้เรียกต้องถือ `lockTrip` แล้ว */
-  async project(tx: Tx, tripId: string, pass = 0): Promise<void> {
+  async project(tx: Tx, tripId: string, pass = 0, pods?: PodApplySink): Promise<void> {
     const trip = await tx.trip.findUniqueOrThrow({
       where: { id: tripId },
       select: {
@@ -288,6 +291,8 @@ export class StopProjectionService {
         moved.add(d.salesOrderId);
       }
     }
+    // 3a'. P2D-ST2-T03 หลักฐานส่งที่แอปแนบกับการปิดงาน (payload.pods) — บันทึกเมื่อการปิดงานนั้นมีผล (มาครบลำดับ/ผู้จัดรถ "ใช้")
+    await this.applyAppPods(tx, rows, counted, dos, moved, pods);
     if (moved.size) dos = await this.loadDos(tx, tripId);
 
     // 3b. ST4-T12 นัดส่งใหม่อัตโนมัติ: DO ส่งไม่สำเร็จด้วยเหตุผลที่ติ๊ก auto-reschedule → DO ใหม่วันถัดไป (นอกเที่ยวนี้)
@@ -366,7 +371,85 @@ export class StopProjectionService {
 
     // ส่งใหม่/คืนใบในรอบนี้ → คำนวณอีกรอบ (จุดที่ไม่เหลือ DO = ข้าม, เที่ยวจบ, ใบที่คืนไล่ตามจุด) — ผลเดิมไม่ออก event ซ้ำ
     if (pass === 0 && (restored || (exhausted?.moved.length ?? 0) > 0))
-      await this.project(tx, tripId, 1);
+      await this.project(tx, tripId, 1, pods);
+  }
+
+  /**
+   * P2D-ST2-T03 หลักฐานส่งจากแอป (`stop_event.payload.pods`, `pods_state = PENDING`) ของการปิดงานที่**นับแล้ว** → `PodService.submit`
+   * (source APP, ผู้บันทึก = คนขับของ event, ฉบับแรกเท่านั้น) ต่อ DO ที่ส่งที่จุดนั้น · ทำใน SAVEPOINT: บันทึกไม่ได้ (มีหลักฐานแล้ว/ไฟล์ไม่พร้อม ฯลฯ)
+   * = `pods_state = FAILED` + audit `pod.app_failed` (การปิดงานยังมีผล — ผู้จัดรถเติมหลักฐานในเว็บ; DO ยังรอ POD) · สำเร็จ = APPLIED
+   * ผลต่อ event ส่งกลับทาง `sink` (แอป: ผลต่อรายการ / `/pod` ตรวจ checklist)
+   */
+  private async applyAppPods(
+    tx: Tx,
+    rows: StopEventWithResolution[],
+    counted: Set<string>,
+    dos: TripDo[],
+    moved: Set<string>,
+    sink?: PodApplySink,
+  ): Promise<void> {
+    for (const r of rows) {
+      if (r.podsState !== 'PENDING' || !counted.has(r.id)) continue;
+      const list = ((r.payload as { pods?: Record<string, unknown>[] } | null)?.pods ?? []).map(
+        podFromEvidence,
+      );
+      await tx.$executeRawUnsafe('SAVEPOINT tms_app_pod');
+      let state: 'APPLIED' | 'FAILED';
+      try {
+        const results: { deliveryOrderId: string; pod: DeliveryOrderPodDto }[] = [];
+        for (const [i, p] of list.entries()) {
+          const id = tryDecodeId('deliveryOrder', p.deliveryOrderId);
+          const d = id ? dos.find((x) => x.id === id && x.tripStopId === r.tripStopId) : undefined;
+          if (!d)
+            throw new ProblemException('validation_failed', undefined, [
+              {
+                field: `pods.${i}.deliveryOrderId`,
+                code: 'not_found',
+                message: 'delivery order is not delivered at this stop',
+              },
+            ]);
+          const { deliveryOrderId, ...input } = p;
+          try {
+            results.push({
+              deliveryOrderId,
+              pod: await this.pods.submit(d.id, input, {
+                source: 'APP',
+                expectedVersion: 0,
+                recordedBy: r.actor,
+              }),
+            });
+          } catch (e) {
+            if (e instanceof ProblemException && e.code === 'precondition_failed')
+              throw new ProblemException('pod_exists');
+            if (e instanceof ProblemException && e.errors?.length)
+              throw new ProblemException(
+                e.code,
+                e.detail,
+                e.errors.map((x) => ({ ...x, field: `pods.${i}.${x.field}` })),
+                e.extra,
+              );
+            throw e;
+          }
+          moved.add(d.salesOrderId);
+        }
+        await tx.$executeRawUnsafe('RELEASE SAVEPOINT tms_app_pod');
+        state = 'APPLIED';
+        sink?.set(r.id, { ok: true, results });
+      } catch (e) {
+        await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT tms_app_pod');
+        await tx.$executeRawUnsafe('RELEASE SAVEPOINT tms_app_pod');
+        if (!(e instanceof ProblemException)) throw e;
+        state = 'FAILED';
+        sink?.set(r.id, { ok: false, error: e });
+        await this.audit.record({
+          action: 'pod.app_failed',
+          entityType: 'stop_event',
+          entityId: r.id,
+          after: { code: e.code, errors: e.errors ?? [] },
+        });
+      }
+      await tx.stopEvent.update({ where: { id: r.id }, data: { podsState: state } });
+    }
   }
 
   /** ใบของเที่ยวที่ยกเลิกด้วย redeliver (ยังไม่ถูกคืน) */
@@ -618,4 +701,22 @@ function stopWithoutActiveDo(
   const on = (d: { tripStopId: string | null; pickupTripStopId: string | null }) =>
     d.tripStopId === stopId || d.pickupTripStopId === stopId;
   return redelivered.some(on) && !active.some(on);
+}
+
+/**
+ * หลักฐานใน `payload.pods` (รูปเดียวกับ body ของแอป ไม่มี PIN ดิบ — `pinEnc` เข้ารหัสด้วย FieldCipher) → อินพุตของ `PodService.submit`
+ */
+function podFromEvidence(e: Record<string, unknown>): SubmitPodDto & { deliveryOrderId: string } {
+  const {
+    pinEnc,
+    pinProvided: _p,
+    ...rest
+  } = e as Record<string, unknown> & {
+    pinEnc?: string;
+    pinProvided?: boolean;
+  };
+  return {
+    ...(rest as unknown as SubmitPodDto & { deliveryOrderId: string }),
+    ...(typeof pinEnc === 'string' ? { pin: new FieldCipher().decrypt(pinEnc) } : {}),
+  };
 }

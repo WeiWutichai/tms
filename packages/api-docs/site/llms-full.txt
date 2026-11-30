@@ -69,7 +69,7 @@
 ## อ้างอิง
 
 - [Webhook events](webhook-events.md) — 31 event: connector.health_changed, credit_note.finalized, debit_note.finalized, delivery_order.status_changed, invoice.adjusted, invoice.finalized, invoice.paid, invoice.voided, …
-- [รหัส error](errors.md) — 176 code ของ problem+json
+- [รหัส error](errors.md) — 175 code ของ problem+json
 - [Changelog](changelog.md) — ประวัติเวอร์ชันของ API (added/changed/deprecated)
 
 ---
@@ -5700,15 +5700,18 @@ const { data, error } = await tms.POST('/v1/stop-event-flags/{id}/resolve', {
 | `lat` | ใช่ | `number` | null ได้ |   |   |
 | `lng` | ใช่ | `number` | null ได้ |   |   |
 | `accuracyM` | ใช่ | `number` | null ได้ |   |   |
-| `source` | ใช่ | `string` | ค่า: `APP`, `LINK`, `WEB`, `API`, `GPS` | WEB = ผู้ใช้บันทึกแทนผ่านเว็บ/ผู้ใช้ภายใน · LINK = ลิงก์รถร่วม · API = ระบบภายนอก |   |
+| `source` | ใช่ | `string` | ค่า: `APP`, `LINK`, `WEB`, `API`, `GPS` | APP = แอปคนขับ · WEB = ผู้ใช้บันทึกแทนผ่านเว็บ/ผู้ใช้ภายใน · LINK = ลิงก์รถร่วม · API = ระบบภายนอก |   |
 | `recordedBy` | ใช่ | `string` | null ได้ | ผู้บันทึก (user id) |   |
 | `reason` | ใช่ | `StopEventReasonDto` | null ได้ |   |   |
 | `note` | ใช่ | `string` | null ได้ |   |   |
 | `photoDocumentIds` | ใช่ | `array<string>` |   | รูปประกอบที่แนบกับ event (เช่น รับบางส่วนที่จุดรับผ่านลิงก์รถร่วม — Q-LINK) · เปิดไฟล์ด้วย `GET /v1/documents/{id}` · ว่าง = ไม่มี |   |
 | `sequenceConflict` | ใช่ | `boolean` |   | ขัด state machine ของจุดเมื่อเรียงตาม occurredAt (เช่น ปิดงานก่อนถึงจุด) — คำนวณใหม่ทุกครั้งที่มี event/การตัดสินใหม่ของจุด |   |
 | `clockSkew` | ใช่ | `boolean` |   | occurredAt อนาคตเกิน 5 นาที หรือย้อนหลังเกิน 24 ชม. จาก receivedAt (ธง ไม่แก้เวลา) |   |
-| `lateReason` | ใช่ | `string` | ค่า: `STOP_REMOVED`, `TRIP_CANCELLED`, `TRIP_COMPLETED`, `BILLING_LOCKED` · null ได้ | event มาหลังจุดถูกถอด / เที่ยวยกเลิก / เที่ยวจบ — รับเก็บเป็นประวัติ ไม่นับจนกว่าผู้จัดรถยอมรับ |   |
+| `lateReason` | ใช่ | `string` | ค่า: `STOP_REMOVED`, `TRIP_CANCELLED`, `TRIP_COMPLETED`, `BILLING_LOCKED`, `QUEUE_EXPIRED`, `DRIVER_UNASSIGNED` · null ได้ | event มาหลังจุดถูกถอด / เที่ยวยกเลิก / เที่ยวจบ / DO ส่งบัญชีแล้ว · แอปคนขับ: ค้างในเครื่องเกิน 72 ชม. (QUEUE_EXPIRED) / เกิดหลังคนขับถูกเปลี่ยนออก (DRIVER_UNASSIGNED) — รับเก็บเป็นประวัติ ไม่นับจนกว่าผู้จัดรถยอมรับ |   |
 | `flags` | ใช่ | `array<string>` |   | ธงที่รอผู้จัดรถตัดสิน (หน้า ศูนย์ข้อยกเว้น) — ว่าง = ปกติ |   |
+| `geofenceWarning` |   | `boolean` |   | P2D- แอปคนขับ: กดนอกรัศมี geofence ของสถานที่ (เตือนไม่บล็อก — นับผลตามปกติ · `geofenceDistanceM` = ระยะ) |   |
+| `geofenceDistanceM` |   | `number` | null ได้ | ระยะจากพิกัดสถานที่ (เมตร) |   |
+| `podsState` |   | `string` | ค่า: `PENDING`, `APPLIED`, `FAILED` · null ได้ | P2D- หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล (ตัดสินธงแล้วบันทึกให้อัตโนมัติ) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ (เติมในเว็บ) · null = ไม่มี |   |
 
 ### StopEventFlagDto {#schema-StopEventFlagDto}
 
@@ -26534,7 +26537,6 @@ const { data, error } = await tms.GET('/v1/usage/active-vehicles');
 | [`branch_unavailable`](#branch_unavailable) | 422 | นิติบุคคลออกบิลยังไม่มีสาขาที่ออกเอกสาร |
 | [`company_unavailable`](#company_unavailable) | 422 | นิติบุคคลออกบิลไม่พบหรือปิดใช้อยู่ |
 | [`document_email_no_recipient`](#document_email_no_recipient) | 422 | ลูกค้ายังไม่มีอีเมลผู้ติดต่อ — เพิ่มอีเมลในข้อมูลลูกค้า หรือดาวน์โหลด PDF แล้วส่งเอง |
-| [`driver_event_expired`](#driver_event_expired) | 422 | รายการนี้ค้างในเครื่องนานเกินกว่าที่ระบบรับได้ — แจ้งฝ่ายจัดรถให้บันทึกแทน |
 | [`email_attachment_too_large`](#email_attachment_too_large) | 422 | ไฟล์ใหญ่เกินกว่าจะส่งทางอีเมล — ดาวน์โหลด PDF แล้วส่งเอง |
 | [`idempotency_mismatch`](#idempotency_mismatch) | 422 | Idempotency-Key นี้เคยใช้กับข้อมูลอื่น |
 | [`otp_expired`](#otp_expired) | 422 | รหัสหมดอายุแล้ว กดขอรหัสใหม่ |
@@ -27465,12 +27467,6 @@ HTTP `422` · นิติบุคคลออกบิลไม่พบหร
 HTTP `422` · ลูกค้ายังไม่มีอีเมลผู้ติดต่อ — เพิ่มอีเมลในข้อมูลลูกค้า หรือดาวน์โหลด PDF แล้วส่งเอง
 
 พบใน: [`POST /v1/invoices/{id}/send`](ref-invoices.md#post-invoices-id-send), [`POST /v1/billing-notes/{id}/send`](ref-billing-notes.md#post-billing-notes-id-send)
-
-## driver_event_expired {#driver_event_expired}
-
-HTTP `422` · รายการนี้ค้างในเครื่องนานเกินกว่าที่ระบบรับได้ — แจ้งฝ่ายจัดรถให้บันทึกแทน
-
-อาจตอบได้จากหลาย endpoint
 
 ## email_attachment_too_large {#email_attachment_too_large}
 

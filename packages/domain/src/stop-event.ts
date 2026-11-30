@@ -236,12 +236,17 @@ const TYPE_RANK: Record<StopEventType, number> = {
  * เหตุที่ event มาหลังเที่ยว/จุดปิดไปแล้ว (spec/04 DRV-072/075 — รับเก็บเป็นประวัติ ไม่ทิ้งหลักฐาน + ธงให้ dispatcher ตัดสิน)
  * STOP_REMOVED จุดถูกถอดออกจากเที่ยว (ยกเลิก/ย้าย DO) · TRIP_CANCELLED เที่ยวถูกยกเลิก · TRIP_COMPLETED เที่ยวจบแล้ว (COMPLETED ขึ้นไป)
  * · BILLING_LOCKED (ST5-T06) DO ของจุดส่งบัญชีแล้ว/อยู่ในใบแจ้งหนี้ — event จากเครื่อง/ลิงก์/API (เช่น offline) รับเก็บ ไม่นับ
+ * · QUEUE_EXPIRED / DRIVER_UNASSIGNED (P2D-ST2-T03) — ผู้เรียก (แอปคนขับ) เป็นผู้ระบุ (`StopEventInput.lateReason`)
  */
 export const STOP_EVENT_LATE_REASONS = [
   'STOP_REMOVED',
   'TRIP_CANCELLED',
   'TRIP_COMPLETED',
   'BILLING_LOCKED',
+  /** P2D-ST2-T03 แอปคนขับ: ค้างในคิวออฟไลน์เกิน 72 ชม. (DR-22 — เตือน ไม่ทิ้ง: รับเก็บ ไม่นับจนผู้จัดรถ "ใช้") */
+  'QUEUE_EXPIRED',
+  /** P2D-ST2-T03 แอปคนขับ: เกิดหลังคนขับถูกเปลี่ยนออกจากเที่ยว (คนขับเดิมส่งจากคิว — ไม่นับจนผู้จัดรถ "ใช้") */
+  'DRIVER_UNASSIGNED',
 ] as const;
 export type StopEventLateReason = (typeof STOP_EVENT_LATE_REASONS)[number];
 

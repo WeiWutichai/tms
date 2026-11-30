@@ -47,6 +47,11 @@ interface SubmitOptions {
   source: PodSource;
   /** If-Match = เลขฉบับปัจจุบัน (ยังไม่มี = 0) · undefined = ไม่ตรวจ */
   expectedVersion?: number;
+  /**
+   * P2D-ST2-T03 ผู้บันทึกหลักฐาน (`created_by`) เมื่อไม่ใช่ผู้เรียก — หลักฐานจากแอปที่บันทึกตอนการปิดงานมีผลภายหลัง
+   * (เช่น ผู้จัดรถกด "ใช้") ยังเป็นของคนขับ (`driver:{id}`) · audit ยังเป็นผู้เรียก
+   */
+  recordedBy?: string | null;
 }
 
 /**
@@ -469,7 +474,7 @@ export class PodService {
         missing: check.missing as unknown as Prisma.InputJsonValue,
         reason: latest ? reason : null,
         lines: lines as unknown as Prisma.InputJsonValue,
-        createdBy: ctx.actorId ?? null,
+        createdBy: opts.recordedBy !== undefined ? opts.recordedBy : (ctx.actorId ?? null),
       },
     });
     // ฉายยอดส่งจริงลงบรรทัด DO (ค่าปัจจุบันสำหรับวางบิล/ตีกลับ — ST5-T01, ST4-T11)

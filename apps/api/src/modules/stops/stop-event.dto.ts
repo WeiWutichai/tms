@@ -188,7 +188,7 @@ export class StopEventDto {
   @ApiProperty({
     enum: STOP_EVENT_SOURCES,
     description:
-      'WEB = ผู้ใช้บันทึกแทนผ่านเว็บ/ผู้ใช้ภายใน · LINK = ลิงก์รถร่วม · API = ระบบภายนอก',
+      'APP = แอปคนขับ · WEB = ผู้ใช้บันทึกแทนผ่านเว็บ/ผู้ใช้ภายใน · LINK = ลิงก์รถร่วม · API = ระบบภายนอก',
   })
   source!: string;
   @ApiProperty({ nullable: true, type: String, description: 'ผู้บันทึก (user id)' })
@@ -216,7 +216,7 @@ export class StopEventDto {
     nullable: true,
     type: String,
     description:
-      'event มาหลังจุดถูกถอด / เที่ยวยกเลิก / เที่ยวจบ — รับเก็บเป็นประวัติ ไม่นับจนกว่าผู้จัดรถยอมรับ',
+      'event มาหลังจุดถูกถอด / เที่ยวยกเลิก / เที่ยวจบ / DO ส่งบัญชีแล้ว · แอปคนขับ: ค้างในเครื่องเกิน 72 ชม. (QUEUE_EXPIRED) / เกิดหลังคนขับถูกเปลี่ยนออก (DRIVER_UNASSIGNED) — รับเก็บเป็นประวัติ ไม่นับจนกว่าผู้จัดรถยอมรับ',
   })
   lateReason!: string | null;
   @ApiProperty({
@@ -225,6 +225,21 @@ export class StopEventDto {
     description: 'ธงที่รอผู้จัดรถตัดสิน (หน้า ศูนย์ข้อยกเว้น) — ว่าง = ปกติ',
   })
   flags!: string[];
+  @ApiPropertyOptional({
+    description:
+      'P2D-ST2-T03 แอปคนขับ: กดนอกรัศมี geofence ของสถานที่ (เตือนไม่บล็อก — นับผลตามปกติ · `geofenceDistanceM` = ระยะ)',
+  })
+  geofenceWarning?: boolean;
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'ระยะจากพิกัดสถานที่ (เมตร)' })
+  geofenceDistanceM?: number | null;
+  @ApiPropertyOptional({
+    enum: ['PENDING', 'APPLIED', 'FAILED'],
+    nullable: true,
+    type: String,
+    description:
+      'P2D-ST2-T03 หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล (ตัดสินธงแล้วบันทึกให้อัตโนมัติ) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ (เติมในเว็บ) · null = ไม่มี',
+  })
+  podsState?: string | null;
 }
 
 class StopEventResolutionDto {

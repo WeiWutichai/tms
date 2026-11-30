@@ -5,7 +5,6 @@ import {
   IsArray,
   IsIn,
   IsInt,
-  IsObject,
   IsOptional,
   IsUUID,
   Matches,
@@ -32,6 +31,7 @@ import { StopEventBaseDto } from '../stops/stop-event.dto';
 export const DRIVER_SYNC_MAX_ITEMS = 100;
 export const DRIVER_SYNC_STATUSES = ['applied', 'duplicate', 'conflict', 'rejected'] as const;
 export type DriverSyncStatus = (typeof DRIVER_SYNC_STATUSES)[number];
+export const DRIVER_PODS_STATES = ['PENDING', 'APPLIED', 'FAILED'] as const;
 export const DRIVER_SYNC_KINDS = ['event', 'odometerReading'] as const;
 export type DriverSyncKind = (typeof DRIVER_SYNC_KINDS)[number];
 
@@ -135,7 +135,7 @@ export class DriverStopEventDto extends StopEventBaseDto {
     type: [DriverPodDto],
     maxItems: 20,
     description:
-      'หลักฐานส่งต่อ DO ที่จุดนี้ — ใช้กับ COMPLETE / FAIL ของจุดส่ง (บันทึกเมื่อการปิดงานมีผล · ไม่มีผล = เก็บใน event รอผู้จัดรถ)',
+      'หลักฐานส่งต่อ DO ที่จุดนี้ — ใช้กับ COMPLETE / FAIL ของจุดส่ง · เก็บใน event และบันทึกลง DO เมื่อการปิดงานมีผล (ทันที หรือภายหลังเมื่อ event มาครบลำดับ/ผู้จัดรถ "ใช้")',
   })
   @IsOptional()
   @IsArray()
@@ -200,15 +200,13 @@ export class DriverSyncBatchDto {
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(DRIVER_SYNC_MAX_ITEMS)
-  @IsObject({ each: true })
-  events?: Record<string, unknown>[];
+  events?: unknown[];
 
   @ApiPropertyOptional({ type: [DriverOdometerReadingDto], maxItems: DRIVER_SYNC_MAX_ITEMS })
   @IsOptional()
   @IsArray()
   @ArrayMaxSize(DRIVER_SYNC_MAX_ITEMS)
-  @IsObject({ each: true })
-  odometerReadings?: Record<string, unknown>[];
+  odometerReadings?: unknown[];
 }
 
 export class DriverSyncErrorFieldDto {
@@ -252,7 +250,23 @@ export class DriverSyncResultDto {
   flags?: string[];
   @ApiPropertyOptional({ type: Number, nullable: true, description: 'ระยะจากสถานที่ (เมตร)' })
   geofenceDistanceM?: number | null;
+  @ApiPropertyOptional({
+    description:
+      'เกินรัศมี geofence ของสถานที่ (เตือนไม่บล็อก — นับผลตามปกติ, docs/01 §3.9 `geofence_warning`)',
+  })
+  geofenceWarning?: boolean;
+  @ApiPropertyOptional({
+    enum: DRIVER_PODS_STATES,
+    description:
+      'หลักฐานส่งที่แนบมา: PENDING = รอการปิดงานมีผล (ขัดลำดับ/รอผู้จัดรถ — บันทึกให้อัตโนมัติเมื่อมีผล) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ (`podsError` — การปิดงานยังมีผล ผู้จัดรถเติมในเว็บ)',
+  })
+  podsState?: (typeof DRIVER_PODS_STATES)[number];
   @ApiPropertyOptional({ type: [DriverPodResultDto] }) pods?: DriverPodResultDto[];
+  @ApiPropertyOptional({
+    type: DriverSyncErrorDto,
+    description: 'ทำไมบันทึกหลักฐานไม่ได้ (`podsState = FAILED`)',
+  })
+  podsError?: DriverSyncErrorDto;
   @ApiPropertyOptional({ type: DriverSyncErrorDto }) error?: DriverSyncErrorDto;
 }
 

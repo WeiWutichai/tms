@@ -1418,8 +1418,6 @@ export const th = {
   'problem.driver_reauth_required': 'ต้องยืนยันเบอร์โทรด้วย OTP อีกครั้ง',
   'problem.driver_vehicle_change_unavailable':
     'ไม่มีงานวันนี้ที่เปลี่ยนรถได้ งานที่ปล่อยรถแล้วให้ฝ่ายจัดรถเปลี่ยนให้',
-  'problem.driver_event_expired':
-    'รายการนี้ค้างในเครื่องนานเกินกว่าที่ระบบรับได้ — แจ้งฝ่ายจัดรถให้บันทึกแทน',
   'problem.company_exists': 'บริษัทนี้ใช้ TMS อยู่แล้ว ส่งคำขอเข้าร่วมบริษัทหรือติดต่อเรา',
   'problem.signup_lookup_limit': 'ค้นหาเลขผู้เสียภาษีครบจำนวนครั้งแล้ว กรอกข้อมูลบริษัทเองได้',
   'problem.seat_limit_reached': 'จำนวนผู้ใช้ครบตามแพ็กเกจแล้ว',
@@ -5629,6 +5627,8 @@ export const th = {
   'exc.late.TRIP_CANCELLED': 'เที่ยวถูกยกเลิกแล้ว',
   'exc.late.TRIP_COMPLETED': 'เที่ยวจบแล้ว',
   'exc.late.BILLING_LOCKED': 'ใบส่งของส่งบัญชีแล้ว',
+  'exc.late.QUEUE_EXPIRED': 'ค้างในเครื่องคนขับเกิน 72 ชม.',
+  'exc.late.DRIVER_UNASSIGNED': 'เกิดหลังคนขับถูกเปลี่ยนออกจากเที่ยว',
   'exc.state.PENDING': 'ขณะยังไม่ออกเดินทางไปจุดนี้',
   'exc.state.EN_ROUTE': 'ขณะยังไม่ถึงจุด',
   'exc.state.ARRIVED': 'หลังถึงจุดแล้ว',

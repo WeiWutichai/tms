@@ -319,6 +319,7 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
         { ...ev(s.drop, 'ARRIVE'), clientEventId: arrive.clientEventId },
         { ...ev(s.drop, 'ARRIVE'), extra: 1 },
         okDepart,
+        42,
       ],
     }).expect(207);
     expect(r2.body.results.map((r: { status: string }) => r.status)).toEqual([
@@ -327,7 +328,13 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
       'rejected',
       'rejected',
       'applied',
+      'rejected',
     ]);
+    // รายการที่ไม่ใช่ object = rejected เฉพาะรายการ (ไม่ 422 ทั้งก้อน)
+    expect(r2.body.results[5].error.errors[0]).toMatchObject({
+      field: 'events.5',
+      code: 'isObject',
+    });
     expect(r2.body.results[0].error).toMatchObject({ code: 'validation_failed', status: 422 });
     expect(r2.body.results[0].error.errors[0].field).toBe('events.0.occurredAt');
     expect(r2.body.results[1].error).toMatchObject({ code: 'not_found', status: 404 });
@@ -342,7 +349,7 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
 
     // ตัวนับต่อบริษัท × วัน (เกณฑ์ (ข)) + audit ต่อ batch
     const stat = await db.driverSyncStat.findFirstOrThrow({ where: { tenantId } });
-    expect(stat).toMatchObject({ batches: 4, applied: 3, duplicate: 2, rejected: 4, conflict: 0 });
+    expect(stat).toMatchObject({ batches: 4, applied: 3, duplicate: 2, rejected: 5, conflict: 0 });
     expect(await db.auditLog.count({ where: { tenantId, action: 'driver.events_synced' } })).toBe(
       4,
     );
@@ -397,21 +404,32 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
     expect(await rowOf(late.clientEventId)).toMatchObject({ lateReason: 'STOP_REMOVED' });
   });
 
-  it('geofence: นอกรัศมีต้องมีเหตุผล (เตือนไม่บล็อก) + เก็บระยะ · ในรัศมี/ไม่มีพิกัด ไม่บังคับ · DELAY/NOTE ไม่เปลี่ยนสถานะจุด', async () => {
+  it('geofence (เตือนไม่บล็อก): ส่งทันทีนอกรัศมีต้องมีเหตุผล (422) · จากคิวรับเก็บ + geofence_warning + ระยะ (นับผล) · ในรัศมี/ไม่มีพิกัด ไม่บังคับ · DELAY/NOTE ไม่เปลี่ยนสถานะจุด', async () => {
     const s = await setup();
-    const far = await sync(s.token, { events: [ev(s.drop, 'ARRIVE', FAR)] }).expect(207);
-    expect(far.body.results[0]).toMatchObject({ status: 'rejected' });
-    expect(far.body.results[0].error.errors[0]).toMatchObject({
-      field: 'reasonCodeId',
-      code: 'outside_geofence',
-    });
+    // ออนไลน์ (endpoint เดี่ยว) — คนขับเลือกเหตุผลได้ → บังคับ · field อ้างตาม body
+    const one = await api(app, s.token)
+      .post(`/v1/driver/stops/${s.drop}/events`)
+      .send({ clientEventId: randomUUID(), type: 'ARRIVE', occurredAt: at(-1), ...FAR })
+      .expect(422);
+    expect(one.body.errors[0]).toMatchObject({ field: 'reasonCodeId', code: 'outside_geofence' });
+    expect(one.body.errors[0].message).not.toMatch(/ {2}/);
+    // จากคิว — ไม่ทิ้งเหตุการณ์ที่เกิดไปแล้ว: นับผล + ธงเตือน
+    const queued = ev(s.drop, 'ARRIVE', { ...FAR, occurredAt: at(-3) });
+    const far = await sync(s.token, { events: [queued] }).expect(207);
+    expect(far.body.results[0]).toMatchObject({ status: 'applied', geofenceWarning: true });
+    expect(await rowOf(queued.clientEventId)).toMatchObject({ geofenceWarning: true });
+    expect(
+      await db.tripStop.findUniqueOrThrow({ where: { id: uuid('tripStop', s.drop) } }),
+    ).toMatchObject({ status: 'ARRIVED' });
+    const tl = await api(app, admin).get(`/v1/stops/${s.drop}/events`).expect(200);
+    expect(tl.body.data[0]).toMatchObject({ source: 'APP', geofenceWarning: true });
     const withReason = ev(s.drop, 'ARRIVE', {
       ...FAR,
       reasonCodeId: await reason('OVERRIDE'),
       note: 'ลูกค้าให้จอดรอหน้าซอย',
     });
     const ok = await sync(s.token, { events: [withReason] }).expect(207);
-    expect(ok.body.results[0].status).toBe('applied');
+    expect(ok.body.results[0].status).toBe('applied'); // ถึงซ้ำ = ไม่ขัดลำดับ
     const d = ok.body.results[0].geofenceDistanceM as number;
     expect(d).toBeGreaterThan(1100);
     expect(d).toBeLessThan(1300);
@@ -541,8 +559,152 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
     // ฉบับใหม่ทางแอปไม่ได้ (แก้ = ผู้จัดรถในเว็บ)
     const second = await pod({ ...full, clientEventId: randomUUID() }, s2.drop, s2.token);
     expect(second.status).toBe(201); // ปิดซ้ำ = ขัดลำดับ → conflict (เก็บหลักฐานใน event ไม่บันทึก POD)
-    expect(second.body).toMatchObject({ status: 'conflict' });
+    expect(second.body).toMatchObject({ status: 'conflict', podsState: 'PENDING' });
     expect(await db.deliveryOrderPod.count({ where: { deliveryOrderId: s2.do.uuid } })).toBe(1);
+
+    // batch: หลักฐานบันทึกไม่ได้ (ไฟล์ยังอัปโหลดไม่เสร็จ) → การปิดงานยังมีผล + podsState FAILED + เหตุผล (ไม่ย้อน COMPLETE)
+    const s3 = await setup();
+    const pending = encodeId(
+      'document',
+      (
+        await db.storedDocument.create({
+          data: {
+            tenantId,
+            status: 'PENDING',
+            kind: 'POD_PHOTO',
+            mimeType: 'image/jpeg',
+            sizeBytes: 1,
+            createdBy: 'user-test',
+          },
+        })
+      ).id,
+    );
+    const close = ev(s3.drop, 'COMPLETE', {
+      outcome: 'DELIVERED',
+      occurredAt: at(-10),
+      pods: [{ deliveryOrderId: s3.do.id, photoDocumentIds: [pending] }],
+    });
+    const b3 = await sync(s3.token, {
+      events: [
+        ev(s3.pickup, 'ARRIVE', { occurredAt: at(-60) }),
+        ev(s3.pickup, 'LOADED', { occurredAt: at(-55) }),
+        ev(s3.drop, 'ARRIVE', { occurredAt: at(-20) }),
+        close,
+      ],
+    }).expect(207);
+    expect(b3.body.results[3]).toMatchObject({
+      status: 'applied',
+      podsState: 'FAILED',
+      podsError: { code: 'validation_failed' },
+    });
+    expect(b3.body.results[3].podsError.errors[0]).toMatchObject({
+      field: 'pods.0.photoDocumentIds.0',
+      code: 'not_ready',
+    });
+    expect(await db.deliveryOrder.findUniqueOrThrow({ where: { id: s3.do.uuid } })).toMatchObject({
+      status: 'POD_PENDING',
+    });
+    expect(await rowOf(close.clientEventId)).toMatchObject({ podsState: 'FAILED' });
+    expect(await db.auditLog.count({ where: { tenantId, action: 'pod.app_failed' } })).toBe(1);
+    // ไฟล์ที่ไม่มีในบริษัท → rejected ตั้งแต่รับ (field อ้างตำแหน่งใน body)
+    const s4 = await setup();
+    const bad = await sync(s4.token, {
+      events: [
+        ev(s4.drop, 'COMPLETE', {
+          outcome: 'DELIVERED',
+          pods: [
+            { deliveryOrderId: s4.do.id, photoDocumentIds: [encodeId('document', randomUUID())] },
+          ],
+        }),
+      ],
+    }).expect(207);
+    expect(bad.body.results[0].error.errors[0]).toMatchObject({
+      field: 'events.0.pods.0.photoDocumentIds.0',
+      code: 'not_found',
+    });
+  });
+
+  it('B1: หลักฐานใน event ที่ยังไม่มีผล → บันทึกลง DO อัตโนมัติเมื่อ (ก) event มาครบลำดับ (ข) ผู้จัดรถกด "ใช้"', async () => {
+    // (ก) ปิดงาน + หลักฐานมาก่อนถึงจุด (ส่งทีละรายการ) → conflict/PENDING → ถึงจุด (เวลาก่อนหน้า) มาทีหลัง → มีผล → POD
+    const s = await setup();
+    const pods = async (d: { id: string }) => [
+      {
+        deliveryOrderId: d.id,
+        photoDocumentIds: [await doc('POD_PHOTO')],
+        signatureDocumentId: await doc('POD_SIGNATURE'),
+        pin: '4321',
+      },
+    ];
+    const one = (stop: string, b: object) =>
+      api(app, s.token).post(`/v1/driver/stops/${stop}/events`).send(b);
+    await one(s.pickup, {
+      clientEventId: randomUUID(),
+      type: 'ARRIVE',
+      occurredAt: at(-60),
+    }).expect(201);
+    await one(s.pickup, {
+      clientEventId: randomUUID(),
+      type: 'LOADED',
+      occurredAt: at(-55),
+    }).expect(201);
+    const close = {
+      clientEventId: randomUUID(),
+      type: 'COMPLETE',
+      outcome: 'DELIVERED',
+      occurredAt: at(-10),
+      pods: await pods(s.do),
+    };
+    const c = await one(s.drop, close).expect(201);
+    expect(c.body).toMatchObject({ status: 'conflict', podsState: 'PENDING' });
+    expect(await db.deliveryOrderPod.count({ where: { deliveryOrderId: s.do.uuid } })).toBe(0);
+    await one(s.drop, { clientEventId: randomUUID(), type: 'ARRIVE', occurredAt: at(-20) }).expect(
+      201,
+    );
+    expect(await rowOf(close.clientEventId)).toMatchObject({ podsState: 'APPLIED' });
+    const p1 = await db.deliveryOrderPod.findFirstOrThrow({
+      where: { deliveryOrderId: s.do.uuid },
+    });
+    expect(p1).toMatchObject({
+      source: 'APP',
+      podStatus: 'COMPLETE',
+      createdBy: `driver:${uuid('driver', s.driver.id)}`,
+    });
+    expect(p1.pinEnc).toBeTruthy(); // PIN จากหลักฐานที่เข้ารหัสไว้
+    expect((await db.deliveryOrder.findUniqueOrThrow({ where: { id: s.do.uuid } })).status).toBe(
+      'UNBILLED',
+    );
+
+    // (ข) นาฬิกาเพี้ยน (ย้อน 2 วัน) → CLOCK_SKEW ไม่นับ หลักฐานรอ → ผู้จัดรถ "ใช้" → บันทึก POD (ผู้บันทึกยังเป็นคนขับ)
+    const s2 = await setup();
+    await sync(s2.token, {
+      events: [
+        ev(s2.pickup, 'ARRIVE', { occurredAt: at(-60) }),
+        ev(s2.pickup, 'LOADED', { occurredAt: at(-55) }),
+        ev(s2.drop, 'ARRIVE', { occurredAt: at(-20) }),
+      ],
+    }).expect(207);
+    const skewed = ev(s2.drop, 'COMPLETE', {
+      outcome: 'DELIVERED',
+      occurredAt: new Date(Date.now() - 2 * 86_400_000).toISOString(),
+      pods: await pods(s2.do),
+    });
+    const r = await sync(s2.token, { events: [skewed] }).expect(207);
+    expect(r.body.results[0]).toMatchObject({ status: 'conflict', podsState: 'PENDING' });
+    const flags = await api(app, admin).get(`/v1/stops/${s2.drop}/events`).expect(200);
+    const evRow = flags.body.data.find(
+      (x: { clientEventId: string }) => x.clientEventId === skewed.clientEventId,
+    );
+    expect(evRow.podsState).toBe('PENDING');
+    expect(evRow.flags).toContain('CLOCK_SKEW');
+    await api(app, admin)
+      .post(`/v1/stop-event-flags/${evRow.id}/resolve`)
+      .send({ decision: 'ACCEPT', reason: 'คนขับยืนยันเวลาจริงทางโทรศัพท์' })
+      .expect(200);
+    expect(await rowOf(skewed.clientEventId)).toMatchObject({ podsState: 'APPLIED' });
+    const p2 = await db.deliveryOrderPod.findFirstOrThrow({
+      where: { deliveryOrderId: s2.do.uuid },
+    });
+    expect(p2.createdBy).toBe(`driver:${uuid('driver', s2.driver.id)}`);
   });
 
   it('POST /driver/stops/{id}/events: 201 applied · 200 duplicate · บริษัทอื่น/คนขับอื่น 404 · token ผู้ใช้ 403', async () => {
@@ -666,7 +828,9 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
       'rejected',
     ]);
     expect(bad.body.results[0].error.errors[0]).toMatchObject({ code: 'odometer_backwards' });
-    expect(bad.body.results[1].error.errors[0]).toMatchObject({ field: 'vehicleId' });
+    expect(bad.body.results[1].error.errors[0]).toMatchObject({
+      field: 'odometerReadings.1.vehicleId',
+    });
     expect(bad.body.results[2].error.code).toBe('not_found');
   });
 
@@ -679,9 +843,26 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
     // ลำดับจากคิว: ปิดงานส่งมาก่อนถึงจุด (และก่อนรับของ — ธงจุดรับยังไม่ปิด) · NOTE/DELAY · หลังเที่ยวจบมี event มาช้า (LATE)
     const base = Date.now();
     const at = (min: number) => new Date(base + min * 60_000).toISOString();
+    // หลักฐานส่งกลางคิว (ปิดงานที่ยังไม่มีผลตอนรับ → บันทึกลง DO เมื่อมีผล)
+    const podsFor = async (t: typeof a) => [
+      {
+        deliveryOrderId: t.do.id,
+        photoDocumentIds: [await doc('POD_PHOTO')],
+        signatureDocumentId: await doc('POD_SIGNATURE'),
+      },
+    ];
+    const podsA = await podsFor(a);
+    const podsB = await podsFor(b);
     const plan = (t: typeof a) => [
       { stop: t.pickup, type: 'ARRIVE', occurredAt: at(-60) },
-      { stop: t.drop, type: 'COMPLETE', outcome: 'DELIVERED', occurredAt: at(-10), ...NEAR },
+      {
+        stop: t.drop,
+        type: 'COMPLETE',
+        outcome: 'DELIVERED',
+        occurredAt: at(-10),
+        ...NEAR,
+        pods: t === a ? podsA : podsB,
+      },
       { stop: t.drop, type: 'NOTE', payload: { marker: 'WORK_START' }, occurredAt: at(-15) },
       { stop: t.pickup, type: 'LOADED', occurredAt: at(-55) },
       { stop: t.drop, type: 'DEPART', occurredAt: at(-50) },
@@ -743,6 +924,7 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
             clockSkew: e.clockSkew,
             lateReason: e.lateReason,
             applied: e.appliedAt !== null,
+            podsState: e.podsState,
           };
         }),
         domainEvents: des.map((d) => `${role(d.localId)}:${d.type}`).sort(),
@@ -763,6 +945,8 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
     expect(sa).toEqual(sb);
     expect(sa.trip.status).toBe('COMPLETED');
     expect(sa.events[6]!.lateReason).toBe('TRIP_COMPLETED');
+    expect(sa.events[1]!.podsState).toBe('APPLIED');
+    expect(sa.do.podStatus).toBe('COMPLETE');
     // ผลต่อรายการของ batch = ธงหลังไล่ครบ (ทีละรายการ = ธง ณ เวลานั้น — ปิดงานก่อนถึงจุดเคยเป็น conflict)
     expect(r.body.results[1].status).toBe('applied');
     expect(one[1]).toBe('conflict');
@@ -770,70 +954,88 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
     expect(r.body.results[6].flags).toContain('LATE');
   });
 
-  it('คิวออฟไลน์ 72 ชม. (DR-22): เก่าเกิน → rejected driver_event_expired (ไม่ใช่ not_found) · หักนาฬิกาเครื่องเพี้ยนได้ · เที่ยวเก่า 2 วันยังรับ · เคยเป็นคนขับของเที่ยว (ถูกเปลี่ยนคนขับ) ยังส่ง event ได้', async () => {
+  it('คิวออฟไลน์ (DR-22 เตือน ไม่ทิ้ง): เกิน 72 ชม. → รับเก็บ + LATE QUEUE_EXPIRED · หัก offset ได้ (เกิน 72 ชม. = ไม่ใช้ + CLOCK_SKEW) · เที่ยวเก่าของตนรับ · คนขับที่ถูกเปลี่ยนออก: ก่อนถูกเปลี่ยน = ปกติ หลังจากนั้น = LATE DRIVER_UNASSIGNED ไม่บันทึก POD', async () => {
     const s = await setup();
-    const old = ev(s.pickup, 'ARRIVE', {
-      occurredAt: new Date(Date.now() - 73 * 3_600_000).toISOString(),
-    });
+    const h = (hours: number) => new Date(Date.now() - hours * 3_600_000).toISOString();
+    const old = ev(s.pickup, 'ARRIVE', { occurredAt: h(73) });
     const r = await sync(s.token, { events: [old] }).expect(207);
-    expect(r.body.results[0]).toMatchObject({
-      status: 'rejected',
-      error: { code: 'driver_event_expired', status: 422 },
+    expect(r.body.results[0].status).toBe('conflict');
+    expect(r.body.results[0].flags).toContain('LATE');
+    expect(await rowOf(old.clientEventId)).toMatchObject({ lateReason: 'QUEUE_EXPIRED' });
+    // เครื่องช้าไป 4 วัน (offset เกิน 72 ชม. = เชื่อไม่ได้) → ไม่ใช้ offset → เก่าเกิน + CLOCK_SKEW
+    const slow = ev(s.pickup, 'ARRIVE', {
+      occurredAt: h(96),
+      deviceClockOffsetMs: -96 * 3_600_000,
     });
-    // เครื่องช้าไป 3 วัน: เวลาเครื่อง − offset อยู่ในช่วง → รับ (ธง clock_skew ไม่แก้เวลา)
-    const skewed = ev(s.pickup, 'ARRIVE', {
-      occurredAt: new Date(Date.now() - 4 * 86_400_000).toISOString(),
-      deviceClockOffsetMs: -4 * 86_400_000,
+    const k = await sync(s.token, { events: [slow] }).expect(207);
+    expect(await rowOf(slow.clientEventId)).toMatchObject({
+      clockSkew: true,
+      lateReason: 'QUEUE_EXPIRED',
     });
-    const k = await sync(s.token, { events: [skewed] }).expect(207);
-    expect(k.body.results[0]).toMatchObject({ status: 'conflict', flags: ['CLOCK_SKEW'] });
-    // single endpoint → problem 422
+    void k;
+    // เครื่องช้า 2 วัน (offset ใช้ได้) → เวลาจริง = ตอนนี้ → ไม่เก่าเกิน (ยังติด CLOCK_SKEW ตามกฎเดิม ไม่แก้เวลา)
+    const s1 = await setup();
+    const ok2 = ev(s1.pickup, 'ARRIVE', {
+      occurredAt: h(48),
+      deviceClockOffsetMs: -48 * 3_600_000,
+    });
+    await sync(s1.token, { events: [ok2] }).expect(207);
+    expect(await rowOf(ok2.clientEventId)).toMatchObject({ clockSkew: true, lateReason: null });
+    // endpoint เดี่ยวก็ไม่ปฏิเสธ
     const one = await api(app, s.token)
-      .post(`/v1/driver/stops/${s.pickup}/events`)
-      .send({ clientEventId: randomUUID(), type: 'ARRIVE', occurredAt: old.occurredAt })
-      .expect(422);
-    expect(one.body).toMatchObject({ code: 'driver_event_expired', maxHours: 72 });
+      .post(`/v1/driver/stops/${s.drop}/events`)
+      .send({ clientEventId: randomUUID(), type: 'DEPART', occurredAt: h(80) })
+      .expect(201);
+    expect(one.body.flags).toContain('LATE');
 
-    // เที่ยวเมื่อ 2 วันก่อน (ยังอยู่ในช่วง 72 ชม.) รับได้ · เที่ยว 6 วันก่อนของตน → expired · ของคนอื่น → not_found
-    const d2 = await dispatched({ vehicle: s.vehicle, driver: s.driver, date: addDays(today, -2) });
+    // เที่ยวเมื่อ 6 วันก่อนของตน (ยังวิ่งอยู่) รับได้ · ของคนอื่น → not_found
     const d6 = await dispatched({ vehicle: s.vehicle, driver: s.driver, date: addDays(today, -6) });
     const other1 = await setup();
     const w = await sync(s.token, {
-      events: [ev(d2.pickup, 'ARRIVE'), ev(d6.pickup, 'ARRIVE'), ev(other1.pickup, 'ARRIVE')],
+      events: [ev(d6.pickup, 'ARRIVE'), ev(other1.pickup, 'ARRIVE')],
     }).expect(207);
     expect(w.body.results[0].status).toBe('applied');
-    expect(w.body.results[1].error.code).toBe('driver_event_expired');
-    expect(w.body.results[2].error.code).toBe('not_found');
-    // เลขไมล์ของเที่ยวเก่าเกิน → expired
-    const o = await sync(s.token, {
-      odometerReadings: [
-        {
-          clientEventId: randomUUID(),
-          vehicleId: s.vehicle.id,
-          tripId: d6.tripId,
-          readingKm: 1,
-          occurredAt: at(-1),
-        },
-      ],
-    }).expect(207);
-    expect(o.body.results[0].error.code).toBe('driver_event_expired');
+    expect(w.body.results[1].error.code).toBe('not_found');
 
-    // เปลี่ยนคนขับหลังคนขับเดิมทำงานออฟไลน์ไปแล้ว: event ในคิวของคนขับเดิมยังเข้า (domain_event trip.assigned) · คนขับที่สามไม่ได้
+    // เปลี่ยนคนขับหลังคนขับเดิมทำงานออฟไลน์ไปแล้ว
     const x = await newDriver();
     const y = await newDriver();
     const z = await newDriver();
     const v2 = await newVehicle();
     const t = await dispatched({ vehicle: v2, driver: x, dispatch: false });
-    const re = await api(app, admin)
-      .post(`/v1/trips/${t.tripId}/assign`)
-      .send({ vehicleId: v2.id, driverId: y.id, dispatch: true });
+    const reBody = { vehicleId: v2.id, driverId: y.id, dispatch: true };
+    let re = await api(app, admin).post(`/v1/trips/${t.tripId}/assign`).send(reBody);
+    if (re.status === 409 && re.body.code === 'assignment_warnings')
+      re = await api(app, admin)
+        .post(`/v1/trips/${t.tripId}/assign`)
+        .send({
+          ...reBody,
+          ruleKeys: re.body.warnings.map((w: { key: string }) => w.key),
+          overrideReason: 'ทดสอบ fixture เปลี่ยนคนขับ',
+        });
     expect(re.status, JSON.stringify(re.body)).toBe(200);
     const tx = await tokenOf(tenantId, x.id);
     const tz = await tokenOf(tenantId, z.id);
-    const fx = await sync(tx.token, { events: [ev(t.pickup, 'ARRIVE')] }).expect(207);
+    const before = ev(t.pickup, 'ARRIVE', { occurredAt: at(-30) }); // ก่อนถูกเปลี่ยน
+    const after = ev(t.pickup, 'LOADED', { occurredAt: at(1) }); // หลังถูกเปลี่ยน
+    const fx = await sync(tx.token, { events: [before, after] }).expect(207);
     expect(fx.body.results[0].status).toBe('applied');
+    expect(fx.body.results[1]).toMatchObject({ status: 'conflict' });
+    expect(await rowOf(after.clientEventId)).toMatchObject({ lateReason: 'DRIVER_UNASSIGNED' });
+    // หลักฐานของคนขับเดิมหลังถูกเปลี่ยน = ไม่บันทึกลง DO (รอผู้จัดรถ)
+    const dropClose = ev(t.drop, 'COMPLETE', {
+      outcome: 'DELIVERED',
+      occurredAt: at(2),
+      pods: [{ deliveryOrderId: t.do.id, photoDocumentIds: [await doc('POD_PHOTO')] }],
+    });
+    const fp = await sync(tx.token, { events: [dropClose] }).expect(207);
+    expect(fp.body.results[0]).toMatchObject({ status: 'conflict', podsState: 'PENDING' });
+    expect(await db.deliveryOrderPod.count({ where: { deliveryOrderId: t.do.uuid } })).toBe(0);
     const fz = await sync(tz.token, { events: [ev(t.pickup, 'ARRIVE')] }).expect(207);
     expect(fz.body.results[0].error.code).toBe('not_found');
+    // ส่งซ้ำของคนขับเดิม = duplicate ก่อนตรวจขอบเขต
+    const again = await sync(tx.token, { events: [before] }).expect(207);
+    expect(again.body.results[0].status).toBe('duplicate');
   });
 
   it('ประสิทธิภาพ: batch 100 รายการ (ถึง/ปิดงานปน 20 เที่ยว) < 5 วิ บนฐาน test', async () => {

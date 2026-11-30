@@ -8,7 +8,12 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import type { Request, Response } from 'express';
-import { AllowReadOnlyTenant, DriverApp, TenantResource } from '../../common/decorators';
+import {
+  AllowReadOnlyTenant,
+  DriverApp,
+  TenantResource,
+  TransactionTimeout,
+} from '../../common/decorators';
 import { decodeIdOr404 } from '../../common/ids';
 import { PROBLEMS, type ProblemCode } from '../../common/problem';
 import { ApiProblems } from '../../common/problem.dto';
@@ -50,7 +55,7 @@ const D403 = {
 };
 const D404 = {
   status: 404,
-  description: 'ไม่ใช่จุดแวะในเที่ยวของคนขับนี้ (เมื่อวาน–พรุ่งนี้) / บริษัทอื่น',
+  description: 'ไม่ใช่จุดแวะในเที่ยวที่คนขับนี้เป็น/เคยเป็นคนขับหลักหรือสำรอง / บริษัทอื่น',
   examples: { not_found: P('not_found') },
 };
 const D409 = {
@@ -87,6 +92,8 @@ export class DriverSyncController {
   @AllowReadOnlyTenant()
   @Post('events')
   @HttpCode(207)
+  // 100 รายการ + ไล่ projection ต่อเที่ยว — เพดานเวลา transaction ยาวกว่าค่าปกติ (ไม่ให้ 503 ทั้งก้อนแล้วแอปส่งซ้ำวน)
+  @TransactionTimeout(60_000)
   @DriverApp()
   @ApiOperation({
     summary: 'sync คิวออฟไลน์ของแอป (batch ≤ 100 รายการ) — ผลต่อรายการ',
@@ -95,7 +102,10 @@ export class DriverSyncController {
       'รวม ≤ 100 รายการ · ตอบ **207** `results[]` เรียงตามที่ส่ง (events ก่อน แล้ว odometerReadings): ' +
       '`applied` บันทึกและมีผล · `duplicate` clientEventId เดิม (ผลเดิม ไม่สร้างแถวใหม่) · `conflict` บันทึกแล้วแต่ติดธงรอผู้จัดรถ (ขัดลำดับ/เวลาเครื่องเพี้ยน/มาหลังปิด — ไม่แก้เวลา) · ' +
       '`rejected` ไม่บันทึก + `error` (รูปแบบผิด / ไม่ใช่งานของตน / ขัดกฎ) · **ไม่ใช่ transaction เดียว**: รายการที่ผ่านมีผลแม้รายการอื่นถูกปฏิเสธ · ' +
-      'หลักฐานส่งที่ไม่ครบใน batch = บันทึกเป็น PARTIAL (ไม่ปฏิเสธ) · ไม่มีราคา/ต้นทุนในคำตอบ · `issues[]`/`expenses[]`/`dvirReports[]` เพิ่มภายหลัง (DR-24)',
+      'หลักฐานส่ง (`pods[]`) เก็บใน event และบันทึกลง DO เมื่อการปิดงานมีผล (`podsState`) — ไม่ครบ = PARTIAL · บันทึกไม่ได้ (มีแล้ว/ไฟล์ไม่พร้อม) = `FAILED` แต่การปิดงานยังมีผล · ' +
+      'นอกรัศมี geofence = รับเก็บ + `geofenceWarning` (ไม่บังคับเหตุผล — เหตุการณ์เกิดไปแล้ว) · ค้างในเครื่องเกิน 72 ชม. (DR-22) / เกิดหลังถูกเปลี่ยนคนขับ = รับเก็บ + ธง LATE ไม่นับจนผู้จัดรถ "ใช้" · ' +
+      '**webhook `stop.*`/`trip.*`/`delivery_order.*` ของ batch ยิงตอนไล่สถานะครั้งเดียวต่อเที่ยว** — ชนิดครบเท่าส่งทีละรายการ แต่ลำดับ/เวลา/snapshot เป็นสถานะท้ายชุด (ผู้รับห้ามพึ่งลำดับหรือ snapshot ระหว่างทาง — ใช้ `occurredAt` ของ event) · ' +
+      'ไม่มีราคา/ต้นทุนในคำตอบ · `issues[]`/`expenses[]`/`dvirReports[]` เพิ่มภายหลัง (DR-24)',
   })
   @ApiHeader({
     name: 'X-App-Version',
@@ -127,7 +137,7 @@ export class DriverSyncController {
     summary: 'ส่ง event เดียวทันที (ออนไลน์) — shortcut ของ batch 1 รายการ',
     description:
       'body = รายการหนึ่งของ `events[]` (จุดจาก path) · ผลรูปเดียวกับ `results[]` ของ batch: 201 `applied`/`conflict`, 200 `duplicate` · ' +
-      'ถูกปฏิเสธ = problem ตามปกติ (404/409/422) · กดถึง/ปิดงานนอกรัศมี geofence ต้องมี `reasonCodeId` (เตือนไม่บล็อก)',
+      'ถูกปฏิเสธ = problem ตามปกติ (404/409/422) · กดถึง/ปิดงานนอกรัศมี geofence ต้องมี `reasonCodeId` (ออนไลน์ — คนขับเลือกเหตุผลได้; จากคิวใช้ batch ที่ไม่บังคับ)',
   })
   @ApiHeader({ name: 'X-App-Version', required: false })
   @ApiHeader({ name: 'Idempotency-Key', required: false })
@@ -159,7 +169,7 @@ export class DriverSyncController {
       'docs/01 §5.5: event `COMPLETE` (หรือ `FAIL`) + `pods[]` (หลักฐานต่อ DO ที่ส่งที่จุดนี้ — ชื่อช่องเดียวกับ `PUT /v1/delivery-orders/{id}/pod`) ในคำขอเดียว · ' +
       'ตรวจกับ checklist POD ของลูกค้า: ขาด → **422 `pod_incomplete`** + `missing[]` (ไม่บันทึกทั้ง event และหลักฐาน) ' +
       'ยกเว้น `attachmentsPending > 0` (ไฟล์ตามมาทีหลัง) → บันทึกเป็น PARTIAL · DO มีหลักฐานแล้ว → 409 `pod_exists` · ' +
-      'การปิดงานไม่มีผล (ขัดลำดับ/มาหลังปิด) → `conflict` เก็บหลักฐานไว้ใน event รอผู้จัดรถ · domain_event `pod.captured` / webhook `stop.*` จาก projection เดิม',
+      'การปิดงานไม่มีผล (ขัดลำดับ/มาหลังปิด) → `conflict` + `podsState = PENDING` (บันทึกให้อัตโนมัติเมื่อมีผล) · domain_event `pod.captured` / webhook `stop.*` จาก projection เดิม',
   })
   @ApiHeader({ name: 'X-App-Version', required: false })
   @ApiHeader({ name: 'Idempotency-Key', required: false })

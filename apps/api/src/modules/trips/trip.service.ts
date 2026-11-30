@@ -1698,13 +1698,13 @@ export class TripService {
     tripId: string,
     event: Extract<TripEvent, 'start' | 'complete'>,
     at: Date,
-  ): Promise<TripRecord> {
+  ): Promise<void> {
     const trip = await this.get(tripId, tx);
     await this.transition(tx, trip, event, event === 'complete' ? { completedAt: at } : {}, {
       snapshot:
         event === 'start' ? { startedAt: at.toISOString() } : { completedAt: at.toISOString() },
     });
-    return this.get(tripId, tx);
+    // P2D-ST2-T03 (perf): ผู้เรียก (projection) ไม่ใช้เที่ยวที่อ่านใหม่ — ไม่โหลดซ้ำ
   }
 
   /**

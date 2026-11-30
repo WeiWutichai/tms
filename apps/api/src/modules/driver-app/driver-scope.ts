@@ -123,109 +123,89 @@ export class DriverScope {
   }
 
   /**
-   * P2D-ST2-T03 ช่วงเวลาที่รับรายการจาก**คิวออฟไลน์** (DR-22 `driverApp.offlineMaxHours = 72` — ค่าตั้งต่อบริษัทมาใน P2D-ST2-T05)
-   * · `from` = เวลาเกิดเก่าสุดที่รับ · `days` = วันของเที่ยวที่รับได้: วันก่อนหน้าวันของ `from` (เที่ยวข้ามเที่ยงคืน) ถึงพรุ่งนี้ (เวลาไทย)
-   * [DECISION — lead 30 พ.ย. 2569 ตาม DR-22]
+   * P2D-ST2-T03 การมอบหมายของคนขับนี้ต่อเที่ยว (สำหรับรายการจากคิว) — `null` = ไม่เคยเป็นคนขับของเที่ยวนี้
+   * · `removedAt` = เวลาที่ถูกเปลี่ยนออก (ปัจจุบันไม่ใช่คนขับหลัก/สำรองแล้ว แต่เคยเป็น) — `null` = ยังเป็นอยู่ / หาเวลาไม่ได้
+   * "เคยเป็น" ดูจาก domain_event ของเที่ยว: `trip.assigned` / `trip.dispatched` / `trip.started` / `trip.completed` (snapshot = TripDto:
+   * `driver.id`, `reliefDriver.id`) และ `trip.updated` (snapshot มีแค่ `driverId` — ใช้ยืนยันว่าเป็นคนขับหลักเท่านั้น)
+   * [DECISION — lead 1 ธ.ค. 2569, ย้อนได้ · สิทธิ์ของคนขับที่ถูกเปลี่ยนออกเกิน docs/01 §5.5 → OPEN PO]
    */
-  queueWindow(): { from: Date; days: string[] } {
-    const now = this.clock.now();
-    const from = new Date(now.getTime() - DRIVER_OFFLINE_MAX_HOURS * 3_600_000);
-    const first = addDays(bangkokToday(from), -1);
-    const last = addDays(bangkokToday(now), 1);
-    const days: string[] = [];
-    for (let d = first; d <= last; d = addDays(d, 1)) days.push(d);
-    return { from, days };
+  private async assignment(trip: {
+    id: string;
+    driverId: string | null;
+    reliefDriverId: string | null;
+  }): Promise<{ removedAt: Date | null } | null> {
+    const me = this.who().id;
+    if (trip.driverId === me || trip.reliefDriverId === me) return { removedAt: null };
+    const enc = encodeId('driver', me);
+    const rows = await this.db.tx.$queryRaw<{ at: Date; mine: boolean | null }[]>`
+      SELECT occurred_at AS at,
+             CASE WHEN type = 'trip.updated'
+                  THEN CASE WHEN snapshot->>'driverId' = ${enc} THEN true ELSE NULL END
+                  ELSE (coalesce(snapshot->'driver'->>'id', '') = ${enc}
+                        OR coalesce(snapshot->'reliefDriver'->>'id', '') = ${enc}) END AS mine
+        FROM domain_event
+       WHERE entity_type = 'trip' AND local_id = ${trip.id}::uuid
+         AND type IN ('trip.assigned', 'trip.dispatched', 'trip.started', 'trip.completed', 'trip.updated')
+       ORDER BY occurred_at`;
+    const lastMine = rows.map((r) => r.mine).lastIndexOf(true);
+    if (lastMine < 0) return null;
+    const out = rows.slice(lastMine + 1).find((r) => r.mine === false);
+    return { removedAt: out?.at ?? null };
   }
 
   /**
-   * เที่ยวที่**เคย**ถูกจัดให้คนขับนี้เป็นคนขับหลัก/สำรอง (domain_event `trip.assigned`/`trip.dispatched` ที่ snapshot (TripDto)
-   * `driver.id` / `reliefDriver.id` = ตน) — ถูกเปลี่ยนคนขับหลังทำงานออฟไลน์ไปแล้ว event ที่ค้างในคิวยังต้องเข้า
-   */
-  private async formerTripIds(tripIds: string[]): Promise<Set<string>> {
-    if (!tripIds.length) return new Set();
-    const rows = await this.db.tx.domainEvent.findMany({
-      where: {
-        entityType: 'trip',
-        localId: { in: tripIds },
-        type: { in: ['trip.assigned', 'trip.dispatched'] },
-        OR: [
-          { snapshot: { path: ['driver', 'id'], equals: encodeId('driver', this.who().id) } },
-          {
-            snapshot: { path: ['reliefDriver', 'id'], equals: encodeId('driver', this.who().id) },
-          },
-        ],
-      },
-      select: { localId: true },
-    });
-    return new Set(rows.map((r) => r.localId));
-  }
-
-  /**
-   * P2D-ST2-T03 จุดแวะสำหรับ**บันทึก event จากแอป** (รวมจุดที่ถูกถอดแล้ว) — เที่ยวของตน (ปัจจุบัน/เคยเป็น) ทุกสถานะที่เห็นได้
-   * ภายในช่วงคิวออฟไลน์ (`queueWindow`) — event ที่ค้างในคิวแล้วมาหลังเที่ยวจบ/ยกเลิก/จุดถูกถอด ต้อง**รับเก็บ + ธง LATE**
-   * (spec/04 DRV-072/075 · ST4-T02) — `StopEventsService` ตัดสินว่ารับ/ติดธง/ปฏิเสธ (ยังไม่ปล่อยรถ = 409) ตามกฎเดิม
-   * · ของตนแต่วันของเที่ยวเลยช่วง = 422 `driver_event_expired` · ไม่ใช่ของตน = 404
+   * P2D-ST2-T03 จุดแวะสำหรับ**บันทึก event จากแอป** (รวมจุดที่ถูกถอดแล้ว) — เที่ยวที่ตนเป็นหรือเคยเป็นคนขับหลัก/สำรอง ทุกสถานะที่เห็นได้
+   * **ไม่จำกัดวัน** (DR-22: ออฟไลน์เกินกำหนด = เตือน ไม่ทิ้ง — รายการเก่าเกิน 72 ชม. รับเก็บพร้อมธง LATE `QUEUE_EXPIRED`)
+   * · event ที่ค้างในคิวแล้วมาหลังเที่ยวจบ/ยกเลิก/จุดถูกถอด → `StopEventsService` รับเก็บ + ธง LATE (DRV-072/075)
+   * · ไม่เคยเป็นของตน = 404 · `removedAt` = เวลาที่ถูกเปลี่ยนออก (event หลังจากนั้น = LATE `DRIVER_UNASSIGNED`)
    */
   async requireEventStop(stopId: string) {
-    const select = {
-      id: true,
-      tripId: true,
-      type: true,
-      removedAt: true,
-      trip: { select: { tripDate: true, driverId: true, reliefDriverId: true, status: true } },
-      site: { select: { lat: true, lng: true, geofenceRadiusM: true } },
-    } as const;
     const s = await this.db.tx.tripStop.findFirst({
       where: { id: stopId, trip: { status: { in: [...DRIVER_VISIBLE_TRIP_STATUSES] } } },
-      select,
+      select: {
+        id: true,
+        tripId: true,
+        type: true,
+        removedAt: true,
+        trip: { select: { id: true, driverId: true, reliefDriverId: true } },
+        site: { select: { lat: true, lng: true, geofenceRadiusM: true } },
+      },
     });
     if (!s) throw new ProblemException('not_found');
-    const me = this.who().id;
-    const own =
-      s.trip.driverId === me ||
-      s.trip.reliefDriverId === me ||
-      (await this.formerTripIds([s.tripId])).has(s.tripId);
-    if (!own) throw new ProblemException('not_found');
-    const day = s.trip.tripDate.toISOString().slice(0, 10);
-    if (!this.queueWindow().days.includes(day)) throw driverEventExpired();
-    return s;
+    const a = await this.assignment(s.trip);
+    if (!a) throw new ProblemException('not_found');
+    return { ...s, unassignedAt: a.removedAt };
   }
 
   /** P2D-ST2-T03 เที่ยวสำหรับรายการจากคิว (เลขไมล์ปิดเที่ยว) — กฎเดียวกับ `requireEventStop` */
   async requireEventTrip(tripId: string) {
     const t = await this.db.tx.trip.findFirst({
       where: { id: tripId, status: { in: [...DRIVER_VISIBLE_TRIP_STATUSES] } },
-      select: {
-        id: true,
-        status: true,
-        vehicleId: true,
-        tripDate: true,
-        driverId: true,
-        reliefDriverId: true,
-      },
+      select: { id: true, status: true, vehicleId: true, driverId: true, reliefDriverId: true },
     });
     if (!t) throw new ProblemException('not_found');
-    const me = this.who().id;
-    const own =
-      t.driverId === me || t.reliefDriverId === me || (await this.formerTripIds([t.id])).has(t.id);
-    if (!own) throw new ProblemException('not_found');
-    if (!this.queueWindow().days.includes(t.tripDate.toISOString().slice(0, 10)))
-      throw driverEventExpired();
-    return t;
+    const a = await this.assignment(t);
+    if (!a) throw new ProblemException('not_found');
+    return { ...t, unassignedAt: a.removedAt };
   }
 
   /**
-   * เวลาเกิดของรายการต้องอยู่ในช่วงคิวออฟไลน์ (72 ชม.) — ใช้เวลาเครื่องที่หัก `deviceClockOffsetMs` แล้ว (นาฬิกาเครื่องเพี้ยนไม่ทำให้
-   * งานจริงหาย · ค่าที่เก็บยังเป็น `occurredAt` เดิมตาม DR-13) · เก่าเกิน = 422 `driver_event_expired`
+   * เวลาเกิดที่ใช้ตัดสินมาช้า (DR-13: ค่าที่เก็บยังเป็น occurredAt เดิม): หัก `deviceClockOffsetMs` เมื่อ |offset| ≤ 72 ชม.
+   * · offset เกินช่วง = เชื่อไม่ได้ → ไม่ใช้ + ธง CLOCK_SKEW
    */
-  assertInQueueWindow(occurredAt: string, deviceClockOffsetMs: number | null | undefined): void {
-    const t = new Date(occurredAt).getTime() - (deviceClockOffsetMs ?? 0);
-    if (t < this.queueWindow().from.getTime()) throw driverEventExpired();
+  effectiveTime(
+    occurredAt: string,
+    offsetMs: number | null | undefined,
+  ): { at: number; distrustClock: boolean } {
+    const t = new Date(occurredAt).getTime();
+    const limit = DRIVER_OFFLINE_MAX_HOURS * 3_600_000;
+    if (offsetMs == null) return { at: t, distrustClock: false };
+    if (Math.abs(offsetMs) > limit) return { at: t, distrustClock: true };
+    return { at: t - offsetMs, distrustClock: false };
+  }
+
+  /** ค้างในคิวเกิน 72 ชม. (DR-22) — เตือน ไม่ทิ้ง: ผู้เรียกติด LATE `QUEUE_EXPIRED` */
+  isQueueExpired(at: number): boolean {
+    return at < this.clock.now().getTime() - DRIVER_OFFLINE_MAX_HOURS * 3_600_000;
   }
 }
-
-/** รายการจากคิวเก่าเกินช่วงที่รับ (DR-22) — ไม่ใช่ not_found: แอปแจ้งคนขับให้ติดต่อฝ่ายจัดรถ */
-export const driverEventExpired = () =>
-  new ProblemException('driver_event_expired', undefined, undefined, {
-    maxHours: DRIVER_OFFLINE_MAX_HOURS,
-  });

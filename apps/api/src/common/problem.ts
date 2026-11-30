@@ -331,15 +331,6 @@ export const PROBLEMS = {
     th: 'ไม่มีงานวันนี้ที่เปลี่ยนรถได้ งานที่ปล่อยรถแล้วให้ฝ่ายจัดรถเปลี่ยนให้',
     en: 'No trip today can change vehicle — ask your dispatcher for dispatched trips',
   },
-  /**
-   * P2D-ST2-T03 รายการจากคิวออฟไลน์ของแอปคนขับเก่าเกินช่วงที่รับ (DR-22 — 72 ชม. จากเวลาเกิด หรือวันของเที่ยวเลยช่วง)
-   * — extension `maxHours` · แอปเอาออกจากคิวและให้คนขับแจ้งฝ่ายจัดรถบันทึกแทนในเว็บ
-   */
-  driver_event_expired: {
-    status: 422,
-    th: 'รายการนี้ค้างในเครื่องนานเกินกว่าที่ระบบรับได้ — แจ้งฝ่ายจัดรถให้บันทึกแทน',
-    en: 'This queued item is too old to be accepted — ask your dispatcher to record it',
-  },
   /** P1-ST2-T04 สมัคร: (เลขผู้เสียภาษี, สาขา) ใช้ TMS อยู่แล้ว — ไม่สร้างบริษัทใหม่ ส่งคำขอเข้าร่วม/ติดต่อเรา (PLT-022) */
   company_exists: {
     status: 409,

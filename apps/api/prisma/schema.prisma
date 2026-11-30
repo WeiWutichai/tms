@@ -2491,6 +2491,10 @@ model StopEvent {
   geofenceDistanceM   Decimal?              @map("geofence_distance_m") @db.Decimal(10, 1)
   /// เวลาเครื่อง − เวลา server ตอนแอป sync ล่าสุด (มิลลิวินาที) — ข้อมูลประกอบให้ผู้จัดรถ ไม่ใช้แก้เวลา (DR-13 · นอก docs/01 §3.9 → DR-26)
   deviceClockOffsetMs BigInt?               @map("device_clock_offset_ms")
+  /// docs/01 §3.9 เกินรัศมี geofence ของสถานที่ (เตือนไม่บล็อก — นับผลตามปกติ)
+  geofenceWarning     Boolean               @default(false) @map("geofence_warning")
+  /// หลักฐานส่งใน payload.pods: PENDING รอการปิดงานมีผล · APPLIED บันทึกแล้ว · FAILED บันทึกไม่ได้ (projection แก้ได้)
+  podsState           String?               @map("pods_state") @db.VarChar(10)
 
   @@unique([tenantId, clientEventId])
   @@index([tenantId, tripStopId, occurredAt])
