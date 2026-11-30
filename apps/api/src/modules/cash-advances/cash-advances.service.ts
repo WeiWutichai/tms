@@ -23,6 +23,7 @@ import { encodeId, tryDecodeId } from '../../common/ids';
 import { ProblemException } from '../../common/problem';
 import { requestContext } from '../../common/request-context';
 import { DbService } from '../../db/db.service';
+import { cleanLine } from '../master/master-kit';
 import { readyDocumentDto } from '../documents/documents.controller';
 import { issueNumber } from '../sequences/sequences.service';
 import type {
@@ -168,6 +169,9 @@ export class CashAdvancesService {
     const d = new Date(`${input.advanceDate}T00:00:00Z`);
     if (Number.isNaN(d.getTime()) || day(d) !== input.advanceDate)
       throw field422('advanceDate', 'invalid_date', 'advanceDate is not a real date');
+    // วันที่เบิกห้ามเกินวันนี้ (เวลาไทย) — เงินจ่ายตอนบันทึก
+    if (input.advanceDate > bangkokDay(this.clock.now()))
+      throw field422('advanceDate', 'in_future', 'advanceDate cannot be in the future');
     const driverId = tryDecodeId('driver', input.driverId);
     const driver = driverId
       ? await tx.driver.findFirst({ where: { id: driverId, deletedAt: null } })
@@ -622,6 +626,10 @@ export class CashAdvancesService {
   ): Promise<{ id: string } | null> {
     const tx = this.db.tx;
     const ctx = requestContext.require();
+    reason = reason ? cleanLine(reason) : null;
+    // ปฏิเสธต้องมีเหตุผล ≥ 10 ตัวอักษร (CLAUDE.md: ทุกการตัดสินต้องมีเหตุผล) — ข้อความถึงคนขับ
+    if (status === 'REJECTED' && (!reason || reason.length < 10 || reason.length > 500))
+      throw field422('reason', 'reason', 'reason must be 10–500 characters');
     const e = await tx.cashAdvanceExpense.findUnique({
       where: { tenantId_source_sourceRefId: { tenantId: ctx.tenantId!, source, sourceRefId } },
     });

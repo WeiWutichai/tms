@@ -149,6 +149,9 @@ describe('cash advances (P2D-ST5-T04)', () => {
   });
 
   it('validation: ยอด 0 / ทศนิยม 3 ตำแหน่ง / คนขับรถร่วม / วันที่ผิด → 422', async () => {
+    // วันที่เบิกเกินวันนี้ (เวลาไทย) → in_future
+    const fut = await create('100', acc, { advanceDate: '2099-01-01' }).expect(422);
+    expect(fut.body.errors[0]).toMatchObject({ field: 'advanceDate', code: 'in_future' });
     await create('0').expect(422);
     await create('10.005').expect(422);
     await create('100', acc, { advanceDate: '2026-02-30' }).expect(422);
@@ -741,6 +744,11 @@ describe('cash advances (P2D-ST5-T04)', () => {
     );
     const g = await api(app, acc).get(`/v1/cash-advances/${c.body.id}`).expect(200);
     expect(g.body.version).toBe(2);
+    // ปฏิเสธต้องมีเหตุผล ≥ 10 ตัวอักษร
+    for (const r of [undefined, 'สั้น', '   x   '])
+      await expect(
+        runSvc(() => svc.setLinkedExpenseStatus('DRIVER_APP', ref, 'REJECTED', r)),
+      ).rejects.toMatchObject({ code: 'validation_failed', errors: [{ field: 'reason' }] });
     await runSvc(() =>
       svc.setLinkedExpenseStatus('DRIVER_APP', ref, 'APPROVED', 'ตรวจใบเสร็จแล้ว'),
     );
@@ -758,8 +766,11 @@ describe('cash advances (P2D-ST5-T04)', () => {
       .post(`/v1/cash-advances/${c.body.id}/approve`)
       .send({ reason: REASON })
       .expect(200);
+    // หลังเคลียร์แล้ว → 409 (แม้เหตุผลครบ)
     await expect(
-      runSvc(() => svc.setLinkedExpenseStatus('DRIVER_APP', ref, 'REJECTED', 'x')),
-    ).rejects.toThrow();
+      runSvc(() =>
+        svc.setLinkedExpenseStatus('DRIVER_APP', ref, 'REJECTED', 'ใบเสร็จไม่ตรงกับยอดที่ส่ง'),
+      ),
+    ).rejects.toMatchObject({ code: 'invalid_state_transition' });
   });
 });
