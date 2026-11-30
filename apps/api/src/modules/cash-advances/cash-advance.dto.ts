@@ -256,6 +256,12 @@ export class CashAdvanceExpenseDto {
   @ApiProperty({ format: 'date-time' }) createdAt!: string;
   @ApiProperty({ nullable: true, type: String, format: 'date-time' }) voidedAt!: string | null;
   @ApiProperty({ nullable: true, type: String }) voidReason!: string | null;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    description: 'เหตุผลผลการตรวจจากต้นทาง (รายการที่ผูกจากบันทึกน้ำมัน/แอป)',
+  })
+  decisionReason!: string | null;
 }
 
 export class CashAdvanceMovementDto {
@@ -327,6 +333,11 @@ export class CashAdvanceDto extends CashAdvanceSummaryRowDto {
   @ApiProperty({ nullable: true, type: String }) createdByName!: string | null;
   @ApiProperty({ nullable: true, type: String, format: 'date-time' }) submittedAt!: string | null;
   @ApiProperty({ nullable: true, type: String }) submittedByName!: string | null;
+  @ApiProperty({
+    description:
+      'ผู้เรียกคือผู้ส่งเคลียร์รอบล่าสุด (รวม API key ของผู้นั้น) — อนุมัติ/ตีกลับไม่ได้ (maker-checker) · ใช้ซ่อนปุ่มในหน้าเว็บ',
+  })
+  submittedBySelf!: boolean;
   @ApiProperty({ nullable: true, type: String, format: 'date-time' }) decidedAt!: string | null;
   @ApiProperty({ nullable: true, type: String }) decisionReason!: string | null;
   @ApiProperty({ nullable: true, type: String, format: 'date-time' }) cancelledAt!: string | null;

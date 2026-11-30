@@ -2,9 +2,8 @@ import { Icon, useEscapeLayer, useModalFocus } from '@tms/ui';
 import { useId, useRef, useState, type CSSProperties, type ReactNode } from 'react';
 import { useI18n } from '../../i18n';
 import type { MessageKey } from '../../i18n/th';
-import { fieldErrors, problemText } from '../master/problems';
 import { money } from '../rate-cards/rateFormat';
-import { toSatang } from './adv';
+import { advErrorText, toSatang } from './adv';
 import { useCashAdvanceMovement, type CashAdvance } from './useCashAdvances';
 
 const METHODS = ['CASH', 'TRANSFER'] as const;
@@ -66,8 +65,7 @@ export function MovementDialog({
   useModalFocus(true, box);
   const sat = toSatang(amount);
   const bad = sat === null || sat <= 0n;
-  const errs = fieldErrors(save.error, t);
-  const err = save.error ? (errs.amount ?? problemText(save.error, t)) : null;
+  const err = advErrorText(save.error, t);
   const submit = () => {
     if (bad || save.isPending) return;
     const norm = `${sat! / 100n}.${String(sat! % 100n).padStart(2, '0')}`;

@@ -5277,6 +5277,8 @@ model CashAdvanceExpense {
   voidedBy          String?         @map("voided_by")
   voidedAt          DateTime?       @map("voided_at") @db.Timestamptz(6)
   voidReason        String?         @map("void_reason")
+  /// เหตุผลของผลการตรวจจากต้นทาง (อนุมัติ/ปฏิเสธ — แหล่งอื่นผ่าน setLinkedExpenseStatus)
+  decisionReason    String?         @map("decision_reason")
   version           Int             @default(1)
   createdBy         String?         @map("created_by")
   createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)

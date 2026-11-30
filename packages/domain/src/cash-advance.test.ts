@@ -204,6 +204,11 @@ describe('checkCashAdvanceMovement — คืน/จ่ายเพิ่ม', (
     const open = led({ movements: [P('1000.00')], expenses: [] });
     expect(checkCashAdvanceMovement('PAID', open, 'PAYOUT', '5000.00')).toBeNull();
   });
+  it('รออนุมัติ: จ่ายเพิ่มไม่ได้ (ต้องตีกลับก่อน) · รับคืนได้', () => {
+    const l = led({ movements: [P('1000.00')], expenses: [E('400.00', 'PENDING')] });
+    expect(checkCashAdvanceMovement('SUBMITTED', l, 'PAYOUT', '1.00')).toBe('invalid_state');
+    expect(checkCashAdvanceMovement('SUBMITTED', l, 'REFUND', '600.00')).toBeNull();
+  });
   it('ยอด 0 / ยกเลิกแล้ว ไม่ได้', () => {
     const l = led({ movements: [P('1000.00')], expenses: [] });
     expect(checkCashAdvanceMovement('PAID', l, 'REFUND', '0.00')).toBe('amount_not_positive');

@@ -108,7 +108,7 @@ describe('cash advances (P2D-ST5-T04)', () => {
   const create = (amount = '3000.00', token = acc, extra: object = {}) =>
     api(app, token)
       .post('/v1/cash-advances')
-      .send({ driverId, advanceDate: '2026-11-30', amount, method: 'CASH', ...extra });
+      .send({ driverId, advanceDate: '2026-11-01', amount, method: 'CASH', ...extra });
 
   const audits = (id: string) =>
     db.auditLog.findMany({
@@ -120,7 +120,7 @@ describe('cash advances (P2D-ST5-T04)', () => {
     const r = await create('3000').expect(201);
     expect(r.body).toMatchObject({
       status: 'PAID',
-      advanceDate: '2026-11-30',
+      advanceDate: '2026-11-01',
       driverName: expect.stringMatching(/^คนขับ /),
       amounts: {
         received: '3000.00',
@@ -155,7 +155,7 @@ describe('cash advances (P2D-ST5-T04)', () => {
     const carrierDriver = await driver('CARRIER_DRIVER');
     const r = await api(app, acc)
       .post('/v1/cash-advances')
-      .send({ driverId: carrierDriver, advanceDate: '2026-11-30', amount: '100', method: 'CASH' })
+      .send({ driverId: carrierDriver, advanceDate: '2026-11-01', amount: '100', method: 'CASH' })
       .expect(422);
     expect(r.body.errors[0]).toMatchObject({ field: 'driverId', code: 'driver_not_employee' });
   });
@@ -431,11 +431,8 @@ describe('cash advances (P2D-ST5-T04)', () => {
     });
     // ไม่มีการลบ (role แอป)
     await expect(
-      db.$executeRawUnsafe(
-        `SET ROLE tms_app; DELETE FROM cash_advance WHERE id = '${tryDecodeId('cashAdvance', c.body.id)}'`,
-      ),
-    ).rejects.toThrow();
-    await db.$executeRawUnsafe('RESET ROLE');
+      asApp(`DELETE FROM cash_advance WHERE id = '${tryDecodeId('cashAdvance', c.body.id)}'`),
+    ).rejects.toThrow(/permission denied/);
   });
 
   it('อินเทอร์เฟซผูกค่าใช้จ่ายจากแหล่งอื่น (T06): เบิกแล้ว → รอเคลียร์ · อนุมัติที่ต้นทาง → ยอดคงเหลือลด · ผูกซ้ำไม่ได้', async () => {
@@ -535,8 +532,234 @@ describe('cash advances (P2D-ST5-T04)', () => {
     expect((await api(app, other).get('/v1/cash-advances').expect(200)).body.data).toEqual([]);
     const x = await api(app, other)
       .post('/v1/cash-advances')
-      .send({ driverId, advanceDate: '2026-11-30', amount: '10', method: 'CASH' })
+      .send({ driverId, advanceDate: '2026-11-01', amount: '10', method: 'CASH' })
       .expect(422);
     expect(x.body.errors[0].field).toBe('driverId');
+  });
+
+  const runSvc = <T>(fn: () => Promise<T>) =>
+    app
+      .get(DbService)
+      .withTenant(tenantId, (tx) =>
+        requestContext.run(
+          { requestId: randomUUID(), tenantId, actorId: 'user-app', locale: 'th', tx },
+          fn,
+        ),
+      );
+  /** รันคำสั่งด้วย role แอป (tms_app) ใน transaction เดียว */
+  const asApp = (sql: string) =>
+    db.$transaction([db.$executeRawUnsafe('SET LOCAL ROLE tms_app'), db.$executeRawUnsafe(sql)]);
+  const refund = (id: string, amount: string, token = acc) =>
+    api(app, token)
+      .post(`/v1/cash-advances/${id}/movements`)
+      .send({ kind: 'REFUND', amount, method: 'CASH' });
+
+  it('ไม่มีชุดเลข ADV (tenant เก่า) → สร้างชุดเลขให้ ไม่ 500', async () => {
+    await db.documentSeries.deleteMany({ where: { tenantId, docType: 'ADV' } });
+    const r = await create('10').expect(201);
+    expect(r.body.advanceNo).toMatch(/^ADV-\d{4}-\d{4}$/);
+    expect(await db.documentSeries.count({ where: { tenantId, docType: 'ADV' } })).toBe(1);
+  });
+
+  it('ยกเลิกแล้ว → ยอดทุกตัว 0.00 (API/รายการ/สรุป)', async () => {
+    const before = (await api(app, acc).get('/v1/cash-advances/summary').expect(200)).body;
+    const c = await create('777.00').expect(201);
+    const x = await api(app, acc)
+      .post(`/v1/cash-advances/${c.body.id}/cancel`)
+      .send({ reason: 'บันทึกผิดยอด ยกเลิก' })
+      .expect(200);
+    for (const k of ['received', 'balance', 'diff', 'refundDue', 'topUpDue', 'used'])
+      expect(x.body.amounts[k], k).toBe('0.00');
+    const row = (
+      await api(app, acc).get('/v1/cash-advances?status=CANCELLED').expect(200)
+    ).body.data.find((r: { id: string }) => r.id === c.body.id);
+    expect(row.amounts.received).toBe('0.00');
+    const after = (await api(app, acc).get('/v1/cash-advances/summary').expect(200)).body;
+    expect(after.outstandingAmount).toBe(before.outstandingAmount);
+  });
+
+  it('เที่ยวต้องเป็นของคนขับคนนี้ · วันรับคืนก่อนวันเบิกไม่ได้', async () => {
+    const t = await db.trip.create({
+      data: {
+        tenantId,
+        tripNo: `TRP-ADV-${++seed}`,
+        tripDate: new Date('2026-11-01'),
+        status: 'PLANNING',
+      },
+    });
+    const bad = await create('10', acc, { tripId: encodeId('trip', t.id) }).expect(422);
+    expect(bad.body.errors[0]).toMatchObject({ field: 'tripId', code: 'trip_driver_mismatch' });
+    await db.trip.update({
+      where: { id: t.id },
+      data: { driverId: tryDecodeId('driver', driverId)!, driverNameSnapshot: 'คนขับ' },
+    });
+    const ok = await create('10', acc, { tripId: encodeId('trip', t.id) }).expect(201);
+    expect(ok.body.tripNo).toBe(t.tripNo);
+    const r = await api(app, acc)
+      .post(`/v1/cash-advances/${ok.body.id}/movements`)
+      .send({ kind: 'REFUND', amount: '1.00', method: 'CASH', paidAt: '2026-10-31T10:00:00+07:00' })
+      .expect(422);
+    expect(r.body.errors[0]).toMatchObject({ field: 'paidAt', code: 'before_advance_date' });
+  });
+
+  it('รออนุมัติ: จ่ายเพิ่มไม่ได้ (409) แต่รับคืนได้ · If-Match เก่า 412 (ส่งเคลียร์/บันทึกเงิน)', async () => {
+    const c = await create('1000.00').expect(201);
+    await api(app, acc)
+      .post(`/v1/cash-advances/${c.body.id}/submit`)
+      .set('If-Match', '"9"')
+      .send({ expenses: [{ category: 'TOLL', amount: '100' }] })
+      .expect(412);
+    const s = await api(app, acc)
+      .post(`/v1/cash-advances/${c.body.id}/submit`)
+      .send({ expenses: [{ category: 'TOLL', amount: '100' }] })
+      .expect(200);
+    await api(app, acc)
+      .post(`/v1/cash-advances/${c.body.id}/movements`)
+      .send({ kind: 'PAYOUT', amount: '1.00', method: 'CASH' })
+      .expect(409);
+    await api(app, acc)
+      .post(`/v1/cash-advances/${c.body.id}/movements`)
+      .set('If-Match', '"1"')
+      .send({ kind: 'REFUND', amount: '1.00', method: 'CASH' })
+      .expect(412);
+    await api(app, acc)
+      .post(`/v1/cash-advances/${c.body.id}/movements`)
+      .set('If-Match', `"${s.body.version}"`)
+      .send({ kind: 'REFUND', amount: '1.00', method: 'CASH' })
+      .expect(200);
+    // ผู้ส่งเคลียร์เห็นธง submittedBySelf · ผู้อื่นไม่เห็น
+    expect(
+      (await api(app, acc).get(`/v1/cash-advances/${c.body.id}`).expect(200)).body.submittedBySelf,
+    ).toBe(true);
+    expect(
+      (await api(app, appr).get(`/v1/cash-advances/${c.body.id}`).expect(200)).body.submittedBySelf,
+    ).toBe(false);
+  });
+
+  it('รับคืนพร้อมกันเกินเพดาน → สำเร็จรายการเดียว (ล็อกแถว)', async () => {
+    const c = await create('150.00').expect(201);
+    const res = await Promise.all([refund(c.body.id, '100.00'), refund(c.body.id, '100.00')]);
+    expect(res.map((r) => r.status).sort()).toEqual([200, 422]);
+    const g = await api(app, acc).get(`/v1/cash-advances/${c.body.id}`).expect(200);
+    expect(g.body.amounts).toMatchObject({ refunded: '100.00', refundDue: '50.00' });
+  });
+
+  it('ฐานข้อมูล: role แอปแก้/ลบการเงินเข้าออกและประวัติอนุมัติไม่ได้', async () => {
+    for (const sql of [
+      'UPDATE cash_advance_movement SET amount = 1',
+      'DELETE FROM cash_advance_movement',
+      'UPDATE cash_advance_review SET reason = $$x$$',
+      'DELETE FROM cash_advance_review',
+      'DELETE FROM cash_advance_expense',
+    ]) {
+      await expect(asApp(sql), sql).rejects.toThrow(/permission denied/);
+    }
+  });
+
+  it('ใบเสร็จ: ชนิดผิด / ยังไม่อัปโหลด → 422 · รายการที่ถูกแทนที่ปลดไฟล์ให้ใช้ซ้ำได้', async () => {
+    const c = await create('500').expect(201);
+    const other = await api(app, acc)
+      .post('/v1/documents')
+      .send({ kind: 'OTHER', mime: 'image/png', bytes: PNG.length, filename: 'x.png' })
+      .expect(201);
+    const pending = await api(app, acc)
+      .post('/v1/documents')
+      .send({ kind: 'RECEIPT', mime: 'image/png', bytes: PNG.length, filename: 'y.png' })
+      .expect(201);
+    const sub = (docId: string) =>
+      api(app, acc)
+        .post(`/v1/cash-advances/${c.body.id}/submit`)
+        .send({ expenses: [{ category: 'TOLL', amount: '50', receiptDocumentId: docId }] });
+    expect((await sub(pending.body.id).expect(422)).body.errors[0].code).toBe('not_uploaded');
+    // ชนิดผิด (อัปโหลดเสร็จ)
+    const u = new URL(other.body.uploadUrl);
+    await request(app.getHttpServer())
+      .put(u.pathname + u.search)
+      .set('Content-Type', 'application/octet-stream')
+      .send(PNG)
+      .expect(200);
+    expect((await sub(other.body.id).expect(422)).body.errors[0].code).toBe('invalid_kind');
+    // ส่งพร้อมใบเสร็จ → ตีกลับ → ส่งใหม่โดยไม่มีรายการเดิม → ไฟล์ว่าง → ใช้กับเงินเบิกอื่นได้
+    const doc = await receipt();
+    await sub(doc).expect(200);
+    await api(app, appr)
+      .post(`/v1/cash-advances/${c.body.id}/return`)
+      .send({ reason: 'ขอแก้ประเภทค่าใช้จ่าย' })
+      .expect(200);
+    const re = await api(app, acc)
+      .post(`/v1/cash-advances/${c.body.id}/submit`)
+      .send({ expenses: [{ category: 'FUEL', amount: '60' }] })
+      .expect(200);
+    const voided = re.body.expenses.find((e: { status: string }) => e.status === 'VOIDED');
+    expect(voided.receipt).toBeNull();
+    const a = await audits(c.body.id);
+    const last = a.filter((x) => x.action === 'cash_advance.submitted').at(-1)!;
+    expect(
+      (last.before as { expenses: { receiptDocumentId: string }[] }).expenses[0]!.receiptDocumentId,
+    ).toBe(tryDecodeId('document', doc));
+    const c2 = await create('100').expect(201);
+    await api(app, acc)
+      .post(`/v1/cash-advances/${c2.body.id}/submit`)
+      .send({ expenses: [{ category: 'TOLL', amount: '50', receiptDocumentId: doc }] })
+      .expect(200);
+  });
+
+  it('audit: ค้นด้วย cadv_ id · role บัญชี (อ่านของบัญชี) เห็น', async () => {
+    const c = await create('20').expect(201);
+    const accAudit = await tokenFor(tenantId, 'audit.accounting:read', 'user-acc-audit');
+    const r = await api(app, accAudit)
+      .get(`/v1/audit-logs?entityType=advance&entityId=${c.body.id}`)
+      .expect(200);
+    expect(r.body.data.map((x: { action: string }) => x.action)).toContain('cash_advance.created');
+    expect(r.body.data[0].entityId).toBe(c.body.id);
+  });
+
+  it('อินเทอร์เฟซ T06: ใบเสร็จผิด → 422 · version เพิ่ม · หลังเคลียร์/รายการถูกแทนที่ → เปลี่ยนสถานะไม่ได้', async () => {
+    const c = await create('300.00').expect(201);
+    const id = tryDecodeId('cashAdvance', c.body.id)!;
+    const svc = app.get(CashAdvancesService);
+    const bad = await runSvc(() =>
+      svc.linkExpense({
+        cashAdvanceId: id,
+        source: 'DRIVER_APP',
+        sourceRefId: randomUUID(),
+        category: 'TOLL',
+        amount: '10.00',
+        receiptDocumentId: randomUUID(),
+      }),
+    ).catch((e: { code?: string; errors?: { code: string }[] }) => e);
+    expect(bad).toMatchObject({ code: 'validation_failed', errors: [{ code: 'not_found' }] });
+    const ref = randomUUID();
+    await runSvc(() =>
+      svc.linkExpense({
+        cashAdvanceId: id,
+        source: 'DRIVER_APP',
+        sourceRefId: ref,
+        category: 'TOLL',
+        amount: '10.00',
+      }),
+    );
+    const g = await api(app, acc).get(`/v1/cash-advances/${c.body.id}`).expect(200);
+    expect(g.body.version).toBe(2);
+    await runSvc(() =>
+      svc.setLinkedExpenseStatus('DRIVER_APP', ref, 'APPROVED', 'ตรวจใบเสร็จแล้ว'),
+    );
+    const g2 = await api(app, acc).get(`/v1/cash-advances/${c.body.id}`).expect(200);
+    expect(g2.body.version).toBe(3);
+    expect(g2.body.expenses[0]).toMatchObject({
+      status: 'APPROVED',
+      decisionReason: 'ตรวจใบเสร็จแล้ว',
+    });
+    await api(app, acc)
+      .post(`/v1/cash-advances/${c.body.id}/submit`)
+      .send({ expenses: [] })
+      .expect(200);
+    await api(app, appr)
+      .post(`/v1/cash-advances/${c.body.id}/approve`)
+      .send({ reason: REASON })
+      .expect(200);
+    await expect(
+      runSvc(() => svc.setLinkedExpenseStatus('DRIVER_APP', ref, 'REJECTED', 'x')),
+    ).rejects.toThrow();
   });
 });

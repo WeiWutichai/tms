@@ -67706,6 +67706,10 @@
             "type": "string",
             "nullable": true
           },
+          "submittedBySelf": {
+            "type": "boolean",
+            "description": "ผู้เรียกคือผู้ส่งเคลียร์รอบล่าสุด (รวม API key ของผู้นั้น) — อนุมัติ/ตีกลับไม่ได้ (maker-checker) · ใช้ซ่อนปุ่มในหน้าเว็บ"
+          },
           "decidedAt": {
             "type": "string",
             "nullable": true,
@@ -67745,6 +67749,7 @@
           "createdByName",
           "submittedAt",
           "submittedByName",
+          "submittedBySelf",
           "decidedAt",
           "decisionReason",
           "cancelledAt",
@@ -67816,6 +67821,11 @@
           "voidReason": {
             "type": "string",
             "nullable": true
+          },
+          "decisionReason": {
+            "type": "string",
+            "nullable": true,
+            "description": "เหตุผลผลการตรวจจากต้นทาง (รายการที่ผูกจากบันทึกน้ำมัน/แอป)"
           }
         },
         "required": [
@@ -67828,7 +67838,8 @@
           "note",
           "createdAt",
           "voidedAt",
-          "voidReason"
+          "voidReason",
+          "decisionReason"
         ]
       },
       "CashAdvanceExpenseInput": {

@@ -115,7 +115,7 @@ export function cashAdvanceBalance(input: CashAdvanceLedgerInput): CashAdvanceBa
 /**
  * ตรวจการบันทึกเงินเข้า/ออกครั้งใหม่ (คืนเป็นรหัส error หรือ null)
  * - รับคืน (REFUND) ≤ ส่วนต่างที่คนขับต้องคืน ณ ตอนนี้ (กันคืนเกิน — คืนบางส่วนได้หลายครั้ง)
- * - จ่ายเพิ่ม (PAYOUT) หลังเคลียร์แล้ว ≤ ยอดที่บริษัทต้องจ่ายเพิ่ม · ก่อนเคลียร์ = เบิกเพิ่มได้ไม่จำกัด
+ * - จ่ายเพิ่ม (PAYOUT) หลังเคลียร์แล้ว ≤ ยอดที่บริษัทต้องจ่ายเพิ่ม · เบิกแล้ว/รอเคลียร์ = เบิกเพิ่มได้ไม่จำกัด · รออนุมัติ = ไม่ได้ (ตีกลับก่อน)
  * - ยอดต้อง > 0
  */
 export function checkCashAdvanceMovement(
@@ -125,6 +125,8 @@ export function checkCashAdvanceMovement(
   amount: string,
 ): 'amount_not_positive' | 'refund_exceeds_due' | 'topup_exceeds_due' | 'invalid_state' | null {
   if (status === 'CANCELLED') return 'invalid_state';
+  // รออนุมัติ: จ่ายเพิ่มไม่ได้ (ยอดยังไม่ถูกตรวจ — ต้องตีกลับก่อน แล้วค่อยเบิกเพิ่ม) · รับคืนได้ (คืนเงินทอน)
+  if (status === 'SUBMITTED' && kind === 'PAYOUT') return 'invalid_state';
   const a = satangFromDecimal(amount);
   if (a <= 0n) return 'amount_not_positive';
   if (kind === 'REFUND' && a > satangFromDecimal(ledger.refundDue)) return 'refund_exceeds_due';

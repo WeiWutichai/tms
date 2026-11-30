@@ -17,6 +17,7 @@ import { money, useDateText } from '../rate-cards/rateFormat';
 import { uploadReceipt } from '../trips/useFieldCharges';
 import {
   abs,
+  advErrorText,
   categoryLabel,
   CATEGORIES,
   isNeg,
@@ -279,7 +280,7 @@ function Loaded({
       {
         onSuccess: () => onToast(t('adv.submit.done', { no: a.advanceNo })),
         onError: (e) => {
-          setErr(problemText(e, t));
+          setErr(advErrorText(e, t));
           refetch();
         },
       },
@@ -321,13 +322,24 @@ function Loaded({
       <>
         {total(diffLabel, pv.diff)}
         <span style={{ flex: 1 }} />
-        {canApprove && (
+        {canApprove && !a.submittedBySelf && (
           <DrawerFooterButtons
             secondary={[{ label: t('adv.act.return'), onClick: () => setAsk('return') }]}
             primary={{
               label: t('adv.act.approve'),
               icon: 'circle-check',
               onClick: () => setAsk('approve'),
+            }}
+          />
+        )}
+        {/* maker-checker: ผู้ส่งเคลียร์เห็นปุ่มอนุมัติแบบปิด + เหตุผล (API ตอบ 403 self_approval_forbidden อยู่แล้ว) */}
+        {canApprove && a.submittedBySelf && (
+          <DrawerFooterButtons
+            primary={{
+              label: t('adv.act.approve'),
+              icon: 'circle-check',
+              disabled: true,
+              title: t('adv.selfSubmit'),
             }}
           />
         )}
@@ -350,7 +362,9 @@ function Loaded({
       </>
     );
 
+  // เมนู ⋯ แสดงเสมอ (ต้นแบบ) — ดูกิจกรรม + รับคืน (คืนเงินทอน) + ยกเลิกรายการบันทึกผิด (ท้ายสุด สีแดง)
   const menu = [
+    { label: t('adv.menu.log'), icon: 'history', onClick: () => setTab('log') },
     ...(canWrite &&
     a.status !== 'CANCELLED' &&
     a.status !== 'CLEARED' &&
@@ -433,7 +447,7 @@ function Loaded({
         title={a.advanceNo}
         subtitle={[a.driverName, a.tripNo].filter(Boolean).join(' · ')}
         badge={<Badge label={statusLabel(t, a.status)} tone={b.tone} icon={b.icon} />}
-        menu={menu.length ? menu : undefined}
+        menu={menu}
         tabs={tabs}
         tab={tab}
         onTab={setTab}
@@ -667,7 +681,7 @@ function Loaded({
           cancelLabel={t('common.cancel')}
           closeLabel={t('drawer.close')}
           busy={decide.isPending}
-          error={decide.error ? problemText(decide.error, t) : null}
+          error={advErrorText(decide.error, t)}
           onClose={() => {
             decide.reset();
             setAsk(null);

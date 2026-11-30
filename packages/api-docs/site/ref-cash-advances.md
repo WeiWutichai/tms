@@ -477,6 +477,7 @@ const { data, error } = await tms.POST('/v1/cash-advances/{id}/cancel', {
 | `createdByName` | ใช่ | `string` | null ได้ |   |   |
 | `submittedAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
 | `submittedByName` | ใช่ | `string` | null ได้ |   |   |
+| `submittedBySelf` | ใช่ | `boolean` |   | ผู้เรียกคือผู้ส่งเคลียร์รอบล่าสุด (รวม API key ของผู้นั้น) — อนุมัติ/ตีกลับไม่ได้ (maker-checker) · ใช้ซ่อนปุ่มในหน้าเว็บ |   |
 | `decidedAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
 | `decisionReason` | ใช่ | `string` | null ได้ |   |   |
 | `cancelledAt` | ใช่ | `string (date-time)` | null ได้ |   |   |

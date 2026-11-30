@@ -1,4 +1,7 @@
+import { ApiError } from '../../api';
 import type { T } from '../../i18n';
+import { fieldErrors, problemText } from '../master/problems';
+import { money } from '../rate-cards/rateFormat';
 import type { MessageKey } from '../../i18n/th';
 import type { CashAdvanceStatus, CashAdvanceSummary } from './useCashAdvances';
 
@@ -67,3 +70,22 @@ export function previewDiff(
 export const abs = (v: string) => (v.startsWith('-') ? v.slice(1) : v);
 export const isNeg = (v: string) => v.startsWith('-');
 export const isZero = (v: string) => /^-?0+(\.0+)?$/.test(v);
+
+/**
+ * ข้อความ error ของการทำรายการเงินเบิก: error ระดับช่องก่อน (`field.{code}`) — คืน/จ่ายเพิ่มเกินบอกยอดที่ทำได้จาก `due`
+ * · ไม่มี error ระดับช่อง = ข้อความของ problem
+ */
+export function advErrorText(err: unknown, t: T): string | null {
+  if (!err) return null;
+  if (err instanceof ApiError) {
+    const first = err.problem.errors?.[0];
+    const due = (err.problem as unknown as { due?: unknown }).due;
+    if (first && typeof due === 'string') {
+      if (first.code === 'refund_exceeds_due') return t('adv.err.refundDue', { n: money(due) });
+      if (first.code === 'topup_exceeds_due') return t('adv.err.topUpDue', { n: money(due) });
+    }
+    const f = Object.values(fieldErrors(err, t))[0];
+    if (f) return f;
+  }
+  return problemText(err, t);
+}

@@ -198,6 +198,16 @@ describe('CashAdvanceDrawer', () => {
     });
   });
 
+  it('ผู้ส่งเคลียร์เอง: ปุ่มอนุมัติปิด + เหตุผล · ไม่มีปุ่มตีกลับ · เมนู ⋯ มีเสมอ', () => {
+    state.a = { ...base, status: 'SUBMITTED', submittedBySelf: true } as unknown as CashAdvance;
+    drawer();
+    const ok = screen.getByRole('button', { name: /อนุมัติเคลียร์/ }) as HTMLButtonElement;
+    expect(ok.disabled).toBe(true);
+    expect(ok.title).toBe('คุณเป็นผู้ส่งเคลียร์รายการนี้ ต้องให้ผู้อื่นอนุมัติหรือตีกลับ');
+    expect(screen.queryByRole('button', { name: 'ตีกลับ' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'เพิ่มเติม' })).toBeTruthy();
+  });
+
   it('รออนุมัติ แต่ไม่มีสิทธิ์อนุมัติ → ไม่มีปุ่ม', () => {
     state.a = { ...base, status: 'SUBMITTED' } as unknown as CashAdvance;
     drawer({ canApprove: false });

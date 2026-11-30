@@ -25,7 +25,21 @@ describe('tenant bootstrap', () => {
     expect(roles.map((r) => r.code).sort()).toEqual([...ROLE_CODES].sort());
     const series = await db.documentSeries.findMany({ where: { tenantId: t.id } });
     expect(series.map((s) => s.docType).sort()).toEqual(
-      ['ADV', 'BN', 'CN', 'DN', 'DO', 'INV', 'PAY', 'RCP', 'SO', 'STL', 'TRIP', 'TXINV', 'WHT'].sort(),
+      [
+        'ADV',
+        'BN',
+        'CN',
+        'DN',
+        'DO',
+        'INV',
+        'PAY',
+        'RCP',
+        'SO',
+        'STL',
+        'TRIP',
+        'TXINV',
+        'WHT',
+      ].sort(),
     );
     const rows = await db.tenantSetting.findMany({ where: { tenantId: t.id } });
     expect(rows.map((r) => r.key)).toEqual(

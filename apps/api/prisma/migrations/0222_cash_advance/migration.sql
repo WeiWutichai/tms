@@ -72,6 +72,7 @@ CREATE TABLE "cash_advance_expense" (
     "voided_by" TEXT,
     "voided_at" TIMESTAMPTZ(6),
     "void_reason" TEXT,
+    "decision_reason" TEXT,
     "version" INTEGER NOT NULL DEFAULT 1,
     "created_by" TEXT,
     "created_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,

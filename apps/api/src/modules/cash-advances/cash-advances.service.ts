@@ -178,20 +178,29 @@ export class CashAdvancesService {
       throw field422('driverId', 'driver_not_employee', 'carrier drivers cannot receive advances');
     if (driver.status === 'INACTIVE')
       throw field422('driverId', 'driver_inactive', 'driver is inactive');
-    let trip: { id: string; tripNo: string | null; status: string } | null = null;
+    let trip: {
+      id: string;
+      tripNo: string | null;
+      status: string;
+      driverId: string | null;
+      reliefDriverId: string | null;
+    } | null = null;
     if (input.tripId) {
       const tripId = tryDecodeId('trip', input.tripId);
       trip = tripId
         ? await tx.trip.findUnique({
             where: { id: tripId },
-            select: { id: true, tripNo: true, status: true },
+            select: { id: true, tripNo: true, status: true, driverId: true, reliefDriverId: true },
           })
         : null;
       if (!trip) throw field422('tripId', 'invalid_reference', 'trip not found');
+      // เบิกต่อเที่ยว = เที่ยวของคนขับคนนี้ (คนขับหลักหรือสำรอง)
+      if (trip.driverId !== driver.id && trip.reliefDriverId !== driver.id)
+        throw field422('tripId', 'trip_driver_mismatch', 'trip is not assigned to this driver');
       if (trip.status === 'CANCELLED')
         throw field422('tripId', 'trip_cancelled', 'trip is cancelled');
     }
-    const advanceNo = await issueNumber(tx, ctx.tenantId!, { docType: 'ADV', markSandbox: true });
+    const advanceNo = await this.issueAdvanceNo(ctx.tenantId!);
     const actor = ctx.actorId ?? null;
     const row = await tx.cashAdvance.create({
       data: {
@@ -291,35 +300,23 @@ export class CashAdvancesService {
     if (errors.length) throw new ProblemException('validation_failed', undefined, errors);
 
     // ใบเสร็จ: อัปโหลดเสร็จ, ชนิด RECEIPT, ยังไม่ผูกกับรายการอื่น (หรือผูกกับรายการเดิมของตัวเอง)
-    for (const w of wanted) {
-      if (!w.docId || w.existing?.receiptDocumentId === w.docId) continue;
-      const doc = await tx.storedDocument.findUnique({ where: { id: w.docId } });
-      if (!doc) throw field422(`${w.f}.receiptDocumentId`, 'not_found', 'document not found');
-      if (doc.status !== 'READY')
-        throw field422(
-          `${w.f}.receiptDocumentId`,
-          'not_uploaded',
-          'document upload is not complete',
-        );
-      if (doc.kind !== RECEIPT_KIND)
-        throw field422(
-          `${w.f}.receiptDocumentId`,
-          'invalid_kind',
-          `document kind must be ${RECEIPT_KIND}`,
-        );
-      if (doc.entityId !== null)
-        throw field422(
-          `${w.f}.receiptDocumentId`,
-          'document_in_use',
-          'document belongs to another record',
-        );
-    }
+    for (const w of wanted)
+      if (w.docId) await this.checkReceipt(`${w.f}.receiptDocumentId`, w.docId, w.existing?.id);
 
     const actor = ctx.actorId ?? null;
     const now = this.clock.now();
     // รายการ MANUAL เดิมที่ไม่อยู่ในชุด → VOIDED (เก็บประวัติ ไม่ลบ)
+    const snap = (e: CashAdvanceExpense) => ({
+      id: encodeId('cashAdvanceExpense', e.id),
+      category: e.category,
+      amount: e.amount.toFixed(2),
+      receiptDocumentId: e.receiptDocumentId,
+    });
+    const before = [...manual.values()].map(snap);
     for (const e of manual.values()) {
       if (seen.has(e.id)) continue;
+      // ปลดใบเสร็จ — ไฟล์นำไปใช้กับรายการใหม่ได้ (ค่าเดิมอยู่ใน audit `before`)
+      await this.unbindReceipt(e);
       await tx.cashAdvanceExpense.update({
         where: { id: e.id },
         data: {
@@ -331,26 +328,27 @@ export class CashAdvancesService {
         },
       });
     }
-    const lines: { category: string; amount: string; receipt: boolean }[] = [];
+    const after: {
+      id: string;
+      category: string;
+      amount: string;
+      receiptDocumentId: string | null;
+    }[] = [];
     for (const w of wanted) {
       const data = {
         category: w.input.category,
         amount: w.input.amount,
-        receiptDocumentId: w.docId,
         note: w.input.note?.trim() || null,
         status: 'PENDING',
       };
       let lineId: string;
       if (w.existing) {
-        // ใบเสร็จเดิมที่ถูกเปลี่ยน → ปลดผูกไฟล์เดิม (ไฟล์ยังอยู่)
+        // ใบเสร็จเดิมที่ถูกเปลี่ยน/เอาออก → ปลดผูกไฟล์เดิม (ไฟล์ยังอยู่)
         if (w.existing.receiptDocumentId && w.existing.receiptDocumentId !== w.docId)
-          await tx.storedDocument.updateMany({
-            where: { id: w.existing.receiptDocumentId, entityId: w.existing.id },
-            data: { entityType: null, entityId: null },
-          });
+          await this.unbindReceipt(w.existing);
         await tx.cashAdvanceExpense.update({
           where: { id: w.existing.id },
-          data: { ...data, receiptDocumentId: null, version: { increment: 1 } },
+          data: { ...data, version: { increment: 1 } },
         });
         lineId = w.existing.id;
       } else {
@@ -361,29 +359,19 @@ export class CashAdvancesService {
             tenantId: ctx.tenantId!,
             cashAdvanceId: id,
             ...data,
-            receiptDocumentId: null,
             source: 'MANUAL',
             createdBy: actor,
           },
         });
       }
-      if (w.docId) {
-        const bound = await tx.storedDocument.updateMany({
-          where: { id: w.docId, OR: [{ entityId: null }, { entityId: lineId }] },
-          data: { entityType: EXPENSE_ENTITY, entityId: lineId },
-        });
-        if (bound.count !== 1)
-          throw field422(
-            `${w.f}.receiptDocumentId`,
-            'document_in_use',
-            'document belongs to another record',
-          );
-        await tx.cashAdvanceExpense.update({
-          where: { id: lineId },
-          data: { receiptDocumentId: w.docId },
-        });
-      }
-      lines.push({ category: w.input.category, amount: w.input.amount, receipt: !!w.docId });
+      if (w.docId && w.existing?.receiptDocumentId !== w.docId)
+        await this.bindReceipt(`${w.f}.receiptDocumentId`, w.docId, lineId);
+      after.push({
+        id: encodeId('cashAdvanceExpense', lineId),
+        category: w.input.category,
+        amount: w.input.amount,
+        receiptDocumentId: w.docId,
+      });
     }
     await tx.cashAdvance.update({
       where: { id },
@@ -393,8 +381,8 @@ export class CashAdvancesService {
       action: 'cash_advance.submitted',
       entityType: ENTITY,
       entityId: id,
-      before: { status: a.status },
-      after: { status: to, expenses: lines },
+      before: { status: a.status, expenses: before },
+      after: { status: to, expenses: after },
     });
     return this.get(id, origin);
   }
@@ -521,8 +509,11 @@ export class CashAdvancesService {
     const a = await this.lock(id, expected);
     const now = this.clock.now();
     const paidAt = input.paidAt ? new Date(input.paidAt) : now;
-    if (paidAt.getTime() > now.getTime() + 60_000)
+    if (Number.isNaN(paidAt.getTime()) || paidAt.getTime() > now.getTime() + 60_000)
       throw field422('paidAt', 'in_future', 'paidAt cannot be in the future');
+    // ย้อนหลังได้ถึงวันที่เบิก (เวลาไทย) — ก่อนวันเบิกไม่ได้ [DECISION spec/12 §3 แถว P2D-ST5-T04 — repo ไม่มีกฎกลาง]
+    if (bangkokDay(paidAt) < day(a.advanceDate))
+      throw field422('paidAt', 'before_advance_date', 'paidAt cannot be before the advance date');
     const cur = await this.get(id, origin);
     const err = checkCashAdvanceMovement(a.status, cur.amounts, input.kind, input.amount);
     if (err === 'invalid_state') throw badState(a.status);
@@ -579,10 +570,14 @@ export class CashAdvancesService {
     const ctx = requestContext.require();
     const a = await this.lock(input.cashAdvanceId, undefined);
     const to = this.next(a.status, 'link_expense');
-    if (satangFromDecimal(input.amount) <= 0n)
+    if (!/^\d{1,12}(\.\d{1,2})?$/.test(input.amount) || satangFromDecimal(input.amount) <= 0n)
       throw field422('amount', 'out_of_range', 'amount must be > 0');
-    const row = await tx.cashAdvanceExpense.create({
+    if (input.receiptDocumentId)
+      await this.checkReceipt('receiptDocumentId', input.receiptDocumentId);
+    const lineId = randomUUID();
+    await tx.cashAdvanceExpense.create({
       data: {
+        id: lineId,
         tenantId: ctx.tenantId!,
         cashAdvanceId: a.id,
         category: input.category,
@@ -590,15 +585,15 @@ export class CashAdvancesService {
         status: input.status ?? 'PENDING',
         source: input.source,
         sourceRefId: input.sourceRefId,
-        receiptDocumentId: input.receiptDocumentId ?? null,
         createdBy: ctx.actorId ?? null,
       },
     });
-    if (to !== a.status)
-      await tx.cashAdvance.update({
-        where: { id: a.id },
-        data: { status: to, version: { increment: 1 } },
-      });
+    if (input.receiptDocumentId)
+      await this.bindReceipt('receiptDocumentId', input.receiptDocumentId, lineId);
+    await tx.cashAdvance.update({
+      where: { id: a.id },
+      data: { status: to, version: { increment: 1 } },
+    });
     await this.audit.record({
       action: 'cash_advance.expense_linked',
       entityType: ENTITY,
@@ -606,14 +601,16 @@ export class CashAdvancesService {
       before: { status: a.status },
       after: {
         status: to,
-        expenseId: row.id,
+        expenseId: encodeId('cashAdvanceExpense', lineId),
         source: input.source,
         sourceRefId: input.sourceRefId,
         category: input.category,
         amount: input.amount,
+        expenseStatus: input.status ?? 'PENDING',
+        receiptDocumentId: input.receiptDocumentId ?? null,
       },
     });
-    return { id: row.id };
+    return { id: lineId };
   }
 
   /** ต้นทางอนุมัติ/ปฏิเสธแล้ว → สถานะของค่าใช้จ่ายที่ผูกไว้ (ไม่พบ = ไม่ได้ผูก → null) */
@@ -621,6 +618,7 @@ export class CashAdvancesService {
     source: LinkedExpenseInput['source'],
     sourceRefId: string,
     status: Exclude<CashAdvanceExpenseStatus, 'VOIDED'>,
+    reason?: string | null,
   ): Promise<{ id: string } | null> {
     const tx = this.db.tx;
     const ctx = requestContext.require();
@@ -628,22 +626,85 @@ export class CashAdvancesService {
       where: { tenantId_source_sourceRefId: { tenantId: ctx.tenantId!, source, sourceRefId } },
     });
     if (!e) return null;
-    await this.lock(e.cashAdvanceId, undefined);
+    const a = await this.lock(e.cashAdvanceId, undefined);
+    // เงินเบิกปิดแล้ว (เคลียร์แล้ว/ยกเลิก) หรือรายการถูกแทนที่ → เปลี่ยนไม่ได้ (ยอดที่อนุมัติไปแล้วต้องไม่ขยับ)
+    if (a.status === 'CLEARED' || a.status === 'CANCELLED') throw badState(a.status);
+    if (e.status === 'VOIDED') throw badState('VOIDED');
     await tx.cashAdvanceExpense.update({
       where: { id: e.id },
-      data: { status, version: { increment: 1 } },
+      data: { status, decisionReason: reason ?? null, version: { increment: 1 } },
     });
+    await tx.cashAdvance.update({ where: { id: a.id }, data: { version: { increment: 1 } } });
     await this.audit.record({
       action: 'cash_advance.expense_status',
       entityType: ENTITY,
       entityId: e.cashAdvanceId,
-      before: { expenseId: e.id, status: e.status },
-      after: { expenseId: e.id, status },
+      before: { expenseId: encodeId('cashAdvanceExpense', e.id), status: e.status },
+      after: { expenseId: encodeId('cashAdvanceExpense', e.id), status },
+      ...(reason ? { reason } : {}),
     });
     return { id: e.id };
   }
 
   // ---------- helpers ----------
+
+  /** เลข ADV — ชุดเลขสร้างตอนตั้ง tenant (bootstrap) · tenant ที่ยังไม่มีชุดนี้ สร้างให้ตอนใช้ครั้งแรก (แบบ PAY ของ payments) */
+  private async issueAdvanceNo(tenantId: string): Promise<string> {
+    const tx = this.db.tx;
+    await tx.documentSeries.upsert({
+      where: { tenantId_docType: { tenantId, docType: 'ADV' } },
+      create: {
+        tenantId,
+        docType: 'ADV',
+        prefix: 'ADV-',
+        resetPolicy: 'MONTHLY',
+        perBranch: false,
+      },
+      update: {},
+    });
+    return issueNumber(tx, tenantId, { docType: 'ADV', markSandbox: true });
+  }
+
+  /** ตรวจไฟล์ใบเสร็จ: มีอยู่, อัปโหลดเสร็จ, ชนิด RECEIPT, ยังไม่ผูกกับรายการอื่น (ยกเว้น `ownerId`) → 422 */
+  private async checkReceipt(field: string, docId: string, ownerId?: string): Promise<void> {
+    const doc = await this.db.tx.storedDocument.findUnique({ where: { id: docId } });
+    if (!doc) throw field422(field, 'not_found', 'document not found');
+    if (doc.status !== 'READY')
+      throw field422(field, 'not_uploaded', 'document upload is not complete');
+    if (doc.kind !== RECEIPT_KIND)
+      throw field422(field, 'invalid_kind', `document kind must be ${RECEIPT_KIND}`);
+    if (doc.entityId !== null && doc.entityId !== ownerId)
+      throw field422(field, 'document_in_use', 'document belongs to another record');
+  }
+
+  /** ผูกไฟล์ใบเสร็จกับรายการ (กันสองคำขอแย่งไฟล์เดียวกัน) */
+  private async bindReceipt(field: string, docId: string, lineId: string): Promise<void> {
+    const tx = this.db.tx;
+    const bound = await tx.storedDocument.updateMany({
+      where: { id: docId, OR: [{ entityId: null }, { entityId: lineId }] },
+      data: { entityType: EXPENSE_ENTITY, entityId: lineId },
+    });
+    if (bound.count !== 1)
+      throw field422(field, 'document_in_use', 'document belongs to another record');
+    await tx.cashAdvanceExpense.update({
+      where: { id: lineId },
+      data: { receiptDocumentId: docId },
+    });
+  }
+
+  /** ปลดไฟล์ใบเสร็จออกจากรายการ (ไฟล์ยังอยู่ — นำไปใช้กับรายการอื่นได้) */
+  private async unbindReceipt(line: { id: string; receiptDocumentId: string | null }) {
+    if (!line.receiptDocumentId) return;
+    const tx = this.db.tx;
+    await tx.cashAdvanceExpense.update({
+      where: { id: line.id },
+      data: { receiptDocumentId: null },
+    });
+    await tx.storedDocument.updateMany({
+      where: { id: line.receiptDocumentId, entityId: line.id },
+      data: { entityType: null, entityId: null },
+    });
+  }
 
   /** ล็อกแถว (FOR UPDATE) + ตรวจ If-Match */
   private async lock(id: string, expected: number | undefined): Promise<CashAdvance> {
@@ -663,15 +724,18 @@ export class CashAdvancesService {
     return to;
   }
 
-  private amounts(r: Pick<Full, 'movements' | 'expenses'>) {
+  /** ยอดจาก @tms/domain — ยกเลิกแล้ว = ทุกรายการไม่นับ (ยอดทุกตัว 0.00 ทั้ง API/drawer/summary) */
+  private amounts(r: Pick<Full, 'movements' | 'expenses' | 'status'>) {
+    const cancelled = r.status === 'CANCELLED';
     return cashAdvanceBalance({
       movements: r.movements.map((m) => ({
         kind: m.kind as 'PAYOUT' | 'REFUND',
         amount: m.amount.toFixed(2),
+        voided: cancelled,
       })),
       expenses: r.expenses.map((e) => ({
         amount: e.amount.toFixed(2),
-        status: e.status as CashAdvanceExpenseStatus,
+        status: cancelled ? 'VOIDED' : (e.status as CashAdvanceExpenseStatus),
       })),
     });
   }
@@ -697,6 +761,11 @@ export class CashAdvancesService {
   }
 
   private async dto(r: Full, origin: string): Promise<CashAdvanceDto> {
+    const submittedBySelf = await sameHuman(
+      this.db.tx,
+      r.submittedBy,
+      requestContext.get()?.actorId ?? null,
+    );
     const names = await this.userNames([
       r.createdBy,
       r.submittedBy,
@@ -717,6 +786,7 @@ export class CashAdvancesService {
         createdAt: e.createdAt.toISOString(),
         voidedAt: e.voidedAt?.toISOString() ?? null,
         voidReason: e.voidReason,
+        decisionReason: e.decisionReason,
       })),
       movements: r.movements.map((m) => ({
         id: encodeId('cashAdvanceMovement', m.id),
@@ -739,6 +809,7 @@ export class CashAdvancesService {
       createdByName: nm(r.createdBy),
       submittedAt: r.submittedAt?.toISOString() ?? null,
       submittedByName: nm(r.submittedBy),
+      submittedBySelf,
       decidedAt: r.decidedAt?.toISOString() ?? null,
       decisionReason: r.decisionReason,
       cancelledAt: r.cancelledAt?.toISOString() ?? null,
@@ -756,6 +827,9 @@ export class CashAdvancesService {
     return new Map(users.map((u) => [u.id, u.name]));
   }
 }
+
+/** วันที่เวลาไทย YYYY-MM-DD */
+const bangkokDay = (d: Date) => new Date(d.getTime() + 7 * 3600_000).toISOString().slice(0, 10);
 
 function receipt(doc: StoredDocument, origin: string) {
   const d = readyDocumentDto(doc, origin);
