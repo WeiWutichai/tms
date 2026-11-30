@@ -1,7 +1,7 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { signPlatformToken } from '../src/auth/tokens';
 import { Clock } from '../src/common/clock';
 import { encodeId } from '../src/common/ids';
@@ -86,6 +86,16 @@ describe('เมตริกการใช้งานรายวัน/รา
     db.usageDaily.findMany({ where: { tenantId, metric }, orderBy: { date: 'asc' } });
 
   it('API key live ถูกนับ (รวม 4xx) · UI และ key ของ sandbox ไม่นับ · flush บวกเพิ่มลง usage_daily', async () => {
+    // ตัวนับบน hot path ลงวันที่จากเวลาจริงของคำขอ (ไม่ใช่ Clock) — ตรึงเวลาเครื่อง (เฉพาะ Date) ให้ตรงกับ Clock ของ test
+    // ไม่อย่างนั้นช่วง 00:00–07:00 ไทยของวันที่ 1 คำขอจะถูกนับเข้าเดือนใหม่ ขณะที่ Clock ยังเป็นกลาง พ.ย.
+    vi.useFakeTimers({ toFake: ['Date'], now: app.get(Clock).now() });
+    try {
+      await liveKeyCounted();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+  async function liveKeyCounted() {
     const live = await api(app, admin)
       .post('/v1/api-keys')
       .send({ name: 'live อ่าน', scopes: ['master:read'] })
@@ -122,7 +132,7 @@ describe('เมตริกการใช้งานรายวัน/รา
       users: 1,
       eTaxDocuments: null,
     });
-  });
+  }
 
   it('ยอดรายวันรวม = ยอดรายเดือน (ปิดยอด) · GAUGE = วันล่าสุด · DO ที่ไม่มีจริงถูกล้างตอนคำนวณใหม่ · เดือนที่ปิดแล้วไม่ถูกบวก', async () => {
     await db.usageDaily.deleteMany({});
