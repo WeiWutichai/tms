@@ -78160,6 +78160,13 @@
               ]
             }
           },
+          "warnings": {
+            "description": "คำเตือน (ไม่บล็อก) — ว่าง = ไม่มี",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/IncidentWarningDto"
+            }
+          },
           "version": {
             "type": "number"
           },
@@ -78204,6 +78211,7 @@
           "closedAt",
           "closeNote",
           "actions",
+          "warnings",
           "version",
           "createdAt",
           "updatedAt"
@@ -78408,6 +78416,25 @@
           "plate",
           "plateProvince",
           "ownership"
+        ]
+      },
+      "IncidentWarningDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "paid_exceeds_approved"
+            ],
+            "description": "paid_exceeds_approved = ยอดที่ได้รับจากประกันมากกว่ายอดอนุมัติ"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "code",
+          "message"
         ]
       },
       "IncidentWorkOrderRefDto": {
@@ -82264,7 +82291,7 @@
           "paidAmount": {
             "type": "string",
             "example": "43500.00",
-            "description": "ยอดที่ได้รับ ≤ ยอดอนุมัติ (เกิน → 422 `too_large`)"
+            "description": "ยอดที่ได้รับ — มากกว่ายอดอนุมัติได้"
           },
           "paidOn": {
             "type": "string",

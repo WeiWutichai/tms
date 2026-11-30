@@ -80,6 +80,7 @@ const base = (over: Partial<Incident> = {}): Incident => ({
   closedAt: null,
   closeNote: null,
   actions: ['file_claim', 'summarize', 'close'],
+  warnings: [],
   version: 1,
   createdAt: '2026-11-02T07:21:00.000Z',
   updatedAt: '2026-11-02T07:21:00.000Z',
@@ -303,7 +304,7 @@ describe('อุบัติเหตุ — ฟอร์ม', () => {
     });
   });
 
-  it('รับเงิน: เกินยอดอนุมัติ/ทศนิยมเกิน 2 ตำแหน่ง = ข้อความที่ถูกต้อง', () => {
+  it('รับเงิน: ทศนิยมเกิน 2 ตำแหน่ง = ข้อความที่ถูกต้อง · เกินยอดอนุมัติ = เตือนแล้วยืนยัน', () => {
     const onOk = vi.fn();
     const appr = base({
       status: 'CLAIMING',
@@ -321,12 +322,20 @@ describe('อุบัติเหตุ — ฟอร์ม', () => {
       />,
     );
     const amt = document.querySelector('input[name=paidAmount]') as HTMLInputElement;
-    fireEvent.change(amt, { target: { value: '50000' } });
-    fireEvent.click(screen.getByRole('button', { name: 'บันทึก' }));
-    expect(screen.getByText('เกินยอดอนุมัติ ฿43,500.00')).toBeTruthy();
     fireEvent.change(amt, { target: { value: '100.123' } });
     fireEvent.click(screen.getByRole('button', { name: 'บันทึก' }));
     expect(screen.getByText('ตัวเลขไม่เกินทศนิยม 2 ตำแหน่ง')).toBeTruthy();
     expect(onOk).not.toHaveBeenCalled();
+    // เกินยอดอนุมัติ → เตือนก่อน (ไม่บล็อก) กดบันทึกอีกครั้ง = ยืนยัน (spec/06 FLT-K ข้อ 8)
+    fireEvent.change(amt, { target: { value: '50000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'บันทึก' }));
+    expect(screen.getByTestId('acc-over-appr').textContent).toContain('฿43,500.00');
+    expect(onOk).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'บันทึก' }));
+    expect(onOk).toHaveBeenCalledWith(
+      'claim-pay',
+      { paidAmount: '50000', paidOn: expect.any(String) },
+      expect.any(String),
+    );
   });
 });

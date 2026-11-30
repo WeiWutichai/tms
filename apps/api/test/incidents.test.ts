@@ -603,7 +603,7 @@ describe('อุบัติเหตุและเคลม (incidents)', () =
     });
   });
 
-  it('สิทธิ์/ตรวจข้อมูลเพิ่ม: ผูก WO ต้องมีสิทธิ์ใบสั่งซ่อม · WO ไม่ใช่อุบัติเหตุ 422 · แจ้งความ · ยอดรับ ≤ อนุมัติ · viewer 403 · ETag · stage หลายค่า', async () => {
+  it('สิทธิ์/ตรวจข้อมูลเพิ่ม: ผูก WO ต้องมีสิทธิ์ใบสั่งซ่อม · WO ไม่ใช่อุบัติเหตุ 422 · แจ้งความ · ยอดรับเกินอนุมัติ = เตือน · viewer 403 · ETag · stage หลายค่า', async () => {
     const v = await vehicle();
     const wo = (
       await as('dispatcher')
@@ -673,17 +673,27 @@ describe('อุบัติเหตุและเคลม (incidents)', () =
       .expect(201);
     expect(created.headers.etag).toBe('"1"');
 
-    // ยอดรับเงิน ≤ ยอดอนุมัติ
     await ok(fileClaim(i.id), 200);
     await act('accounting', i.id, 'claim-approve', {
       approvedAmount: '40000.00',
       claimNo: 'CL-X',
     }).expect(200);
-    const over = await act('accounting', i.id, 'claim-pay', {
-      paidAmount: '40000.01',
-      paidOn: '2026-11-20',
-    }).expect(422);
-    expect(over.body.errors[0]).toMatchObject({ field: 'paidAmount', code: 'too_large' });
+    // spec/06 FLT-K ข้อ 8: ประกันจ่ายเกินยอดอนุมัติ → บันทึกได้ + คำเตือน + audit
+    const over = (
+      await act('accounting', i.id, 'claim-pay', {
+        paidAmount: '40000.01',
+        paidOn: '2026-11-20',
+      }).expect(200)
+    ).body;
+    expect(over.claim).toMatchObject({ status: 'PAID', paidAmount: '40000.01' });
+    expect(over.warnings).toEqual([expect.objectContaining({ code: 'paid_exceeds_approved' })]);
+    expect(
+      (
+        await db.auditLog.findFirstOrThrow({
+          where: { entityId: tryDecodeId('incident', i.id)!, action: 'incident.claim_pay' },
+        })
+      ).reason,
+    ).toMatch(/^paid_exceeds_approved/);
 
     // viewer ทำรายการไม่ได้
     for (const [a, b] of [

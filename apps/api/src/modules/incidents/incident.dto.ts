@@ -305,7 +305,8 @@ export class RejectIncidentClaimDto {
 export class PayIncidentClaimDto {
   @ApiProperty({
     example: '43500.00',
-    description: 'ยอดที่ได้รับ ≤ ยอดอนุมัติ (เกิน → 422 `too_large`)',
+    description:
+      'ยอดที่ได้รับ — มากกว่ายอดอนุมัติได้ (เตือน ไม่บล็อก: `warnings[].code = paid_exceeds_approved` + ลง audit — spec/06 FLT-K ข้อ 8)',
   })
   @Matches(MONEY_RE)
   paidAmount!: string;
@@ -489,6 +490,17 @@ export class IncidentClaimDto {
   @ApiProperty({ type: [IncidentFileDto] }) documents!: IncidentFileDto[];
 }
 
+/** คำเตือนของเคส (บันทึกได้แต่ควรตรวจ) */
+export class IncidentWarningDto {
+  @ApiProperty({
+    enum: ['paid_exceeds_approved'],
+    description:
+      'paid_exceeds_approved = ยอดที่ได้รับจากประกันมากกว่ายอดอนุมัติ (spec/06 FLT-K ข้อ 8 — เตือน ไม่บล็อก)',
+  })
+  code!: 'paid_exceeds_approved';
+  @ApiProperty() message!: string;
+}
+
 export class IncidentDto {
   @ApiProperty({ example: 'inc_…' }) id!: string;
   @ApiProperty({ example: 'ACC-2611-0007' }) incidentNo!: string;
@@ -544,6 +556,8 @@ export class IncidentDto {
     description: 'การกระทำที่สถานะนี้ทำได้ — สิทธิ์ของผู้เรียกตรวจแยก',
   })
   actions!: (typeof INCIDENT_ACTIONS)[number][];
+  @ApiProperty({ type: [IncidentWarningDto], description: 'คำเตือน (ไม่บล็อก) — ว่าง = ไม่มี' })
+  warnings!: IncidentWarningDto[];
   @ApiProperty() version!: number;
   @ApiProperty({ format: 'date-time', description: 'เวลาที่ระบบรับ (receivedAt)' })
   createdAt!: string;

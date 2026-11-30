@@ -305,6 +305,18 @@ export class IncidentsService {
         closedAt: iso(r.closedAt),
         closeNote: r.closeNote,
         actions: incidentActions(status, claim),
+        // spec/06 FLT-K ข้อ 8: ประกันจ่ายมากกว่าที่อนุมัติ → เตือน ไม่บล็อก
+        warnings:
+          r.insurerPaidAmount &&
+          r.insurerApprovedAmount &&
+          r.insurerPaidAmount.gt(r.insurerApprovedAmount)
+            ? [
+                {
+                  code: 'paid_exceeds_approved' as const,
+                  message: `paid ${r.insurerPaidAmount.toFixed(2)} exceeds approved ${r.insurerApprovedAmount.toFixed(2)}`,
+                },
+              ]
+            : [],
         version: r.version,
         createdAt: r.createdAt.toISOString(),
         updatedAt: r.updatedAt.toISOString(),
@@ -663,11 +675,12 @@ export class IncidentsService {
     id: string,
     event: ClaimEvent,
     expected: number | undefined,
+    reasonOf: string | undefined | ((r: Row) => string | undefined),
     data: (r: Row) => Promise<Prisma.IncidentUncheckedUpdateInput>,
-    reason?: string,
   ): Promise<Row> {
     const tx = this.db.tx;
     const r = await this.lock(id, expected);
+    const reason = typeof reasonOf === 'function' ? reasonOf(r) : reasonOf;
     let updated!: Row;
     const apply = async (extra: Prisma.IncidentUncheckedUpdateInput) => {
       updated = await this.write(r, extra, `claim_${event}`, reason);
@@ -744,7 +757,7 @@ export class IncidentsService {
       throw field422('filedOn', 'future', 'filedOn must not be in the future');
     if (input.deductibleAmount && Number(input.deductibleAmount) > Number(input.claimAmount))
       throw field422('deductibleAmount', 'too_large', 'deductible exceeds the claimed amount');
-    return this.claimMove(id, 'file', expected, async (r) => {
+    return this.claimMove(id, 'file', expected, undefined, async (r) => {
       const ids = [...new Set(docIds as string[])];
       await this.files('documentIds', ids, FILE_KINDS, FILE_MIME, r.id);
       await this.link(ids, r.id, 'documentIds');
@@ -764,7 +777,7 @@ export class IncidentsService {
 
   /** ประกันกำลังพิจารณา/ขอเอกสารเพิ่ม (docs UNDER_REVIEW — ต้นแบบไม่มีปุ่ม; API เท่านั้น) */
   reviewClaim(id: string, expected?: number): Promise<Row> {
-    return this.claimMove(id, 'review', expected, async () => ({}));
+    return this.claimMove(id, 'review', expected, undefined, async () => ({}));
   }
 
   approveClaim(
@@ -772,7 +785,7 @@ export class IncidentsService {
     input: { approvedAmount: string; claimNo: string },
     expected?: number,
   ): Promise<Row> {
-    return this.claimMove(id, 'approve', expected, async (r) => {
+    return this.claimMove(id, 'approve', expected, undefined, async (r) => {
       if (r.claimAmount && new Prisma.Decimal(input.approvedAmount).gt(r.claimAmount))
         throw field422(
           'approvedAmount',
@@ -787,13 +800,9 @@ export class IncidentsService {
   }
 
   rejectClaim(id: string, reason: string, expected?: number): Promise<Row> {
-    return this.claimMove(
-      id,
-      'reject',
-      expected,
-      async () => ({ claimRejectedReason: reason }),
-      reason,
-    );
+    return this.claimMove(id, 'reject', expected, reason, async () => ({
+      claimRejectedReason: reason,
+    }));
   }
 
   payClaim(
@@ -803,17 +812,12 @@ export class IncidentsService {
   ): Promise<Row> {
     if (asDate(input.paidOn).getTime() > asDate(bangkokToday(this.clock.now())).getTime())
       throw field422('paidOn', 'future', 'paidOn must not be in the future');
-    return this.claimMove(id, 'pay', expected, async (r) => {
-      // ยอดที่ได้รับ ≤ ยอดอนุมัติ [DECISION lead — spec/06 FLT-K ข้อ 8 "เตือน ไม่บล็อก" = OPEN PO spec/12 §3]
-      if (
-        r.insurerApprovedAmount &&
-        new Prisma.Decimal(input.paidAmount).gt(r.insurerApprovedAmount)
-      )
-        throw field422(
-          'paidAmount',
-          'too_large',
-          `paid amount exceeds the approved ${r.insurerApprovedAmount.toFixed(2)}`,
-        );
+    const exceeds = (r: Row) =>
+      r.insurerApprovedAmount && new Prisma.Decimal(input.paidAmount).gt(r.insurerApprovedAmount)
+        ? `paid_exceeds_approved: ${input.paidAmount} > ${r.insurerApprovedAmount.toFixed(2)}`
+        : undefined;
+    return this.claimMove(id, 'pay', expected, exceeds, async (r) => {
+      // spec/06 FLT-K ข้อ 8 "ประกันจ่ายมากกว่าที่อนุมัติ → เตือน ไม่บล็อก": บันทึกได้ · DTO มี warnings[] `paid_exceeds_approved` · audit reason
       return {
         insurerPaidAmount: new Prisma.Decimal(input.paidAmount),
         claimPaidOn: asDate(input.paidOn),

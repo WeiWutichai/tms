@@ -23396,7 +23396,7 @@ scope: `incidents:write` · operationId: `Incidents_payClaim`
 
 | ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
 |---|---|---|---|---|---|
-| `paidAmount` | ใช่ | `string` |   | ยอดที่ได้รับ ≤ ยอดอนุมัติ (เกิน → 422 `too_large`) | `43500.00` |
+| `paidAmount` | ใช่ | `string` |   | ยอดที่ได้รับ — มากกว่ายอดอนุมัติได้ | `43500.00` |
 | `paidOn` | ใช่ | `string` |   |   | `2026-11-20` |
 | `ref` |   | `string` | ยาว ≤ 60 · null ได้ | เลขอ้างอิงการโอน |   |
 
@@ -23594,6 +23594,7 @@ const { data, error } = await tms.POST('/v1/incidents/{id}/close', {
 | `closedAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
 | `closeNote` | ใช่ | `string` | null ได้ |   |   |
 | `actions` | ใช่ | `array<string>` |   | การกระทำที่สถานะนี้ทำได้ — สิทธิ์ของผู้เรียกตรวจแยก |   |
+| `warnings` | ใช่ | `array<IncidentWarningDto>` |   | คำเตือน (ไม่บล็อก) — ว่าง = ไม่มี |   |
 | `version` | ใช่ | `number` |   |   |   |
 | `createdAt` | ใช่ | `string (date-time)` |   | เวลาที่ระบบรับ (receivedAt) |   |
 | `updatedAt` | ใช่ | `string (date-time)` |   |   |   |

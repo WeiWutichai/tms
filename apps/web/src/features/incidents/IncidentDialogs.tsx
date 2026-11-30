@@ -1043,19 +1043,25 @@ export function ClaimActDrawer({
   } else if (act === 'got') {
     if (!date) e.paidOn = t('acc.v.req', { l: t('acc.ca.d') });
     const me = moneyErr(amt, t);
-    const appr = c.approvedAmount ?? '0';
     if (me) e.paidAmount = me;
-    else if (Number(moneyIn(amt)) > Number(appr))
-      e.paidAmount = t('acc.v.overAppr', { n: formatMoney(appr) });
   } else if (why.trim().length < 5) e.reason = t('acc.v.why');
   const server = fieldErrors(error, t);
   const errs = { ...(tried ? e : {}), ...server };
   const top = error && !Object.keys(server).length ? problemText(error, t) : null;
   const n = Object.keys(e).length;
+  // spec/06 FLT-K ข้อ 8: ยอดที่ได้รับเกินยอดอนุมัติ → เตือนแล้วให้ยืนยัน (ไม่บล็อก)
+  const appr = c.approvedAmount ?? '0';
+  const overAppr =
+    act === 'got' && !e.paidAmount && Number(moneyIn(amt)) > Number(appr) ? appr : null;
+  const [warned, setWarned] = useState<string | null>(null);
   const submit = () => {
     setTried(true);
     if (n) return;
     const a = moneyIn(amt);
+    if (overAppr && warned !== a) {
+      setWarned(a);
+      return;
+    }
     if (act === 'appr')
       onOk(
         'claim-approve',
@@ -1107,6 +1113,11 @@ export function ClaimActDrawer({
       }
     >
       {top && <div className="tms-alert">{top}</div>}
+      {overAppr && warned === moneyIn(amt) && (
+        <div className="tms-alert" role="alert" data-testid="acc-over-appr">
+          {t('acc.w.overAppr', { n: formatMoney(overAppr) })}
+        </div>
+      )}
       <Sec>
         {act === 'appr' && (
           <>
