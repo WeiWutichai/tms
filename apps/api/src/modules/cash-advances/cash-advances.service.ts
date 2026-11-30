@@ -76,7 +76,23 @@ export interface LinkedExpenseInput {
   receiptDocumentId?: string | null;
   /** สถานะตามการอนุมัติของต้นทาง (ค่าเริ่ม PENDING) */
   status?: Exclude<CashAdvanceExpenseStatus, 'VOIDED'>;
+  /**
+   * P2D-ST5-T06 ไฟล์ใบเสร็จเป็นของแถวต้นทางอยู่แล้ว (เช่น fuel_log) — อ้างไฟล์เดียวกันโดยไม่ย้ายเจ้าของไฟล์
+   * (ต้นทางตรวจไฟล์เองแล้ว) · false/ไม่ส่ง = ตรวจ + ผูกไฟล์กับรายการนี้ตามเดิม
+   */
+  receiptOwnedBySource?: boolean;
 }
+
+/**
+ * P2D-ST5-T06 งานที่ต้องทำตอน "อนุมัติเคลียร์" (ก่อนเปลี่ยนสถานะเงินเบิก — ใน transaction เดียวกัน)
+ * ส่งค่าใช้จ่ายที่ยังรอตรวจ ณ ก่อนอนุมัติ (ทุกแหล่ง) — บันทึกน้ำมันใช้สร้าง fuel_log + vehicle_cost ของรายการเคลียร์
+ * และอนุมัติบันทึกน้ำมันที่ผูกไว้ (docs/04 F "เคลียร์บิลน้ำมัน = fuel_log + vehicle_cost ในขั้นเดียว")
+ */
+export type ClearingApprovedHook = (x: {
+  advance: CashAdvance;
+  pending: CashAdvanceExpense[];
+  reason: string;
+}) => Promise<void>;
 
 /**
  * เงินเบิกคนขับ (P2D-ST5-T04 — docs/04 F7 Cash advance, E2 M8, E2.3 F7 · ต้นแบบ TMS v4 `adv`)
@@ -93,6 +109,13 @@ export class CashAdvancesService {
     private readonly audit: AuditService,
     private readonly clock: Clock,
   ) {}
+
+  private readonly approvedHooks: ClearingApprovedHook[] = [];
+
+  /** P2D-ST5-T06 ลงทะเบียนงานตอนอนุมัติเคลียร์ (บันทึกน้ำมัน — กัน dependency วนระหว่างสองโมดูล) */
+  onClearingApproved(hook: ClearingApprovedHook): void {
+    this.approvedHooks.push(hook);
+  }
 
   // ---------- read ----------
 
@@ -409,12 +432,18 @@ export class CashAdvancesService {
       throw new ProblemException('self_approval_forbidden');
     const actor = ctx.actorId ?? 'unknown';
     const now = this.clock.now();
-    if (action === 'approve')
-      // อนุมัติรายการที่กรอกในเว็บ — รายการจากแหล่งอื่นตามการอนุมัติของต้นทาง (T06)
+    if (action === 'approve') {
+      const pending = await tx.cashAdvanceExpense.findMany({
+        where: { cashAdvanceId: id, status: 'PENDING' },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
+      });
+      // อนุมัติรายการที่กรอกในเว็บ — รายการจากแหล่งอื่นตามการอนุมัติของต้นทาง (T06: hook อนุมัติบันทึกน้ำมันที่ผูกไว้)
       await tx.cashAdvanceExpense.updateMany({
         where: { cashAdvanceId: id, source: 'MANUAL', status: 'PENDING' },
         data: { status: 'APPROVED', version: { increment: 1 } },
       });
+      for (const hook of this.approvedHooks) await hook({ advance: a, pending, reason });
+    }
     await tx.cashAdvanceReview.create({
       data: {
         tenantId: ctx.tenantId!,
@@ -576,7 +605,7 @@ export class CashAdvancesService {
     const to = this.next(a.status, 'link_expense');
     if (!/^\d{1,12}(\.\d{1,2})?$/.test(input.amount) || satangFromDecimal(input.amount) <= 0n)
       throw field422('amount', 'out_of_range', 'amount must be > 0');
-    if (input.receiptDocumentId)
+    if (input.receiptDocumentId && !input.receiptOwnedBySource)
       await this.checkReceipt('receiptDocumentId', input.receiptDocumentId);
     const lineId = randomUUID();
     await tx.cashAdvanceExpense.create({
@@ -589,10 +618,13 @@ export class CashAdvancesService {
         status: input.status ?? 'PENDING',
         source: input.source,
         sourceRefId: input.sourceRefId,
+        ...(input.receiptOwnedBySource && input.receiptDocumentId
+          ? { receiptDocumentId: input.receiptDocumentId }
+          : {}),
         createdBy: ctx.actorId ?? null,
       },
     });
-    if (input.receiptDocumentId)
+    if (input.receiptDocumentId && !input.receiptOwnedBySource)
       await this.bindReceipt('receiptDocumentId', input.receiptDocumentId, lineId);
     await tx.cashAdvance.update({
       where: { id: a.id },

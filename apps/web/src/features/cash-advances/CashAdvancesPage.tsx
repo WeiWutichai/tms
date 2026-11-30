@@ -10,6 +10,7 @@ import {
   type Column,
 } from '@tms/ui';
 import { useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
 import { useI18n } from '../../i18n';
 import { can } from '../../nav';
 import { PageHeader } from '../../shell/Header';
@@ -58,7 +59,9 @@ export function CashAdvancesPage() {
       setHidden(v.hidden);
     },
   });
-  const [open, setOpen] = useState<string | null>(null);
+  // P2D-ST5-T06 เปิด drawer จากลิงก์ `/adv?open=cadv_…` (เมนู "ดูเงินเบิก" ของหน้าน้ำมันและค่าใช้จ่าย)
+  const [params] = useSearchParams();
+  const [open, setOpen] = useState<string | null>(() => params.get('open'));
   const [creating, setCreating] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const summary = useCashAdvanceSummary().data;

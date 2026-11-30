@@ -20394,6 +20394,319 @@
       ]
     },
     {
+      "name": "fuel-logs",
+      "item": [
+        {
+          "name": "รายการบันทึกน้ำมัน/ค่าใช้จ่ายเดินรถ (วันที่เติมใหม่สุดก่อน) — กรองประเภท/สถานะ/ที่มา/ผิดปกติ/ทะเบียน/คนขับ/ปั๊ม",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/fuel-logs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "fuel-logs"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "",
+                  "description": "",
+                  "disabled": true
+                },
+                {
+                  "key": "cursor",
+                  "value": "",
+                  "description": "ค่า nextCursor จากหน้าก่อน",
+                  "disabled": true
+                },
+                {
+                  "key": "sort",
+                  "value": "",
+                  "description": "วันที่เติมใหม่สุดก่อน (ค่าเดียว)",
+                  "disabled": true
+                },
+                {
+                  "key": "entryType",
+                  "value": "FINE,PARKING",
+                  "description": "ประเภท คั่นด้วย, (FUEL, TOLL, FINE, PARKING, OTHER) — แท็บของหน้า",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "description": "สถานะ คั่นด้วย, (PENDING, APPROVED, REJECTED)",
+                  "disabled": true
+                },
+                {
+                  "key": "source",
+                  "value": "",
+                  "description": "ที่มา คั่นด้วย, (MANUAL, DRIVER_APP, CASH_ADVANCE, …)",
+                  "disabled": true
+                },
+                {
+                  "key": "anomaly",
+                  "value": "",
+                  "description": "true = เฉพาะรายการผิดปกติ (ระบบตรวจพบ หรือถูกแจ้งผิดปกติ/ตีกลับ)",
+                  "disabled": true
+                },
+                {
+                  "key": "plate",
+                  "value": "",
+                  "description": "ค้นทะเบียน (บางส่วน)",
+                  "disabled": true
+                },
+                {
+                  "key": "driver",
+                  "value": "",
+                  "description": "ค้นชื่อคนขับ (บางส่วน)",
+                  "disabled": true
+                },
+                {
+                  "key": "station",
+                  "value": "",
+                  "description": "ค้นปั๊ม / ผู้ขาย (บางส่วน)",
+                  "disabled": true
+                },
+                {
+                  "key": "vehicleId",
+                  "value": "veh_…",
+                  "description": "",
+                  "disabled": true
+                },
+                {
+                  "key": "driverId",
+                  "value": "drv_…",
+                  "description": "",
+                  "disabled": true
+                },
+                {
+                  "key": "cashAdvanceId",
+                  "value": "cadv_…",
+                  "description": "",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "scope: fuel-logs:read"
+          }
+        },
+        {
+          "name": "บันทึกเติมน้ำมัน / ค่าใช้จ่ายเดินรถด้วยมือ → \"รอตรวจ\" (เลข FX)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/fuel-logs",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "fuel-logs"
+              ]
+            },
+            "description": "scope: fuel-logs:write\n\nกม./ลิตร คิดเมื่อเต็มถังและมีเลขไมล์ (เทียบเต็มถังครั้งก่อน) · ผิดปกติ (ลิตรเกินถัง/เลขไมล์ถอยหลัง/ชนิดน้ำมันไม่ตรง/กม.ต่อลิตรเบี่ยง > 20%) = เตือน ไม่บล็อก · ระบุ `cashAdvanceId` = ผูกเป็นค่าใช้จ่ายของเงินเบิก (ยอดคงเหลือลดเมื่อตรวจแล้ว) · ยอดตามที่กรอก (ไม่แยก VAT)",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vehicleId\": \"veh_…\",\n  \"driverId\": \"drv_…\",\n  \"tripId\": \"trp_…\",\n  \"entryType\": \"FUEL\",\n  \"filledAt\": \"2026-11-20T08:00:00+07:00\",\n  \"liters\": \"62.00\",\n  \"pricePerLiter\": \"31.94\",\n  \"amount\": \"1980.28\",\n  \"fuelType\": \"DIESEL\",\n  \"odometerKm\": 125400,\n  \"station\": \"PTT สาขาบางนา กม.5\",\n  \"receiptDocumentId\": \"doc_…\",\n  \"cashAdvanceId\": \"cadv_…\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "KPI เดือนนี้ (ลิตร / บาท / กม.ต่อลิตรเฉลี่ย) + รายการผิดปกติ + จำนวนต่อแท็บ",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/fuel-logs/summary",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "fuel-logs",
+                "summary"
+              ]
+            },
+            "description": "scope: fuel-logs:read"
+          }
+        },
+        {
+          "name": "GET /v1/fuel-logs/{id}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/fuel-logs/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "fuel-logs",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: fuel-logs:read"
+          }
+        },
+        {
+          "name": "ตรวจแล้ว (รอตรวจ → อนุมัติ) — ลงต้นทุนรถ 1 แถว + เลขไมล์ · เหตุผล ≥ 10 ตัวอักษร",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "If-Match",
+                "value": "",
+                "description": "ETag (version) — ไม่ตรง → 412",
+                "disabled": true
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/fuel-logs/:id/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "fuel-logs",
+                ":id",
+                "approve"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: fuel-logs:approve\n\nรถบริษัท → `vehicle_cost` หมวดตามประเภท (อนุมัติซ้ำ = 409 ไม่สร้างเพิ่ม) · เลขไมล์ลงประวัติ source FUEL_LOG (ผิดลำดับเวลา = ไม่ลง) · ผูกเงินเบิก = ค่าใช้จ่ายของเงินเบิกอนุมัติด้วย · ผู้บันทึกตรวจเองไม่ได้ (403 `self_approval_forbidden`)",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"ตรวจใบเสร็จแล้ว ยอดตรงกับลิตร\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "แจ้งผิดปกติ / ตีกลับ (รอตรวจ → ตีกลับ) — ไม่ลงต้นทุนรถ · เหตุผล ≥ 10 ตัวอักษร (ข้อความถึงคนขับ)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "If-Match",
+                "value": "",
+                "description": "ETag (version) — ไม่ตรง → 412",
+                "disabled": true
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/fuel-logs/:id/reject",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "fuel-logs",
+                ":id",
+                "reject"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: fuel-logs:approve",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"ตรวจใบเสร็จแล้ว ยอดตรงกับลิตร\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "invoices",
       "item": [
         {
