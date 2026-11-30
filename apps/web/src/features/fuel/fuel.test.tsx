@@ -17,8 +17,16 @@ vi.mock('./useFuelLogs', async (orig) => {
     useFuelDecision: () => ({ mutate: decide, isPending: false, error: null, reset: vi.fn() }),
   };
 });
-const { calcAmount, litersText, lowPct, normMoney, tabEntryTypes, vendorText } =
-  await import('./fuel');
+const {
+  bangkokDateTime,
+  calcAmount,
+  litersText,
+  lowPct,
+  normMoney,
+  shownSource,
+  tabEntryTypes,
+  vendorText,
+} = await import('./fuel');
 const { FuelDrawer } = await import('./FuelDrawer');
 
 const base = {
@@ -77,6 +85,11 @@ describe('fuel helpers', () => {
     expect(calcAmount('', '31.94')).toBeNull();
     expect(normMoney('1,234.5')).toBe('1234.50');
     expect(normMoney('1.005')).toBeNull();
+  });
+  it('CSV วันเวลาไทย · ที่มาของรายการผูกเงินเบิก = เบิกเงิน', () => {
+    expect(bangkokDateTime('2026-11-30T23:40:00Z')).toBe('2026-12-01 06:40');
+    expect(shownSource({ source: 'DRIVER_APP', cashAdvanceId: 'cadv_1' })).toBe('CASH_ADVANCE');
+    expect(shownSource({ source: 'MANUAL', cashAdvanceId: null })).toBe('MANUAL');
   });
   it('แท็บ → ประเภท · ลิตร 1 ตำแหน่งตามต้นแบบ · ต่ำกว่าเฉลี่ย > 20%', () => {
     expect(tabEntryTypes('FINE_PARKING')).toBe('FINE,PARKING');

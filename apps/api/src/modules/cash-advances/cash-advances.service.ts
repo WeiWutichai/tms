@@ -83,6 +83,12 @@ export interface LinkedExpenseInput {
   receiptOwnedBySource?: boolean;
 }
 
+/** P2D-ST5-T06 ตรวจหมวดของรายการเคลียร์ (throw ProblemException เมื่อไม่ผ่าน) */
+export type ClearingCheckHook = (x: {
+  advance: CashAdvance;
+  categories: string[];
+}) => Promise<void>;
+
 /**
  * P2D-ST5-T06 งานที่ต้องทำตอน "อนุมัติเคลียร์" (ก่อนเปลี่ยนสถานะเงินเบิก — ใน transaction เดียวกัน)
  * ส่งค่าใช้จ่ายที่ยังรอตรวจ ณ ก่อนอนุมัติ (ทุกแหล่ง) — บันทึกน้ำมันใช้สร้าง fuel_log + vehicle_cost ของรายการเคลียร์
@@ -111,6 +117,15 @@ export class CashAdvancesService {
   ) {}
 
   private readonly approvedHooks: ClearingApprovedHook[] = [];
+  private readonly checkHooks: ClearingCheckHook[] = [];
+
+  /**
+   * P2D-ST5-T06 ตรวจก่อนส่งเคลียร์ (หมวดของรายการที่กรอกในเว็บ) — เช่น หมวดค่าใช้จ่ายเดินรถต้องหารถได้ (422)
+   * เรียกตอนส่งเคลียร์ และก่อนอนุมัติเคลียร์อีกครั้ง (ข้อมูลรถ/เที่ยวอาจเปลี่ยนระหว่างนั้น)
+   */
+  onClearingCheck(hook: ClearingCheckHook): void {
+    this.checkHooks.push(hook);
+  }
 
   /** P2D-ST5-T06 ลงทะเบียนงานตอนอนุมัติเคลียร์ (บันทึกน้ำมัน — กัน dependency วนระหว่างสองโมดูล) */
   onClearingApproved(hook: ClearingApprovedHook): void {
@@ -325,6 +340,8 @@ export class CashAdvancesService {
         message: 'at least one expense is required',
       });
     if (errors.length) throw new ProblemException('validation_failed', undefined, errors);
+    for (const hook of this.checkHooks)
+      await hook({ advance: a, categories: wanted.map((w) => w.input.category) });
 
     // ใบเสร็จ: อัปโหลดเสร็จ, ชนิด RECEIPT, ยังไม่ผูกกับรายการอื่น (หรือผูกกับรายการเดิมของตัวเอง)
     for (const w of wanted)
@@ -442,6 +459,8 @@ export class CashAdvancesService {
         where: { cashAdvanceId: id, source: 'MANUAL', status: 'PENDING' },
         data: { status: 'APPROVED', version: { increment: 1 } },
       });
+      const manualCats = pending.filter((e) => e.source === 'MANUAL').map((e) => e.category);
+      for (const hook of this.checkHooks) await hook({ advance: a, categories: manualCats });
       for (const hook of this.approvedHooks) await hook({ advance: a, pending, reason });
     }
     await tx.cashAdvanceReview.create({
@@ -813,8 +832,21 @@ export class CashAdvancesService {
       ...r.reviews.map((x) => x.decidedBy),
     ]);
     const nm = (id: string | null) => (id && names.get(id)) ?? null;
+    // P2D-ST5-T06 กันคีย์ซ้ำ: รายการเคลียร์ที่กรอกเอง (น้ำมัน/ทางด่วน/จอด/ปรับ) ยอดเท่ากับบันทึกน้ำมันที่ผูกอยู่หมวดเดียวกัน → เตือน
+    const live = r.expenses.filter((e) => e.status !== 'VOIDED' && e.status !== 'REJECTED');
+    const linkedKeys = new Set(
+      live
+        .filter((e) => e.source === 'FUEL_LOG')
+        .map((e) => `${e.category}|${e.amount.toFixed(2)}`),
+    );
+    const warnings = live.some(
+      (e) => e.source === 'MANUAL' && linkedKeys.has(`${e.category}|${e.amount.toFixed(2)}`),
+    )
+      ? ['possible_duplicate_fuel' as const]
+      : [];
     return {
       ...this.row(r),
+      warnings,
       expenses: r.expenses.map((e) => ({
         id: encodeId('cashAdvanceExpense', e.id),
         category: e.category as CashAdvanceCategory,

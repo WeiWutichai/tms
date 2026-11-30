@@ -1194,6 +1194,11 @@ export class VehiclesService {
   async recordFromFuelLog(id: string, km: number, readAt: Date, logNo: string): Promise<boolean> {
     const tx = this.db.tx;
     await lockKey(tx, `vehicle.odometer:${id}`);
+    const found = await tx.vehicle.findFirst({
+      where: { id, deletedAt: null },
+      select: { id: true },
+    });
+    if (!found) return false;
     const current = await this.get(id);
     if (current.status === 'RETIRED') return false;
     let floor: number | null;
@@ -1204,7 +1209,15 @@ export class VehiclesService {
       throw e;
     }
     const r = await this.insertReading(id, km, readAt, 'FUEL_LOG', { note: logNo });
-    const v = await this.syncOdometer(current, 'FUEL_LOG');
+    // ที่มาของเลขไมล์รถเปลี่ยนเป็น FUEL_LOG เฉพาะเมื่อ reading นี้เป็นค่าล่าสุด (บันทึกย้อนหลัง = คงที่มาเดิม)
+    const last = await tx.vehicleOdometerReading.findFirst({
+      where: { vehicleId: id, status: 'ACCEPTED' },
+      orderBy: [{ readAt: 'desc' }, { createdAt: 'desc' }],
+    });
+    const v = await this.syncOdometer(
+      current,
+      last?.id === r.id ? 'FUEL_LOG' : (current.odometerSource ?? 'MANUAL'),
+    );
     await this.audit.changed(
       'vehicle.odometer_recorded',
       'vehicle',

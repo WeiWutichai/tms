@@ -30,6 +30,16 @@ export function vendorText(t: T, x: Pick<FuelLog, 'station' | 'cashAdvanceNo' | 
   return '—';
 }
 
+/** ป้ายที่มา: รายการที่ผูก/มาจากเงินเบิก = "เบิกเงิน" (ต้นแบบ fxRows src 'เบิกเงิน') · อื่น ๆ = ที่มาจริง */
+export const shownSource = (x: Pick<FuelLog, 'source' | 'cashAdvanceId'>) =>
+  x.cashAdvanceId ? 'CASH_ADVANCE' : x.source;
+
+/** วันเวลาไทย "YYYY-MM-DD HH:mm" (Asia/Bangkok — UTC+7 ไม่มี DST) สำหรับไฟล์ CSV */
+export function bangkokDateTime(iso: string): string {
+  const d = new Date(new Date(iso).getTime() + 7 * 3600_000).toISOString();
+  return `${d.slice(0, 10)} ${d.slice(11, 16)}`;
+}
+
 /** ลิตร: ต้นแบบแสดงทศนิยม 1 ตำแหน่ง — ค่าที่มีสตางค์ลิตร (ทศนิยมที่ 2 ≠ 0) แสดงครบ 2 ตำแหน่ง (ไม่ปัดทิ้ง) */
 export function litersText(v: string | null): string {
   if (v === null) return '—';

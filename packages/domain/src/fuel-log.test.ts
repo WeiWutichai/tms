@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest';
-import { fuelAmount, fuelAnomalies, kmPerLiter, type FuelAnomalyInput } from './fuel-log';
+import {
+  fuelAmount,
+  fuelAnomalies,
+  kmPerLiter,
+  weightedKmPerLiter,
+  withKmplAnomaly,
+  type FuelAnomalyInput,
+} from './fuel-log';
 
 const base: FuelAnomalyInput = {
   entryType: 'FUEL',
@@ -49,5 +56,12 @@ describe('fuel log (P2D-ST5-T06)', () => {
     ]);
     // ไม่มีค่าเฉลี่ย = ไม่เทียบ
     expect(fuelAnomalies({ ...base, kmPerLiter: 2, vehicleAvgKmPerLiter: null })).toEqual([]);
+  });
+
+  it('ค่าเฉลี่ยถ่วงน้ำหนัก Σระยะ÷Σลิตร · คำนวณรหัส กม./ลิตร ใหม่โดยคงรหัสอื่น', () => {
+    expect(weightedKmPerLiter(1400, 200)).toBe(7);
+    expect(weightedKmPerLiter(0, 10)).toBeNull();
+    expect(withKmplAnomaly(['OVER_TANK', 'KMPL_LOW'], 7, 7.2)).toEqual(['OVER_TANK']);
+    expect(withKmplAnomaly([], 9, 7)).toEqual(['KMPL_HIGH']);
   });
 });

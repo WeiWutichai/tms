@@ -23417,6 +23417,7 @@ const { data, error } = await tms.POST('/v1/cash-advances/{id}/cancel', {
 | `decisionReason` | ใช่ | `string` | null ได้ |   |   |
 | `cancelledAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
 | `cancelReason` | ใช่ | `string` | null ได้ |   |   |
+| `warnings` | ใช่ | `array<string>` |   | คำเตือน (ไม่บล็อก) — possible_duplicate_fuel = รายการเคลียร์ที่กรอกเองยอด/หมวดเดียวกับบันทึกน้ำมันที่ผูกอยู่ |   |
 
 ### CashAdvancePageDto {#schema-CashAdvancePageDto}
 
@@ -23470,9 +23471,12 @@ scope: `fuel-logs:read` · operationId: `FuelLogs_list`
 | `status` | query |   | `string` | สถานะ คั่นด้วย, (PENDING, APPROVED, REJECTED) |
 | `source` | query |   | `string` | ที่มา คั่นด้วย, (MANUAL, DRIVER_APP, CASH_ADVANCE, …) |
 | `anomaly` | query |   | `string` | true = เฉพาะรายการผิดปกติ (ระบบตรวจพบ หรือถูกแจ้งผิดปกติ/ตีกลับ) |
+| `advance` | query |   | `string` | true = เฉพาะรายการที่เกี่ยวกับเงินเบิก (ผูกเงินเบิก หรือมาจากการเคลียร์ — ป้ายที่มา "เบิกเงิน") · false = ไม่เกี่ยว |
 | `plate` | query |   | `string` | ค้นทะเบียน (บางส่วน) |
 | `driver` | query |   | `string` | ค้นชื่อคนขับ (บางส่วน) |
 | `station` | query |   | `string` | ค้นปั๊ม / ผู้ขาย (บางส่วน) |
+| `filledFrom` | query |   | `string (date-time)` | เวลาที่เติมตั้งแต่ (รวม) — เช่น `from` ของ /fuel-logs/summary |
+| `filledTo` | query |   | `string (date-time)` | เวลาที่เติมก่อน (ไม่รวม) |
 | `vehicleId` | query |   | `string` |   |
 | `driverId` | query |   | `string` |   |
 | `cashAdvanceId` | query |   | `string` |   |
@@ -23764,7 +23768,7 @@ const { data, error } = await tms.POST('/v1/fuel-logs/{id}/reject', {
 | `isFullTank` | ใช่ | `boolean` |   |   |   |
 | `station` | ใช่ | `string` | null ได้ |   |   |
 | `kmPerLiter` | ใช่ | `string` | null ได้ | กม./ลิตร รอบนี้ (เต็มถัง → เต็มถัง) | `7.21` |
-| `vehicleAvgKmPerLiter` | ใช่ | `string` | null ได้ | ค่าเฉลี่ย กม./ลิตร ของรถคันนี้ (รายการที่ไม่ถูกตีกลับ) — ใช้เทียบ "ต่ำกว่าเฉลี่ย N%" | `7.40` |
+| `vehicleAvgKmPerLiter` | ใช่ | `string` | null ได้ | ค่าเฉลี่ย กม./ลิตร ของรถคันนี้ ณ ตอนบันทึก (Σ ระยะ ÷ Σ ลิตร) — ค่าที่ใช้ตัดสิน KMPL_LOW/HIGH และ "ต่ำกว่าเฉลี่ย N%" | `7.40` |
 | `anomalyFlag` | ใช่ | `boolean` |   |   |   |
 | `anomalies` | ใช่ | `array<string>` |   |   |   |
 | `receipt` | ใช่ | `FuelLogReceiptDto` | null ได้ |   |   |
@@ -23796,10 +23800,12 @@ const { data, error } = await tms.POST('/v1/fuel-logs/{id}/reject', {
 | ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
 |---|---|---|---|---|---|
 | `month` | ใช่ | `string` |   | เดือนของ KPI (เวลาไทย) | `2026-12` |
+| `from` | ใช่ | `string (date-time)` |   | ต้นเดือน (เวลาไทย) — ใช้กรองรายการ filledFrom |   |
+| `to` | ใช่ | `string (date-time)` |   | ต้นเดือนถัดไป — ใช้กรองรายการ filledTo |   |
 | `litersThisMonth` | ใช่ | `string` |   | ลิตรเดือนนี้ (น้ำมัน ไม่นับที่แจ้งผิดปกติ) | `1240.50` |
 | `amountThisMonth` | ใช่ | `string` |   | บาทเดือนนี้ (ทุกประเภท ไม่นับที่แจ้งผิดปกติ) | `48200.00` |
-| `avgKmPerLiter` | ใช่ | `string` | null ได้ | กม./ลิตร เฉลี่ยของรายการเดือนนี้ที่คิดได้ | `7.18` |
-| `anomalyCount` | ใช่ | `number` |   | รายการผิดปกติ (ระบบตรวจพบ หรือแจ้งผิดปกติ) — ทุกช่วงเวลา |   |
+| `avgKmPerLiter` | ใช่ | `string` | null ได้ | กม./ลิตร เฉลี่ยเดือนนี้ ถ่วงน้ำหนัก (Σ ระยะ ÷ Σ ลิตร ของรอบเต็มถัง) | `7.18` |
+| `anomalyCount` | ใช่ | `number` |   | รายการผิดปกติเดือนนี้ (ระบบตรวจพบ หรือแจ้งผิดปกติ) |   |
 | `counts` | ใช่ | `FuelLogTabCountsDto` |   | จำนวนต่อแท็บ (ทุกสถานะ) |   |
 
 ---

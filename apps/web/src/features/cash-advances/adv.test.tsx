@@ -74,6 +74,7 @@ const base = {
   decisionReason: null,
   cancelledAt: null,
   cancelReason: null,
+  warnings: [],
 } as unknown as CashAdvance;
 
 const wrap = (n: ReactNode) =>
@@ -244,5 +245,35 @@ describe('CashAdvanceDrawer', () => {
     } as unknown as CashAdvance;
     drawer();
     expect(screen.getByText('ตีกลับให้แก้ไข: ใบเสร็จน้ำมันไม่ชัด')).toBeTruthy();
+  });
+});
+
+describe('P2D-ST5-T06 รายการที่ผูกจากบันทึกน้ำมัน', () => {
+  it('รายการที่ถูกตีกลับแยกแสดง (ป้าย + เหตุผล) ไม่นับในคำเตือนใบเสร็จ · เตือนคีย์ซ้ำ', () => {
+    state.a = {
+      ...base,
+      status: 'CLEARING',
+      warnings: ['possible_duplicate_fuel'],
+      expenses: [
+        {
+          id: 'cadx_1',
+          category: 'FUEL',
+          amount: '500.00',
+          status: 'REJECTED',
+          source: 'FUEL_LOG',
+          receipt: null,
+          note: null,
+          createdAt: '2026-11-30T02:00:00Z',
+          voidedAt: null,
+          voidReason: null,
+          decisionReason: 'ใบเสร็จไม่ตรงกับรถ',
+        },
+      ],
+    } as unknown as CashAdvance;
+    drawer();
+    expect(screen.getByText('ตีกลับ')).toBeTruthy();
+    expect(screen.getByText(/ตีกลับ: ใบเสร็จไม่ตรงกับรถ/)).toBeTruthy();
+    expect(screen.queryByText(/ยังไม่มีใบเสร็จ/)).toBeNull();
+    expect(screen.getByText(/ตรวจว่าไม่ได้คีย์ซ้ำ/)).toBeTruthy();
   });
 });

@@ -49524,6 +49524,15 @@
             }
           },
           {
+            "name": "advance",
+            "required": false,
+            "in": "query",
+            "description": "true = เฉพาะรายการที่เกี่ยวกับเงินเบิก (ผูกเงินเบิก หรือมาจากการเคลียร์ — ป้ายที่มา \"เบิกเงิน\") · false = ไม่เกี่ยว",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "plate",
             "required": false,
             "in": "query",
@@ -49547,6 +49556,26 @@
             "in": "query",
             "description": "ค้นปั๊ม / ผู้ขาย (บางส่วน)",
             "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "filledFrom",
+            "required": false,
+            "in": "query",
+            "description": "เวลาที่เติมตั้งแต่ (รวม) — เช่น `from` ของ /fuel-logs/summary",
+            "schema": {
+              "format": "date-time",
+              "type": "string"
+            }
+          },
+          {
+            "name": "filledTo",
+            "required": false,
+            "in": "query",
+            "description": "เวลาที่เติมก่อน (ไม่รวม)",
+            "schema": {
+              "format": "date-time",
               "type": "string"
             }
           },
@@ -114256,6 +114285,16 @@
           "cancelReason": {
             "type": "string",
             "nullable": true
+          },
+          "warnings": {
+            "type": "array",
+            "description": "คำเตือน (ไม่บล็อก) — possible_duplicate_fuel = รายการเคลียร์ที่กรอกเองยอด/หมวดเดียวกับบันทึกน้ำมันที่ผูกอยู่ (อาจคีย์ซ้ำ P2D-ST5-T06)",
+            "items": {
+              "type": "string",
+              "enum": [
+                "possible_duplicate_fuel"
+              ]
+            }
           }
         },
         "required": [
@@ -114282,7 +114321,8 @@
           "decidedAt",
           "decisionReason",
           "cancelledAt",
-          "cancelReason"
+          "cancelReason",
+          "warnings"
         ]
       },
       "CashAdvanceExpenseInput": {
@@ -114562,7 +114602,7 @@
             "type": "string",
             "nullable": true,
             "example": "7.40",
-            "description": "ค่าเฉลี่ย กม./ลิตร ของรถคันนี้ (รายการที่ไม่ถูกตีกลับ) — ใช้เทียบ \"ต่ำกว่าเฉลี่ย N%\""
+            "description": "ค่าเฉลี่ย กม./ลิตร ของรถคันนี้ ณ ตอนบันทึก (Σ ระยะ ÷ Σ ลิตร) — ค่าที่ใช้ตัดสิน KMPL_LOW/HIGH และ \"ต่ำกว่าเฉลี่ย N%\""
           },
           "anomalyFlag": {
             "type": "boolean"
@@ -114727,6 +114767,16 @@
             "example": "2026-12",
             "description": "เดือนของ KPI (เวลาไทย)"
           },
+          "from": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ต้นเดือน (เวลาไทย) — ใช้กรองรายการ filledFrom"
+          },
+          "to": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ต้นเดือนถัดไป — ใช้กรองรายการ filledTo"
+          },
           "litersThisMonth": {
             "type": "string",
             "example": "1240.50",
@@ -114741,11 +114791,11 @@
             "type": "string",
             "nullable": true,
             "example": "7.18",
-            "description": "กม./ลิตร เฉลี่ยของรายการเดือนนี้ที่คิดได้"
+            "description": "กม./ลิตร เฉลี่ยเดือนนี้ ถ่วงน้ำหนัก (Σ ระยะ ÷ Σ ลิตร ของรอบเต็มถัง)"
           },
           "anomalyCount": {
             "type": "number",
-            "description": "รายการผิดปกติ (ระบบตรวจพบ หรือแจ้งผิดปกติ) — ทุกช่วงเวลา"
+            "description": "รายการผิดปกติเดือนนี้ (ระบบตรวจพบ หรือแจ้งผิดปกติ)"
           },
           "counts": {
             "description": "จำนวนต่อแท็บ (ทุกสถานะ)",
@@ -114758,6 +114808,8 @@
         },
         "required": [
           "month",
+          "from",
+          "to",
           "litersThisMonth",
           "amountThisMonth",
           "avgKmPerLiter",

@@ -5342,13 +5342,18 @@ model FuelLog {
   importBatchId     String?         @map("import_batch_id") @db.Uuid
   /// เลขรายการภายนอก (บัตรฟลีท · CASH_ADVANCE = id ค่าใช้จ่ายของเงินเบิก) — unique ต่อ source กันลงซ้ำ
   externalRef       String?         @map("external_ref")
-  /// แอปคนขับ: id ของ event จากเครื่อง (idempotent — ส่งซ้ำได้รายการเดิม)
+  /// แอปคนขับ: id ของ event จากเครื่อง (idempotent ต่อคนขับ — ส่งซ้ำได้รายการเดิม)
   clientEventId     String?         @map("client_event_id")
   receiptDocumentId String?         @map("receipt_document_id") @db.Uuid
   receiptDocument   StoredDocument? @relation(fields: [receiptDocumentId], references: [id], onDelete: Restrict)
   cashAdvanceId     String?         @map("cash_advance_id") @db.Uuid
   cashAdvance       CashAdvance?    @relation(fields: [cashAdvanceId], references: [id], onDelete: Restrict)
   kmPerLiterCalc    Decimal?        @map("km_per_liter_calc") @db.Decimal(8, 2)
+  /// รอบเต็มถัง→เต็มถังที่ใช้คิด กม./ลิตร (ระยะ กม. / ลิตรรวม) — ค่าเฉลี่ยถ่วงน้ำหนัก = Σ ระยะ ÷ Σ ลิตร
+  cycleDistanceKm   Decimal?        @map("cycle_distance_km") @db.Decimal(10, 1)
+  cycleLiters       Decimal?        @map("cycle_liters") @db.Decimal(10, 2)
+  /// ค่าเฉลี่ย กม./ลิตร ของรถ ณ ตอนบันทึก (ค่าที่ใช้ตัดสิน KMPL_LOW/HIGH — แสดงในหน้าจอ)
+  vehicleAvgKmPerLiter Decimal?     @map("vehicle_avg_km_per_liter") @db.Decimal(8, 2)
   anomalyFlag       Boolean         @default(false) @map("anomaly_flag")
   /// รหัสคั่นด้วย , (OVER_TANK / ODOMETER_BACKWARDS / FUEL_TYPE_MISMATCH / KMPL_LOW / KMPL_HIGH)
   anomalyReason     String?         @map("anomaly_reason")
@@ -5364,7 +5369,7 @@ model FuelLog {
 
   @@unique([tenantId, logNo])
   @@unique([tenantId, source, externalRef])
-  @@unique([tenantId, clientEventId])
+  @@unique([tenantId, driverId, clientEventId])
   @@index([tenantId, filledAt, id])
   @@index([tenantId, vehicleId, filledAt])
   @@index([tenantId, status])

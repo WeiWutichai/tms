@@ -12,7 +12,6 @@ import {
   type Column,
 } from '@tms/ui';
 import { useState } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { formatDate, useI18n } from '../../i18n';
 import type { MessageKey } from '../../i18n/th';
 import { can } from '../../nav';
@@ -31,6 +30,8 @@ import {
   litersText,
   lowPct,
   SOURCE_OPTS,
+  shownSource,
+  bangkokDateTime,
   sourceLabel,
   STATUS_OPTS,
   statusLabel,
@@ -59,7 +60,6 @@ const EMPTY_VIEW = { tab: '', bad: false, ...EMPTY_COL };
 export function FuelPage() {
   const { t, lang } = useI18n();
   const me = useMe();
-  const navigate = useNavigate();
   const scopes = me.data?.scopes ?? [];
   const canWrite = can(scopes, 'fuel-logs:write');
   const canApprove = can(scopes, 'fuel-logs:approve');
@@ -93,11 +93,22 @@ export function FuelPage() {
     tab === 'all' || (TABS as readonly string[]).includes(tab) ? (tab as Tab) : 'FUEL';
   const filters: Record<string, string> = {
     entryType: tabEntryTypes(curTab),
-    ...(bad ? { anomaly: 'true' } : {}),
+    // การ์ด "รายการผิดปกติ" = เดือนนี้ (ช่วงเดียวกับตัวเลขบนการ์ด)
+    ...(bad
+      ? {
+          anomaly: 'true',
+          ...(summary ? { filledFrom: summary.from, filledTo: summary.to } : {}),
+        }
+      : {}),
     plate: col.p,
     driver: col.drv,
     station: col.vendor,
-    source: col.src,
+    // "เบิกเงิน" = รายการที่เกี่ยวกับเงินเบิก (ผูก/มาจากการเคลียร์ — ต้นแบบ) · อื่น ๆ = ที่มาจริงที่ไม่ผูกเงินเบิก
+    ...(col.src === 'CASH_ADVANCE'
+      ? { advance: 'true' }
+      : col.src
+        ? { source: col.src, advance: 'false' }
+        : {}),
     status: col.st,
   };
   const list = useFuelLogList(filters);
@@ -121,7 +132,7 @@ export function FuelPage() {
       label: t('fuel.col.date'),
       width: '1%',
       render: (x) => <span style={{ whiteSpace: 'nowrap' }}>{dayOf(x.filledAt)}</span>,
-      csv: (x) => x.filledAt,
+      csv: (x) => bangkokDateTime(x.filledAt),
     },
     {
       key: 'p',
@@ -222,8 +233,8 @@ export function FuelPage() {
           ...SOURCE_OPTS.map((v) => ({ value: v, label: sourceLabel(t, v) })),
         ],
       },
-      render: (x) => <Tag>{sourceLabel(t, x.source)}</Tag>,
-      csv: (x) => sourceLabel(t, x.source),
+      render: (x) => <Tag>{sourceLabel(t, shownSource(x))}</Tag>,
+      csv: (x) => sourceLabel(t, shownSource(x)),
     },
     {
       key: 'rc',
@@ -421,18 +432,6 @@ export function FuelPage() {
               if (f) setCol((c) => ({ ...c, [f]: v }));
             }}
             onRowClick={(x) => setOpen(x.id)}
-            rowMenu={(x) => [
-              { label: t('fuel.menu.view'), icon: 'eye', run: () => setOpen(x.id) },
-              ...(x.cashAdvanceId && x.cashAdvanceNo
-                ? [
-                    {
-                      label: t('fuel.menu.adv', { no: x.cashAdvanceNo }),
-                      icon: 'hand-coins',
-                      run: () => navigate(`/adv?open=${encodeURIComponent(x.cashAdvanceId!)}`),
-                    },
-                  ]
-                : []),
-            ]}
             empty={
               Object.values(col).some((v) => v) || bad ? (
                 <EmptyState

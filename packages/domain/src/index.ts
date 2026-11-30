@@ -37,3 +37,4 @@ export * from './billing-estimate';
 export * from './plan-change';
 export * from './cash-advance';
 export * from './fuel-log';
+export * from './vehicle-cost';

@@ -3,7 +3,7 @@ import { mkdtempSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { SYSTEM_ROLES } from '@tms/domain';
+import { SYSTEM_ROLES, VEHICLE_COST_CATEGORIES } from '@tms/domain';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { encodeId, tryDecodeId } from '../src/common/ids';
@@ -133,18 +133,21 @@ describe('fuel logs (P2D-ST5-T06)', () => {
   }
 
   const create = (body: object, token = acc) => api(app, token).post('/v1/fuel-logs').send(body);
-  const fuel = (vehicleId: string, extra: object = {}) =>
-    create({
-      vehicleId,
-      entryType: 'FUEL',
-      filledAt: '2026-11-20T06:42:00+07:00',
-      liters: '62.00',
-      pricePerLiter: '31.94',
-      amount: '1980.28',
-      fuelType: 'DIESEL',
-      station: 'PTT สาขาบางนา กม.5',
-      ...extra,
-    });
+  const fuel = (vehicleId: string, extra: object = {}, token = acc) =>
+    create(
+      {
+        vehicleId,
+        entryType: 'FUEL',
+        filledAt: '2026-11-20T06:42:00+07:00',
+        liters: '62.00',
+        pricePerLiter: '31.94',
+        amount: '1980.28',
+        fuelType: 'DIESEL',
+        station: 'PTT สาขาบางนา กม.5',
+        ...extra,
+      },
+      token,
+    );
   const costs = (id: string) =>
     db.vehicleCost.findMany({
       where: { tenantId, sourceType: 'fuel_log', sourceId: tryDecodeId('fuelLog', id)! },
@@ -316,7 +319,8 @@ describe('fuel logs (P2D-ST5-T06)', () => {
     expect(third.body.kmPerLiter).toBe('4.29');
     expect(third.body.anomalies).toEqual(['KMPL_LOW']);
     expect(third.body.anomalyFlag).toBe(true);
-    expect(third.body.vehicleAvgKmPerLiter).toBe('6.15');
+    // ค่าเฉลี่ย ณ ตอนบันทึก (ค่าที่ใช้ตัดสิน) = Σ ระยะ ÷ Σ ลิตร ของรอบก่อนหน้า = 400 ÷ 50
+    expect(third.body.vehicleAvgKmPerLiter).toBe('8.00');
     const weird = await fuel(v.id, {
       liters: '160.00',
       amount: '4800.00',
@@ -500,7 +504,7 @@ describe('fuel logs (P2D-ST5-T06)', () => {
             fn,
           ),
         );
-    const doc = tryDecodeId('document', await receipt())!;
+    const doc = await receipt();
     const input = {
       clientEventId: randomUUID(),
       entryType: 'FUEL' as const,
@@ -531,6 +535,23 @@ describe('fuel logs (P2D-ST5-T06)', () => {
         ),
       ),
     ).rejects.toThrow();
+    // id ผิดรูป = 422 (ไม่ใช่ 500)
+    await expect(
+      run(() =>
+        svc.recordFromDriver(
+          d.uuid,
+          { ...input, clientEventId: randomUUID(), tripId: 'trp_nope' },
+          'http://x',
+        ),
+      ),
+    ).rejects.toMatchObject({ code: 'validation_failed' });
+    // event id เดียวกันของคนขับอื่น = คนละรายการ (idempotent ต่อคนขับ)
+    const d2 = await driver(v.uuid);
+    const doc2 = await receipt();
+    const c = await run(() =>
+      svc.recordFromDriver(d2.uuid, { ...input, receiptDocumentId: doc2 }, 'http://x'),
+    );
+    expect(c.id).not.toBe(a.id);
     const g = await api(app, acc).get(`/v1/cash-advances/${adv.body.id}`).expect(200);
     expect(g.body.amounts.pending).toBe('500.00');
     expect(g.body.expenses[0].receipt).not.toBeNull();
@@ -567,8 +588,136 @@ describe('fuel logs (P2D-ST5-T06)', () => {
         OTHER: expect.any(Number),
       },
     });
-    expect(s.body.anomalyCount).toBeGreaterThan(0);
+    // รายการผิดปกติ = ช่วงเดียวกับการ์ดอื่น (เดือนนี้) — รายการเดือนก่อนไม่นับ
+    expect(s.body.from < s.body.to).toBe(true);
+    const before = s.body.anomalyCount;
+    const v = await vehicle();
+    const now = await create({
+      vehicleId: v.id,
+      entryType: 'FINE',
+      filledAt: new Date().toISOString(),
+      amount: '500.00',
+    }).expect(201);
+    await api(app, appr)
+      .post(`/v1/fuel-logs/${now.body.id}/reject`)
+      .send({ reason: 'ค่าปรับคนขับรับผิดชอบเอง' })
+      .expect(200);
+    const s2 = await api(app, viewer).get('/v1/fuel-logs/summary').expect(200);
+    expect(s2.body.anomalyCount).toBe(before + 1);
+    const inMonth = await api(app, viewer)
+      .get(`/v1/fuel-logs?anomaly=true&filledFrom=${s2.body.from}&filledTo=${s2.body.to}`)
+      .expect(200);
+    expect(inMonth.body.data.map((x: { id: string }) => x.id)).toContain(now.body.id);
     expect(s.body.counts.FINE_PARKING).toBeGreaterThan(0);
+  });
+
+  it('กม./ลิตร คิดรอบถัดไปใหม่: บันทึกย้อนหลัง · ตีกลับรายการเต็มถัง', async () => {
+    const v = await vehicle();
+    const full = { pricePerLiter: '30.00', isFullTank: true };
+    await fuel(v.id, {
+      ...full,
+      liters: '50.00',
+      amount: '1500.00',
+      filledAt: '2026-10-01T08:00:00+07:00',
+      odometerKm: 1000,
+    }).expect(201);
+    const mid = await fuel(v.id, {
+      ...full,
+      liters: '50.00',
+      amount: '1500.00',
+      filledAt: '2026-10-05T08:00:00+07:00',
+      odometerKm: 1400,
+    }).expect(201);
+    const last = await fuel(v.id, {
+      ...full,
+      liters: '50.00',
+      amount: '1500.00',
+      filledAt: '2026-10-09T08:00:00+07:00',
+      odometerKm: 1800,
+    }).expect(201);
+    expect(last.body.kmPerLiter).toBe('8.00');
+    // เติมไม่เต็มย้อนหลังระหว่าง mid กับ last → last = 400 ÷ (30 + 50)
+    await fuel(v.id, {
+      liters: '30.00',
+      pricePerLiter: '30.00',
+      amount: '900.00',
+      filledAt: '2026-10-07T08:00:00+07:00',
+    }).expect(201);
+    let g = await api(app, viewer).get(`/v1/fuel-logs/${last.body.id}`).expect(200);
+    expect(g.body.kmPerLiter).toBe('5.00');
+    // ตีกลับ mid (เต็มถัง) → last เทียบเต็มถังครั้งแรก: 800 ÷ (30 + 50) = 10.00
+    await api(app, appr)
+      .post(`/v1/fuel-logs/${mid.body.id}/reject`)
+      .send({ reason: 'ใบเสร็จซ้ำกับรายการอื่น' })
+      .expect(200);
+    g = await api(app, viewer).get(`/v1/fuel-logs/${last.body.id}`).expect(200);
+    expect(g.body.kmPerLiter).toBe('10.00');
+  });
+
+  it('maker-checker ผ่านอนุมัติเคลียร์: ผู้อนุมัติเคลียร์บันทึกน้ำมันที่ผูกไว้เอง → 403 · ผูกเงินเบิกที่รออนุมัติไม่ได้', async () => {
+    const v = await vehicle();
+    const d = await driver(v.uuid);
+    const acc2 = await as('accounting', 'user-accounting-2');
+    const adv = await api(app, acc)
+      .post('/v1/cash-advances')
+      .send({ driverId: d.id, advanceDate: '2026-11-20', amount: '3000.00', method: 'CASH' })
+      .expect(201);
+    await fuel(v.id, { cashAdvanceId: adv.body.id }, acc2).expect(201);
+    const g = await api(app, acc).get(`/v1/cash-advances/${adv.body.id}`).expect(200);
+    await api(app, acc)
+      .post(`/v1/cash-advances/${adv.body.id}/submit`)
+      .set('If-Match', `"${g.body.version}"`)
+      .send({ expenses: [] })
+      .expect(200);
+    // รออนุมัติ: เพิ่มบันทึกผูกไม่ได้
+    const sub = await fuel(v.id, { cashAdvanceId: adv.body.id }).expect(422);
+    expect(sub.body.errors[0]).toMatchObject({ field: 'cashAdvanceId', code: 'advance_submitted' });
+    const self = await api(app, acc2)
+      .post(`/v1/cash-advances/${adv.body.id}/approve`)
+      .send({ reason: REASON })
+      .expect(403);
+    expect(self.body.code).toBe('self_approval_forbidden');
+    const a = await api(app, acc).get(`/v1/cash-advances/${adv.body.id}`).expect(200);
+    expect(a.body.status).toBe('SUBMITTED');
+  });
+
+  it('เคลียร์หมวดค่าใช้จ่ายเดินรถแต่หารถไม่ได้ → 422 vehicle_required (ไม่ข้ามเงียบ) · เบี้ยเลี้ยงอย่างเดียวผ่าน · เตือนคีย์ซ้ำ', async () => {
+    const d = await driver();
+    const mk = () =>
+      api(app, acc)
+        .post('/v1/cash-advances')
+        .send({ driverId: d.id, advanceDate: '2026-11-20', amount: '1000.00', method: 'CASH' })
+        .expect(201);
+    const a1 = await mk();
+    const bad = await api(app, acc)
+      .post(`/v1/cash-advances/${a1.body.id}/submit`)
+      .send({ expenses: [{ category: 'TOLL', amount: '60.00' }] })
+      .expect(422);
+    expect(bad.body.errors[0]).toMatchObject({ field: 'expenses', code: 'vehicle_required' });
+    await api(app, acc)
+      .post(`/v1/cash-advances/${a1.body.id}/submit`)
+      .send({ expenses: [{ category: 'ALLOWANCE', amount: '200.00' }] })
+      .expect(200);
+    // คีย์ซ้ำ: รายการเคลียร์ FUEL ยอดเท่ากับบันทึกน้ำมันที่ผูกอยู่ → warnings
+    const v = await vehicle();
+    const d2 = await driver(v.uuid);
+    const a2 = await api(app, acc)
+      .post('/v1/cash-advances')
+      .send({ driverId: d2.id, advanceDate: '2026-11-20', amount: '3000.00', method: 'CASH' })
+      .expect(201);
+    await fuel(v.id, { cashAdvanceId: a2.body.id }).expect(201);
+    const s = await api(app, acc)
+      .post(`/v1/cash-advances/${a2.body.id}/submit`)
+      .send({ expenses: [{ category: 'FUEL', amount: '1980.28' }] })
+      .expect(200);
+    expect(s.body.warnings).toEqual(['possible_duplicate_fuel']);
+  });
+
+  it('หมวด vehicle_cost ใน CHECK ของฐาน = รายการใน @tms/domain', async () => {
+    const [r] = await db.$queryRaw<{ def: string }[]>`
+      SELECT pg_get_constraintdef(oid) AS def FROM pg_constraint WHERE conname = 'vehicle_cost_category'`;
+    const inDb = [...(r?.def ?? '').matchAll(/'([A-Z_]+)'/g)].map((m) => m[1]).sort();
+    expect(inDb).toEqual([...VEHICLE_COST_CATEGORIES].sort());
   });
 
   it('แยก tenant: tenant อื่นมองไม่เห็น (404) และรายการว่าง', async () => {

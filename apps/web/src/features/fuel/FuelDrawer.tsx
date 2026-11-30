@@ -22,6 +22,7 @@ import {
   kmText,
   litersText,
   lowPct,
+  shownSource,
   sourceLabel,
   statusLabel,
   typeLabel,
@@ -157,7 +158,7 @@ function Loaded({
     ...(x.kmPerLiter === null ? [{ k: t('fuel.kv.kmpl'), v: '—' }] : []),
     {
       k: t('fuel.kv.src'),
-      v: sourceLabel(t, x.source) + (x.cashAdvanceNo ? ` · ${x.cashAdvanceNo}` : ''),
+      v: sourceLabel(t, shownSource(x)) + (x.cashAdvanceNo ? ` · ${x.cashAdvanceNo}` : ''),
     },
     { k: t('fuel.kv.rc'), v: t(x.receipt ? 'fuel.kv.rcYes' : 'fuel.kv.rcNo') },
   ];
@@ -215,7 +216,7 @@ function Loaded({
   const log: TimelineItem[] = [
     {
       key: 'created',
-      title: t('fuel.log.created', { src: sourceLabel(t, x.source) }),
+      title: t('fuel.log.created', { src: sourceLabel(t, shownSource(x)) }),
       sub: [formatDateTime(x.createdAt, lang), x.createdByName].filter(Boolean).join(' · '),
       badge: { label: t('fuel.log.ok'), tone: 'ok' as const, icon: 'circle-check' },
       detail: (
@@ -250,7 +251,7 @@ function Loaded({
       <Drawer
         open
         onClose={onClose}
-        kind={`${typeLabel(t, x.entryType)} · ${sourceLabel(t, x.source)}`}
+        kind={`${typeLabel(t, x.entryType)} · ${sourceLabel(t, shownSource(x))}`}
         title={x.logNo}
         subtitle={[x.driverName, dateText(bangkokToday(new Date(x.filledAt)))]
           .filter(Boolean)

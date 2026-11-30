@@ -20459,6 +20459,12 @@
                   "disabled": true
                 },
                 {
+                  "key": "advance",
+                  "value": "",
+                  "description": "true = เฉพาะรายการที่เกี่ยวกับเงินเบิก (ผูกเงินเบิก หรือมาจากการเคลียร์ — ป้ายที่มา \"เบิกเงิน\") · false = ไม่เกี่ยว",
+                  "disabled": true
+                },
+                {
                   "key": "plate",
                   "value": "",
                   "description": "ค้นทะเบียน (บางส่วน)",
@@ -20474,6 +20480,18 @@
                   "key": "station",
                   "value": "",
                   "description": "ค้นปั๊ม / ผู้ขาย (บางส่วน)",
+                  "disabled": true
+                },
+                {
+                  "key": "filledFrom",
+                  "value": "",
+                  "description": "เวลาที่เติมตั้งแต่ (รวม) — เช่น `from` ของ /fuel-logs/summary",
+                  "disabled": true
+                },
+                {
+                  "key": "filledTo",
+                  "value": "",
+                  "description": "เวลาที่เติมก่อน (ไม่รวม)",
                   "disabled": true
                 },
                 {

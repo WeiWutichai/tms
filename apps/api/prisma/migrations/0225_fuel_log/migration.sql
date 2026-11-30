@@ -34,6 +34,9 @@ CREATE TABLE "fuel_log" (
     "receipt_document_id" UUID,
     "cash_advance_id" UUID,
     "km_per_liter_calc" DECIMAL(8,2),
+    "cycle_distance_km" DECIMAL(10,1),
+    "cycle_liters" DECIMAL(10,2),
+    "vehicle_avg_km_per_liter" DECIMAL(8,2),
     "anomaly_flag" BOOLEAN NOT NULL DEFAULT false,
     "anomaly_reason" TEXT,
     "status" TEXT NOT NULL DEFAULT 'PENDING',
@@ -74,7 +77,7 @@ CREATE UNIQUE INDEX "fuel_log_tenant_id_log_no_key" ON "fuel_log"("tenant_id", "
 CREATE UNIQUE INDEX "fuel_log_tenant_id_source_external_ref_key" ON "fuel_log"("tenant_id", "source", "external_ref");
 
 -- CreateIndex
-CREATE UNIQUE INDEX "fuel_log_tenant_id_client_event_id_key" ON "fuel_log"("tenant_id", "client_event_id");
+CREATE UNIQUE INDEX "fuel_log_tenant_id_driver_id_client_event_id_key" ON "fuel_log"("tenant_id", "driver_id", "client_event_id");
 
 -- AddForeignKey
 ALTER TABLE "fuel_log" ADD CONSTRAINT "fuel_log_vehicle_id_fkey" FOREIGN KEY ("vehicle_id") REFERENCES "vehicle"("id") ON DELETE RESTRICT ON UPDATE CASCADE;

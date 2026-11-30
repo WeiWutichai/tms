@@ -61,6 +61,29 @@ export function kmPerLiter(
   return Math.round((km / litersSince) * 100) / 100;
 }
 
+/**
+ * ค่าเฉลี่ย กม./ลิตร แบบถ่วงน้ำหนัก = Σ ระยะ ÷ Σ ลิตร ของรอบเต็มถัง (ไม่ใช่ค่าเฉลี่ยของอัตรา) — ไม่มีข้อมูล = null
+ */
+export function weightedKmPerLiter(distanceKm: number, liters: number): number | null {
+  if (!(distanceKm > 0) || !(liters > 0)) return null;
+  return Math.round((distanceKm / liters) * 100) / 100;
+}
+
+/** แทนที่รหัส KMPL_LOW/KMPL_HIGH ตาม กม./ลิตร ใหม่ (คำนวณรอบใหม่ — รหัสอื่นคงเดิม) */
+export function withKmplAnomaly(
+  current: readonly FuelAnomaly[],
+  kmpl: number | null,
+  avg: number | null,
+): FuelAnomaly[] {
+  const rest: FuelAnomaly[] = current.filter((a) => a !== 'KMPL_LOW' && a !== 'KMPL_HIGH');
+  if (kmpl !== null && avg && avg > 0) {
+    const pct = ((kmpl - avg) / avg) * 100;
+    if (pct < -FUEL_KMPL_DEVIATION_PCT) rest.push('KMPL_LOW');
+    else if (pct > FUEL_KMPL_DEVIATION_PCT) rest.push('KMPL_HIGH');
+  }
+  return rest;
+}
+
 export interface FuelAnomalyInput {
   entryType: FuelEntryType;
   liters: number | null;

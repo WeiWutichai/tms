@@ -92,6 +92,14 @@ export class FuelLogListQuery {
   @IsIn(['true', 'false'])
   anomaly?: string;
 
+  @ApiPropertyOptional({
+    description:
+      'true = เฉพาะรายการที่เกี่ยวกับเงินเบิก (ผูกเงินเบิก หรือมาจากการเคลียร์ — ป้ายที่มา "เบิกเงิน") · false = ไม่เกี่ยว',
+  })
+  @IsOptional()
+  @IsIn(['true', 'false'])
+  advance?: string;
+
   @ApiPropertyOptional({ description: 'ค้นทะเบียน (บางส่วน)' })
   @IsOptional()
   @IsString()
@@ -109,6 +117,19 @@ export class FuelLogListQuery {
   @IsString()
   @MaxLength(100)
   station?: string;
+
+  @ApiPropertyOptional({
+    format: 'date-time',
+    description: 'เวลาที่เติมตั้งแต่ (รวม) — เช่น `from` ของ /fuel-logs/summary',
+  })
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  filledFrom?: string;
+
+  @ApiPropertyOptional({ format: 'date-time', description: 'เวลาที่เติมก่อน (ไม่รวม)' })
+  @IsOptional()
+  @IsISO8601({ strict: true })
+  filledTo?: string;
 
   @ApiPropertyOptional({ example: 'veh_…' })
   @IsOptional()
@@ -244,9 +265,9 @@ export interface DriverExpenseInput {
   odometerKm?: number | null;
   stationName?: string | null;
   gps?: { lat: number; lng: number } | null;
-  /** stored_document id (uuid) — บังคับ (docs/04 E2 M8) */
+  /** id ไฟล์ใบเสร็จแบบ API (`doc_…`) — บังคับ (docs/04 E2 M8) */
   receiptDocumentId: string;
-  /** trip uuid */
+  /** id เที่ยวแบบ API (`trp_…`) */
   tripId?: string | null;
   occurredAt: string;
 }
@@ -303,7 +324,7 @@ export class FuelLogDto {
     type: String,
     example: '7.40',
     description:
-      'ค่าเฉลี่ย กม./ลิตร ของรถคันนี้ (รายการที่ไม่ถูกตีกลับ) — ใช้เทียบ "ต่ำกว่าเฉลี่ย N%"',
+      'ค่าเฉลี่ย กม./ลิตร ของรถคันนี้ ณ ตอนบันทึก (Σ ระยะ ÷ Σ ลิตร) — ค่าที่ใช้ตัดสิน KMPL_LOW/HIGH และ "ต่ำกว่าเฉลี่ย N%"',
   })
   vehicleAvgKmPerLiter!: string | null;
   @ApiProperty() anomalyFlag!: boolean;
@@ -343,6 +364,13 @@ export class FuelLogTabCountsDto {
 /** KPI + จำนวนต่อแท็บของหน้า "น้ำมันและค่าใช้จ่าย" (ต้นแบบ kpisF('fuel')) — เดือนปัจจุบันตามเวลาไทย */
 export class FuelLogSummaryDto {
   @ApiProperty({ example: '2026-12', description: 'เดือนของ KPI (เวลาไทย)' }) month!: string;
+  @ApiProperty({
+    format: 'date-time',
+    description: 'ต้นเดือน (เวลาไทย) — ใช้กรองรายการ filledFrom',
+  })
+  from!: string;
+  @ApiProperty({ format: 'date-time', description: 'ต้นเดือนถัดไป — ใช้กรองรายการ filledTo' })
+  to!: string;
   @ApiProperty({ example: '1240.50', description: 'ลิตรเดือนนี้ (น้ำมัน ไม่นับที่แจ้งผิดปกติ)' })
   litersThisMonth!: string;
   @ApiProperty({ example: '48200.00', description: 'บาทเดือนนี้ (ทุกประเภท ไม่นับที่แจ้งผิดปกติ)' })
@@ -351,10 +379,10 @@ export class FuelLogSummaryDto {
     nullable: true,
     type: String,
     example: '7.18',
-    description: 'กม./ลิตร เฉลี่ยของรายการเดือนนี้ที่คิดได้',
+    description: 'กม./ลิตร เฉลี่ยเดือนนี้ ถ่วงน้ำหนัก (Σ ระยะ ÷ Σ ลิตร ของรอบเต็มถัง)',
   })
   avgKmPerLiter!: string | null;
-  @ApiProperty({ description: 'รายการผิดปกติ (ระบบตรวจพบ หรือแจ้งผิดปกติ) — ทุกช่วงเวลา' })
+  @ApiProperty({ description: 'รายการผิดปกติเดือนนี้ (ระบบตรวจพบ หรือแจ้งผิดปกติ)' })
   anomalyCount!: number;
   @ApiProperty({ type: FuelLogTabCountsDto, description: 'จำนวนต่อแท็บ (ทุกสถานะ)' })
   counts!: FuelLogTabCountsDto;

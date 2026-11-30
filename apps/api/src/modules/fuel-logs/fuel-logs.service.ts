@@ -5,6 +5,8 @@ import {
   FUEL_ANOMALIES,
   fuelAnomalies,
   kmPerLiter,
+  weightedKmPerLiter,
+  withKmplAnomaly,
   type FuelAnomaly,
   type FuelEntryType,
   type FuelSource,
@@ -53,6 +55,12 @@ type Full = Prisma.FuelLogGetPayload<{ include: typeof INCLUDE }>;
 
 const field422 = (field: string, code: string, message: string) =>
   new ProblemException('validation_failed', undefined, [{ field, code, message }]);
+const vehicleRequired = () =>
+  field422(
+    'expenses',
+    'vehicle_required',
+    'fuel/toll/parking/fine expenses need a vehicle — link the advance to a trip or set the driver default vehicle',
+  );
 const badState = (status: string) =>
   new ProblemException('invalid_state_transition', undefined, undefined, { status });
 const num = (d: Prisma.Decimal | null) => (d === null ? null : Number(d));
@@ -80,6 +88,7 @@ export class FuelLogsService implements OnModuleInit {
 
   onModuleInit(): void {
     this.advances.onClearingApproved((x) => this.onAdvanceApproved(x));
+    this.advances.onClearingCheck((x) => this.checkAdvanceVehicle(x.advance, x.categories));
   }
 
   // ---------- read ----------
@@ -101,6 +110,10 @@ export class FuelLogsService implements OnModuleInit {
       and.push({ station: { contains: q.station.trim(), mode: 'insensitive' } });
     if (q.vehicleId) and.push({ vehicleId: tryDecodeId('vehicle', q.vehicleId) ?? none });
     if (q.driverId) and.push({ driverId: tryDecodeId('driver', q.driverId) ?? none });
+    if (q.advance === 'true') and.push({ cashAdvanceId: { not: null } });
+    if (q.advance === 'false') and.push({ cashAdvanceId: null });
+    if (q.filledFrom) and.push({ filledAt: { gte: new Date(q.filledFrom) } });
+    if (q.filledTo) and.push({ filledAt: { lt: new Date(q.filledTo) } });
     if (q.cashAdvanceId)
       and.push({ cashAdvanceId: tryDecodeId('cashAdvance', q.cashAdvanceId) ?? none });
     if (q.cursor) {
@@ -124,11 +137,10 @@ export class FuelLogsService implements OnModuleInit {
     const hasMore = rows.length > limit;
     const slice = hasMore ? rows.slice(0, limit) : rows;
     const last = slice[slice.length - 1];
-    const avg = await this.vehicleAvgs([...new Set(slice.map((r) => r.vehicleId))]);
     const names = await this.userNames(slice.flatMap((r) => [r.createdBy, r.decidedBy]));
     const self = await this.selfSet(slice);
     return {
-      data: slice.map((r) => this.dto(r, origin, avg, names, self.has(r.id))),
+      data: slice.map((r) => this.dto(r, origin, names, self.has(r.id))),
       nextCursor:
         hasMore && last
           ? Buffer.from(JSON.stringify({ k: last.filledAt.toISOString(), i: last.id })).toString(
@@ -142,13 +154,16 @@ export class FuelLogsService implements OnModuleInit {
   async get(id: string, origin: string): Promise<FuelLogDto> {
     const r = await this.db.tx.fuelLog.findUnique({ where: { id }, include: INCLUDE });
     if (!r) throw new ProblemException('not_found');
-    const avg = await this.vehicleAvgs([r.vehicleId]);
     const names = await this.userNames([r.createdBy, r.decidedBy]);
     const self = await this.selfSet([r]);
-    return this.dto(r, origin, avg, names, self.has(r.id));
+    return this.dto(r, origin, names, self.has(r.id));
   }
 
-  /** KPI ของหน้า (ต้นแบบ kpisF('fuel')) — "เดือนนี้" = เดือนปัจจุบันตามเวลาไทย · ไม่นับรายการที่แจ้งผิดปกติ */
+  /**
+   * KPI ของหน้า (ต้นแบบ kpisF('fuel')) — "เดือนนี้" = เดือนปัจจุบันตามเวลาไทย · ไม่นับรายการที่แจ้งผิดปกติ
+   * กม./ลิตรเฉลี่ย = Σ ระยะ ÷ Σ ลิตร ของรอบเต็มถัง (ถ่วงน้ำหนัก — ต้นแบบเฉลี่ยอัตราตรง ๆ) · รายการผิดปกติ = ช่วงเดียวกับการ์ดอื่น
+   * (ต้นแบบนับทุกช่วง) [review lead 1 ธ.ค. 2569 — spec/12 §3 แถว P2D-ST5-T06]
+   */
   async summary(): Promise<FuelLogSummaryDto> {
     const tx = this.db.tx;
     const today = bangkokDay(this.clock.now());
@@ -161,16 +176,26 @@ export class FuelLogsService implements OnModuleInit {
       tx.fuelLog.aggregate({ where: { ...month, entryType: 'FUEL' }, _sum: { liters: true } }),
       tx.fuelLog.aggregate({ where: month, _sum: { amount: true } }),
       tx.fuelLog.aggregate({
-        where: { ...month, kmPerLiterCalc: { not: null } },
-        _avg: { kmPerLiterCalc: true },
+        where: { ...month, cycleLiters: { not: null } },
+        _sum: { cycleDistanceKm: true, cycleLiters: true },
       }),
-      tx.fuelLog.count({ where: { OR: [{ anomalyFlag: true }, { status: 'REJECTED' }] } }),
+      tx.fuelLog.count({
+        where: {
+          filledAt: { gte: start, lt: end },
+          OR: [{ anomalyFlag: true }, { status: 'REJECTED' }],
+        },
+      }),
       tx.fuelLog.groupBy({ by: ['entryType'], _count: { _all: true } }),
     ]);
     const c = (t: string) => groups.find((g) => g.entryType === t)?._count._all ?? 0;
-    const avg = kmpl._avg.kmPerLiterCalc;
+    const avg = weightedKmPerLiter(
+      Number(kmpl._sum.cycleDistanceKm ?? 0),
+      Number(kmpl._sum.cycleLiters ?? 0),
+    );
     return {
       month: today.slice(0, 7),
+      from: start.toISOString(),
+      to: end.toISOString(),
       litersThisMonth: (liters._sum.liters ?? new Prisma.Decimal(0)).toFixed(2),
       amountThisMonth: (amount._sum.amount ?? new Prisma.Decimal(0)).toFixed(2),
       avgKmPerLiter: avg === null ? null : avg.toFixed(2),
@@ -237,24 +262,35 @@ export class FuelLogsService implements OnModuleInit {
     origin: string,
   ): Promise<FuelLogDto> {
     const tx = this.db.tx;
-    const dup = await tx.fuelLog.findFirst({ where: { clientEventId: input.clientEventId } });
+    if (!UUID_RE.test(driverId)) throw new ProblemException('not_found');
+    const cev = String(input.clientEventId ?? '').trim();
+    if (!cev || cev.length > 100)
+      throw field422('clientEventId', 'required', 'clientEventId is required (≤ 100 chars)');
+    // ส่งซ้ำพร้อมกัน (ออฟไลน์ sync) เข้าคิวต่อคนขับ + event — ไม่ชน unique (กัน P2002 ที่ทำให้ transaction ล้ม)
+    await lockKey(tx, `fuel_log.cev:${driverId}:${cev}`);
+    const dup = await tx.fuelLog.findFirst({ where: { driverId, clientEventId: cev } });
     if (dup) return this.get(dup.id, origin);
     const driver = await tx.driver.findFirst({ where: { id: driverId, deletedAt: null } });
     if (!driver) throw new ProblemException('not_found');
+    // id ภายนอก (trp_… / doc_…) → uuid · ผิดรูป = 422 (ไม่ใช่ 500)
+    const tripId = input.tripId ? tryDecodeId('trip', input.tripId) : null;
+    if (input.tripId && !tripId) throw field422('tripId', 'invalid_reference', 'trip not found');
+    const docId = input.receiptDocumentId ? tryDecodeId('document', input.receiptDocumentId) : null;
+    if (!input.receiptDocumentId)
+      throw field422('receiptDocumentId', 'required', 'receipt photo is required');
+    if (!docId) throw field422('receiptDocumentId', 'not_found', 'document not found');
     let vehicleId = driver.defaultVehicleId;
-    if (input.tripId) {
-      const trip = await tx.trip.findUnique({ where: { id: input.tripId } });
+    if (tripId) {
+      const trip = await tx.trip.findUnique({ where: { id: tripId } });
       if (!trip || (trip.driverId !== driverId && trip.reliefDriverId !== driverId))
         throw field422('tripId', 'invalid_reference', 'trip not found');
       vehicleId = trip.vehicleId ?? vehicleId;
     }
     if (!vehicleId) throw field422('vehicleId', 'vehicle_required', 'no vehicle for this expense');
-    if (!input.receiptDocumentId)
-      throw field422('receiptDocumentId', 'required', 'receipt photo is required');
     const id = await this.insert({
       vehicleId,
       driverId,
-      tripId: input.tripId ?? null,
+      tripId,
       entryType: input.entryType,
       filledAt: input.occurredAt,
       liters: input.liters ?? null,
@@ -266,12 +302,12 @@ export class FuelLogsService implements OnModuleInit {
       station: input.stationName?.trim() || null,
       stationLat: input.gps?.lat ?? null,
       stationLng: input.gps?.lng ?? null,
-      receiptDocumentId: input.receiptDocumentId,
+      receiptDocumentId: docId,
       cashAdvanceId: null,
       advanceMode: 'auto',
       note: null,
       source: 'DRIVER_APP',
-      clientEventId: input.clientEventId,
+      clientEventId: cev,
     });
     return this.get(id, origin);
   }
@@ -338,12 +374,15 @@ export class FuelLogsService implements OnModuleInit {
       else if (t.vehicleId && t.vehicleId !== x.vehicleId && t.trailerId !== x.vehicleId)
         err('tripId', 'trip_vehicle_mismatch', 'trip does not use this vehicle');
     }
-    // เงินเบิก: ของคนขับคนเดียวกัน + ยังรับค่าใช้จ่ายได้ (เบิกแล้ว/รอเคลียร์/รออนุมัติ)
+    // เงินเบิก: ของคนขับคนเดียวกัน + ยังรับค่าใช้จ่ายได้ (เบิกแล้ว/รอเคลียร์)
     let advance: CashAdvance | null = null;
     if (x.advanceMode === 'explicit' && x.cashAdvanceId) {
       advance = await tx.cashAdvance.findUnique({ where: { id: x.cashAdvanceId } });
       if (!advance) err('cashAdvanceId', 'invalid_reference', 'cash advance not found');
-      else if (!['PAID', 'CLEARING', 'SUBMITTED'].includes(advance.status))
+      else if (advance.status === 'SUBMITTED')
+        // รออนุมัติ = ผู้อนุมัติกำลังตรวจชุดนี้ — เพิ่มรายการใหม่ไม่ได้ (ตีกลับก่อน) [review lead 1 ธ.ค. 2569]
+        err('cashAdvanceId', 'advance_submitted', 'cash advance is pending approval');
+      else if (!['PAID', 'CLEARING'].includes(advance.status))
         err('cashAdvanceId', 'advance_closed', 'cash advance is already cleared or cancelled');
       else if (driverId && driverId !== advance.driverId)
         err('cashAdvanceId', 'advance_driver_mismatch', 'cash advance belongs to another driver');
@@ -362,40 +401,12 @@ export class FuelLogsService implements OnModuleInit {
     await lockKey(tx, `fuel_log.vehicle:${x.vehicleId}`);
     const v = vehicle!;
     const liters = x.liters === null ? null : Number(x.liters);
-    let kmpl: number | null = null;
-    if (isFuel && x.isFullTank && x.odometerKm !== null && liters !== null) {
-      const prev = await tx.fuelLog.findFirst({
-        where: {
-          vehicleId: v.id,
-          entryType: 'FUEL',
-          isFullTank: true,
-          odometerKm: { not: null },
-          status: { not: 'REJECTED' },
-          filledAt: { lt: filledAt },
-        },
-        orderBy: [{ filledAt: 'desc' }, { id: 'desc' }],
-      });
-      if (prev) {
-        const between = await tx.fuelLog.aggregate({
-          where: {
-            vehicleId: v.id,
-            entryType: 'FUEL',
-            status: { not: 'REJECTED' },
-            filledAt: { gt: prev.filledAt, lt: filledAt },
-          },
-          _sum: { liters: true },
-        });
-        kmpl = kmPerLiter(
-          Number(prev.odometerKm),
-          x.odometerKm,
-          Number(between._sum.liters ?? 0) + liters,
-        );
-      }
-    }
-    const avgRow = await tx.fuelLog.aggregate({
-      where: { vehicleId: v.id, status: { not: 'REJECTED' }, kmPerLiterCalc: { not: null } },
-      _avg: { kmPerLiterCalc: true },
-    });
+    const cyc =
+      isFuel && x.isFullTank && x.odometerKm !== null && liters !== null
+        ? await this.cycle(v.id, filledAt, x.odometerKm, liters, null)
+        : null;
+    const kmpl = cyc?.kmpl ?? null;
+    const avgKmpl = await this.vehicleAvg(v.id, null);
     const floor = x.odometerKm !== null ? await this.vehicles.odometerFloor(v.id, filledAt) : null;
     const anomalies = fuelAnomalies({
       entryType: x.entryType,
@@ -406,7 +417,7 @@ export class FuelLogsService implements OnModuleInit {
       fuelType: x.fuelType,
       vehicleFuelType: v.fuelType,
       kmPerLiter: kmpl,
-      vehicleAvgKmPerLiter: num(avgRow._avg.kmPerLiterCalc),
+      vehicleAvgKmPerLiter: avgKmpl,
     });
 
     const id = randomUUID();
@@ -434,6 +445,9 @@ export class FuelLogsService implements OnModuleInit {
         clientEventId: x.clientEventId,
         cashAdvanceId: advance?.id ?? null,
         kmPerLiterCalc: kmpl,
+        cycleDistanceKm: cyc?.distance ?? null,
+        cycleLiters: cyc?.liters ?? null,
+        vehicleAvgKmPerLiter: avgKmpl,
         anomalyFlag: anomalies.length > 0,
         anomalyReason: anomalies.length ? anomalies.join(',') : null,
         note: x.note,
@@ -441,6 +455,8 @@ export class FuelLogsService implements OnModuleInit {
       },
     });
     if (x.receiptDocumentId) await this.bindReceipt(x.receiptDocumentId, id);
+    // บันทึกย้อนหลัง: รอบเต็มถังถัดไปต้องคิดลิตร/ระยะใหม่
+    if (isFuel) await this.recomputeNextFull(v.id, filledAt);
     if (advance)
       // ค่าใช้จ่ายของเงินเบิก (รอตรวจ) — ยอดคงเหลือลดเมื่อรายการนี้ตรวจแล้ว
       await this.advances.linkExpense({
@@ -489,6 +505,15 @@ export class FuelLogsService implements OnModuleInit {
     origin: string,
   ): Promise<FuelLogDto> {
     const ctx = requestContext.require();
+    // ลำดับล็อกเดียวกับการอนุมัติเคลียร์ (hook): เงินเบิกก่อน แล้วบันทึกน้ำมัน — กัน deadlock
+    const peek = await this.db.tx.fuelLog.findUnique({
+      where: { id },
+      select: { cashAdvanceId: true },
+    });
+    if (!peek) throw new ProblemException('not_found');
+    if (peek.cashAdvanceId)
+      await this.db.tx
+        .$queryRaw`SELECT id FROM cash_advance WHERE id = ${peek.cashAdvanceId}::uuid FOR UPDATE`;
     const log = await this.lock(id, expected);
     if (log.status !== 'PENDING') throw badState(log.status);
     // รายการจากการอนุมัติเคลียร์เงินเบิกถูกตัดสินที่เงินเบิกแล้ว (สร้างเป็น "ตรวจแล้ว" เสมอ)
@@ -515,7 +540,12 @@ export class FuelLogsService implements OnModuleInit {
     });
     const costId = await this.postCost(log);
     let odometerRecorded = false;
-    if (log.odometerKm !== null)
+    // เลขไมล์ลงประวัติเฉพาะรถบริษัทที่ยังไม่ถูกลบ (รถร่วม/ลบแล้ว = ไม่ลง แต่ยังอนุมัติได้)
+    const veh = await tx.vehicle.findUnique({
+      where: { id: log.vehicleId },
+      select: { ownership: true, deletedAt: true },
+    });
+    if (log.odometerKm !== null && veh?.ownership === 'OWN' && !veh.deletedAt)
       odometerRecorded = await this.vehicles.recordFromFuelLog(
         log.vehicleId,
         Number(log.odometerKm),
@@ -549,6 +579,8 @@ export class FuelLogsService implements OnModuleInit {
     });
     if (log.cashAdvanceId)
       await this.advances.setLinkedExpenseStatus('FUEL_LOG', log.id, 'REJECTED', reason);
+    // รายการที่ตีกลับไม่นับในรอบเต็มถัง → คิดรอบถัดไปใหม่
+    if (log.entryType === 'FUEL') await this.recomputeNextFull(log.vehicleId, log.filledAt);
     await this.audit.record({
       action: 'fuel_log.rejected',
       entityType: ENTITY,
@@ -594,7 +626,8 @@ export class FuelLogsService implements OnModuleInit {
    * อนุมัติเคลียร์เงินเบิก (ใน transaction เดียวกัน — ก่อนเงินเบิกเปลี่ยนเป็นเคลียร์แล้ว):
    * (1) บันทึกน้ำมันที่ผูกไว้และยังรอตรวจ → ตรวจแล้ว (ต้นทุนรถ + เลขไมล์) + ค่าใช้จ่ายของเงินเบิก → อนุมัติ
    * (2) รายการเคลียร์ที่กรอกในเว็บ หมวดน้ำมัน/ทางด่วน/จอด/ปรับ → fuel_log source CASH_ADVANCE (ตรวจแล้ว) + ต้นทุนรถ
-   *     — รถ = รถของเที่ยวที่เบิก ไม่งั้นรถประจำคนขับ · ไม่มีรถ = ไม่สร้าง (เบิกต่อวันที่ไม่รู้รถ)
+   *     — รถ = รถของเที่ยวที่เบิก ไม่งั้นรถประจำคนขับ · ไม่มีรถ = 422 `vehicle_required` (ตรวจตอนส่งเคลียร์ด้วย)
+   * - maker-checker: ผู้อนุมัติเคลียร์ต้องไม่ใช่ผู้บันทึกน้ำมันที่ผูกไว้ (403 — ไม่ข้ามเงียบ)
    */
   private async onAdvanceApproved(x: {
     advance: CashAdvance;
@@ -608,24 +641,22 @@ export class FuelLogsService implements OnModuleInit {
         continue;
       const log = await this.lock(e.sourceRefId, undefined);
       if (log.status !== 'PENDING') continue;
+      if (await sameHuman(tx, log.createdBy, requestContext.require().actorId))
+        throw new ProblemException('self_approval_forbidden');
       await this.approve(log, x.reason, true);
     }
     const manual = x.pending.filter(
       (e) => e.source === 'MANUAL' && ADVANCE_VEHICLE_CATEGORIES.includes(e.category),
     );
     if (!manual.length) return;
-    let vehicleId: string | null = null;
-    if (x.advance.tripId)
-      vehicleId =
-        (await tx.trip.findUnique({ where: { id: x.advance.tripId } }))?.vehicleId ?? null;
-    if (!vehicleId)
-      vehicleId =
-        (await tx.driver.findUnique({ where: { id: x.advance.driverId } }))?.defaultVehicleId ??
-        null;
-    if (!vehicleId) return;
+    const vehicleId = await this.advanceVehicle(x.advance);
+    if (!vehicleId) throw vehicleRequired();
     const ctx = requestContext.require();
-    // วันที่ของค่าใช้จ่าย = วันที่เบิก (รายการเคลียร์ไม่มีเวลาเติม) — เที่ยงวันเวลาไทย
-    const filledAt = new Date(`${x.advance.advanceDate.toISOString().slice(0, 10)}T12:00:00+07:00`);
+    // วันที่ของค่าใช้จ่าย = วันที่เบิก (รายการเคลียร์ไม่มีวัน/เวลาเติม) — เที่ยงวันเวลาไทย
+    const noon = new Date(`${x.advance.advanceDate.toISOString().slice(0, 10)}T12:00:00+07:00`);
+    const now = this.clock.now();
+    // ไม่ให้อยู่ในอนาคต (เบิกวันนี้ก่อนเที่ยง) — min(เที่ยงวันที่เบิก, ตอนนี้)
+    const filledAt = noon.getTime() > now.getTime() ? now : noon;
     for (const e of manual) {
       const dup = await tx.fuelLog.findFirst({
         where: { source: 'CASH_ADVANCE', externalRef: e.id },
@@ -675,6 +706,126 @@ export class FuelLogsService implements OnModuleInit {
         reason: x.reason,
       });
     }
+  }
+
+  /** รถของเงินเบิก: รถของเที่ยวที่เบิก ไม่งั้นรถประจำคนขับ */
+  private async advanceVehicle(a: CashAdvance): Promise<string | null> {
+    const tx = this.db.tx;
+    if (a.tripId) {
+      const v = (await tx.trip.findUnique({ where: { id: a.tripId } }))?.vehicleId;
+      if (v) return v;
+    }
+    return (await tx.driver.findUnique({ where: { id: a.driverId } }))?.defaultVehicleId ?? null;
+  }
+
+  /**
+   * ส่ง/อนุมัติเคลียร์ที่มีรายการหมวดน้ำมัน/ทางด่วน/จอด/ปรับ ต้องหารถได้ (ต้นทุนรถต้องลงคันใดคันหนึ่ง — ไม่ข้ามเงียบ)
+   * [review lead 1 ธ.ค. 2569 — ทางระมัดระวัง]
+   */
+  private async checkAdvanceVehicle(a: CashAdvance, categories: string[]): Promise<void> {
+    if (!categories.some((c) => ADVANCE_VEHICLE_CATEGORIES.includes(c))) return;
+    if (!(await this.advanceVehicle(a))) throw vehicleRequired();
+  }
+
+  /**
+   * รอบเต็มถัง → เต็มถังที่จบที่ (filledAt, odometerKm): เต็มถังครั้งก่อน (ไม่ถูกตีกลับ) + ลิตรที่เติมหลังจากนั้นจนถึงครั้งนี้
+   * `selfId` = แถวที่กำลังคิดใหม่ (ลิตรของตัวเองนับจาก `liters`) · คิดไม่ได้ = null
+   */
+  private async cycle(
+    vehicleId: string,
+    filledAt: Date,
+    odometerKm: number,
+    liters: number,
+    selfId: string | null,
+  ): Promise<{ distance: number; liters: number; kmpl: number } | null> {
+    const tx = this.db.tx;
+    const prev = await tx.fuelLog.findFirst({
+      where: {
+        vehicleId,
+        entryType: 'FUEL',
+        isFullTank: true,
+        odometerKm: { not: null },
+        status: { not: 'REJECTED' },
+        filledAt: { lt: filledAt },
+        ...(selfId ? { id: { not: selfId } } : {}),
+      },
+      orderBy: [{ filledAt: 'desc' }, { id: 'desc' }],
+    });
+    if (!prev) return null;
+    const between = await tx.fuelLog.aggregate({
+      where: {
+        vehicleId,
+        entryType: 'FUEL',
+        status: { not: 'REJECTED' },
+        filledAt: { gt: prev.filledAt, lt: filledAt },
+        ...(selfId ? { id: { not: selfId } } : {}),
+      },
+      _sum: { liters: true },
+    });
+    const total = Number(between._sum.liters ?? 0) + liters;
+    const kmpl = kmPerLiter(Number(prev.odometerKm), odometerKm, total);
+    if (kmpl === null) return null;
+    return {
+      distance: Math.round((odometerKm - Number(prev.odometerKm)) * 10) / 10,
+      liters: Math.round(total * 100) / 100,
+      kmpl,
+    };
+  }
+
+  /** ค่าเฉลี่ย กม./ลิตร ของรถ (ถ่วงน้ำหนัก Σ ระยะ ÷ Σ ลิตร ของรอบที่ไม่ถูกตีกลับ) — ไม่รวม `exceptId` */
+  private async vehicleAvg(vehicleId: string, exceptId: string | null): Promise<number | null> {
+    const r = await this.db.tx.fuelLog.aggregate({
+      where: {
+        vehicleId,
+        status: { not: 'REJECTED' },
+        cycleLiters: { not: null },
+        ...(exceptId ? { id: { not: exceptId } } : {}),
+      },
+      _sum: { cycleDistanceKm: true, cycleLiters: true },
+    });
+    return weightedKmPerLiter(Number(r._sum.cycleDistanceKm ?? 0), Number(r._sum.cycleLiters ?? 0));
+  }
+
+  /**
+   * บันทึกย้อนหลัง / ตีกลับรายการน้ำมัน → รอบเต็มถังถัดไป (หลัง `after`) คิดลิตร/ระยะ/กม.ต่อลิตรใหม่
+   * รหัส KMPL_LOW/HIGH คิดใหม่เทียบค่าเฉลี่ย ณ ตอนบันทึกของแถวนั้น (ค่าที่แสดง = ค่าที่ใช้ตัดสิน) · ค่าคำนวณ ไม่ลง audit
+   */
+  private async recomputeNextFull(vehicleId: string, after: Date): Promise<void> {
+    const tx = this.db.tx;
+    const next = await tx.fuelLog.findFirst({
+      where: {
+        vehicleId,
+        entryType: 'FUEL',
+        isFullTank: true,
+        odometerKm: { not: null },
+        liters: { not: null },
+        status: { not: 'REJECTED' },
+        filledAt: { gt: after },
+      },
+      orderBy: [{ filledAt: 'asc' }, { id: 'asc' }],
+    });
+    if (!next) return;
+    const cyc = await this.cycle(
+      vehicleId,
+      next.filledAt,
+      Number(next.odometerKm),
+      Number(next.liters),
+      next.id,
+    );
+    const current = (next.anomalyReason ?? '')
+      .split(',')
+      .filter((a): a is FuelAnomaly => (FUEL_ANOMALIES as readonly string[]).includes(a));
+    const codes = withKmplAnomaly(current, cyc?.kmpl ?? null, num(next.vehicleAvgKmPerLiter));
+    await tx.fuelLog.update({
+      where: { id: next.id },
+      data: {
+        kmPerLiterCalc: cyc?.kmpl ?? null,
+        cycleDistanceKm: cyc?.distance ?? null,
+        cycleLiters: cyc?.liters ?? null,
+        anomalyFlag: codes.length > 0,
+        anomalyReason: codes.length ? codes.join(',') : null,
+      },
+    });
   }
 
   // ---------- helpers ----------
@@ -728,25 +879,6 @@ export class FuelLogsService implements OnModuleInit {
     return log;
   }
 
-  /** ค่าเฉลี่ย กม./ลิตร ต่อรถ (รายการที่ไม่ถูกตีกลับ) */
-  private async vehicleAvgs(vehicleIds: string[]): Promise<Map<string, string>> {
-    if (!vehicleIds.length) return new Map();
-    const g = await this.db.tx.fuelLog.groupBy({
-      by: ['vehicleId'],
-      where: {
-        vehicleId: { in: vehicleIds },
-        status: { not: 'REJECTED' },
-        kmPerLiterCalc: { not: null },
-      },
-      _avg: { kmPerLiterCalc: true },
-    });
-    return new Map(
-      g
-        .filter((x) => x._avg.kmPerLiterCalc !== null)
-        .map((x) => [x.vehicleId, x._avg.kmPerLiterCalc!.toFixed(2)]),
-    );
-  }
-
   /** รายการที่ผู้เรียกเป็นผู้บันทึก (maker-checker — ซ่อนปุ่มตรวจในหน้าเว็บ) */
   private async selfSet(rows: FuelLog[]): Promise<Set<string>> {
     const actor = requestContext.get()?.actorId ?? null;
@@ -767,13 +899,7 @@ export class FuelLogsService implements OnModuleInit {
     return new Map(users.map((u) => [u.id, u.name]));
   }
 
-  private dto(
-    r: Full,
-    origin: string,
-    avg: Map<string, string>,
-    names: Map<string, string>,
-    self: boolean,
-  ): FuelLogDto {
+  private dto(r: Full, origin: string, names: Map<string, string>, self: boolean): FuelLogDto {
     const nm = (id: string | null) => (id && names.get(id)) ?? null;
     const doc = r.receiptDocument ? readyDocumentDto(r.receiptDocument, origin) : null;
     return {
@@ -801,7 +927,7 @@ export class FuelLogsService implements OnModuleInit {
       isFullTank: r.isFullTank,
       station: r.station,
       kmPerLiter: r.kmPerLiterCalc?.toFixed(2) ?? null,
-      vehicleAvgKmPerLiter: avg.get(r.vehicleId) ?? null,
+      vehicleAvgKmPerLiter: r.vehicleAvgKmPerLiter?.toFixed(2) ?? null,
       anomalyFlag: r.anomalyFlag,
       anomalies: (r.anomalyReason ?? '')
         .split(',')
