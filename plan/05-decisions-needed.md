@@ -106,7 +106,7 @@
 | D-44 | Payment gateway + รับโอน/สลิป | Opn + ตรวจสลิป; สมัครปลายเฟส 0 (รออนุมัติ ~15 วันทำการ) | decisions §3 | |
 | D-45 | ระยะผ่อนผันค้างชำระและเก็บข้อมูลหลังยกเลิก | 7 วัน → อ่านอย่างเดียวถึงวันที่ 21 → ระงับถึงวันที่ 60 → ยกเลิก; เก็บ 90 วัน | decisions §5 | |
 | D-46 | ผู้ให้บริการ e-Tax รายแรก | ขอราคาเป็นลายลักษณ์อักษรก่อน | docs/02 §8 | |
-| D-47 | เทคโนโลยีแอปคนขับ (Flutter / React Native) | เลือกก่อนเริ่มเฟสขาย 2 | docs/04 | |
+| D-47 | เทคโนโลยีแอปคนขับ (Flutter / React Native) | เลือกก่อนเริ่มเฟสขาย 2 | docs/04 · `plan/14` §4.1 | **[DECISION — lead 30 พ.ย. 2569, ย้อนได้ — รอ PO ยืนยัน]** **React Native + Expo (TypeScript)** ใน workspace ใหม่ `apps/driver` (PO สั่งเริ่มแอปคนขับ 30 พ.ย. 2569: "งั้นก็เริ่มทำ mobile ได้สิ") · เหตุผล: monorepo TypeScript เดียว ใช้ `packages/contracts` / `sdk` / `domain` ร่วมกับ API/เว็บ, lint/typecheck/test อยู่ใน `pnpm ci:local` ชุดเดียว, ทีมเขียน TS/React อยู่แล้ว · เกณฑ์ E2.2 (กล้อง/EXIF, SQLite offline เข้ารหัส, background location, ขนาด APK ≤ 40 MB, ทีม) ตรวจใน P2D-ST0-T04 / P2D-ST1 · ไม่พบข้อความใน docs/spec ที่บังคับ Flutter · **[OPEN — PO]** ยืนยันก่อนจบ P2D-ST1 (ถ้าเปลี่ยนเป็น Flutter งานฝั่ง server ไม่กระทบ งานแอปเริ่มใหม่) |
 | D-48 | ของที่มีเฉพาะใน spec จะเข้าเฟสไหน: AI, MCP, กล่องรับงาน, field mapping, custom fields, ศูนย์ข้อยกเว้น, แจ้งลูกค้าปลายทาง | หลังเฟสขาย 1 ทั้งหมด; ทบทวนหลังนำร่อง | RB-16 | |
 | D-49 | หน้าติดตามรถบนแผนที่ + GPS connector ค่ายแรก | มาพร้อมแอปคนขับ (เฟสขาย 2); GPS เมื่อลูกค้านำร่องต้องการ | RB-14 | |
 | D-50 | แก้ spec ให้ตรงรายการ "สิ่งที่ไม่ทำ" (solver ในระบบ, สต็อกอะไหล่แบบต้นทุนเฉลี่ย, export journal/GL, เพิ่ม help center และด่าน usability test) | แก้ทั้ง 5 ข้อ | RB-18 | |
