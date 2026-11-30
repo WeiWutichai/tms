@@ -9,6 +9,9 @@ export const ICONS = [
   // M1
   'truck',
   'message-square',
+  'log-in', // M1 ขั้นเลือกบริษัท
+  'arrow-right', // M10 เริ่มใช้งาน
+  'camera', // M10 แถวสิทธิ์
   // แถบหัว (AB) / แท็บล่าง (TABS)
   'arrow-left',
   'bell',

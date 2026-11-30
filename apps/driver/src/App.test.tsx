@@ -1,11 +1,12 @@
 import { fireEvent, render, screen } from '@testing-library/react-native';
-import App from '../App';
+import { AppRoot as App } from '../App';
+import { testApp } from './session/testing';
 import { t } from './i18n';
 import { color } from './theme';
 
 describe('โครงแอปคนขับ (P2D-ST1-T01)', () => {
   it('เปิดแอปแล้วเห็นจอ M1 เข้าสู่ระบบ ด้วยข้อความตามต้นแบบ', async () => {
-    await render(<App />);
+    await render(<App app={testApp(() => new Response(null, { status: 500 })).app} />);
     expect(await screen.findByText(t('login.title'))).toBeOnTheScreen();
     expect(screen.getByText('TMS · คนขับ')).toBeOnTheScreen();
     expect(
@@ -20,7 +21,7 @@ describe('โครงแอปคนขับ (P2D-ST1-T01)', () => {
   });
 
   it('ปุ่มขอรหัส OTP กดไม่ได้จนกรอกเบอร์ครบ 9 หลัก (สีตามต้นแบบ)', async () => {
-    await render(<App />);
+    await render(<App app={testApp(() => new Response(null, { status: 500 })).app} />);
     const btn = await screen.findByTestId('login-request-otp');
     expect(btn).toBeDisabled();
     expect(btn).toHaveStyle({ backgroundColor: color.lineSoft });

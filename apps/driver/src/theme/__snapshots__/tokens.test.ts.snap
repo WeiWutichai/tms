@@ -41,7 +41,9 @@ exports[`design tokens (P2D-ST1-T02) snapshot ของ token — เปลี�
     "badge": 14,
     "lg": 22,
     "md": 20,
+    "sm": 18,
     "xl": 24,
+    "xs": 16,
   },
   "radius": {
     "dialog": 20,
@@ -80,6 +82,7 @@ exports[`design tokens (P2D-ST1-T02) snapshot ของ token — เปลี�
     "appBar": 56,
     "badge": 26,
     "calloutAct": 40,
+    "checkbox": 24,
     "count": 18,
     "countRow": 22,
     "focusRing": 3,
@@ -93,6 +96,7 @@ exports[`design tokens (P2D-ST1-T02) snapshot ของ token — เปลี�
     },
     "iconBox": 40,
     "input": 52,
+    "permRow": 72,
     "primary": 56,
     "radio": 22,
     "radioDot": 12,
@@ -113,11 +117,13 @@ exports[`design tokens (P2D-ST1-T02) snapshot ของ token — เปลี�
     "12": 12,
     "14": 14,
     "16": 16,
+    "18": 18,
     "2": 2,
     "20": 20,
     "24": 24,
     "28": 28,
     "3": 3,
+    "36": 36,
     "4": 4,
     "5": 5,
     "56": 56,
@@ -163,9 +169,32 @@ exports[`design tokens (P2D-ST1-T02) snapshot ของ token — เปลี�
       "fontSize": 14,
       "lineHeight": 22.400000000000002,
     },
+    "checkLabel": {
+      "fontFamily": "IBMPlexSansThaiLooped_400Regular",
+      "fontSize": 16,
+      "lineHeight": 24,
+    },
     "count": {
       "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
       "fontSize": 12,
+    },
+    "dialogBody": {
+      "fontFamily": "IBMPlexSansThaiLooped_400Regular",
+      "fontSize": 15,
+      "lineHeight": 22.5,
+    },
+    "dialogBtn": {
+      "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
+      "fontSize": 16,
+    },
+    "dialogBtnSoft": {
+      "fontFamily": "IBMPlexSansThaiLooped_500Medium",
+      "fontSize": 16,
+    },
+    "dialogTitle": {
+      "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
+      "fontSize": 17,
+      "lineHeight": 22.950000000000003,
     },
     "galleryCode": {
       "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
@@ -192,6 +221,10 @@ exports[`design tokens (P2D-ST1-T02) snapshot ของ token — เปลี�
       "fontFamily": "IBMPlexSansThaiLooped_400Regular",
       "fontSize": 14,
       "lineHeight": 20.3,
+    },
+    "otpDigit": {
+      "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
+      "fontSize": 22,
     },
     "rowSub": {
       "fontFamily": "IBMPlexSansThaiLooped_400Regular",
