@@ -116,7 +116,7 @@ export class DvirController {
   @ApiOperation({
     summary: 'บันทึกผลตรวจแทนคนขับ (ช่องทาง WEB — รถที่คนขับไม่มีแอป)',
     description:
-      'ส่งครบทุกข้อของ checklist · ไม่ผ่าน = หมายเหตุ + รูป ≥ 1 · เลขไมล์ไม่ถอยหลัง (422 `odometer_backwards`) · ' +
+      'ส่งครบทุกข้อของ checklist · ไม่ผ่าน = หมายเหตุ + รูป ≥ 1 · เลขไมล์ผิดลำดับเวลา = เก็บพร้อมธง `odometerFlag` (ไม่ลงประวัติเลขไมล์) · ' +
       'ข้อวิกฤตไม่ผ่าน → ใบสั่งซ่อม REPORTED อัตโนมัติ (ไม่บล็อกการออกรถ) · `clientEventId` ซ้ำ = ใบเดิม (200)',
   })
   @ApiHeader({ name: 'Idempotency-Key', required: false })

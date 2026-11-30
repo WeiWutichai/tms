@@ -150,7 +150,14 @@ export function DvirPage() {
       key: 'driver',
       label: t('dvr.col.drv'),
       filter: { type: 'text', placeholder: t('table.search') },
-      render: (x) => <span style={x.driver ? cell : sub}>{x.driver?.name ?? '—'}</span>,
+      // ต้นแบบ cfDvr: บันทึกแทน → "ชื่อ (บันทึกแทนโดย …)"
+      render: (x) => (
+        <span style={x.driver ? cell : sub}>
+          {x.report?.recordedVia === 'WEB'
+            ? t('dvr.byProxy', { d: x.driver?.name ?? '—', u: x.report.recordedBy?.name ?? '—' })
+            : (x.driver?.name ?? '—')}
+        </span>
+      ),
     },
     {
       key: 'at',

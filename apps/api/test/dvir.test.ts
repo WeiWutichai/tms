@@ -6,7 +6,7 @@ import { join } from 'node:path';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { DVIR_DEFAULT_TEMPLATE, SYSTEM_ROLES, type RoleCode } from '@tms/domain';
-import { tryDecodeId } from '../src/common/ids';
+import { encodeId, tryDecodeId } from '../src/common/ids';
 import { requestContext } from '../src/common/request-context';
 import { DbService } from '../src/db/db.service';
 import { DvirService } from '../src/modules/dvir/dvir.service';
@@ -370,27 +370,58 @@ describe('ตรวจรถก่อนออก (DVIR)', () => {
     );
   });
 
-  it('เลขไมล์: ถอยหลัง 422 · ผ่าน = ประวัติเลขไมล์แหล่ง DVIR + vehicle.odometer_km', async () => {
+  it('เลขไมล์ผิดลำดับ = เก็บใบพร้อมธง (docs/01 §3.9 flag) ไม่ลงประวัติ/ไม่แตะรถ · ผ่าน = ประวัติแหล่ง DVIR + vehicle.odometer_km', async () => {
     const v = await vehicle();
+    const vid = tryDecodeId('vehicle', v.id)!;
     await as('owner')
       .post(`/v1/vehicles/${v.id}/odometer`)
       .send({ readingKm: 50000, readAt: new Date(Date.now() - 3600_000).toISOString() })
       .expect(201);
     const d = await driver();
     const back = await submit(v.id, d, [], { odometerKm: 49999 });
-    expect(back.status).toBe(422);
-    expect(back.body.errors[0]).toMatchObject({ field: 'odometerKm', code: 'odometer_backwards' });
-    expect(await db.dvirReport.count({ where: { vehicleId: tryDecodeId('vehicle', v.id)! } })).toBe(
-      0,
-    );
+    expect(back.status, JSON.stringify(back.body)).toBe(201);
+    expect(back.body).toMatchObject({
+      odometerKm: 49999,
+      odometerFlag: 'BACKWARDS',
+      warnings: [{ code: 'odometer_backwards' }],
+    });
+    expect(
+      await db.vehicleOdometerReading.count({ where: { vehicleId: vid, source: 'DVIR' } }),
+    ).toBe(0);
+    expect((await as('viewer').get(`/v1/vehicles/${v.id}`).expect(200)).body).toMatchObject({
+      odometerKm: 50000,
+      odometerSource: 'MANUAL',
+    });
+    expect(
+      await db.auditLog.findFirst({
+        where: {
+          entityId: tryDecodeId('dvirReport', back.body.id)!,
+          action: 'dvir_report.created',
+        },
+      }),
+    ).toMatchObject({ reason: 'odometer_backwards: 49999' });
     const ok = (await submit(v.id, d, [], { odometerKm: 50120 })).body;
+    expect(ok).toMatchObject({ odometerFlag: null, warnings: [] });
     const veh = (await as('viewer').get(`/v1/vehicles/${v.id}`).expect(200)).body;
     expect(veh).toMatchObject({ odometerKm: 50120, odometerSource: 'DVIR' });
     const rd = await db.vehicleOdometerReading.findFirst({
-      where: { vehicleId: tryDecodeId('vehicle', v.id)!, source: 'DVIR' },
+      where: { vehicleId: vid, source: 'DVIR' },
     });
     expect(rd).toMatchObject({ note: ok.id });
     expect(Number(rd!.readingKm)).toBe(50120);
+    // ใบย้อนเวลา (ลำดับถูก) ลงประวัติได้ แต่แหล่งของค่าปัจจุบันยังเป็นของ reading ล่าสุด
+    await as('owner').post(`/v1/vehicles/${v.id}/odometer`).send({ readingKm: 50300 }).expect(201);
+    const older = (
+      await submit(v.id, d, [], {
+        odometerKm: 50200,
+        inspectedAt: new Date(Date.now() - 30_000).toISOString(),
+      })
+    ).body;
+    expect(older.odometerFlag).toBeNull();
+    expect((await as('viewer').get(`/v1/vehicles/${v.id}`).expect(200)).body).toMatchObject({
+      odometerKm: 50300,
+      odometerSource: 'MANUAL',
+    });
   });
 
   it('validation: ไม่ครบทุกข้อ / ข้อแปลก / ไม่ผ่านไม่มีหมายเหตุหรือรูป / รถร่วม / อนาคต → 422', async () => {
@@ -425,6 +456,45 @@ describe('ตรวจรถก่อนออก (DVIR)', () => {
     expect(await err({ inspectedAt: new Date(Date.now() + 3600_000).toISOString() })).toMatchObject(
       { field: 'inspectedAt', code: 'future' },
     );
+    // ข้อวิกฤต NA ไม่ได้ (ระวังไว้ก่อน — OPEN)
+    const critNa = all.map((x) =>
+      x.itemCode === 'BRAKES' ? { itemCode: 'BRAKES', status: 'NA' } : x,
+    );
+    expect(await err({ items: critNa })).toMatchObject({ code: 'critical_na' });
+    const okNa = all.map((x) => (x.itemCode === 'HORN' ? { itemCode: 'HORN', status: 'NA' } : x));
+    await send({ items: okNa, odometerKm: 11 }).expect(201);
+    // เที่ยวของรถคันอื่น / ไม่พบ
+    expect(await err({ tripId: `trp_${'0'.repeat(32)}` })).toMatchObject({
+      field: 'tripId',
+      code: 'not_found',
+    });
+    const other = await vehicle();
+    const ov = await db.vehicle.findUniqueOrThrow({
+      where: { id: tryDecodeId('vehicle', other.id)! },
+    });
+    const tr = await db.trip.create({
+      data: {
+        tenantId,
+        tripNo: `TRP-DV-${++seq}`,
+        tripDate: new Date('2026-11-01'),
+        vehicleId: ov.id,
+        vehicleTypeId: ov.vehicleTypeId,
+        vehiclePlateSnapshot: ov.plate,
+        vehicleTypeSnapshot: '6 ล้อ',
+      },
+    });
+    expect(await err({ tripId: encodeId('trip', tr.id) })).toMatchObject({
+      field: 'tripId',
+      code: 'vehicle_mismatch',
+    });
+    // วันที่ไม่จริง → 422 (ไม่ใช่ 500)
+    for (const q of [
+      '/daily?date=2026-13-01',
+      '/daily?date=2026-02-30',
+      '?from=2026-02-30',
+      '?to=2026-13-01',
+    ])
+      expect((await as('viewer').get(`/v1/dvir-reports${q}`)).status).toBe(422);
     const sub = await vehicle('SUBCONTRACT');
     expect(await err({ vehicleId: sub.id })).toMatchObject({ code: 'subcontract_vehicle' });
     // ไม่มีสิทธิ์เขียน
@@ -500,7 +570,7 @@ describe('ตรวจรถก่อนออก (DVIR)', () => {
     expect(dto[0].overriddenBy.id).toBe(`driver:${tryDecodeId('driver', d)}`);
   });
 
-  it('ผลประจำวัน: 1 แถวต่อรถบริษัท · ยังไม่ตรวจ = คนขับประจำรถ · ตัวนับตรงกับ badge เมนู', async () => {
+  it('ผลประจำวัน: 1 แถวต่อรถบริษัท · ยังไม่ตรวจ = คนขับประจำรถ · badge เมนู = การ์ดไม่ผ่าน', async () => {
     const day = (await as('viewer').get('/v1/dvir-reports/daily').expect(200)).body;
     const own = (await db.vehicle.count({
       where: { tenantId, ownership: 'OWN', deletedAt: null },
@@ -517,7 +587,7 @@ describe('ตรวจรถก่อนออก (DVIR)', () => {
       key: string;
       count: number;
     }[];
-    expect(badges.find((b) => b.key === 'dvr')?.count).toBe(failedOpen);
+    expect(badges.find((b) => b.key === 'dvr')?.count).toBe(day.summary.failed);
     // วันอื่น = ยังไม่ตรวจทั้งหมด
     const old = (await as('viewer').get('/v1/dvir-reports/daily?date=2026-01-01').expect(200)).body;
     expect(old.summary).toMatchObject({ inspected: 0, notInspected: own });
@@ -532,5 +602,178 @@ describe('ตรวจรถก่อนออก (DVIR)', () => {
     ).body;
     expect(next.data[0].id).not.toBe(fails.data[0].id);
     await as('viewer').get('/v1/dvir-reports?cursor=bad').expect(422);
+  });
+
+  it('ข้อวิกฤตไม่ผ่านซ้ำขณะใบสั่งซ่อมจาก DVIR ยังเปิด → ผูกใบเดิม ไม่เปิดใหม่/ไม่แจ้งซ้ำ · WO มีเลขไมล์ ลิงก์กลับ และรูปของใบตรวจ', async () => {
+    const v = await vehicle();
+    const d = await driver();
+    const a = (await submit(v.id, d, ['TIRES'], { odometerKm: 90000 })).body;
+    await db.notification.deleteMany({});
+    const b = (
+      await submit(v.id, d, ['LIGHTS'], {
+        odometerKm: 90010,
+        inspectedAt: new Date(Date.now() - 30_000).toISOString(),
+      })
+    ).body;
+    expect(b.workOrder.id).toBe(a.workOrder.id);
+    expect(
+      await db.workOrder.count({
+        where: { vehicleId: tryDecodeId('vehicle', v.id)!, origin: 'DVIR' },
+      }),
+    ).toBe(1);
+    expect(await db.notification.count({ where: { templateCode: 'work_order.reported' } })).toBe(0);
+    expect(
+      await db.auditLog.count({
+        where: {
+          entityId: tryDecodeId('dvirReport', b.id)!,
+          action: 'dvir_report.work_order_linked',
+        },
+      }),
+    ).toBe(1);
+    const wo = (await as('viewer').get(`/v1/work-orders/${a.workOrder.id}`).expect(200)).body;
+    expect(wo).toMatchObject({ odometerKm: 90000, dvirReportId: a.id });
+    // รูปข้อบกพร่องของทั้งสองใบตรวจ (ข้อละ 1 รูป)
+    expect(wo.photos.length).toBe(2);
+    // เลขไมล์ของใบสั่งซ่อมไม่ลงประวัติซ้ำ
+    expect(
+      await db.vehicleOdometerReading.count({
+        where: { vehicleId: tryDecodeId('vehicle', v.id)!, source: 'WORK_ORDER' },
+      }),
+    ).toBe(0);
+  });
+
+  it('ส่งพร้อมกันด้วย clientEventId เดียว → 1 ใบ / 1 ใบสั่งซ่อม · clientEventId เดิมคนละรถ → 409', async () => {
+    const v = await vehicle();
+    const d = await driver();
+    const body = {
+      clientEventId: randomUUID(),
+      vehicleId: v.id,
+      driverId: d,
+      odometerKm: 1000,
+      items: await items(['BRAKES']),
+    };
+    const rs = await Promise.all(
+      [1, 2, 3].map(() => as('dispatcher').post('/v1/dvir-reports').send(body)),
+    );
+    expect(rs.map((r) => r.status).sort()).toEqual([200, 200, 201]);
+    expect(new Set(rs.map((r) => r.body.id)).size).toBe(1);
+    expect(await db.dvirReport.count({ where: { vehicleId: tryDecodeId('vehicle', v.id)! } })).toBe(
+      1,
+    );
+    expect(await db.workOrder.count({ where: { vehicleId: tryDecodeId('vehicle', v.id)! } })).toBe(
+      1,
+    );
+    const v2 = await vehicle();
+    const c = await as('dispatcher')
+      .post('/v1/dvir-reports')
+      .send({ ...body, vehicleId: v2.id, items: await items([]) });
+    expect(c.status).toBe(409);
+    expect(c.body.errors[0]).toMatchObject({ code: 'client_event_id_conflict' });
+  });
+
+  it('สิทธิ์: actions ว่างเมื่อไม่มีสิทธิ์เขียน', async () => {
+    const v = await vehicle();
+    const d = await driver();
+    const x = (await submit(v.id, d, ['HORN'])).body;
+    expect(x.actions).toEqual(['open_work_order']);
+    expect((await as('viewer').get(`/v1/dvir-reports/${x.id}`).expect(200)).body.actions).toEqual(
+      [],
+    );
+  });
+
+  it('แอป: รูปที่ยังไม่มา (ไฟล์ PENDING / clientDocumentId) นับ attachmentsPending แล้วผูกเมื่อไฟล์มา · เว็บต้อง READY', async () => {
+    const v = await vehicle();
+    const d = await driver();
+    // ไฟล์จองแล้วแต่ยังไม่อัปโหลด (PENDING)
+    const pend = await as('owner')
+      .post('/v1/documents')
+      .send({ kind: 'POD_PHOTO', mime: 'image/png', bytes: PNG.length, filename: 'ยาง.png' })
+      .expect(201);
+    const pendId = tryDecodeId('document', pend.body.id)!;
+    // เว็บอ้างไฟล์ PENDING ไม่ได้
+    const w = await as('dispatcher')
+      .post('/v1/dvir-reports')
+      .send({
+        vehicleId: v.id,
+        driverId: d,
+        odometerKm: 5,
+        items: DVIR_DEFAULT_TEMPLATE.map((x) =>
+          x.code === 'HORN'
+            ? {
+                itemCode: x.code,
+                status: 'FAIL',
+                note: 'แตรเสีย',
+                photoDocumentIds: [pend.body.id],
+              }
+            : { itemCode: x.code, status: 'PASS' },
+        ),
+      });
+    expect(w.status).toBe(422);
+    expect(w.body.errors[0]).toMatchObject({ code: 'invalid_file' });
+    const clientDoc = randomUUID();
+    const inCtx = <T>(fn: (svc: DvirService) => Promise<T>) =>
+      app.get(DbService).withTenant(tenantId, (tx) =>
+        requestContext.run(
+          {
+            requestId: randomUUID(),
+            tenantId,
+            actorId: `driver:${tryDecodeId('driver', d)}`,
+            locale: 'th',
+            tx,
+          },
+          () => fn(app.get(DvirService)),
+        ),
+      );
+    const { row } = await inCtx((svc) =>
+      svc.submit({
+        clientEventId: randomUUID(),
+        vehicleId: tryDecodeId('vehicle', v.id)!,
+        driverId: tryDecodeId('driver', d)!,
+        odometerKm: 6,
+        items: DVIR_DEFAULT_TEMPLATE.map((x) =>
+          x.code === 'HORN'
+            ? {
+                itemCode: x.code,
+                status: 'FAIL' as const,
+                note: 'แตรเสีย',
+                photoDocumentIds: [pendId],
+              }
+            : x.code === 'SEATBELT'
+              ? {
+                  itemCode: x.code,
+                  status: 'FAIL' as const,
+                  note: 'เข็มขัดล็อกไม่ได้',
+                  pendingClientDocumentIds: [clientDoc],
+                }
+              : { itemCode: x.code, status: 'PASS' as const },
+        ),
+        via: 'APP',
+      }),
+    );
+    expect(row.attachmentsPending).toBe(2);
+    expect(await inCtx((svc) => svc.pendingReportIds(tryDecodeId('driver', d)!))).toEqual([row.id]);
+    // อัปโหลดไฟล์แรกเสร็จ → เหลือ 1
+    await request(app.getHttpServer())
+      .put(new URL(pend.body.uploadUrl).pathname + new URL(pend.body.uploadUrl).search)
+      .set('Content-Type', 'application/octet-stream')
+      .send(PNG)
+      .expect(200);
+    expect(await inCtx((svc) => svc.refreshAttachments(row.id))).toBe(1);
+    // ไฟล์ของ clientDocumentId มา (งานไฟล์ของแอปเป็นผู้ resolve) → 0 + ผูกกับใบ
+    const late = tryDecodeId('document', await upload())!;
+    expect(
+      await inCtx((svc) =>
+        svc.refreshAttachments(row.id, async (ids) => new Map(ids.map((c) => [c, late]))),
+      ),
+    ).toBe(0);
+    const dto = (
+      await as('viewer')
+        .get(`/v1/dvir-reports/${encodeId('dvirReport', row.id)}`)
+        .expect(200)
+    ).body;
+    expect(dto).toMatchObject({ attachmentsPending: 0, photoCount: 2 });
+    expect((await db.storedDocument.findUniqueOrThrow({ where: { id: late } })).entityId).toBe(
+      row.id,
+    );
   });
 });

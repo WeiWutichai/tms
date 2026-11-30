@@ -41,6 +41,9 @@ const report = (over: Partial<DvirReport> = {}): DvirReport => ({
   inspectedAt: '2026-12-01T00:12:00.000Z',
   receivedAt: '2026-12-01T00:12:05.000Z',
   odometerKm: 182450,
+  odometerFlag: null,
+  attachmentsPending: 0,
+  warnings: [],
   lat: null,
   lng: null,
   result: 'FAIL',
@@ -68,7 +71,7 @@ const report = (over: Partial<DvirReport> = {}): DvirReport => ({
       photos: [{ id: 'doc_2', filename: 'b.jpg', mime: 'image/jpeg', bytes: 1200 }],
     },
   ],
-  workOrder: { id: 'wo_1', woNo: 'WO-2612-0003', status: 'REPORTED' },
+  workOrder: { id: 'wo_1', woNo: 'WO-6912-0003', status: 'REPORTED' },
   overrideReason: null,
   overriddenBy: null,
   overriddenAt: null,
@@ -140,7 +143,7 @@ describe('ผลตรวจรถก่อนออก — drawer', () => {
     expect(screen.getByText('182,450 กม.')).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'อนุญาตออกรถ' }));
     expect(fns.onOverride).toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'ดู WO-2612-0003' }));
+    fireEvent.click(screen.getByRole('button', { name: 'ดู WO-6912-0003' }));
     expect(fns.onWo).toHaveBeenCalledWith('wo_1');
     expect(screen.queryByRole('button', { name: 'เปิดใบสั่งซ่อม' })).toBeNull();
   });
@@ -156,6 +159,11 @@ describe('ผลตรวจรถก่อนออก — drawer', () => {
     fireEvent.click(screen.getByRole('button', { name: 'เปิดใบสั่งซ่อม' }));
     expect(fns.onOpenWo).toHaveBeenCalled();
   });
+  it('เลขไมล์ติดธง → แสดงในข้อมูล · รอรูปจากแอป', () => {
+    drawer(report({ odometerFlag: 'BACKWARDS', attachmentsPending: 1 }));
+    expect(document.body.textContent).toContain('น้อยกว่าเลขไมล์ก่อนหน้า');
+    expect(document.body.textContent).toContain('รอรูปจากแอป 1 รูป');
+  });
   it('ไม่มีสิทธิ์เขียน = ไม่มีปุ่มเปิดใบ/อนุญาต · บันทึกแทนแสดงผู้บันทึก', () => {
     drawer(
       report({ recordedVia: 'WEB', recordedBy: { id: 'usr_1', name: 'พรทิพย์ ศรีวงศ์' } }),
@@ -167,14 +175,16 @@ describe('ผลตรวจรถก่อนออก — drawer', () => {
 });
 
 describe('อนุญาตออกรถ', () => {
-  it('เหตุผล ≥ 5 ตัวอักษรจึงกดได้', () => {
+  it('เหตุผล ≥ 10 ตัวอักษรจึงกดได้ (เกณฑ์ override ของระบบ)', () => {
     const onOk = vi.fn();
     wrap(<OverrideDialog r={report()} busy={false} error={null} onClose={() => {}} onOk={onOk} />);
     const ok = screen.getAllByRole('button', { name: 'อนุญาตออกรถ' }).at(-1)!;
     expect((ok as HTMLButtonElement).disabled).toBe(true);
-    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'ช่างตรวจแล้ว' } });
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'ช่างตรวจ' } });
+    expect((ok as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'ช่างตรวจเบรกแล้ว' } });
     expect((ok as HTMLButtonElement).disabled).toBe(false);
     fireEvent.click(ok);
-    expect(onOk).toHaveBeenCalledWith('ช่างตรวจแล้ว');
+    expect(onOk).toHaveBeenCalledWith('ช่างตรวจเบรกแล้ว');
   });
 });

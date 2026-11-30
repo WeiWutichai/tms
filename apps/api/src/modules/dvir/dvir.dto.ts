@@ -22,6 +22,7 @@ import {
   DVIR_ACTIONS,
   DVIR_INSPECTION_TYPES,
   DVIR_ITEM_STATUSES,
+  DVIR_ODOMETER_FLAGS,
   DVIR_OVERRIDE_REASON_MIN,
   DVIR_RECORDED_VIA,
   DVIR_RESULTS,
@@ -132,7 +133,7 @@ export class CreateDvirReportDto {
   @ApiProperty({
     example: 182450,
     description:
-      'เลขไมล์ (กม.) — บังคับ · ต้องไม่น้อยกว่าค่าล่าสุดของรถ (422 `odometer_backwards`)',
+      'เลขไมล์ (กม.) — บังคับ · ผิดลำดับเวลา = เก็บใบพร้อมธง `odometerFlag` + `warnings[]` ไม่ลงประวัติเลขไมล์ (docs/01 §3.9 "มิฉะนั้น flag")',
   })
   @Type(() => Number)
   @IsNumber({ maxDecimalPlaces: 1 })
@@ -321,8 +322,16 @@ export class DvirItemDto {
 
 export class DvirWorkOrderRefDto {
   @ApiProperty({ example: 'wo_…' }) id!: string;
-  @ApiProperty({ example: 'WO-2612-0003' }) woNo!: string;
+  @ApiProperty({ example: 'WO-6912-0003' }) woNo!: string;
   @ApiProperty({ enum: WORK_ORDER_STATUSES }) status!: (typeof WORK_ORDER_STATUSES)[number];
+}
+
+export class DvirWarningDto {
+  @ApiProperty({
+    enum: ['odometer_backwards', 'odometer_after_later'],
+    description: 'เลขไมล์ผิดลำดับเวลา — ใบถูกเก็บพร้อมธง (ไม่ลงประวัติเลขไมล์)',
+  })
+  code!: 'odometer_backwards' | 'odometer_after_later';
 }
 
 export class DvirReportDto {
@@ -338,6 +347,17 @@ export class DvirReportDto {
   @ApiProperty({ format: 'date-time', description: 'เวลาที่ระบบรับ (receivedAt)' })
   receivedAt!: string;
   @ApiProperty({ example: 182450 }) odometerKm!: number;
+  @ApiProperty({
+    nullable: true,
+    enum: DVIR_ODOMETER_FLAGS,
+    description:
+      'ธงเลขไมล์ (docs/01 §3.9 "มิฉะนั้น flag"): BACKWARDS = น้อยกว่าค่าก่อนหน้า · AFTER_LATER = มากกว่าค่าที่อ่านหลังจากนั้น — ใบถูกเก็บแต่ไม่ลงประวัติเลขไมล์/ไม่อัปเดตรถ',
+  })
+  odometerFlag!: (typeof DVIR_ODOMETER_FLAGS)[number] | null;
+  @ApiProperty({ description: 'รูปที่อ้างแต่ยังไม่มา (แอปอัปโหลดตามหลัง) — 0 = ครบ' })
+  attachmentsPending!: number;
+  @ApiProperty({ type: [DvirWarningDto], description: 'คำเตือน (บันทึกได้ ไม่บล็อก)' })
+  warnings!: DvirWarningDto[];
   @ApiProperty({ nullable: true, type: Number }) lat!: number | null;
   @ApiProperty({ nullable: true, type: Number }) lng!: number | null;
   @ApiProperty({ enum: DVIR_RESULTS }) result!: (typeof DVIR_RESULTS)[number];

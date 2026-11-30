@@ -11,6 +11,10 @@ import {
 import {
   DVIR_NOTE_MIN,
   DVIR_OVERRIDE_REASON_MIN,
+  DVIR_EVENT_OMIT,
+  DVIR_WO_OPEN,
+  scopeAllows,
+  type DvirOdometerFlag,
   dvirActions,
   dvirDefectsOpen,
   dvirResult,
@@ -29,6 +33,7 @@ import { encodeId, tryDecodeId } from '../../common/ids';
 import { ProblemException } from '../../common/problem';
 import { requestContext } from '../../common/request-context';
 import { DbService } from '../../db/db.service';
+import type { Tx } from '../../db/db.service';
 import { lockKey } from '../master/master-kit';
 import { readSettings } from '../settings/settings.service';
 import { actorNames } from '../stops/actor-names';
@@ -67,6 +72,62 @@ const ZERO = '00000000-0000-0000-0000-000000000000';
 const field422 = (field: string, code: string, message: string) =>
   new ProblemException('validation_failed', undefined, [{ field, code, message }]);
 const num = (d: Prisma.Decimal | null) => (d === null ? null : Number(d));
+const CLIENT_DOC_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * object ของ webhook `dvir.submitted` = `GET /v1/dvir-reports/{id}` − ข้อมูลส่วนบุคคล/ภายใน (ผู้บันทึก/ผู้อนุมัติออกรถ/เหตุผล/
+ * หมายเหตุรายข้อ/พิกัด/clientEventId/actions) — หมายเหตุรายข้อเป็น null (คงรูปของ schema)
+ */
+export function dvirEventView(dto: DvirReportDto): Record<string, unknown> {
+  const out: Record<string, unknown> = {
+    ...dto,
+    items: dto.items.map((i) => ({ ...i, note: null })),
+  };
+  for (const k of DVIR_EVENT_OMIT) delete out[k];
+  return out;
+}
+
+/** ช่วงวันเวลาไทย [00:00, 00:00 วันถัดไป) เป็นเวลา UTC — วันที่ไม่จริง → 422 */
+export function bangkokDayRangeChecked(day: string, field: string): { from: Date; to: Date } {
+  const t = Date.parse(`${day}T00:00:00Z`);
+  if (
+    !/^\d{4}-\d{2}-\d{2}$/.test(day) ||
+    Number.isNaN(t) ||
+    new Date(t).toISOString().slice(0, 10) !== day
+  )
+    throw field422(field, 'invalid_date', 'must be a real date (YYYY-MM-DD)');
+  return bangkokDayRange(day);
+}
+
+/**
+ * ใบตรวจล่าสุดของวันต่อรถบริษัทที่ใช้งาน (ต้นแบบ specDvr) — ใช้ร่วมกับการ์ด "ไม่ผ่าน" และ badge เมนู `dvr` (นิยามเดียวกัน)
+ */
+export async function latestPreTripPerVehicle<T extends { vehicleId: string }>(
+  day: string,
+  find: (where: Prisma.DvirReportWhereInput) => Promise<T[]>,
+): Promise<Map<string, T>> {
+  const { from, to } = bangkokDayRange(day);
+  const rows = await find({
+    inspectionType: 'PRE_TRIP',
+    inspectedAt: { gte: from, lt: to },
+    vehicle: { ownership: 'OWN', deletedAt: null, status: { not: 'RETIRED' } },
+  });
+  const latest = new Map<string, T>();
+  for (const r of rows) if (!latest.has(r.vehicleId)) latest.set(r.vehicleId, r);
+  return latest;
+}
+
+/** badge เมนู `dvr` = การ์ด "ไม่ผ่าน" ของวันนี้ (รถที่ใบล่าสุดของวันเป็น FAIL) */
+export async function dvirFailedToday(tx: Tx, now: Date): Promise<number> {
+  const latest = await latestPreTripPerVehicle(bangkokToday(now), (where) =>
+    tx.dvirReport.findMany({
+      where,
+      select: { vehicleId: true, result: true },
+      orderBy: [{ inspectedAt: 'desc' }, { id: 'desc' }],
+    }),
+  );
+  return [...latest.values()].filter((r) => r.result === 'FAIL').length;
+}
 
 /** ช่วงวันเวลาไทย [00:00, 00:00 วันถัดไป) เป็นเวลา UTC */
 export function bangkokDayRange(day: string): { from: Date; to: Date } {
@@ -94,7 +155,13 @@ export interface SubmitDvirInput {
     itemCode: string;
     status: DvirItemStatus;
     note?: string | null;
+    /** รูปที่มีแถวไฟล์แล้ว (uuid ภายใน) — เว็บต้อง READY · แอปอ้างไฟล์ที่ยัง PENDING ได้ (อัปโหลดตามหลัง) */
     photoDocumentIds?: string[];
+    /**
+     * แอปเท่านั้น: `clientDocumentId` (UUID ที่แอปจองไฟล์) ของรูปที่ยังไม่มีแถวไฟล์ — นับใน `attachments_pending`
+     * ผูกภายหลังด้วย `refreshAttachments` (docs/01 §5.5 "ไฟล์ส่งหลัง event เสมอ")
+     */
+    pendingClientDocumentIds?: string[];
   }[];
   signatureDocumentId?: string | null;
   overrideReason?: string | null;
@@ -108,6 +175,8 @@ function auditView(r: DvirReport): Record<string, unknown> {
     inspectionType: r.inspectionType,
     inspectedAt: r.inspectedAt.toISOString(),
     odometerKm: num(r.odometerKm),
+    odometerFlag: r.odometerFlag,
+    attachmentsPending: r.attachmentsPending,
     result: r.result,
     defectCount: r.defectCount,
     criticalDefectCount: r.criticalDefectCount,
@@ -148,16 +217,17 @@ export class DvirService {
     const fileIds = [...new Set(rows.flatMap((r) => r.items.flatMap((i) => i.photoDocumentIds)))];
     const files = new Map<string, StoredDocument>(
       fileIds.length
-        ? (await tx.storedDocument.findMany({ where: { id: { in: fileIds } } })).map((d) => [
-            d.id,
-            d,
-          ])
+        ? (
+            await tx.storedDocument.findMany({ where: { id: { in: fileIds }, status: 'READY' } })
+          ).map((d) => [d.id, d])
         : [],
     );
     const names = await actorNames(
       tx,
       rows.flatMap((r) => [r.createdBy, r.overriddenBy]),
     );
+    // การกระทำบนใบ = เฉพาะผู้มีสิทธิ์เขียน (work-orders:write)
+    const canWrite = scopeAllows(requestContext.get()?.scopes ?? [], 'work-orders:write');
     const person = (id: string | null) =>
       id ? { id: UUID_RE.test(id) ? encodeId('user', id) : id, name: names.get(id) ?? null } : null;
     const file = (id: string): DvirFileDto | null => {
@@ -198,6 +268,18 @@ export class DvirService {
         inspectedAt: r.inspectedAt.toISOString(),
         receivedAt: r.createdAt.toISOString(),
         odometerKm: Number(r.odometerKm),
+        odometerFlag: r.odometerFlag as DvirOdometerFlag | null,
+        attachmentsPending: r.attachmentsPending,
+        warnings: r.odometerFlag
+          ? [
+              {
+                code:
+                  r.odometerFlag === 'BACKWARDS'
+                    ? ('odometer_backwards' as const)
+                    : ('odometer_after_later' as const),
+              },
+            ]
+          : [],
         lat: num(r.lat),
         lng: num(r.lng),
         result: r.result as DvirResult,
@@ -222,12 +304,14 @@ export class DvirService {
         templateVersion: r.templateVersion,
         recordedVia: r.recordedVia as DvirRecordedVia,
         recordedBy: r.recordedVia === 'WEB' ? person(r.createdBy) : null,
-        actions: dvirActions({
-          defectCount: r.defectCount,
-          result: r.result as DvirResult,
-          hasWorkOrder: !!r.workOrderId,
-          overridden: !!r.overrideReason,
-        }),
+        actions: !canWrite
+          ? []
+          : dvirActions({
+              defectCount: r.defectCount,
+              result: r.result as DvirResult,
+              hasWorkOrder: !!r.workOrderId,
+              overridden: !!r.overrideReason,
+            }),
         version: r.version,
         createdAt: r.createdAt.toISOString(),
         updatedAt: r.updatedAt.toISOString(),
@@ -250,8 +334,8 @@ export class DvirService {
     const did = this.ref('driver', q.driverId);
     if (did) and.push({ driverId: did });
     if (q.result) and.push({ result: { in: q.result.split(',') } });
-    if (q.from) and.push({ inspectedAt: { gte: bangkokDayRange(q.from).from } });
-    if (q.to) and.push({ inspectedAt: { lt: bangkokDayRange(q.to).to } });
+    if (q.from) and.push({ inspectedAt: { gte: bangkokDayRangeChecked(q.from, 'from').from } });
+    if (q.to) and.push({ inspectedAt: { lt: bangkokDayRangeChecked(q.to, 'to').to } });
     if (q.cursor) {
       let c: { k: string; i: string };
       try {
@@ -297,7 +381,7 @@ export class DvirService {
   async daily(date?: string): Promise<DvirDailyDto> {
     const tx = this.db.tx;
     const day = date ?? bangkokToday(this.clock.now());
-    const { from, to } = bangkokDayRange(day);
+    if (date) bangkokDayRangeChecked(date, 'date');
     const vehicles = await tx.vehicle.findMany({
       where: { ownership: 'OWN', deletedAt: null, status: { not: 'RETIRED' } },
       include: {
@@ -305,13 +389,15 @@ export class DvirService {
       },
       orderBy: [{ plate: 'asc' }, { id: 'asc' }],
     });
-    const reports = (await tx.dvirReport.findMany({
-      where: { inspectionType: 'PRE_TRIP', inspectedAt: { gte: from, lt: to } },
-      include: INCLUDE,
-      orderBy: [{ inspectedAt: 'desc' }, { id: 'desc' }],
-    })) as Row[];
-    const latest = new Map<string, Row>();
-    for (const r of reports) if (!latest.has(r.vehicleId)) latest.set(r.vehicleId, r);
+    const latest = await latestPreTripPerVehicle(
+      day,
+      async (where) =>
+        (await tx.dvirReport.findMany({
+          where,
+          include: INCLUDE,
+          orderBy: [{ inspectedAt: 'desc' }, { id: 'desc' }],
+        })) as Row[],
+    );
     const dtos = new Map(
       (await this.toDtos([...latest.values()])).map((d, i) => [
         [...latest.values()][i]!.vehicleId,
@@ -399,19 +485,25 @@ export class DvirService {
 
   // ---------- เขียน ----------
 
-  private async photos(ids: string[], field: string): Promise<void> {
-    if (!ids.length) return;
+  /**
+   * รูปข้อบกพร่อง: ของ tenant นี้ (RLS) ชนิด/ไฟล์รูป ยังไม่ผูกกับรายการอื่น
+   * เว็บ = อัปโหลดเสร็จแล้ว (READY) · แอป = ยัง PENDING ได้ (ไฟล์ส่งหลังใบ) → คืนจำนวนที่ยังไม่พร้อม
+   */
+  private async photos(ids: string[], field: string, via: DvirRecordedVia): Promise<number> {
+    if (!ids.length) return 0;
     const docs = await this.db.tx.storedDocument.findMany({ where: { id: { in: ids } } });
     if (docs.length !== ids.length) throw field422(field, 'not_found', 'document not found');
+    const okStatus = (st: string) => st === 'READY' || (via === 'APP' && st === 'PENDING');
     if (
       docs.some(
         (d) =>
-          d.status !== 'READY' || !PHOTO_KINDS.includes(d.kind) || !PHOTO_MIME.includes(d.mimeType),
+          !okStatus(d.status) || !PHOTO_KINDS.includes(d.kind) || !PHOTO_MIME.includes(d.mimeType),
       )
     )
       throw field422(field, 'invalid_file', 'photos must be uploaded image documents');
     if (docs.some((d) => d.entityType !== null || d.entityId !== null))
       throw field422(field, 'file_in_use', 'file is already attached to another record');
+    return docs.filter((d) => d.status !== 'READY').length;
   }
 
   /**
@@ -428,14 +520,30 @@ export class DvirService {
       },
       include: INCLUDE,
     });
-    if (dup) return { row: dup as Row, created: false };
+    if (dup) {
+      // clientEventId เดิมแต่คนละรถ/คนขับ = ไม่ใช่ใบเดียวกัน (กันอ่านใบของผู้อื่นด้วยการเดา id)
+      if (dup.vehicleId !== input.vehicleId || dup.driverId !== input.driverId)
+        throw new ProblemException('conflict', undefined, [
+          {
+            field: 'clientEventId',
+            code: 'client_event_id_conflict',
+            message: 'clientEventId was already used for another inspection',
+          },
+        ]);
+      return { row: dup as Row, created: false };
+    }
 
     const v = await this.vehicleFor(input.vehicleId);
     const d = await tx.driver.findFirst({ where: { id: input.driverId, deletedAt: null } });
     if (!d) throw field422('driverId', 'not_found', 'driver not found');
     if (input.tripId) {
-      const t = await tx.trip.findFirst({ where: { id: input.tripId }, select: { id: true } });
+      const t = await tx.trip.findFirst({
+        where: { id: input.tripId },
+        select: { id: true, vehicleId: true },
+      });
       if (!t) throw field422('tripId', 'not_found', 'trip not found');
+      if (t.vehicleId !== v.id)
+        throw field422('tripId', 'vehicle_mismatch', 'trip is for another vehicle');
     }
     const now = this.clock.now();
     const inspectedAt = input.inspectedAt ?? now;
@@ -447,6 +555,7 @@ export class DvirService {
     const byCode = new Map(tpl.items.map((x, i) => [x.code, { ...x, sequence: i + 1 }]));
     const seen = new Set<string>();
     const allPhotos: string[] = [];
+    const allPending: string[] = [];
     input.items.forEach((it, i) => {
       const f = `items[${i}]`;
       if (!byCode.has(it.itemCode))
@@ -458,6 +567,18 @@ export class DvirService {
       if (seen.has(it.itemCode)) throw field422(`${f}.itemCode`, 'duplicate', 'item is duplicated');
       seen.add(it.itemCode);
       const ph = [...new Set(it.photoDocumentIds ?? [])];
+      const pend = [...new Set(it.pendingClientDocumentIds ?? [])];
+      if (pend.length && input.via !== 'APP')
+        throw field422(
+          `${f}.photoDocumentIds`,
+          'invalid_file',
+          'photos must be uploaded documents',
+        );
+      if (pend.some((c) => !CLIENT_DOC_RE.test(c)))
+        throw field422(`${f}.photoDocumentIds`, 'invalid_file', 'clientDocumentId must be a UUID');
+      // ข้อวิกฤตต้องตรวจจริง — NA ไม่ได้ (docs/04 M7 มีแค่ ผ่าน/ไม่ผ่าน; docs/01 มี NA แต่ไม่ระบุข้อวิกฤต → ระวังไว้ก่อน [OPEN — PO])
+      if (it.status === 'NA' && byCode.get(it.itemCode)!.critical)
+        throw field422(`${f}.status`, 'critical_na', 'a critical item cannot be NA');
       if (it.status === 'FAIL') {
         if (!it.note || it.note.trim().length < DVIR_NOTE_MIN)
           throw field422(
@@ -465,7 +586,7 @@ export class DvirService {
             'required',
             `note is required for a failed item (≥ ${DVIR_NOTE_MIN} chars)`,
           );
-        if (!ph.length)
+        if (!ph.length && !pend.length)
           throw field422(
             `${f}.photoDocumentIds`,
             'required',
@@ -473,6 +594,7 @@ export class DvirService {
           );
       }
       allPhotos.push(...ph);
+      allPending.push(...pend);
     });
     const missing = tpl.items.filter((x) => !seen.has(x.code)).map((x) => x.code);
     if (missing.length)
@@ -481,9 +603,12 @@ export class DvirService {
         'incomplete',
         `every checklist item is required (missing ${missing.join(', ')})`,
       );
-    if (new Set(allPhotos).size !== allPhotos.length)
+    if (
+      new Set(allPhotos).size !== allPhotos.length ||
+      new Set(allPending).size !== allPending.length
+    )
       throw field422('items', 'duplicate_photo', 'a photo can be attached to one item only');
-    await this.photos(allPhotos, 'items');
+    const notReady = await this.photos(allPhotos, 'items', input.via);
     if (input.signatureDocumentId) {
       const s = await tx.storedDocument.findFirst({ where: { id: input.signatureDocumentId } });
       if (!s || s.status !== 'READY' || !SIGNATURE_KINDS.includes(s.kind) || s.entityId !== null)
@@ -504,6 +629,7 @@ export class DvirService {
         status: it.status,
         note: it.note?.trim() ? it.note.trim() : null,
         photoDocumentIds: [...new Set(it.photoDocumentIds ?? [])],
+        pendingClientDocumentIds: [...new Set(it.pendingClientDocumentIds ?? [])],
       };
     });
     const res = dvirResult(items);
@@ -516,9 +642,9 @@ export class DvirService {
       );
     const keepOverride = res.result === 'FAIL' ? override : null;
 
-    // ---- เลขไมล์ไม่ถอยหลัง → ประวัติเลขไมล์ DVIR (422 ก่อนสร้างใบ) ----
+    // ---- เลขไมล์: ตามลำดับเวลา → ประวัติเลขไมล์ DVIR · ผิดลำดับ = เก็บใบพร้อมธง (docs/01 §3.9 "มิฉะนั้น flag") ----
     const id = randomUUID();
-    await this.vehicles.recordFromDvir(
+    const odometerFlag = await this.vehicles.recordFromDvir(
       v.id,
       input.odometerKm,
       inspectedAt,
@@ -537,6 +663,8 @@ export class DvirService {
         inspectionType: input.inspectionType ?? 'PRE_TRIP',
         inspectedAt,
         odometerKm: new Prisma.Decimal(input.odometerKm),
+        odometerFlag,
+        attachmentsPending: notReady + allPending.length,
         lat: input.lat ?? null,
         lng: input.lng ?? null,
         result: res.result,
@@ -567,11 +695,15 @@ export class DvirService {
       entityType: ENTITY,
       entityId: id,
       after: auditView(created),
-      ...(keepOverride ? { reason: keepOverride } : {}),
+      ...(keepOverride
+        ? { reason: keepOverride }
+        : odometerFlag
+          ? { reason: `odometer_${odometerFlag.toLowerCase()}: ${input.odometerKm}` }
+          : {}),
     });
 
     // ---- ข้อวิกฤตไม่ผ่าน → ใบสั่งซ่อมอัตโนมัติ (docs/01 §3.9 `work_order_id`) ----
-    if (res.criticalDefectCount > 0) await this.openWorkOrder(created, d, input.via, null);
+    if (res.criticalDefectCount > 0) await this.openWorkOrder(created, d, input.via, null, true);
 
     const row = await this.get(id);
     const [dto] = await this.toDtos([row]);
@@ -581,7 +713,7 @@ export class DvirService {
         type: 'dvir.submitted',
         entityType: ENTITY,
         localId: id,
-        snapshot: { ...dto, clientEventId: undefined } as unknown as Prisma.InputJsonValue,
+        snapshot: dvirEventView(dto!) as unknown as Prisma.InputJsonValue,
         previousAttributes: {},
         requestId: ctx.requestId ?? null,
         actorId: ctx.actorId ?? null,
@@ -600,24 +732,49 @@ export class DvirService {
     return s.length > 1000 ? `${s.slice(0, 999)}…` : s;
   }
 
-  private async openWorkOrder(r: DvirReport, d: Driver, via: DvirRecordedVia, note: string | null) {
-    const items = await this.db.tx.dvirItem.findMany({ where: { dvirReportId: r.id } });
-    const { row: wo } = await this.workOrders.report({
-      vehicleId: r.vehicleId,
-      origin: 'DVIR',
-      workType: 'BREAKDOWN',
-      symptom: this.symptom(items, note),
-      reportedVia: via === 'APP' ? 'APP' : 'WEB',
-      reportedByDriverId: d.id,
-      reportedAt: r.inspectedAt,
-    });
-    const u = await this.db.tx.dvirReport.updateMany({
+  /**
+   * ใบสั่งซ่อมของใบตรวจ: รถมีใบจาก DVIR ที่ยังเปิด (REPORTED/APPROVED/IN_PROGRESS) → ผูกใบเดิม ไม่เปิดใหม่/ไม่แจ้งซ้ำ
+   * ไม่มี → เปิดใหม่ (origin DVIR · เลขไมล์ของใบตรวจเป็นค่าบันทึกของใบ ไม่ลงประวัติซ้ำ) · `reuse = false` = เปิดใหม่เสมอ (กดจากหน้าเว็บ)
+   */
+  private async openWorkOrder(
+    r: DvirReport,
+    d: Driver,
+    via: DvirRecordedVia,
+    note: string | null,
+    reuse: boolean,
+  ) {
+    const tx = this.db.tx;
+    const open = reuse
+      ? await tx.workOrder.findFirst({
+          where: { vehicleId: r.vehicleId, origin: 'DVIR', status: { in: [...DVIR_WO_OPEN] } },
+          orderBy: { reportedAt: 'desc' },
+          select: { id: true, woNo: true },
+        })
+      : null;
+    const items = open ? [] : await tx.dvirItem.findMany({ where: { dvirReportId: r.id } });
+    const wo =
+      open ??
+      (
+        await this.workOrders.report({
+          vehicleId: r.vehicleId,
+          origin: 'DVIR',
+          workType: 'BREAKDOWN',
+          symptom: this.symptom(items, note),
+          reportedVia: via === 'APP' ? 'APP' : 'WEB',
+          reportedByDriverId: d.id,
+          reportedAt: r.inspectedAt,
+          ...(r.odometerFlag
+            ? {}
+            : { odometerKm: Number(r.odometerKm), odometerSnapshotOnly: true }),
+        })
+      ).row;
+    const u = await tx.dvirReport.updateMany({
       where: { id: r.id, workOrderId: null },
       data: { workOrderId: wo.id, version: { increment: 1 } },
     });
     if (u.count !== 1) throw new ProblemException('precondition_failed');
     await this.audit.record({
-      action: 'dvir_report.work_order_opened',
+      action: open ? 'dvir_report.work_order_linked' : 'dvir_report.work_order_opened',
       entityType: ENTITY,
       entityId: r.id,
       before: { workOrderId: null },
@@ -639,7 +796,7 @@ export class DvirService {
     const r = await this.lock(id, expected);
     if (r.defectCount === 0 || r.workOrderId)
       throw new ProblemException('invalid_state_transition');
-    await this.openWorkOrder(r, r.driver, 'WEB', note?.trim() || null);
+    await this.openWorkOrder(r, r.driver, 'WEB', note?.trim() || null, false);
     return this.get(id);
   }
 
@@ -671,5 +828,65 @@ export class DvirService {
       reason,
     });
     return this.get(id);
+  }
+
+  // ---------- รูปที่มาทีหลัง (แอป offline) ----------
+
+  /** ใบของคนขับที่ยังรอรูป — ให้งานไฟล์ของแอป (DVIR_PHOTO READY) เรียก `refreshAttachments` ต่อ */
+  async pendingReportIds(driverId: string): Promise<string[]> {
+    const rows = await this.db.tx.dvirReport.findMany({
+      where: { driverId, attachmentsPending: { gt: 0 } },
+      select: { id: true },
+    });
+    return rows.map((r) => r.id);
+  }
+
+  /**
+   * นับ/ผูกรูปของใบใหม่ (เรียกเมื่อไฟล์ของแอปอัปโหลดเสร็จ — สัญญาใน spec/12 §3):
+   * - `resolve(clientDocumentIds)` → map clientDocumentId → uuid ไฟล์ (งานไฟล์ของแอปเป็นผู้ให้ — อ่าน `stored_document.client_document_id`)
+   *   ที่พบแล้วย้ายจาก `pending_client_document_ids` ไป `photo_document_ids` (ผูก entity กับใบนี้)
+   * - `attachments_pending` = ไฟล์ที่ยังไม่ READY + clientDocumentId ที่ยังไม่พบ · คืนค่าใหม่
+   */
+  async refreshAttachments(
+    reportId: string,
+    resolve: (clientDocumentIds: string[]) => Promise<Map<string, string>> = async () => new Map(),
+  ): Promise<number> {
+    const tx = this.db.tx;
+    await tx.$queryRaw`SELECT id FROM dvir_report WHERE id = ${reportId}::uuid FOR UPDATE`;
+    const r = await tx.dvirReport.findUnique({ where: { id: reportId }, include: { items: true } });
+    if (!r) throw new ProblemException('not_found');
+    const found = await resolve(r.items.flatMap((i) => i.pendingClientDocumentIds));
+    const newIds: string[] = [];
+    for (const it of r.items) {
+      const got = it.pendingClientDocumentIds.filter((c) => found.has(c));
+      if (!got.length) continue;
+      const ids = got.map((c) => found.get(c)!);
+      newIds.push(...ids);
+      await tx.dvirItem.update({
+        where: { id: it.id },
+        data: {
+          photoDocumentIds: [...it.photoDocumentIds, ...ids],
+          pendingClientDocumentIds: it.pendingClientDocumentIds.filter((c) => !found.has(c)),
+        },
+      });
+    }
+    if (newIds.length)
+      await tx.storedDocument.updateMany({
+        where: { id: { in: newIds }, entityId: null },
+        data: { entityType: ENTITY, entityId: reportId },
+      });
+    const items = await tx.dvirItem.findMany({ where: { dvirReportId: reportId } });
+    const docIds = items.flatMap((i) => i.photoDocumentIds);
+    const ready = docIds.length
+      ? await tx.storedDocument.count({ where: { id: { in: docIds }, status: 'READY' } })
+      : 0;
+    const pending =
+      docIds.length - ready + items.reduce((a, i) => a + i.pendingClientDocumentIds.length, 0);
+    if (pending !== r.attachmentsPending)
+      await tx.dvirReport.update({
+        where: { id: reportId },
+        data: { attachmentsPending: pending },
+      });
+    return pending;
   }
 }

@@ -65177,7 +65177,7 @@
         ]
       },
       "post": {
-        "description": "ส่งครบทุกข้อของ checklist · ไม่ผ่าน = หมายเหตุ + รูป ≥ 1 · เลขไมล์ไม่ถอยหลัง (422 `odometer_backwards`) · ข้อวิกฤตไม่ผ่าน → ใบสั่งซ่อม REPORTED อัตโนมัติ (ไม่บล็อกการออกรถ) · `clientEventId` ซ้ำ = ใบเดิม (200)",
+        "description": "ส่งครบทุกข้อของ checklist · ไม่ผ่าน = หมายเหตุ + รูป ≥ 1 · เลขไมล์ผิดลำดับเวลา = เก็บพร้อมธง `odometerFlag` (ไม่ลงประวัติเลขไมล์) · ข้อวิกฤตไม่ผ่าน → ใบสั่งซ่อม REPORTED อัตโนมัติ (ไม่บล็อกการออกรถ) · `clientEventId` ซ้ำ = ใบเดิม (200)",
         "operationId": "Dvir_create",
         "parameters": [
           {
@@ -73444,7 +73444,7 @@
           "odometerKm": {
             "type": "number",
             "example": 182450,
-            "description": "เลขไมล์ (กม.) — บังคับ · ต้องไม่น้อยกว่าค่าล่าสุดของรถ (422 `odometer_backwards`)"
+            "description": "เลขไมล์ (กม.) — บังคับ · ผิดลำดับเวลา = เก็บใบพร้อมธง `odometerFlag` + `warnings[]` ไม่ลงประวัติเลขไมล์"
           },
           "lat": {
             "type": "number",
@@ -77426,6 +77426,26 @@
             "type": "number",
             "example": 182450
           },
+          "odometerFlag": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "BACKWARDS",
+              "AFTER_LATER"
+            ],
+            "description": "ธงเลขไมล์: BACKWARDS = น้อยกว่าค่าก่อนหน้า · AFTER_LATER = มากกว่าค่าที่อ่านหลังจากนั้น — ใบถูกเก็บแต่ไม่ลงประวัติเลขไมล์/ไม่อัปเดตรถ"
+          },
+          "attachmentsPending": {
+            "type": "number",
+            "description": "รูปที่อ้างแต่ยังไม่มา (แอปอัปโหลดตามหลัง) — 0 = ครบ"
+          },
+          "warnings": {
+            "description": "คำเตือน (บันทึกได้ ไม่บล็อก)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DvirWarningDto"
+            }
+          },
           "lat": {
             "type": "number",
             "nullable": true
@@ -77548,6 +77568,9 @@
           "inspectedAt",
           "receivedAt",
           "odometerKm",
+          "odometerFlag",
+          "attachmentsPending",
+          "warnings",
           "lat",
           "lng",
           "result",
@@ -77658,6 +77681,22 @@
           "plateProvince"
         ]
       },
+      "DvirWarningDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "odometer_backwards",
+              "odometer_after_later"
+            ],
+            "description": "เลขไมล์ผิดลำดับเวลา — ใบถูกเก็บพร้อมธง (ไม่ลงประวัติเลขไมล์)"
+          }
+        },
+        "required": [
+          "code"
+        ]
+      },
       "DvirWorkOrderRefDto": {
         "type": "object",
         "properties": {
@@ -77667,7 +77706,7 @@
           },
           "woNo": {
             "type": "string",
-            "example": "WO-2612-0003"
+            "example": "WO-6912-0003"
           },
           "status": {
             "type": "string",
@@ -83926,7 +83965,7 @@
         "properties": {
           "reason": {
             "type": "string",
-            "minLength": 5,
+            "minLength": 10,
             "maxLength": 500
           }
         },
@@ -100575,7 +100614,7 @@
       },
       "WebhookEvent_dvir_submitted": {
         "type": "object",
-        "description": "`data.object` ของ dvir.submitted — ส่งผลตรวจรถก่อนออก (แอปคนขับ / บันทึกแทนคนขับบนเว็บ) — ข้อวิกฤตไม่ผ่านจะมี workOrder ที่เปิดอัตโนมัติ · รูปเดียวกับ DvirReportDto (ไม่มี field ราคา, clientEventId)",
+        "description": "`data.object` ของ dvir.submitted — ส่งผลตรวจรถก่อนออก (แอปคนขับ / บันทึกแทนคนขับบนเว็บ) — ข้อวิกฤตไม่ผ่านจะมี workOrder ที่เปิดอัตโนมัติ · รูปเดียวกับ DvirReportDto (ไม่มี field ราคา, clientEventId, overriddenBy, recordedBy, overrideReason, actions, lat, lng)",
         "properties": {
           "id": {
             "type": "string",
@@ -100613,13 +100652,25 @@
             "type": "number",
             "example": 182450
           },
-          "lat": {
-            "type": "number",
-            "nullable": true
+          "odometerFlag": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "BACKWARDS",
+              "AFTER_LATER"
+            ],
+            "description": "ธงเลขไมล์: BACKWARDS = น้อยกว่าค่าก่อนหน้า · AFTER_LATER = มากกว่าค่าที่อ่านหลังจากนั้น — ใบถูกเก็บแต่ไม่ลงประวัติเลขไมล์/ไม่อัปเดตรถ"
           },
-          "lng": {
+          "attachmentsPending": {
             "type": "number",
-            "nullable": true
+            "description": "รูปที่อ้างแต่ยังไม่มา (แอปอัปโหลดตามหลัง) — 0 = ครบ"
+          },
+          "warnings": {
+            "description": "คำเตือน (บันทึกได้ ไม่บล็อก)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DvirWarningDto"
+            }
           },
           "result": {
             "type": "string",
@@ -100657,20 +100708,6 @@
               }
             ]
           },
-          "overrideReason": {
-            "type": "string",
-            "nullable": true,
-            "description": "เหตุผลอนุญาตออกรถทั้งที่ FAIL"
-          },
-          "overriddenBy": {
-            "nullable": true,
-            "type": "object",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/DvirRefDto"
-              }
-            ]
-          },
           "overriddenAt": {
             "type": "string",
             "nullable": true,
@@ -100691,27 +100728,6 @@
               "WEB"
             ],
             "description": "APP = แอปคนขับ · WEB = บันทึกแทนคนขับ"
-          },
-          "recordedBy": {
-            "nullable": true,
-            "description": "ผู้บันทึกแทน (WEB)",
-            "type": "object",
-            "allOf": [
-              {
-                "$ref": "#/components/schemas/DvirRefDto"
-              }
-            ]
-          },
-          "actions": {
-            "type": "array",
-            "description": "สิทธิ์ของผู้เรียกตรวจแยก",
-            "items": {
-              "type": "string",
-              "enum": [
-                "open_work_order",
-                "override"
-              ]
-            }
           },
           "version": {
             "type": "number"
@@ -100734,8 +100750,9 @@
           "inspectedAt",
           "receivedAt",
           "odometerKm",
-          "lat",
-          "lng",
+          "odometerFlag",
+          "attachmentsPending",
+          "warnings",
           "result",
           "defectCount",
           "criticalDefectCount",
@@ -100743,14 +100760,10 @@
           "photoCount",
           "items",
           "workOrder",
-          "overrideReason",
-          "overriddenBy",
           "overriddenAt",
           "signatureDocumentId",
           "templateVersion",
           "recordedVia",
-          "recordedBy",
-          "actions",
           "version",
           "createdAt",
           "updatedAt"
@@ -104741,6 +104754,12 @@
             "nullable": true,
             "example": "ACC-2611-0007"
           },
+          "dvirReportId": {
+            "type": "string",
+            "nullable": true,
+            "example": "dvir_…",
+            "description": "ใบตรวจรถก่อนออกที่เปิดใบนี้ · รูปข้อบกพร่องของใบตรวจรวมอยู่ใน `photos`"
+          },
           "priority": {
             "type": "string",
             "enum": [
@@ -104919,6 +104938,7 @@
           "workType",
           "incidentId",
           "incidentNo",
+          "dvirReportId",
           "priority",
           "symptom",
           "photos",
@@ -105251,6 +105271,12 @@
             "nullable": true,
             "example": "ACC-2611-0007"
           },
+          "dvirReportId": {
+            "type": "string",
+            "nullable": true,
+            "example": "dvir_…",
+            "description": "ใบตรวจรถก่อนออกที่เปิดใบนี้ · รูปข้อบกพร่องของใบตรวจรวมอยู่ใน `photos`"
+          },
           "priority": {
             "type": "string",
             "enum": [
@@ -105440,6 +105466,7 @@
           "workType",
           "incidentId",
           "incidentNo",
+          "dvirReportId",
           "priority",
           "symptom",
           "photos",

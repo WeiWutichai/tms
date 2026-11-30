@@ -28,6 +28,8 @@ CREATE TABLE "dvir_report" (
     "template_version" TEXT NOT NULL,
     "recorded_via" TEXT NOT NULL,
     "created_by" TEXT,
+    "odometer_flag" TEXT,
+    "attachments_pending" INTEGER NOT NULL DEFAULT 0,
     "version" INTEGER NOT NULL DEFAULT 1,
     "created_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -47,6 +49,7 @@ CREATE TABLE "dvir_item" (
     "status" TEXT NOT NULL,
     "note" TEXT,
     "photo_document_ids" UUID[] NOT NULL DEFAULT ARRAY[]::UUID[],
+    "pending_client_document_ids" TEXT[] NOT NULL DEFAULT ARRAY[]::TEXT[],
     "work_order_line_id" UUID,
     "created_at" TIMESTAMPTZ(6) NOT NULL DEFAULT CURRENT_TIMESTAMP,
     "updated_at" TIMESTAMPTZ(3) NOT NULL DEFAULT CURRENT_TIMESTAMP,
@@ -104,7 +107,7 @@ BEGIN
      OR NEW.driver_device_id IS DISTINCT FROM OLD.driver_device_id
      OR NEW.trip_id IS DISTINCT FROM OLD.trip_id
      OR NEW.inspection_type <> OLD.inspection_type OR NEW.inspected_at <> OLD.inspected_at
-     OR NEW.odometer_km <> OLD.odometer_km
+     OR NEW.odometer_km <> OLD.odometer_km OR NEW.odometer_flag IS DISTINCT FROM OLD.odometer_flag
      OR NEW.lat IS DISTINCT FROM OLD.lat OR NEW.lng IS DISTINCT FROM OLD.lng
      OR NEW.result <> OLD.result OR NEW.defect_count <> OLD.defect_count
      OR NEW.critical_defect_count <> OLD.critical_defect_count
@@ -124,9 +127,19 @@ END $$;
 CREATE TRIGGER dvir_report_guard BEFORE UPDATE ON "dvir_report"
   FOR EACH ROW EXECUTE FUNCTION tms_dvir_report_guard();
 
+-- ข้อตรวจแก้ไม่ได้ ยกเว้นผูกรูปที่มาทีหลัง (แอป offline — ไฟล์ส่งหลังใบเสมอ docs/01 §5.5): ย้ายจาก pending → photo_document_ids
 CREATE OR REPLACE FUNCTION tms_dvir_item_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 BEGIN
-  RAISE EXCEPTION 'dvir_item is immutable' USING ERRCODE = 'check_violation';
+  IF NEW.tenant_id <> OLD.tenant_id OR NEW.dvir_report_id <> OLD.dvir_report_id
+     OR NEW.sequence <> OLD.sequence OR NEW.item_code <> OLD.item_code
+     OR NEW.label_snapshot <> OLD.label_snapshot OR NEW.is_critical <> OLD.is_critical
+     OR NEW.status <> OLD.status OR NEW.note IS DISTINCT FROM OLD.note
+     OR NEW.work_order_line_id IS DISTINCT FROM OLD.work_order_line_id
+     OR NOT (OLD.photo_document_ids <@ NEW.photo_document_ids)
+     OR NOT (NEW.pending_client_document_ids <@ OLD.pending_client_document_ids) THEN
+    RAISE EXCEPTION 'dvir_item is immutable (photos can only be attached)' USING ERRCODE = 'check_violation';
+  END IF;
+  RETURN NEW;
 END $$;
 CREATE TRIGGER dvir_item_guard BEFORE UPDATE ON "dvir_item"
   FOR EACH ROW EXECUTE FUNCTION tms_dvir_item_guard();
@@ -138,6 +151,9 @@ ALTER TABLE "dvir_report" ADD CONSTRAINT "dvir_report_type_chk"
 ALTER TABLE "dvir_report" ADD CONSTRAINT "dvir_report_via_chk"
   CHECK ("recorded_via" IN ('APP', 'WEB'));
 ALTER TABLE "dvir_report" ADD CONSTRAINT "dvir_report_odometer_chk" CHECK ("odometer_km" >= 0);
+ALTER TABLE "dvir_report" ADD CONSTRAINT "dvir_report_odometer_flag_chk"
+  CHECK ("odometer_flag" IS NULL OR "odometer_flag" IN ('BACKWARDS', 'AFTER_LATER'));
+ALTER TABLE "dvir_report" ADD CONSTRAINT "dvir_report_attachments_chk" CHECK ("attachments_pending" >= 0);
 ALTER TABLE "dvir_item" ADD CONSTRAINT "dvir_item_status_chk" CHECK ("status" IN ('PASS', 'FAIL', 'NA'));
 
 -- docs/01 §3.9 "เพิ่ม `vehicle.odometer_source` ค่า `DVIR`"

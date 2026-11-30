@@ -68,8 +68,18 @@ export function DvirDrawer({
       k: t('dvr.kv.at'),
       v: `${formatDate(new Date(r.inspectedAt), lang, ys)} ${t('dvr.time', { t: hm(r.inspectedAt) })}`,
     },
-    { k: t('dvr.kv.odo'), v: t('dvr.km', { n: r.odometerKm.toLocaleString('th-TH') }) },
-    { k: t('dvr.kv.ph'), v: t('dvr.nPhoto', { n: r.photoCount }) },
+    {
+      k: t('dvr.kv.odo'),
+      v:
+        t('dvr.km', { n: r.odometerKm.toLocaleString('th-TH') }) +
+        (r.odometerFlag ? ` · ${t(`dvr.odoFlag.${r.odometerFlag}` as MessageKey)}` : ''),
+    },
+    {
+      k: t('dvr.kv.ph'),
+      v:
+        t('dvr.nPhoto', { n: r.photoCount }) +
+        (r.attachmentsPending ? ` · ${t('dvr.pendingPh', { n: r.attachmentsPending })}` : ''),
+    },
     ...fails.map((x, n) => ({
       k: t(x.isCritical ? 'dvr.kv.defCrit' : 'dvr.kv.def', { n: n + 1 }),
       v: `${x.label} · ${x.note ?? ''}`,

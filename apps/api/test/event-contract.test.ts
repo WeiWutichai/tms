@@ -13,6 +13,7 @@ import {
   type EventSchema,
 } from '@tms/domain';
 import { priceFieldNames, redactPrices } from '../src/common/price-fields';
+import { dvirEventView } from '../src/modules/dvir/dvir.service';
 import { eventSchemaComponents, publishedEventSchema } from '../src/modules/webhooks/event-openapi';
 import Ajv, { type ValidateFunction } from 'ajv';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -546,7 +547,7 @@ describe('event registry contract (ST7-T06)', () => {
         .expect(201)
     ).body as { id: string };
     expect((await latest('dvir.submitted', uuid('dvirReport', dv.id)))!.snapshot).toEqual(
-      await rest(`/v1/dvir-reports/${dv.id}`, ['clientEventId']),
+      dvirEventView((await api(app, admin).get(`/v1/dvir-reports/${dv.id}`).expect(200)).body),
     );
 
     // ---- job.completed: งานนำเข้า (publicEvent) — งานระบบอื่นไม่ยิง ----

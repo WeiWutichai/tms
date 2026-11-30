@@ -110,8 +110,20 @@ const JOB = shape('JobDto');
 /** P2D-ST5-T01 ใบสั่งซ่อม = `GET /v1/work-orders/{id}` − ยอดเงิน (event ไม่ส่งตัวเลขเงิน — แบบ order/invoice) */
 export const WORK_ORDER_EVENT_OMIT = ['estimatedAmount', 'totalAmount'] as const;
 const WORK_ORDER = shape('WorkOrderDto', { omit: WORK_ORDER_EVENT_OMIT });
-/** P2D-ST7-T01 ใบตรวจรถก่อนออก = `GET /v1/dvir-reports/{id}` ณ เวลาส่ง − `clientEventId` (id ฝั่งอุปกรณ์ — uuid ดิบ) */
-const DVIR = shape('DvirReportDto', { omit: ['clientEventId'] });
+/**
+ * P2D-ST7-T01 ใบตรวจรถก่อนออก = `GET /v1/dvir-reports/{id}` ณ เวลาส่ง − id ฝั่งอุปกรณ์ / ผู้บันทึก / ผู้อนุมัติออกรถ / เหตุผล /
+ * พิกัด / actions (ตามผู้เรียก) · หมายเหตุรายข้อ (`items[].note`) ส่งเป็น null
+ */
+export const DVIR_EVENT_OMIT = [
+  'clientEventId',
+  'overriddenBy',
+  'recordedBy',
+  'overrideReason',
+  'actions',
+  'lat',
+  'lng',
+] as const;
+const DVIR = shape('DvirReportDto', { omit: DVIR_EVENT_OMIT });
 /**
  * invoice (ST5-T09; D-54 ใบแจ้งหนี้ ไม่ใช่ใบกำกับภาษี): `GET /v1/invoices/{id}` − บรรทัด (`lines`/`printLines` — ดูผ่าน REST) − id ผู้ใช้ −
  * ข้อความอิสระ (`note`, `cancelReason`) − `pdf` (render หลัง commit) · ยอด `sell*` ตัดอัตโนมัติ (ดูยอดผ่าน REST ด้วย `prices.sell:read`)

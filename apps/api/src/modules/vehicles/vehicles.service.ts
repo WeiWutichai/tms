@@ -286,6 +286,9 @@ type Input = CreateVehicleDto | UpdateVehicleDto | UpsertVehicleDto;
  * - สถานะผ่าน state machine (ST0-T10) + เหตุผลทุกครั้ง · ปลดระวาง = ปลดคู่หัวลาก-หางให้เอง + อ่านอย่างเดียว
  * - ข้อมูลการเงิน (ราคาซื้อ/ค่าเสื่อม) อ่าน/แก้ได้เฉพาะ reports.finance:read
  */
+/** ค่าที่ `vehicle.odometer_source` รับ (CHECK ใน migration 0042 + DVIR 0226) */
+const VEHICLE_ODO_SOURCES = new Set(['MANUAL', 'TRIP', 'GPS', 'FUEL_LOG', 'WORK_ORDER', 'DVIR']);
+
 @Injectable()
 export class VehiclesService {
   constructor(
@@ -1211,9 +1214,10 @@ export class VehiclesService {
       where: { vehicleId: current.id, status: 'ACCEPTED' },
       orderBy: [{ readAt: 'desc' }, { createdAt: 'desc' }],
     });
+    // แหล่ง = แหล่งของ reading ล่าสุดจริง (บันทึกย้อนเวลาไม่เปลี่ยนแหล่งของค่าปัจจุบัน · แก้ค่า (CORRECTION) เก็บเป็น MANUAL)
     await this.bumpVersion(current, {
       odometerKm: last?.readingKm ?? null,
-      odometerSource: last ? source : null,
+      odometerSource: last ? (VEHICLE_ODO_SOURCES.has(last.source) ? last.source : source) : null,
       odometerUpdatedAt: new Date(),
     });
     return this.get(current.id);
@@ -1298,14 +1302,27 @@ export class VehiclesService {
   }
 
   /**
-   * P2D-ST7-T01 เลขไมล์จากใบตรวจรถก่อนออก (docs/01 §3.9 `dvir_report.odometer_km` → `vehicle.odometer_km`, `odometer_source = DVIR`)
-   * กฎเดียวกับบันทึกมือ: ไม่น้อยกว่าค่าก่อนหน้าตามเวลา (422 `odometer_backwards` — docs/04 E2 M7 "ตรวจไม่ถอยหลัง")
-   * และไม่เกินค่าที่อ่านหลังจากนั้น · `note` = id ใบตรวจ · ผู้เรียกตรวจรถ/idempotency แล้ว
+   * P2D-ST7-T01 เลขไมล์จากใบตรวจรถก่อนออก (docs/01 §3.9 `dvir_report.odometer_km` "ต้อง ≥ `vehicle.odometer_km` ล่าสุด มิฉะนั้น flag")
+   * ตรวจตามลำดับเวลาแบบบันทึกมือ: ผิดลำดับ → **ไม่ปฏิเสธ** คืนธง `BACKWARDS` / `AFTER_LATER` (ผู้เรียกเก็บในใบตรวจ) และไม่ลงประวัติ/ไม่แตะรถ
+   * ผ่าน → ประวัติเลขไมล์แหล่ง DVIR (`note` = id ใบตรวจ) + `vehicle.odometer_km` · ผู้เรียกตรวจรถ/idempotency แล้ว
    */
-  async recordFromDvir(id: string, km: number, readAt: Date, dvirPublicId: string) {
+  async recordFromDvir(
+    id: string,
+    km: number,
+    readAt: Date,
+    dvirPublicId: string,
+  ): Promise<'BACKWARDS' | 'AFTER_LATER' | null> {
     const tx = this.db.tx;
     const current = await this.lockOdometer(id);
-    const floor = await this.assertTimeline(id, km, readAt, 'odometerKm');
+    let floor: number | null;
+    try {
+      floor = await this.assertTimeline(id, km, readAt, 'odometerKm');
+    } catch (e) {
+      const code = e instanceof ProblemException ? e.errors?.[0]?.code : undefined;
+      if (code === 'odometer_backwards') return 'BACKWARDS';
+      if (code === 'odometer_after_later') return 'AFTER_LATER';
+      throw e;
+    }
     const r = await this.insertReading(id, km, readAt, 'DVIR', { note: dvirPublicId });
     const v = await this.syncOdometer(current, 'DVIR');
     await this.audit.changed(
@@ -1322,6 +1339,7 @@ export class VehiclesService {
       id,
       toReadingDto(r, floor === null ? null : km - floor),
     );
+    return null;
   }
 
   /**

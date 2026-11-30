@@ -156,8 +156,9 @@
 | `inspectedAt` | ใช่ | `string (date-time)` |   | เวลาตรวจ (occurredAt — เวลาเครื่อง) |   |
 | `receivedAt` | ใช่ | `string (date-time)` |   | เวลาที่ระบบรับ (receivedAt) |   |
 | `odometerKm` | ใช่ | `number` |   |   | `182450` |
-| `lat` | ใช่ | `number` | null ได้ |   |   |
-| `lng` | ใช่ | `number` | null ได้ |   |   |
+| `odometerFlag` | ใช่ | `string` | ค่า: `BACKWARDS`, `AFTER_LATER` · null ได้ | ธงเลขไมล์: BACKWARDS = น้อยกว่าค่าก่อนหน้า · AFTER_LATER = มากกว่าค่าที่อ่านหลังจากนั้น — ใบถูกเก็บแต่ไม่ลงประวัติเลขไมล์/ไม่อัปเดตรถ |   |
+| `attachmentsPending` | ใช่ | `number` |   | รูปที่อ้างแต่ยังไม่มา (แอปอัปโหลดตามหลัง) — 0 = ครบ |   |
+| `warnings` | ใช่ | `array<DvirWarningDto>` |   | คำเตือน (บันทึกได้ ไม่บล็อก) |   |
 | `result` | ใช่ | `string` | ค่า: `PASS`, `PASS_WITH_DEFECTS`, `FAIL` |   |   |
 | `defectCount` | ใช่ | `number` |   |   |   |
 | `criticalDefectCount` | ใช่ | `number` |   |   |   |
@@ -165,14 +166,10 @@
 | `photoCount` | ใช่ | `number` |   |   |   |
 | `items` | ใช่ | `array<DvirItemDto>` |   |   |   |
 | `workOrder` | ใช่ | `DvirWorkOrderRefDto` | null ได้ |   |   |
-| `overrideReason` | ใช่ | `string` | null ได้ | เหตุผลอนุญาตออกรถทั้งที่ FAIL |   |
-| `overriddenBy` | ใช่ | `DvirRefDto` | null ได้ |   |   |
 | `overriddenAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
 | `signatureDocumentId` | ใช่ | `string` | null ได้ |   | `doc_…` |
 | `templateVersion` | ใช่ | `string` |   |   |   |
 | `recordedVia` | ใช่ | `string` | ค่า: `APP`, `WEB` | APP = แอปคนขับ · WEB = บันทึกแทนคนขับ |   |
-| `recordedBy` | ใช่ | `DvirRefDto` | null ได้ | ผู้บันทึกแทน (WEB) |   |
-| `actions` | ใช่ | `array<string>` |   | สิทธิ์ของผู้เรียกตรวจแยก |   |
 | `version` | ใช่ | `number` |   |   |   |
 | `createdAt` | ใช่ | `string (date-time)` |   |   |   |
 | `updatedAt` | ใช่ | `string (date-time)` |   |   |   |
@@ -985,6 +982,7 @@
 | `workType` | ใช่ | `string` | ค่า: `BREAKDOWN`, `PM`, `ACCIDENT`, `INSPECTION`, `OTHER` |   |   |
 | `incidentId` | ใช่ | `string` | null ได้ | เคสอุบัติเหตุที่ผูก | `inc_…` |
 | `incidentNo` | ใช่ | `string` | null ได้ |   | `ACC-2611-0007` |
+| `dvirReportId` | ใช่ | `string` | null ได้ | ใบตรวจรถก่อนออกที่เปิดใบนี้ · รูปข้อบกพร่องของใบตรวจรวมอยู่ใน `photos` | `dvir_…` |
 | `priority` | ใช่ | `string` | ค่า: `LOW`, `NORMAL`, `URGENT` |   |   |
 | `symptom` | ใช่ | `string` |   |   |   |
 | `photos` | ใช่ | `array<WorkOrderFileDto>` |   | รูปอาการ (จากคนขับ/ผู้แจ้ง) |   |

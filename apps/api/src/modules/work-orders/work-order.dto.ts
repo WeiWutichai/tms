@@ -338,6 +338,14 @@ export class WorkOrderDto {
   incidentId!: string | null;
   @ApiProperty({ nullable: true, type: String, example: 'ACC-2611-0007' }) incidentNo!:
     string | null;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    example: 'dvir_…',
+    description:
+      'ใบตรวจรถก่อนออกที่เปิดใบนี้ (origin DVIR — P2D-ST7-T01) · รูปข้อบกพร่องของใบตรวจรวมอยู่ใน `photos`',
+  })
+  dvirReportId!: string | null;
   @ApiProperty({ enum: WORK_ORDER_PRIORITIES }) priority!: (typeof WORK_ORDER_PRIORITIES)[number];
   @ApiProperty() symptom!: string;
   @ApiProperty({ type: [WorkOrderFileDto], description: 'รูปอาการ (จากคนขับ/ผู้แจ้ง)' })

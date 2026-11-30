@@ -58,7 +58,7 @@ const { data, error } = await tms.GET('/v1/dvir-reports');
 
 scope: `work-orders:write` · operationId: `Dvir_create`
 
-ส่งครบทุกข้อของ checklist · ไม่ผ่าน = หมายเหตุ + รูป ≥ 1 · เลขไมล์ไม่ถอยหลัง (422 `odometer_backwards`) · ข้อวิกฤตไม่ผ่าน → ใบสั่งซ่อม REPORTED อัตโนมัติ (ไม่บล็อกการออกรถ) · `clientEventId` ซ้ำ = ใบเดิม (200)
+ส่งครบทุกข้อของ checklist · ไม่ผ่าน = หมายเหตุ + รูป ≥ 1 · เลขไมล์ผิดลำดับเวลา = เก็บพร้อมธง `odometerFlag` (ไม่ลงประวัติเลขไมล์) · ข้อวิกฤตไม่ผ่าน → ใบสั่งซ่อม REPORTED อัตโนมัติ (ไม่บล็อกการออกรถ) · `clientEventId` ซ้ำ = ใบเดิม (200)
 
 **Parameters**
 
@@ -76,7 +76,7 @@ scope: `work-orders:write` · operationId: `Dvir_create`
 | `tripId` |   | `string` | null ได้ |   | `trp_…` |
 | `inspectionType` |   | `string` | ค่า: `PRE_TRIP`, `POST_TRIP` |   |   |
 | `inspectedAt` |   | `string (date-time)` |   | เวลาตรวจ (occurredAt — ไม่ส่ง = เวลาที่รับ · ห้ามอนาคต) |   |
-| `odometerKm` | ใช่ | `number` |   | เลขไมล์ (กม.) — บังคับ · ต้องไม่น้อยกว่าค่าล่าสุดของรถ (422 `odometer_backwards`) | `182450` |
+| `odometerKm` | ใช่ | `number` |   | เลขไมล์ (กม.) — บังคับ · ผิดลำดับเวลา = เก็บใบพร้อมธง `odometerFlag` + `warnings[]` ไม่ลงประวัติเลขไมล์ | `182450` |
 | `lat` |   | `number` | null ได้ |   |   |
 | `lng` |   | `number` | null ได้ |   |   |
 | `items` | ใช่ | `array<DvirItemInputDto>` |   |   |   |
@@ -332,7 +332,7 @@ scope: `work-orders:write` · operationId: `Dvir_override`
 
 | ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
 |---|---|---|---|---|---|
-| `reason` | ใช่ | `string` | ยาว ≤ 500 · ยาว ≥ 5 |   |   |
+| `reason` | ใช่ | `string` | ยาว ≤ 500 · ยาว ≥ 10 |   |   |
 
 **Responses**
 
@@ -413,6 +413,9 @@ const { data, error } = await tms.POST('/v1/dvir-reports/{id}/override', {
 | `inspectedAt` | ใช่ | `string (date-time)` |   | เวลาตรวจ (occurredAt — เวลาเครื่อง) |   |
 | `receivedAt` | ใช่ | `string (date-time)` |   | เวลาที่ระบบรับ (receivedAt) |   |
 | `odometerKm` | ใช่ | `number` |   |   | `182450` |
+| `odometerFlag` | ใช่ | `string` | ค่า: `BACKWARDS`, `AFTER_LATER` · null ได้ | ธงเลขไมล์: BACKWARDS = น้อยกว่าค่าก่อนหน้า · AFTER_LATER = มากกว่าค่าที่อ่านหลังจากนั้น — ใบถูกเก็บแต่ไม่ลงประวัติเลขไมล์/ไม่อัปเดตรถ |   |
+| `attachmentsPending` | ใช่ | `number` |   | รูปที่อ้างแต่ยังไม่มา (แอปอัปโหลดตามหลัง) — 0 = ครบ |   |
+| `warnings` | ใช่ | `array<DvirWarningDto>` |   | คำเตือน (บันทึกได้ ไม่บล็อก) |   |
 | `lat` | ใช่ | `number` | null ได้ |   |   |
 | `lng` | ใช่ | `number` | null ได้ |   |   |
 | `result` | ใช่ | `string` | ค่า: `PASS`, `PASS_WITH_DEFECTS`, `FAIL` |   |   |

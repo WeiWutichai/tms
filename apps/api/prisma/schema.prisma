@@ -1332,6 +1332,8 @@ model DvirReport {
   inspectionType      String     @map("inspection_type") /// PRE_TRIP / POST_TRIP
   inspectedAt         DateTime   @map("inspected_at") @db.Timestamptz(3) /// occurredAt (เวลาเครื่อง)
   odometerKm          Decimal    @map("odometer_km") @db.Decimal(10, 1)
+  odometerFlag        String?    @map("odometer_flag") /// BACKWARDS / AFTER_LATER — docs/01 §3.9 "มิฉะนั้น flag": เก็บใบ ไม่ลงประวัติเลขไมล์/ไม่อัปเดตรถ
+  attachmentsPending  Int        @default(0) @map("attachments_pending") /// รูปที่อ้างแต่ยังไม่มา (แอป offline — ไฟล์ส่งหลังใบ)
   lat                 Decimal?   @db.Decimal(9, 6)
   lng                 Decimal?   @db.Decimal(9, 6)
   result              String /// PASS / PASS_WITH_DEFECTS / FAIL
@@ -1362,20 +1364,21 @@ model DvirReport {
 
 /// P2D-ST7-T01 ข้อตรวจในใบ (docs/01 §3.9 `dvir_item`) — แก้/ลบไม่ได้
 model DvirItem {
-  id               String     @id @default(uuid()) @db.Uuid
-  tenantId         String     @map("tenant_id") @db.Uuid
-  dvirReportId     String     @map("dvir_report_id") @db.Uuid
-  dvirReport       DvirReport @relation(fields: [dvirReportId], references: [id], onDelete: Restrict)
-  sequence         Int
-  itemCode         String     @map("item_code")
-  labelSnapshot    String     @map("label_snapshot")
-  isCritical       Boolean    @map("is_critical")
-  status           String /// PASS / FAIL / NA
-  note             String?
-  photoDocumentIds String[]   @default([]) @map("photo_document_ids") @db.Uuid
-  workOrderLineId  String?    @map("work_order_line_id") @db.Uuid /// docs: บรรทัดงานซ่อม — ยังไม่มีตาราง work_order_line (OPEN)
-  createdAt        DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt        DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id                       String     @id @default(uuid()) @db.Uuid
+  tenantId                 String     @map("tenant_id") @db.Uuid
+  dvirReportId             String     @map("dvir_report_id") @db.Uuid
+  dvirReport               DvirReport @relation(fields: [dvirReportId], references: [id], onDelete: Restrict)
+  sequence                 Int
+  itemCode                 String     @map("item_code")
+  labelSnapshot            String     @map("label_snapshot")
+  isCritical               Boolean    @map("is_critical")
+  status                   String /// PASS / FAIL / NA
+  note                     String?
+  photoDocumentIds         String[]   @default([]) @map("photo_document_ids") @db.Uuid
+  pendingClientDocumentIds String[]   @default([]) @map("pending_client_document_ids") /// clientDocumentId ของรูปที่ยังไม่มีแถวไฟล์ (ผูกเมื่อไฟล์มา)
+  workOrderLineId          String?    @map("work_order_line_id") @db.Uuid /// docs: บรรทัดงานซ่อม — ยังไม่มีตาราง work_order_line (OPEN)
+  createdAt                DateTime   @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt                DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@unique([dvirReportId, itemCode])
   @@index([tenantId, dvirReportId])

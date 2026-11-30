@@ -1,7 +1,8 @@
+import { DVIR_OVERRIDE_REASON_MIN } from '@tms/domain';
 import { FormDrawer, FormField, Icon } from '@tms/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
-import { api, unwrap } from '../../api';
+import { api, ApiError, unwrap } from '../../api';
 import { ProblemAlert } from '../../help/ProblemAlert';
 import { type T, useI18n } from '../../i18n';
 import { FilesField } from '../incidents/IncidentDialogs';
@@ -18,7 +19,8 @@ import {
 
 const ODO_RE = /^\d{1,7}(\.\d)?$/;
 const NOTE_MIN = 3;
-const REASON_MIN = 5;
+/** เกณฑ์เดียวกับ override อื่นของระบบ (RULE_REASON_MIN_LENGTH) */
+const REASON_MIN = DVIR_OVERRIDE_REASON_MIN;
 
 function Sec({ title, children }: { title?: string; children: ReactNode }) {
   return (
@@ -87,6 +89,9 @@ export function CreateDvirDrawer({
   const [f, setF] = useState<Form>(empty);
   const [tried, setTried] = useState(false);
   const [idemKey, setIdemKey] = useState(() => crypto.randomUUID());
+  // clientEventId คงที่ต่อการเปิดฟอร์ม (ส่งซ้ำ/กดซ้ำ = ใบเดิม) · เตือนเลขไมล์ผิดลำดับแล้วกดยืนยัน
+  const [clientEventId, setClientEventId] = useState(() => crypto.randomUUID());
+  const [warned, setWarned] = useState('');
   const submitting = useRef(false);
   const [shown, setShown] = useState(false);
   if (open !== shown) {
@@ -94,6 +99,8 @@ export function CreateDvirDrawer({
     if (open) {
       setF(empty);
       setTried(false);
+      setClientEventId(crypto.randomUUID());
+      setWarned('');
     }
   }
   useEffect(() => {
@@ -139,10 +146,18 @@ export function CreateDvirDrawer({
   const errs = { ...(tried ? local : {}), ...server };
   const topErr = create.error && !Object.keys(server).length ? problemText(create.error, t) : null;
   const items = tpl.data?.items ?? [];
+  const cur = veh.data?.odometerKm ?? null;
+  const odoNum = Number(f.odo.replace(/,/g, '').trim());
+  const odoLow = cur !== null && ODO_RE.test(f.odo.replace(/,/g, '').trim()) && odoNum < cur;
 
   const submit = () => {
     setTried(true);
     if (Object.keys(local).length || submitting.current || !items.length) return;
+    // เลขไมล์ต่ำกว่าค่าปัจจุบันของรถ → เตือนก่อน (บันทึกได้ — ใบติดธง ไม่ลงประวัติเลขไมล์ · docs/01 §3.9)
+    if (odoLow && warned !== f.odo) {
+      setWarned(f.odo);
+      return;
+    }
     submitting.current = true;
     const fails = f.res === 'FAIL' ? f.fails : [];
     // รูปกระจายข้อละอย่างน้อย 1 (รูปหนึ่งผูกได้ข้อเดียว)
@@ -151,6 +166,7 @@ export function CreateDvirDrawer({
       return f.photos.filter((_, n) => n % fails.length === i).map((p) => p.id);
     };
     const body: DvirCreate = {
+      clientEventId,
       vehicleId: f.vehicleId,
       driverId: f.driverId,
       inspectionType: 'PRE_TRIP',
@@ -170,7 +186,11 @@ export function CreateDvirDrawer({
       { idempotencyKey: idemKey, body },
       {
         onSuccess: (x) => onSaved(x),
-        onError: () => setIdemKey(crypto.randomUUID()),
+        // หมุน Idempotency-Key เฉพาะ 4xx (คำขอถูกปฏิเสธ — แก้แล้วส่งใหม่) · 5xx/เครือข่าย = ส่งซ้ำด้วย key เดิม
+        onError: (e) => {
+          if (e instanceof ApiError && e.problem.status >= 400 && e.problem.status < 500)
+            setIdemKey(crypto.randomUUID());
+        },
         onSettled: () => {
           submitting.current = false;
         },
@@ -244,7 +264,14 @@ export function CreateDvirDrawer({
             </select>
           )}
         </FormField>
-        <FormField label={t('dvr.f.odo')} required error={errs.odometerKm}>
+        <FormField
+          label={t('dvr.f.odo')}
+          required
+          error={errs.odometerKm}
+          {...(odoLow
+            ? { hint: t('dvr.w.odoLow', { n: (cur ?? 0).toLocaleString('th-TH') }) }
+            : {})}
+        >
           {(p) => (
             <input
               {...p}
@@ -421,7 +448,7 @@ export function OverrideDialog({
         )}
       </Fld>
       <span style={{ fontSize: 13, color: n >= REASON_MIN ? '#17733F' : '#3B424C' }}>
-        {n >= REASON_MIN ? t('dvr.ov.hint') : t('wo.ap.need', { n })}
+        {n >= REASON_MIN ? t('dvr.ov.hint') : t('dvr.ov.need', { n, m: REASON_MIN })}
       </span>
       {err && <span className="tms-field-error">{err}</span>}
     </Dialog>

@@ -20055,7 +20055,7 @@
                 "dvir-reports"
               ]
             },
-            "description": "scope: work-orders:write\n\nส่งครบทุกข้อของ checklist · ไม่ผ่าน = หมายเหตุ + รูป ≥ 1 · เลขไมล์ไม่ถอยหลัง (422 `odometer_backwards`) · ข้อวิกฤตไม่ผ่าน → ใบสั่งซ่อม REPORTED อัตโนมัติ (ไม่บล็อกการออกรถ) · `clientEventId` ซ้ำ = ใบเดิม (200)",
+            "description": "scope: work-orders:write\n\nส่งครบทุกข้อของ checklist · ไม่ผ่าน = หมายเหตุ + รูป ≥ 1 · เลขไมล์ผิดลำดับเวลา = เก็บพร้อมธง `odometerFlag` (ไม่ลงประวัติเลขไมล์) · ข้อวิกฤตไม่ผ่าน → ใบสั่งซ่อม REPORTED อัตโนมัติ (ไม่บล็อกการออกรถ) · `clientEventId` ซ้ำ = ใบเดิม (200)",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"vehicleId\": \"veh_…\",\n  \"driverId\": \"drv_…\",\n  \"odometerKm\": 182450,\n  \"items\": [\n    {\n      \"itemCode\": \"BRAKES\",\n      \"status\": \"PASS\",\n      \"photoDocumentIds\": [\n        \"doc_…\"\n      ]\n    }\n  ]\n}",

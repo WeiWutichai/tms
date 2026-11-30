@@ -46,9 +46,10 @@ export const DVIR_DEFAULT_TEMPLATE: readonly DvirTemplateItem[] = [
 export const DVIR_TEMPLATE_MAX_ITEMS = 30;
 export const DVIR_LABEL_MAX = 120;
 export const DVIR_CODE_RE = /^[A-Z][A-Z0-9_]{1,39}$/;
-/** หมายเหตุข้อบกพร่อง / เหตุผลอนุญาตออกรถ — ขั้นต่ำ (แบบเหตุผลอื่นของระบบ) */
+/** หมายเหตุข้อบกพร่อง — ขั้นต่ำ */
 export const DVIR_NOTE_MIN = 3;
-export const DVIR_OVERRIDE_REASON_MIN = 5;
+/** เหตุผลอนุญาตออกรถ = เกณฑ์เดียวกับ override อื่นของระบบ (`RULE_REASON_MIN_LENGTH` — ยกเว้นกฎจ่ายงาน) */
+export const DVIR_OVERRIDE_REASON_MIN = 10;
 
 /**
  * ค่าตั้ง `dvir.template`: `{ "default"?: Item[], "<vty_…>"?: Item[] }` — key = `default` หรือ id ประเภทรถ
@@ -169,6 +170,11 @@ export function dvirResult(items: readonly { status: DvirItemStatus; isCritical:
 
 /** ใบสั่งซ่อมที่ถือว่าแก้ข้อบกพร่องแล้ว (ซ่อมเสร็จ / ปิดงาน) — ใช้คำนวณ "ข้อบกพร่องค้าง" ของต้นแบบ */
 export const DVIR_WO_RESOLVED = ['DONE', 'CLOSED'] as const;
+/** ใบสั่งซ่อมจาก DVIR ที่ยังเปิดอยู่ (ข้อวิกฤตไม่ผ่านซ้ำ → ผูกใบเดิม ไม่เปิดใหม่/ไม่แจ้งซ้ำ) */
+export const DVIR_WO_OPEN = ['REPORTED', 'APPROVED', 'IN_PROGRESS'] as const;
+/** ธงเลขไมล์ (docs/01 §3.9 "มิฉะนั้น flag"): น้อยกว่าค่าก่อนหน้า / มากกว่าค่าที่อ่านหลังจากนั้น */
+export const DVIR_ODOMETER_FLAGS = ['BACKWARDS', 'AFTER_LATER'] as const;
+export type DvirOdometerFlag = (typeof DVIR_ODOMETER_FLAGS)[number];
 
 /**
  * ข้อบกพร่องค้าง (ต้นแบบ `open`): มีข้อไม่ผ่าน และยังไม่มีใบสั่งซ่อม หรือใบสั่งซ่อมยังไม่ซ่อมเสร็จ
