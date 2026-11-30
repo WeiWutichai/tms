@@ -1,0 +1,8 @@
+{
+  "extends": "./tsconfig.typecheck.json",
+  "compilerOptions": {
+    "types": ["jest", "node"]
+  },
+  "include": ["index.ts", "App.tsx", "src", "jest.setup.ts"],
+  "exclude": []
+}

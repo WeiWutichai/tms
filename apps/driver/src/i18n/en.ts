@@ -43,4 +43,7 @@ export const en: Partial<Record<MessageKey, string>> = {
   'badge.expiresIn': 'Expires in {n} days',
   'badge.accepted': 'Accepted',
   'badge.awaitReply': 'Awaiting reply',
+  'sess.title': 'Session expired',
+  'sess.body': 'Sign in again to continue. Saved data is still on this device.',
+  'sess.login': 'Sign in',
 };
