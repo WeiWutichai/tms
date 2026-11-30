@@ -43,51 +43,51 @@ enum JobStatus {
 
 /// tenant = ลูกค้าของแพลตฟอร์ม 1 ราย (RLS: เห็นเฉพาะแถวของตัวเอง)
 model Tenant {
-  id               String                @id @default(uuid()) @db.Uuid
+  id               String                       @id @default(uuid()) @db.Uuid
   name             String
-  status           TenantStatus          @default(TRIALING)
+  status           TenantStatus                 @default(TRIALING)
   /// P1-ST1-T03 เวลา/เหตุผลของการเปลี่ยนสถานะล่าสุด (ประวัติเต็มอยู่ใน tenant_status_history)
-  statusChangedAt  DateTime?             @map("status_changed_at") @db.Timestamptz(6)
-  statusReason     String?               @map("status_reason")
+  statusChangedAt  DateTime?                    @map("status_changed_at") @db.Timestamptz(6)
+  statusReason     String?                      @map("status_reason")
   /// P1-ST1-T03 วัน 0 ของ dunning (วันที่ตามเวลาไทย): ใบครบกำหนด (`invoice`) หรือวันหมด trial (`trial`) — null = ไม่อยู่ในช่วงค้างชำระ
-  pastDueSince     DateTime?             @map("past_due_since") @db.Date
-  dunningKind      String?               @map("dunning_kind") @db.VarChar(8) /// invoice | trial (CHECK)
-  cancelledAt      DateTime?             @map("cancelled_at") @db.Timestamptz(6)
+  pastDueSince     DateTime?                    @map("past_due_since") @db.Date
+  dunningKind      String?                      @map("dunning_kind") @db.VarChar(8) /// invoice | trial (CHECK)
+  cancelledAt      DateTime?                    @map("cancelled_at") @db.Timestamptz(6)
   /// = cancelledAt + retention.operationalDays (job purge ปิดอยู่ — R-12)
-  dataPurgeAt      DateTime?             @map("data_purge_at") @db.Timestamptz(6)
+  dataPurgeAt      DateTime?                    @map("data_purge_at") @db.Timestamptz(6)
   /// P1-ST3-T09 (PO 29 พ.ย. 2569) เวลาที่ระบบปิดการใช้งานเพราะเลยวัน "ใช้งานได้ถึง" — มีค่า = เข้าระบบไม่ได้ (403 `tenant_service_expired`)
   /// ล้างเมื่อทีมงานต่อวันใช้งานได้ถึง (กลับ active)
-  serviceExpiredAt DateTime?             @map("service_expired_at") @db.Timestamptz(6)
+  serviceExpiredAt DateTime?                    @map("service_expired_at") @db.Timestamptz(6)
   /// P1-ST3-T09 เวลาที่ทีมงานต่อวันใช้งานได้ถึงครั้งล่าสุด (ปลดการหมดอายุ) — dunning นับวัน 0 ไม่ก่อนวันนี้
-  serviceRenewedAt DateTime?             @map("service_renewed_at") @db.Timestamptz(6)
+  serviceRenewedAt DateTime?                    @map("service_renewed_at") @db.Timestamptz(6)
   statusHistory    TenantStatusHistory[]
-  yearStyle        String                @default("BE") @map("year_style") /// BE = พ.ศ., CE = ค.ศ. (D-30)
-  vehicleQuota     Int?                  @map("vehicle_quota") /// ST1-T24 จำนวนรถตามสัญญา (ตั้งจาก Console; null = ยังไม่กำหนด) — บังคับใช้ใน ST2
-  planCode         String                @default("std") @map("plan_code") /// ST1-T18 แพ็กเกจ (FK → plan.code, migration 0017) — ตั้งจาก Platform Console (T24)
-  rateLimitProfile String?               @map("rate_limit_profile") @db.VarChar(20) /// ST7-T08 ทับโปรไฟล์ rate limit ของแพ็กเกจ (null = ตามแพ็กเกจ) — standard | high (CHECK)
+  yearStyle        String                       @default("BE") @map("year_style") /// BE = พ.ศ., CE = ค.ศ. (D-30)
+  vehicleQuota     Int?                         @map("vehicle_quota") /// ST1-T24 จำนวนรถตามสัญญา (ตั้งจาก Console; null = ยังไม่กำหนด) — บังคับใช้ใน ST2
+  planCode         String                       @default("std") @map("plan_code") /// ST1-T18 แพ็กเกจ (FK → plan.code, migration 0017) — ตั้งจาก Platform Console (T24)
+  rateLimitProfile String?                      @map("rate_limit_profile") @db.VarChar(20) /// ST7-T08 ทับโปรไฟล์ rate limit ของแพ็กเกจ (null = ตามแพ็กเกจ) — standard | high (CHECK)
   /// P1-ST4-T05 (spec/01 PLT-115) ทีม Innovera ปิด Open API ของบริษัทชั่วคราว — ไม่ null = API key / OAuth client ทุกตัว (รวม sandbox)
   /// ได้ 403 `api_disabled_by_platform` (key ไม่ถูกลบ) · เหตุผลอยู่ใน audit_log ของบริษัท (`platform.api_disabled` / `platform.api_enabled`)
-  apiDisabledAt    DateTime?             @map("api_disabled_at") @db.Timestamptz(6)
-  apiDisabledBy    String?               @map("api_disabled_by") @db.Uuid /// platform_user ที่ปิด
-  plan             Plan                  @relation(fields: [planCode], references: [code], onUpdate: Cascade, onDelete: Restrict)
+  apiDisabledAt    DateTime?                    @map("api_disabled_at") @db.Timestamptz(6)
+  apiDisabledBy    String?                      @map("api_disabled_by") @db.Uuid /// platform_user ที่ปิด
+  plan             Plan                         @relation(fields: [planCode], references: [code], onUpdate: Cascade, onDelete: Restrict)
   /// ST7-T09 live = บริษัทจริง · test = sandbox ของบริษัท `liveTenantId` (แถวแยก ข้อมูลแยกด้วย RLS — migration 0107; แก้ไม่ได้)
-  mode             String                @default("live") @db.VarChar(8)
-  liveTenantId     String?               @unique @map("live_tenant_id") @db.Uuid
+  mode             String                       @default("live") @db.VarChar(8)
+  liveTenantId     String?                      @unique @map("live_tenant_id") @db.Uuid
   /// P1-ST3-T01 tenant ทดสอบ/demo ของ Innovera (spec/01 §2) — ไม่คิดเงิน ไม่อยู่ใน usage CSV · ตั้งจาก Console (P1-ST4-T02)
-  isInternal       Boolean               @default(false) @map("is_internal")
+  isInternal       Boolean                      @default(false) @map("is_internal")
   /// P1-ST4-T02 optimistic lock ของ drawer ลูกค้าใน Console (If-Match: "<version>" → 412 + ชื่อผู้เปลี่ยน) — เพิ่มทุกการกระทำของทีมงาน
-  version          Int                   @default(1)
+  version          Int                          @default(1)
   /// ทีมงาน (platform_user) ที่ทำให้ version เปลี่ยนล่าสุด — ใช้แสดง "ข้อมูลถูกเปลี่ยนโดย …"
-  versionBy        String?               @map("version_by") @db.Uuid
+  versionBy        String?                      @map("version_by") @db.Uuid
   /// P1-ST4-T02 sales ผู้ดูแล (spec/01 §10.2) — ทีมงานคนใดก็ได้ (ยังไม่มีบทบาท sales — docs/04 A6)
-  salesOwnerId     String?               @map("sales_owner_id") @db.Uuid
-  salesOwner       PlatformUser?         @relation("TenantSalesOwner", fields: [salesOwnerId], references: [id], onDelete: SetNull)
+  salesOwnerId     String?                      @map("sales_owner_id") @db.Uuid
+  salesOwner       PlatformUser?                @relation("TenantSalesOwner", fields: [salesOwnerId], references: [id], onDelete: SetNull)
   discounts        TenantDiscount[]
   overrideRequests EntitlementOverrideRequest[]
   addOns           SubscriptionAddOn[]
   coupons          SubscriptionCoupon[]
-  liveTenant       Tenant?               @relation("TenantSandbox", fields: [liveTenantId], references: [id], onDelete: Restrict)
-  sandbox          Tenant?               @relation("TenantSandbox")
+  liveTenant       Tenant?                      @relation("TenantSandbox", fields: [liveTenantId], references: [id], onDelete: Restrict)
+  sandbox          Tenant?                      @relation("TenantSandbox")
   /// P1-ST1-T01 (สร้างใน bootstrapTenant — guard 0177)
   subscription     Subscription?
   /// P1-ST2-T05 ข้อมูลการสมัครเอง (เฉพาะ tenant ที่มาจากหน้าสมัคร)
@@ -96,8 +96,8 @@ model Tenant {
   joinRequests     TenantJoinRequest[]
   /// P1-ST3-T03 ข้อมูลผู้ซื้อบนเอกสารค่าบริการ TMS + อีเมลรับเอกสาร
   billingContact   BillingContact?
-  createdAt        DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt        DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  createdAt        DateTime                     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime                     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("tenant")
 }
@@ -370,6 +370,8 @@ enum DocType {
   INC
   /// ST5-T13 เลขภายในของการรับชำระ (spec/05 §4 `docNo` series PAY — ไม่ใช่ใบเสร็จ D-56)
   PAY
+  /// P2D-ST5-T04 เลขเงินเบิกคนขับ (ต้นแบบ v4 `adv` ADV-2611-0021 — เลขภายใน ไม่ใช่เอกสารภาษี)
+  ADV
 
   @@map("doc_type")
 }
@@ -983,6 +985,7 @@ model Driver {
   reliefTrips       Trip[]                 @relation("TripReliefDriver")
   acceptedOffers    SubconOffer[]          @relation("SubconOfferDriver")
   scheduleEntries   ScheduleEntry[]
+  cashAdvances      CashAdvance[]
 
   @@unique([tenantId, externalId])
   @@unique([tenantId, code])
@@ -1822,6 +1825,7 @@ model Trip {
   stopEventResolutions StopEventResolution[]
   doSurcharges         DoSurcharge[]
   settlementLines      SettlementLine[]
+  cashAdvances         CashAdvance[]
   /// P1-ST1-T06 รถ active ที่เที่ยวนี้เป็นเที่ยวแรกที่ทำให้นับ
   activeVehicleUsages  ActiveVehicleUsage[]
 
@@ -2526,11 +2530,13 @@ model StoredDocument {
   /// ST9-T14 เวลาที่ลบไฟล์จริง (หรือพบว่าแถวอื่นยังใช้ไฟล์เดียวกัน จึงไม่ลบ) — null = ยังต้องทำ
   fileRemovedAt    DateTime? @map("file_removed_at") @db.Timestamptz(6)
 
-  doSurcharges DoSurcharge[]
-  tripCosts    TripCost[]
-  invoices     Invoice[]
+  doSurcharges        DoSurcharge[]
+  tripCosts           TripCost[]
+  invoices            Invoice[]
   /// ST5-T11 ใบวางบิล
-  billingNotes BillingNote[]
+  billingNotes        BillingNote[]
+  /// P2D-ST5-T04 ใบเสร็จของค่าใช้จ่ายที่เคลียร์เงินเบิก
+  cashAdvanceExpenses CashAdvanceExpense[]
 
   @@unique([tenantId, clientDocumentId])
   @@index([tenantId, entityType, entityId])
@@ -2807,34 +2813,34 @@ model PlanEntitlement {
 /// (0177: tenant live ทุกรายต้องมีแถว — constraint trigger แบบ deferred) · publish เวอร์ชันใหม่ของแพ็กเกจเดิม → ไม่ย้าย (PLT-060)
 /// status ตาม tenant.status = งานของ P1-ST1-T03
 model Subscription {
-  id                 String       @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  tenantId           String       @unique @map("tenant_id") @db.Uuid
-  planVersionId      String       @map("plan_version_id") @db.Uuid
-  billingCycle       String       @default("monthly") @map("billing_cycle") @db.VarChar(10) /// monthly | annual (CHECK)
-  status             String       @default("trialing") @db.VarChar(10) /// trialing | active | past_due | cancelled (CHECK)
-  trialEndsAt        DateTime?    @map("trial_ends_at") @db.Timestamptz(6)
-  currentPeriodStart DateTime?    @map("current_period_start") @db.Timestamptz(6)
-  currentPeriodEnd   DateTime?    @map("current_period_end") @db.Timestamptz(6)
-  cancelAtPeriodEnd  Boolean      @default(false) @map("cancel_at_period_end")
+  id                 String               @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId           String               @unique @map("tenant_id") @db.Uuid
+  planVersionId      String               @map("plan_version_id") @db.Uuid
+  billingCycle       String               @default("monthly") @map("billing_cycle") @db.VarChar(10) /// monthly | annual (CHECK)
+  status             String               @default("trialing") @db.VarChar(10) /// trialing | active | past_due | cancelled (CHECK)
+  trialEndsAt        DateTime?            @map("trial_ends_at") @db.Timestamptz(6)
+  currentPeriodStart DateTime?            @map("current_period_start") @db.Timestamptz(6)
+  currentPeriodEnd   DateTime?            @map("current_period_end") @db.Timestamptz(6)
+  cancelAtPeriodEnd  Boolean              @default(false) @map("cancel_at_period_end")
   /// รายปี: จำนวนรถที่ตกลง (spec/01 §6)
-  committedVehicles  Int?         @map("committed_vehicles")
+  committedVehicles  Int?                 @map("committed_vehicles")
   /// downgrade/ย้ายเวอร์ชันที่รอมีผลสิ้นรอบ
-  nextPlanVersionId  String?      @map("next_plan_version_id") @db.Uuid
+  nextPlanVersionId  String?              @map("next_plan_version_id") @db.Uuid
   /// P1-ST3-T05 ลูกค้าเลือกแพ็กเกจระหว่างทดลองใช้ ("active-pending-payment") — ครบทดลองใช้แล้วเริ่มรอบบิล (active) แทน read_only
-  planSelectedAt     DateTime?    @map("plan_selected_at") @db.Timestamptz(6)
+  planSelectedAt     DateTime?            @map("plan_selected_at") @db.Timestamptz(6)
   /// P1-ST3-T05 (PLT-093) เวลาที่ลูกค้าขอยกเลิกเมื่อครบรอบ + เหตุผล (ตัวเลือก + ข้อความ) — ล้างเมื่อยกเลิกการยกเลิก/มีผลแล้ว
-  cancelRequestedAt  DateTime?    @map("cancel_requested_at") @db.Timestamptz(6)
-  cancelReasonCode   String?      @map("cancel_reason_code") @db.VarChar(20) /// price | features | other_system | closing | other (CHECK)
-  cancelReason       String?      @map("cancel_reason")
+  cancelRequestedAt  DateTime?            @map("cancel_requested_at") @db.Timestamptz(6)
+  cancelReasonCode   String?              @map("cancel_reason_code") @db.VarChar(20) /// price | features | other_system | closing | other (CHECK)
+  cancelReason       String?              @map("cancel_reason")
   /// P1-ST3-T09 (PO 29 พ.ย. 2569 — เก็บเงินนอกระบบ) วันสุดท้ายที่ใช้งานได้ (วันที่ตามเวลาไทย รวมวันนั้น) — ทีมงาน Console ตั้ง ·
   /// null = ทดลองใช้ใช้วันหมดทดลอง / สถานะอื่นไม่จำกัด · เลยสิ้นวัน (00:00 วันถัดไปเวลาไทย) → ระงับ + เข้าระบบไม่ได้
-  serviceUntil       DateTime?    @map("service_until") @db.Date
-  version            Int          @default(1)
-  createdAt          DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt          DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
-  tenant             Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
-  planVersion        PlanVersion  @relation("SubscriptionPlanVersion", fields: [planVersionId], references: [id], onDelete: Restrict)
-  nextPlanVersion    PlanVersion? @relation("SubscriptionNextPlanVersion", fields: [nextPlanVersionId], references: [id], onDelete: Restrict)
+  serviceUntil       DateTime?            @map("service_until") @db.Date
+  version            Int                  @default(1)
+  createdAt          DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  tenant             Tenant               @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  planVersion        PlanVersion          @relation("SubscriptionPlanVersion", fields: [planVersionId], references: [id], onDelete: Restrict)
+  nextPlanVersion    PlanVersion?         @relation("SubscriptionNextPlanVersion", fields: [nextPlanVersionId], references: [id], onDelete: Restrict)
   addOns             SubscriptionAddOn[]
   coupons            SubscriptionCoupon[]
 
@@ -4873,31 +4879,31 @@ model PlatformKpiSnapshot {
 /// P1-ST4-T03 ย้ายลูกค้าเดิมไปเวอร์ชันราคาใหม่ (spec/01 §10.4 PLT-060/109) — ตั้งวันมีผล ≥ วันแจ้ง + planMigration.noticeDays เมื่อขึ้นราคา
 /// ตารางของแพลตฟอร์ม (ไม่มี tenant_id — tenantIds = ลูกค้าที่ได้รับแจ้ง ณ ตอนตั้ง) · worker ย้ายเมื่อถึงวันมีผล · ไม่ลบ (ยกเลิก = status cancelled + เหตุผล)
 model PlanMigration {
-  id                String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
-  planCode          String      @map("plan_code")
-  fromPlanVersionId String      @map("from_plan_version_id") @db.Uuid
-  toPlanVersionId   String      @map("to_plan_version_id") @db.Uuid
-  effectiveFrom     DateTime    @map("effective_from") @db.Timestamptz(6)
-  notifiedAt        DateTime    @map("notified_at") @db.Timestamptz(6)
-  priceIncrease     Boolean     @map("price_increase")
+  id                   String      @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  planCode             String      @map("plan_code")
+  fromPlanVersionId    String      @map("from_plan_version_id") @db.Uuid
+  toPlanVersionId      String      @map("to_plan_version_id") @db.Uuid
+  effectiveFrom        DateTime    @map("effective_from") @db.Timestamptz(6)
+  notifiedAt           DateTime    @map("notified_at") @db.Timestamptz(6)
+  priceIncrease        Boolean     @map("price_increase")
   /// สิทธิ์บางฟีเจอร์ลดลง (โหมดลด / limit ลด) — ต้องแจ้งล่วงหน้าเหมือนขึ้นราคา (review P1-ST4-T03)
-  entitlementReduction Boolean  @default(false) @map("entitlement_reduction")
+  entitlementReduction Boolean     @default(false) @map("entitlement_reduction")
   /// ค่า planMigration.noticeDays ณ ตอนตั้ง
-  noticeDays        Int         @map("notice_days")
-  message           String?
-  reason            String
-  tenantIds         String[]    @default([]) @map("tenant_ids") @db.Uuid
-  status            String      @default("scheduled") @db.VarChar(10) /// scheduled | executed | cancelled (CHECK)
-  movedCount        Int?        @map("moved_count")
+  noticeDays           Int         @map("notice_days")
+  message              String?
+  reason               String
+  tenantIds            String[]    @default([]) @map("tenant_ids") @db.Uuid
+  status               String      @default("scheduled") @db.VarChar(10) /// scheduled | executed | cancelled (CHECK)
+  movedCount           Int?        @map("moved_count")
   /// ลูกค้ารายปีที่ยังไม่สิ้นรอบสัญญา — ตั้ง nextPlanVersionId ให้ย้ายตอนสิ้นรอบ [DECISION — lead 28 พ.ย. 2569]
-  deferredCount     Int?        @map("deferred_count")
-  executedAt        DateTime?   @map("executed_at") @db.Timestamptz(6)
-  cancelledAt       DateTime?   @map("cancelled_at") @db.Timestamptz(6)
-  cancelReason      String?     @map("cancel_reason")
-  createdBy         String?     @map("created_by") @db.Uuid
-  createdAt         DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
-  fromPlanVersion   PlanVersion @relation("PlanMigrationFrom", fields: [fromPlanVersionId], references: [id], onDelete: Restrict)
-  toPlanVersion     PlanVersion @relation("PlanMigrationTo", fields: [toPlanVersionId], references: [id], onDelete: Restrict)
+  deferredCount        Int?        @map("deferred_count")
+  executedAt           DateTime?   @map("executed_at") @db.Timestamptz(6)
+  cancelledAt          DateTime?   @map("cancelled_at") @db.Timestamptz(6)
+  cancelReason         String?     @map("cancel_reason")
+  createdBy            String?     @map("created_by") @db.Uuid
+  createdAt            DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+  fromPlanVersion      PlanVersion @relation("PlanMigrationFrom", fields: [fromPlanVersionId], references: [id], onDelete: Restrict)
+  toPlanVersion        PlanVersion @relation("PlanMigrationTo", fields: [toPlanVersionId], references: [id], onDelete: Restrict)
 
   @@index([status, effectiveFrom])
   @@index([fromPlanVersionId])
@@ -5175,4 +5181,125 @@ model SubscriptionCoupon {
   @@index([tenantId, status])
   @@index([couponId])
   @@map("subscription_coupon")
+}
+
+/// P2D-ST5-T04 สถานะเงินเบิกคนขับ (ต้นแบบ v4 `adv`): PAID เบิกแล้ว · CLEARING รอเคลียร์ · SUBMITTED รออนุมัติ · CLEARED เคลียร์แล้ว · CANCELLED ยกเลิก
+enum CashAdvanceStatus {
+  PAID
+  CLEARING
+  SUBMITTED
+  CLEARED
+  CANCELLED
+
+  @@map("cash_advance_status")
+}
+
+/// P2D-ST5-T04 เงินเบิกล่วงหน้าคนขับ (docs/04 F7 Cash advance, E2 M8, E2.3 F7) — docs/01 ไม่มีตาราง (มีแค่ `fuel_log.cash_advance_id`)
+/// เบิกต่อเที่ยว/ต่อวัน → จ่าย (movement PAYOUT) → เคลียร์ด้วยค่าใช้จ่าย + ใบเสร็จ → อนุมัติ/ตีกลับ (เหตุผล) → คืนส่วนต่าง (REFUND)/จ่ายเพิ่ม
+/// ยอดคงเหลือ = รับ − เคลียร์แล้ว − คืน คำนวณใน @tms/domain `cashAdvanceBalance` (ไม่เก็บซ้ำ) · ไม่หักค่าเที่ยว (DR-17) · ไม่มีการลบ
+model CashAdvance {
+  id                 String            @id @default(uuid()) @db.Uuid
+  tenantId           String            @map("tenant_id") @db.Uuid
+  advanceNo          String            @map("advance_no") /// document_series ADV
+  driverId           String            @map("driver_id") @db.Uuid
+  driver             Driver            @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  driverNameSnapshot String            @map("driver_name_snapshot")
+  tripId             String?           @map("trip_id") @db.Uuid /// เบิกต่อเที่ยว — null = เบิกต่อวัน
+  trip               Trip?             @relation(fields: [tripId], references: [id], onDelete: Restrict)
+  tripNoSnapshot     String?           @map("trip_no_snapshot")
+  advanceDate        DateTime          @map("advance_date") @db.Date /// วันที่เบิก (เวลาไทย)
+  purpose            String? /// น้ำมัน ทางด่วน เบี้ยเลี้ยง (docs/04 F7)
+  status             CashAdvanceStatus @default(PAID)
+  submittedBy        String?           @map("submitted_by")
+  submittedAt        DateTime?         @map("submitted_at") @db.Timestamptz(6)
+  decidedBy          String?           @map("decided_by")
+  decidedAt          DateTime?         @map("decided_at") @db.Timestamptz(6)
+  decisionReason     String?           @map("decision_reason")
+  cancelledBy        String?           @map("cancelled_by")
+  cancelledAt        DateTime?         @map("cancelled_at") @db.Timestamptz(6)
+  cancelReason       String?           @map("cancel_reason")
+  version            Int               @default(1)
+  createdBy          String?           @map("created_by")
+  createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  movements CashAdvanceMovement[]
+  expenses  CashAdvanceExpense[]
+  reviews   CashAdvanceReview[]
+
+  @@unique([tenantId, advanceNo])
+  @@index([tenantId, status, advanceDate])
+  @@index([tenantId, driverId])
+  @@index([tenantId, tripId])
+  /// keyset อ่านทั้ง tenant ตาม id (ส่งออกข้อมูลทั้งบริษัท P1-ST3-T07)
+  @@index([tenantId, id])
+  @@map("cash_advance")
+}
+
+/// P2D-ST5-T04 เงินสดเข้า/ออกของเงินเบิก: PAYOUT = บริษัทจ่ายให้คนขับ (ตอนเบิก + จ่ายเพิ่ม) · REFUND = คนขับคืน (คืนบางส่วนได้หลายครั้ง; รวม "คืนเงินทอน" แอป M16)
+/// append-only (ไม่แก้/ไม่ลบ)
+model CashAdvanceMovement {
+  id            String      @id @default(uuid()) @db.Uuid
+  tenantId      String      @map("tenant_id") @db.Uuid
+  cashAdvanceId String      @map("cash_advance_id") @db.Uuid
+  cashAdvance   CashAdvance @relation(fields: [cashAdvanceId], references: [id], onDelete: Restrict)
+  kind          String /// PAYOUT / REFUND (CHECK)
+  amount        Decimal     @db.Decimal(14, 2)
+  method        String /// CASH / TRANSFER (CHECK)
+  paidAt        DateTime    @map("paid_at") @db.Timestamptz(6) /// เวลาที่จ่าย/รับเงินจริง
+  reference     String? /// เลขอ้างอิงการโอน
+  note          String?
+  source        String      @default("MANUAL") /// MANUAL (เว็บ) / DRIVER_APP (คืนเงินทอน M16 — P2D-ST4-T05)
+  createdBy     String?     @map("created_by")
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([tenantId, cashAdvanceId])
+  @@index([tenantId, id])
+  @@map("cash_advance_movement")
+}
+
+/// P2D-ST5-T04 ค่าใช้จ่ายที่ใช้เคลียร์เงินเบิก (ทุกแหล่ง) — MANUAL = กรอกในเว็บตอนส่งเคลียร์ (อนุมัติพร้อมเงินเบิก)
+/// · FUEL_LOG / DRIVER_APP = ผูกจากที่อื่น (P2D-ST5-T06 `fuel_log.cash_advance_id` / แอป M15 — สถานะตามการอนุมัติของต้นทาง; `source_ref_id` = id ต้นทาง)
+/// สถานะ PENDING → APPROVED / REJECTED · VOIDED = ถูกแทนที่ตอนส่งเคลียร์ใหม่ (เก็บไว้ ไม่ลบ)
+model CashAdvanceExpense {
+  id                String          @id @default(uuid()) @db.Uuid
+  tenantId          String          @map("tenant_id") @db.Uuid
+  cashAdvanceId     String          @map("cash_advance_id") @db.Uuid
+  cashAdvance       CashAdvance     @relation(fields: [cashAdvanceId], references: [id], onDelete: Restrict)
+  category          String /// FUEL / TOLL / PARKING / FINE / ALLOWANCE / OTHER (CHECK)
+  amount            Decimal         @db.Decimal(14, 2)
+  status            String          @default("PENDING") /// PENDING / APPROVED / REJECTED / VOIDED (CHECK)
+  source            String          @default("MANUAL") /// MANUAL / FUEL_LOG / DRIVER_APP (CHECK)
+  sourceRefId       String?         @map("source_ref_id") @db.Uuid
+  receiptDocumentId String?         @unique @map("receipt_document_id") @db.Uuid
+  receiptDocument   StoredDocument? @relation(fields: [receiptDocumentId], references: [id], onDelete: Restrict)
+  note              String?
+  voidedBy          String?         @map("voided_by")
+  voidedAt          DateTime?       @map("voided_at") @db.Timestamptz(6)
+  voidReason        String?         @map("void_reason")
+  version           Int             @default(1)
+  createdBy         String?         @map("created_by")
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([tenantId, source, sourceRefId])
+  @@index([tenantId, cashAdvanceId])
+  @@index([tenantId, id])
+  @@map("cash_advance_expense")
+}
+
+/// P2D-ST5-T04 ประวัติการอนุมัติ/ตีกลับการเคลียร์ (เหตุผลบังคับ — ตีกลับได้หลายรอบ) · append-only
+model CashAdvanceReview {
+  id            String      @id @default(uuid()) @db.Uuid
+  tenantId      String      @map("tenant_id") @db.Uuid
+  cashAdvanceId String      @map("cash_advance_id") @db.Uuid
+  cashAdvance   CashAdvance @relation(fields: [cashAdvanceId], references: [id], onDelete: Restrict)
+  decision      String /// APPROVE / RETURN (CHECK)
+  reason        String
+  decidedBy     String      @map("decided_by")
+  decidedAt     DateTime    @default(now()) @map("decided_at") @db.Timestamptz(6)
+
+  @@index([tenantId, cashAdvanceId])
+  @@index([tenantId, id])
+  @@map("cash_advance_review")
 }

@@ -871,6 +871,38 @@ const FIXTURES: Record<string, (db: PrismaClient, tenantId: string, n: number) =
       return encodeId('revenueLine', l.id);
     },
     // ST4-T13 ค่าใช้จ่ายหน้างานฝั่งซื้อ (/trip-costs/:id/confirm|reject|cancel)
+    // P2D-ST5-T04 เงินเบิกคนขับ
+    cashAdvance: async (db, tenantId, n) => {
+      const d = await db.driver.create({
+        data: {
+          tenantId,
+          code: `ISO-ADV-${n}`,
+          name: `Driver adv ${n}`,
+          phone: `08${String(30_000_000 + n).padStart(8, '0')}`,
+          phoneNorm: `08${String(30_000_000 + n).padStart(8, '0')}`,
+          employmentType: 'EMPLOYEE_PER_TRIP',
+        },
+      });
+      const a = await db.cashAdvance.create({
+        data: {
+          tenantId,
+          advanceNo: `ADV-ISO-${n}`,
+          driverId: d.id,
+          driverNameSnapshot: d.name,
+          advanceDate: new Date('2026-11-30'),
+          movements: {
+            create: {
+              tenantId,
+              kind: 'PAYOUT',
+              amount: '100.00',
+              method: 'CASH',
+              paidAt: new Date(),
+            },
+          },
+        },
+      });
+      return encodeId('cashAdvance', a.id);
+    },
     tripCost: async (db, tenantId, n) => {
       const t = await db.trip.create({
         data: { tenantId, tripNo: `TRP-ISO-C${n}`, tripDate: new Date('2026-11-17') },
@@ -1172,6 +1204,11 @@ const BODY_FOR_PATH: Record<string, object> = {
     reason: 'isolation test reason',
   },
   '/v1/revenue-lines/:id/void': { reason: 'isolation test reason' }, // ST5-T01
+  // P2D-ST5-T04 เงินเบิกคนขับ (body ผ่าน validation → ไปถึงการตรวจ tenant)
+  '/v1/cash-advances/:id/return': { reason: 'isolation test reason' },
+  '/v1/cash-advances/:id/submit': { expenses: [{ category: 'TOLL', amount: '1.00' }] },
+  '/v1/cash-advances/:id/movements': { kind: 'REFUND', amount: '1.00', method: 'CASH' },
+  '/v1/cash-advances/:id/cancel': { reason: 'isolation test reason' },
   '/v1/invoices/:id/void': { reason: 'isolation test reason' }, // ST5-T10
   // ST8-T12 ปิดรายการไม่ตรง (approve/reject ใช้ BODY_FOR_SUFFIX)
   '/v1/reconcile-results/:id/acknowledge': { reason: 'isolation test reason' },
