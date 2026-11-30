@@ -10,16 +10,19 @@ export function Segmented<K extends string>({
   value,
   onChange,
   colors,
+  full = false,
   testID,
 }: {
   options: readonly (readonly [K, string])[];
   value: K | '';
   onChange: (k: K) => void;
   colors?: Partial<Record<K, string>>;
+  /** เต็มความกว้าง (ต้นแบบ codSeg/proofSeg: display:flex + ปุ่ม flex:1) — ค่าเริ่ม = กว้างตามเนื้อหา (inline-flex) */
+  full?: boolean;
   testID?: string;
 }) {
   return (
-    <View style={s.box} accessibilityRole="radiogroup" testID={testID}>
+    <View style={[s.box, full && s.boxFull]} accessibilityRole="radiogroup" testID={testID}>
       {options.map(([k, l]) => {
         const on = value === k;
         return (
@@ -29,7 +32,8 @@ export function Segmented<K extends string>({
             accessibilityRole="radio"
             accessibilityState={{ selected: on }}
             onPress={() => onChange(k)}
-            style={[s.btn, on && s.on]}
+            hitSlop={HIT}
+            style={[s.btn, full && s.btnFull, on && s.on]}
           >
             <Text style={[s.text, { color: on ? (colors?.[k] ?? color.accent) : color.text2 }]}>
               {l}
@@ -40,6 +44,9 @@ export function Segmented<K extends string>({
     </View>
   );
 }
+
+// ปุ่มสูง 42 (ต้นแบบ) + ขอบกด 3 บน/ล่าง = เป้าสัมผัส 48 (docs/04 E2.2 · DR-05)
+const HIT = { top: space[3], bottom: space[3] };
 
 const s = StyleSheet.create({
   box: {
@@ -59,6 +66,8 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  boxFull: { alignSelf: 'stretch' },
+  btnFull: { flex: 1 },
   on: { backgroundColor: color.surface, ...shadow.seg },
   text: { ...text.seg },
 });

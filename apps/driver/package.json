@@ -6,7 +6,7 @@
   "scripts": {
     "start": "expo start",
     "android": "expo start --android",
-    "build": "EXPO_OFFLINE=1 EXPO_NO_TELEMETRY=1 CI=1 expo export --platform android --output-dir dist",
+    "build": "EXPO_OFFLINE=1 EXPO_NO_TELEMETRY=1 CI=1 expo export --platform android --output-dir dist && node scripts/check-bundle.mjs",
     "typecheck": "tsc -p tsconfig.typecheck.json --noEmit",
     "test": "TZ=Asia/Bangkok jest",
     "lint": "node scripts/lint-i18n.mjs && node scripts/build-i18n.mjs --check && prettier --check src scripts index.ts App.tsx jest.config.js jest.setup.ts",
@@ -33,7 +33,7 @@
   "devDependencies": {
     "@testing-library/react-native": "^14.1.0",
     "@types/jest": "30.0.0",
-    "@types/node": "^22.20.7",
+    "@types/node": "^22.10.0",
     "@types/react": "~19.3.0",
     "jest": "~30.5.2",
     "jest-expo": "~58.0.16",

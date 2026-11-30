@@ -1,12 +1,12 @@
 import { useState } from 'react';
 import { StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { BAR_PB, BottomBar } from '../components/BottomBar';
+import { BottomBar, toastBottom } from '../components/BottomBar';
 import { Icon } from '../components/Icon';
 import { TextField } from '../components/TextField';
 import { Toast, useToast } from '../components/Toast';
 import { useT } from '../i18n';
-import { color, radius, size, space, text } from '../theme';
+import { color, radius, size, space, text, iconSize } from '../theme';
 
 /** เลข 9 หลักขึ้นไป = ปุ่มขอรหัสกดได้ (ต้นแบบ: d.length >= 9) */
 export function phoneComplete(phone: string): boolean {
@@ -28,13 +28,13 @@ export function LoginScreen({ onRequestOtp }: { onRequestOtp?: (phone: string) =
   const [phone, setPhone] = useState('');
   const [toast, say, toastSub] = useToast();
   const ok = phoneComplete(phone);
-  const extra = Math.max(useSafeAreaInsets().bottom, BAR_PB.alone) - BAR_PB.alone;
+  const inset = useSafeAreaInsets().bottom;
   return (
     <View style={s.root}>
       <View style={s.content}>
         <View style={s.brandRow}>
           <View style={s.logo}>
-            <Icon n="truck" s={22} color={color.onAccent} />
+            <Icon n="truck" s={iconSize.lg} color={color.onAccent} />
           </View>
           <Text style={s.brand} numberOfLines={1}>
             {t('app.brand')}
@@ -71,8 +71,7 @@ export function LoginScreen({ onRequestOtp }: { onRequestOtp?: (phone: string) =
         }}
         onBlocked={say}
       />
-      {/* ต้นแบบ toastB = 16 + 80 (แถบที่มีปุ่มหลักอย่างเดียว) เมื่อ padding-bottom 28 */}
-      <Toast message={toast} sub={toastSub} bottom={16 + 80 + extra} />
+      <Toast message={toast} sub={toastSub} bottom={toastBottom({ bar: 'pri', inset })} />
     </View>
   );
 }

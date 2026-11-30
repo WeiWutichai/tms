@@ -1,5 +1,5 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { radius, size, space, text, tone as toneOf, type Tone } from '../theme';
+import { radius, size, space, text, tone as toneOf, type Tone, iconSize } from '../theme';
 import { Icon } from './Icon';
 import type { IconName } from './icons.gen';
 
@@ -30,19 +30,22 @@ export function Callout({
   const c = toneOf[tone];
   return (
     <View style={[s.box, { backgroundColor: c.bg }]} testID={`callout-${tone}`}>
-      <Icon n={icon ?? calloutIcon(tone)} s={22} color={c.c} />
+      <Icon n={icon ?? calloutIcon(tone)} s={iconSize.lg} color={c.c} />
       <View style={s.body}>
         <Text style={[s.title, { color: c.c }]}>{title}</Text>
         {desc ? <Text style={[s.desc, { color: c.c }]}>{desc}</Text> : null}
       </View>
       {action ? (
-        <Pressable accessibilityRole="button" onPress={onAction} style={s.act} hitSlop={4}>
+        <Pressable accessibilityRole="button" onPress={onAction} style={s.act} hitSlop={HIT}>
           <Text style={[s.actText, { color: c.c }]}>{action}</Text>
         </Pressable>
       ) : null}
     </View>
   );
 }
+
+// ปุ่มข้อความสูง 40 (ต้นแบบ) + ขอบกด 4 บน/ล่าง = เป้าสัมผัส 48
+const HIT = { top: space[4], bottom: space[4] };
 
 const s = StyleSheet.create({
   box: {

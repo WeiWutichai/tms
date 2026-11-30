@@ -3,9 +3,10 @@ import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { setLang, t } from '../i18n';
+import { gt } from '../dev/i18n';
 import { color, size, tone } from '../theme';
 import { AppBar, syncLook } from './AppBar';
-import { BottomBar, primaryLook } from './BottomBar';
+import { BottomBar, primaryLook, toastBottom } from './BottomBar';
 import { BottomSheet, SheetOption, SheetOptions } from './BottomSheet';
 import { BottomTabs, TABS } from './BottomTabs';
 import { Callout, calloutIcon } from './Callout';
@@ -103,8 +104,8 @@ describe('แถบปุ่มล่าง + P()', () => {
     const no = jest.fn();
     const { rerender } = await render(
       <BottomBar
-        primary={{ label: t('gallery.demo.accept'), onPress: go }}
-        secondary={{ label: t('gallery.demo.decline'), onPress: no, danger: true }}
+        primary={{ label: gt('demo.accept'), onPress: go }}
+        secondary={{ label: gt('demo.decline'), onPress: no, danger: true }}
         onBlocked={jest.fn()}
       />,
     );
@@ -115,12 +116,23 @@ describe('แถบปุ่มล่าง + P()', () => {
     await fireEvent.press(screen.getByTestId('bottom-bar-primary'));
     await fireEvent.press(screen.getByTestId('bottom-bar-secondary'));
     expect([go.mock.calls.length, no.mock.calls.length]).toEqual([1, 1]);
-    expect(screen.getByText(t('gallery.demo.decline'))).toHaveStyle({ color: color.err });
+    expect(screen.getByText(gt('demo.decline'))).toHaveStyle({ color: color.err });
     expect(screen.getByTestId('bottom-bar')).toHaveStyle({ paddingBottom: 28 });
     await rerender(
       <BottomBar primary={{ label: 'A', onPress: go }} onBlocked={jest.fn()} withTabs />,
     );
     expect(screen.getByTestId('bottom-bar')).toHaveStyle({ paddingBottom: 12 });
+  });
+});
+
+describe('ตำแหน่ง toast (toastB ของต้นแบบ)', () => {
+  it('สูตรเดียวกับต้นแบบ แต่ใช้ปุ่มหลักจาก token (56): ต้นแบบ 52 → 80/128 · ของจริง 84/132', () => {
+    expect(toastBottom({ bar: 'pri' })).toBe(16 + size.primary + 28);
+    expect(toastBottom({ bar: 'pri' }) - (size.primary - 52)).toBe(16 + 80);
+    expect(toastBottom({ bar: 'pri+sec' }) - (size.primary - 52)).toBe(16 + 128);
+    expect(toastBottom({ tabs: true })).toBe(16 + 86);
+    expect(toastBottom({})).toBe(16 + 24);
+    expect(toastBottom({ bar: 'pri', inset: 40 })).toBe(toastBottom({ bar: 'pri' }) + 12);
   });
 });
 
@@ -146,19 +158,15 @@ describe('แถวรายการ / callout / ป้ายสถานะ', 
     const go = jest.fn();
     await render(
       <ListGroup>
-        <SectionLabel>{t('gallery.demo.settings')}</SectionLabel>
+        <SectionLabel>{gt('demo.settings')}</SectionLabel>
         <ListRow title={t('common.syncQueue')} count={3} chevron onPress={go} testID="row" />
-        <ListRow
-          icon="id-card"
-          title={t('gallery.demo.license')}
-          sub={t('gallery.demo.licenseSub')}
-        />
+        <ListRow icon="id-card" title={gt('demo.license')} sub={gt('demo.licenseSub')} />
       </ListGroup>,
     );
     expect(screen.getByText('3')).toBeOnTheScreen();
     expect(screen.getByTestId('icon-chevron-right')).toBeOnTheScreen();
     expect(screen.getByTestId('icon-id-card')).toBeOnTheScreen();
-    expect(screen.getByText(t('gallery.demo.settings'))).toHaveStyle({ color: color.text3 });
+    expect(screen.getByText(gt('demo.settings'))).toHaveStyle({ color: color.text3 });
     await fireEvent.press(screen.getByTestId('row'));
     expect(go).toHaveBeenCalled();
   });
@@ -257,9 +265,9 @@ describe('segmented / ช่องกรอก / toast', () => {
       return <Toast message={m} sub={sub} bottom={16} />;
     }
     await render(<H />);
-    await act(() => sayRef(t('gallery.demo.accept'), t('sync.savedOffline')));
+    await act(() => sayRef(gt('demo.accept'), t('sync.savedOffline')));
     expect(screen.getByTestId('toast')).toHaveTextContent(
-      `${t('gallery.demo.accept')}${t('sync.savedOffline')}`,
+      `${gt('demo.accept')}${t('sync.savedOffline')}`,
     );
     expect(screen.getByText(t('sync.savedOffline'))).toHaveStyle({ color: color.accentFocus });
     await act(() => jest.advanceTimersByTime(3000));
@@ -277,9 +285,9 @@ describe('bottom sheet', () => {
     const el = (visible: boolean, can: boolean) => (
       <BottomSheet
         visible={visible}
-        title={t('gallery.demo.sheetTitle')}
-        sub={t('gallery.demo.sheetSub')}
-        ok={{ label: t('gallery.demo.sheetOk'), ok: can, onPress: ok }}
+        title={gt('demo.sheetTitle')}
+        sub={gt('demo.sheetSub')}
+        ok={{ label: gt('demo.sheetOk'), ok: can, onPress: ok }}
         onClose={close}
         onBlocked={blocked}
       >
@@ -291,8 +299,8 @@ describe('bottom sheet', () => {
     const { rerender } = await render(el(false, false));
     expect(screen.queryByTestId('sheet')).toBeNull();
     await rerender(el(true, false));
-    expect(screen.getByText(t('gallery.demo.sheetTitle'))).toBeOnTheScreen();
-    expect(screen.getByText(t('gallery.demo.sheetSub'))).toBeOnTheScreen();
+    expect(screen.getByText(gt('demo.sheetTitle'))).toBeOnTheScreen();
+    expect(screen.getByText(gt('demo.sheetSub'))).toBeOnTheScreen();
     await fireEvent(screen.getByTestId('sheet-ok'), 'press');
     expect(blocked).toHaveBeenCalledWith(t('common.fillRequired'));
     await fireEvent.press(screen.getByTestId('opt'));

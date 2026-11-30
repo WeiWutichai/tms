@@ -18,7 +18,7 @@ pnpm --filter @tms/driver start      # เปิด Metro (Expo dev server)
 - **Android emulator**: เปิด emulator จาก Android Studio ก่อน แล้วกด `a` ในหน้าจอ Metro (หรือ `pnpm --filter @tms/driver android`)
 - development build (ต้องใช้เมื่อเพิ่ม native module ที่ Expo Go ไม่มี): `npx expo run:android` ในโฟลเดอร์นี้ — โฟลเดอร์ `android/` `ios/` สร้างจาก `app.json` อัตโนมัติ ห้ามแก้มือและไม่ commit
 
-จอ gallery ของ component (dev เท่านั้น — เรียงแบบโหมด "ภาพรวมทุกจอ" ของต้นแบบ): `EXPO_PUBLIC_DRIVER_GALLERY=1 pnpm --filter @tms/driver start` (release ไม่มีจอนี้ — ตรวจ `__DEV__`)
+จอ gallery ของ component (`src/dev/` ข้อความใน `src/dev/i18n` — dev เท่านั้น — เรียงแบบโหมด "ภาพรวมทุกจอ" ของต้นแบบ): `EXPO_PUBLIC_DRIVER_GALLERY=1 pnpm --filter @tms/driver start` (release ไม่มีจอนี้ — ตรวจ `__DEV__`)
 
 ฐาน URL ของ API (ไม่รวม `/v1`): `EXPO_PUBLIC_API_BASE_URL=https://api.example.com pnpm --filter @tms/driver start`
 ไม่ตั้ง: dev = `http://10.0.2.2:4410` (API ในเครื่องเมื่อเปิดจาก Android emulator) · release = แอปล้มตอนเปิดด้วย `ConfigError` (ต้องตั้งเสมอ) · มือถือจริงต้องตั้งเป็น IP ของเครื่องที่รัน API
@@ -31,7 +31,7 @@ pnpm --filter @tms/driver start      # เปิด Metro (Expo dev server)
 | `pnpm --filter @tms/driver typecheck` | TypeScript strict |
 | `pnpm --filter @tms/driver lint` | ห้ามข้อความไทย hard-code นอก `src/i18n` + key ต้องมีใน `th.ts`/`problem.gen.ts` + ห้ามสี (#hex/rgb) และ fontSize/fontFamily ตรง ๆ นอก `src/theme` (`scripts/lint-i18n.mjs`) + ไฟล์ i18n ที่สร้างต้องตรงต้นทาง (`build-i18n.mjs --check`) + prettier |
 | `pnpm --filter @tms/driver i18n:build` | สร้าง `src/i18n/en.ts`, `zh.ts` (จาก th.ts + `extra.mjs` + พจนานุกรมต้นแบบ + คำแปลของเว็บ) และ `problem.gen.ts` (ข้อความ `problem.*` จาก `apps/web/src/i18n`) — รันเมื่อแก้ th.ts ของแอปหรือ `problem.*` ของเว็บ |
-| `pnpm --filter @tms/driver build` | bundle Android ด้วย Metro (`expo export` → `dist/`, offline) — ตรวจว่า resolve package ใน workspace (pnpm) ได้ |
+| `pnpm --filter @tms/driver build` | bundle Android ด้วย Metro (`expo export` → `dist/`, offline) — ตรวจว่า resolve package ใน workspace (pnpm) ได้ + `scripts/check-bundle.mjs` (bundle production ต้องไม่มีจอ gallery) |
 
 ## โครง
 

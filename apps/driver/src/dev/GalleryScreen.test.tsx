@@ -1,5 +1,6 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { setLang, t } from '../i18n';
+import { gt } from './i18n';
 import { galleryEnabled, RootNavigator } from '../navigation/RootNavigator';
 import { GalleryScreen } from './GalleryScreen';
 
@@ -15,8 +16,8 @@ describe('จอ gallery (dev เท่านั้น — P2D-ST1-T02)', () => 
   it('มีทุก component (C1–C10) เรียงเป็นกลุ่มแบบโหมด gallery ของต้นแบบ', async () => {
     await render(<GalleryScreen />);
     for (let i = 1; i <= 10; i++) expect(screen.getByTestId(`gallery-C${i}`)).toBeOnTheScreen();
-    for (const k of ['gallery.row.bars', 'gallery.row.content', 'gallery.row.overlay'] as const)
-      expect(screen.getByText(t(k))).toBeOnTheScreen();
+    for (const k of ['row.bars', 'row.content', 'row.overlay'] as const)
+      expect(screen.getByText(gt(k))).toBeOnTheScreen();
   });
 
   it('เปลี่ยนภาษาในจอ → ข้อความทั้งจอเปลี่ยนทันที', async () => {

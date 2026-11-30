@@ -1,6 +1,6 @@
 import { NavigationContainer, DefaultTheme, type Theme } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
-import { GalleryScreen } from '../screens/GalleryScreen';
+import type { ComponentType } from 'react';
 import { LoginScreen } from '../screens/LoginScreen';
 import { color } from '../theme';
 
@@ -18,6 +18,14 @@ export function galleryEnabled(
   return dev && flag === '1';
 }
 
+/**
+ * จอ gallery ไม่ถูก import ใน release: Metro แทน __DEV__ เป็น false แล้วตัด require ทิ้งก่อนเก็บ dependency
+ * (scripts/check-bundle.mjs ตรวจ bundle production ทุกครั้งที่ build — ต้องไม่มี gallery)
+ */
+const GalleryScreen: ComponentType | null = __DEV__
+  ? (require('../dev/GalleryScreen') as typeof import('../dev/GalleryScreen')).GalleryScreen
+  : null;
+
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
 const theme: Theme = {
@@ -34,14 +42,17 @@ const theme: Theme = {
 };
 
 export function RootNavigator({ gallery = galleryEnabled() }: { gallery?: boolean }) {
+  const showGallery = gallery && GalleryScreen !== null;
   return (
     <NavigationContainer theme={theme}>
       <Stack.Navigator
-        initialRouteName={gallery ? 'Gallery' : 'Login'}
+        initialRouteName={showGallery ? 'Gallery' : 'Login'}
         screenOptions={{ headerShown: false }}
       >
         <Stack.Screen name="Login" component={LoginScreen} />
-        {gallery ? <Stack.Screen name="Gallery" component={GalleryScreen} /> : null}
+        {showGallery && GalleryScreen ? (
+          <Stack.Screen name="Gallery" component={GalleryScreen} />
+        ) : null}
       </Stack.Navigator>
     </NavigationContainer>
   );

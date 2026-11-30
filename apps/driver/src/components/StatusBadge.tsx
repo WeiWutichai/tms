@@ -1,6 +1,6 @@
 import { StyleSheet, Text, View } from 'react-native';
 import { useT, type MessageKey, type Params } from '../i18n';
-import { color, radius, size, space, text, tone as toneOf, type Tone } from '../theme';
+import { color, radius, size, space, text, tone as toneOf, type Tone, iconSize } from '../theme';
 import { Icon } from './Icon';
 import type { IconName } from './icons.gen';
 
@@ -38,7 +38,7 @@ export function StatusBadge({ k, params }: { k: BadgeKey; params?: Params }) {
   const c = toneOf[b.tone];
   return (
     <View style={[s.badge, { backgroundColor: c.bg }]} testID={`badge-${k}`}>
-      <Icon n={b.icon} s={14} color={c.c} />
+      <Icon n={b.icon} s={iconSize.badge} color={c.c} />
       <Text style={[s.text, { color: c.c }]} numberOfLines={1}>
         {t(b.label, params)}
       </Text>

@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useT } from '../i18n';
-import { color, radius, size, space, text } from '../theme';
+import { color, radius, size, space, text, iconSize } from '../theme';
 import { Icon } from './Icon';
 import type { IconName } from './icons.gen';
 
@@ -41,7 +41,7 @@ export function AppBar({
           style={s.iconBtn}
           testID="app-bar-back"
         >
-          <Icon n="arrow-left" s={24} color={color.text} />
+          <Icon n="arrow-left" s={iconSize.xl} color={color.text} />
         </Pressable>
       ) : null}
       <Text
@@ -65,7 +65,7 @@ export function AppBar({
           style={s.iconBtn}
           testID="app-bar-bell"
         >
-          <Icon n="bell" s={22} color={color.text} />
+          <Icon n="bell" s={iconSize.lg} color={color.text} />
           {bell.count ? (
             <View style={[s.count, s.bellCount]}>
               <Text style={s.countText}>{bell.count}</Text>
@@ -82,7 +82,7 @@ export function AppBar({
           style={s.iconBtn}
           testID="app-bar-sync"
         >
-          <Icon n={sl.icon} s={22} color={sl.c} />
+          <Icon n={sl.icon} s={iconSize.lg} color={sl.c} />
           {sync.pending ? (
             <View style={[s.count, s.syncCount]}>
               <Text style={s.countText}>{sync.pending}</Text>

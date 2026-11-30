@@ -3,6 +3,8 @@
 //   (2) ห้ามมีข้อความไทย hard-code ในไฟล์ .ts/.tsx นอก src/i18n (รวม App.tsx, index.ts) — ไฟล์ .test.* ไม่ตรวจ
 // P2D-ST1-T02 lint token: (3) ห้ามสีตรง ๆ (#hex / rgb() / rgba()) และ (4) ห้าม fontSize/fontFamily เป็นค่าตรง นอก src/theme
 //   — สีและตัวอักษรต้องมาจาก token ที่คัดจากต้นแบบ (src/theme/tokens.ts — tokens.test.ts ตรวจว่าทุกค่ามีในต้นแบบ)
+//   (3b) review T02: ห้าม lineHeight/fontWeight เป็นค่าตรง และห้ามตัวเลข ≥ 3 ในขนาด/ระยะ (width/height/padding/margin/gap/
+//        top…/borderRadius/borderWidth/hitSlop) หรือขนาดไอคอน `s={n}` — ใช้ size/space/radius/iconSize (0/1/2 = เส้น/ศูนย์ ยอมได้)
 // P2D-ST1-T03 (5) problem.gen.ts / en.ts / zh.ts ต้องตรงกับที่ scripts/build-i18n.mjs สร้าง (เว็บเพิ่ม problem.* แล้วแอปต้องตาม)
 import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
@@ -24,19 +26,29 @@ if (process.env.LINT_I18N_EXTRA) files.push(...process.env.LINT_I18N_EXTRA.split
     const p = join(d, f);
     if (statSync(p).isDirectory()) {
       if (!p.endsWith('/i18n')) walk(p);
-    } else if (/\.(tsx?|mjs)$/.test(p) && !/\.test\.tsx?$/.test(p)) files.push(p);
+    } else if (/\.(tsx?|jsx?|mjs)$/.test(p) && !/\.test\.[jt]sx?$/.test(p)) files.push(p);
   }
 })(join(app, 'src'));
 
-const errors = [...selfTest()];
-const COLOR = /#[0-9a-fA-F]{3,8}\b|\brgba?\(/;
-const FONT = /\bfont(Size|Family)\s*:\s*['"\d]/; // fixture ของตัวตัดคอมเมนต์ (ข้อความไทยหลัง // ในสตริงต้องถูกจับ)
+const errors = [...selfTest()]; // fixture ของตัวตัดคอมเมนต์ (ข้อความไทยหลัง // ในสตริงต้องถูกจับ)
+const COLOR = /#[0-9a-fA-F]{3,8}\b|\b(rgba?|hsla?)\(/;
+// ชื่อสี CSS ใน prop สี (white/red/black …) — 'transparent' ยอมได้ (ไม่ใช่สี)
+const COLOR_NAME = /\b(\w*[cC]olor)\s*[:=]\s*\{?\s*['"](?!transparent['"])[a-zA-Z]+['"]/;
+const FONT = /\b(font(Size|Family|Weight)|lineHeight)\s*:\s*['"\d]/;
+const DIM =
+  /\b(width|height|(min|max)(Width|Height)|padding\w*|margin\w*|gap|rowGap|columnGap|top|left|right|bottom|border\w*(Radius|Width)|hitSlop)\s*:\s*-?(\d+(\.\d+)?)/g;
+const ICON = /\bs=\{(\d+)\}/g;
+const gSrc = readFileSync(join(app, 'src/dev/i18n/th.ts'), 'utf8');
+const gKeys = new Set([...gSrc.matchAll(/^\s+'?([\w.]+)'?:/gm)].map((m) => m[1]));
 const THAI = /[฀-๿]/;
 for (const f of files) {
   const src = readFileSync(f, 'utf8');
   const at = relative(app, f);
-  for (const m of src.matchAll(/\bt\(\s*'([^']+)'/g))
-    if (!keys.has(m[1])) errors.push(`${at}: key '${m[1]}' ไม่มีใน src/i18n/th.ts`);
+  // key ใน t('…') / t("…") / t(`…`) (template ที่มี ${} ตรวจไม่ได้ — ข้าม)
+  for (const m of src.matchAll(/\bt\(\s*(['"`])((?:(?!\1)[^$\\])+)\1/g))
+    if (!keys.has(m[2])) errors.push(`${at}: key '${m[2]}' ไม่มีใน src/i18n/th.ts`);
+  for (const m of src.matchAll(/\bgt\(\s*'([^']+)'/g))
+    if (!gKeys.has(m[1])) errors.push(`${at}: key '${m[1]}' ไม่มีใน src/dev/i18n/th.ts`);
   const isTheme = at.startsWith('src/theme/');
   // ตัดคอมเมนต์แบบรู้จักสตริง (scripts/i18n/strip-comments.mjs) — ข้อความไทยหลัง // ในสตริงยังถูกจับ
   stripComments(src)
@@ -44,10 +56,20 @@ for (const f of files) {
     .forEach((code, i) => {
       if (THAI.test(code))
         errors.push(`${at}:${i + 1}: ข้อความไทย hard-code — ย้ายไป src/i18n/th.ts`);
-      if (!isTheme && COLOR.test(code))
+      if (!isTheme && (COLOR.test(code) || COLOR_NAME.test(code)))
         errors.push(`${at}:${i + 1}: สีตรง ๆ — ใช้ color.* จาก src/theme (ค่าจากต้นแบบ)`);
       if (!isTheme && FONT.test(code))
-        errors.push(`${at}:${i + 1}: fontSize/fontFamily ตรง ๆ — ใช้ text.* จาก src/theme`);
+        errors.push(
+          `${at}:${i + 1}: fontSize/fontFamily/fontWeight/lineHeight ตรง ๆ — ใช้ text.* จาก src/theme`,
+        );
+      if (!isTheme)
+        for (const m of [...code.matchAll(DIM), ...code.matchAll(ICON)]) {
+          const n = Number(m[m.length === 2 ? 1 : 5] ?? m[1]);
+          if (Math.abs(n) >= 3)
+            errors.push(
+              `${at}:${i + 1}: ตัวเลขขนาด/ระยะ ${m[0]} — ใช้ size/space/radius/iconSize จาก src/theme`,
+            );
+        }
     });
 }
 if (appKeys < 1) errors.push('อ่าน key จาก src/i18n/th.ts ไม่ได้ — รูปแบบไฟล์เปลี่ยน?');

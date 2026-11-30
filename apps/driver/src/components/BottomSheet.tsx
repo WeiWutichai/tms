@@ -94,6 +94,7 @@ export function BottomSheet({
               testID="sheet-ok"
               accessibilityRole="button"
               accessibilityState={{ disabled: !can }}
+              accessibilityHint={can ? undefined : (ok.why ?? t('common.fillRequired'))}
               onPress={can ? ok.onPress : () => onBlocked(ok.why ?? t('common.fillRequired'))}
               style={[s.ok, { backgroundColor: look.bg }]}
             >
@@ -183,7 +184,7 @@ const s = StyleSheet.create({
   },
   optMid: { flex: 1 },
   optLabel: { ...text.rowTitle, color: color.text },
-  optDesc: { ...text.rowSub, lineHeight: 14 * 1.45, color: color.text2 },
+  optDesc: { ...text.optDesc, color: color.text2 },
   foot: { paddingTop: space[16], paddingHorizontal: space[16], gap: space[2] },
   ok: {
     height: size.primary,

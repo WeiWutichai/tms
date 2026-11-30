@@ -1,5 +1,5 @@
 import { Pressable, StyleSheet, Text } from 'react-native';
-import { color, radius, size, space, text } from '../theme';
+import { color, radius, size, space, text, iconSize } from '../theme';
 import { Icon } from './Icon';
 import type { IconName } from './icons.gen';
 
@@ -17,7 +17,7 @@ export function OutlineButton({
 }) {
   return (
     <Pressable accessibilityRole="button" onPress={onPress} style={s.btn} testID={testID}>
-      {icon ? <Icon n={icon} s={20} color={color.accent} /> : null}
+      {icon ? <Icon n={icon} s={iconSize.md} color={color.accent} /> : null}
       <Text style={s.text}>{label}</Text>
     </Pressable>
   );

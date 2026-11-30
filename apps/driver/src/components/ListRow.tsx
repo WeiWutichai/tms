@@ -1,6 +1,6 @@
 import type { ReactNode } from 'react';
 import { Pressable, StyleSheet, Text, View } from 'react-native';
-import { color, radius, size, space, text } from '../theme';
+import { color, radius, size, space, text, iconSize } from '../theme';
 import { Icon } from './Icon';
 import type { IconName } from './icons.gen';
 import { CountPill } from './StatusBadge';
@@ -46,7 +46,7 @@ export function ListRow({
     <>
       {icon ? (
         <View style={s.iconBox}>
-          <Icon n={icon} s={22} color={color.text2} />
+          <Icon n={icon} s={iconSize.lg} color={color.text2} />
         </View>
       ) : null}
       <View style={s.mid}>
@@ -55,7 +55,7 @@ export function ListRow({
       </View>
       {right}
       {count ? <CountPill n={count} /> : null}
-      {chevron ? <Icon n="chevron-right" s={20} color={color.text3} /> : null}
+      {chevron ? <Icon n="chevron-right" s={iconSize.md} color={color.text3} /> : null}
     </>
   );
   const style = [s.row, sub || icon ? s.tall : null];

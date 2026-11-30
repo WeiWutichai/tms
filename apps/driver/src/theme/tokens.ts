@@ -123,8 +123,9 @@ export const text = {
   toast: { fontSize: 16, lineHeight: 16 * 1.5, fontFamily: fontFamily.medium },
   toastSub: { fontSize: 14, lineHeight: 14 * 1.5, fontFamily: fontFamily.regular }, // สี accentFocus
   badge: { fontSize: 13, fontFamily: fontFamily.semibold },
-  tab: { fontSize: 13, fontFamily: fontFamily.medium },
-  tabOn: { fontSize: 13, fontFamily: fontFamily.semibold },
+  // ป้ายแท็บสืบ line-height 1.6 จากกรอบจอ (QA)
+  tab: { fontSize: 13, lineHeight: 13 * 1.6, fontFamily: fontFamily.medium },
+  tabOn: { fontSize: 13, lineHeight: 13 * 1.6, fontFamily: fontFamily.semibold },
   count: { fontSize: 12, fontFamily: fontFamily.semibold }, // ตัวเลขบนกระดิ่ง / sync
   sheetTitle: { fontSize: 18, lineHeight: 18 * 1.35, fontFamily: fontFamily.semibold },
   sheetSub: { fontSize: 16, lineHeight: 16 * 1.5, fontFamily: fontFamily.regular },
@@ -132,11 +133,23 @@ export const text = {
   calloutDesc: { fontSize: 15, lineHeight: 15 * 1.5, fontFamily: fontFamily.regular },
   rowTitle: { fontSize: 16, lineHeight: 16 * 1.45, fontFamily: fontFamily.medium },
   rowSub: { fontSize: 14, lineHeight: 14 * 1.4, fontFamily: fontFamily.regular },
+  optDesc: { fontSize: 14, lineHeight: 14 * 1.45, fontFamily: fontFamily.regular }, // คำอธิบายตัวเลือกใน sheet (line-height 1.45)
   seg: { fontSize: 15, fontFamily: fontFamily.semibold },
   galleryH2: { fontSize: 15, fontFamily: fontFamily.semibold }, // หัวกลุ่มในโหมด gallery
   galleryName: { fontSize: 16, fontFamily: fontFamily.semibold },
   galleryCode: { fontSize: 14, fontFamily: fontFamily.semibold },
 } as const;
+
+/** ขนาดไอคอน lucide ที่ต้นแบบใช้ (`<lu-i s="…">`) */
+export const iconSize = {
+  badge: 14, // ป้ายสถานะ
+  md: 20, // ในปุ่ม / ลูกศรท้ายแถว
+  lg: 22, // แถบหัว / แท็บ / callout / วงไอคอน
+  xl: 24, // ปุ่มย้อนกลับ
+} as const;
+
+/** ตัวเลขที่ต้นแบบใช้คำนวณตำแหน่ง toast (`toastB`): 16 + แถบปุ่มล่าง + แท็บล่าง */
+export const toastGap = 16;
 
 /** โทนของ callout / ป้ายสถานะ (KC ในต้นแบบ) */
 export type Tone = 'ok' | 'warn' | 'err' | 'info' | 'off';

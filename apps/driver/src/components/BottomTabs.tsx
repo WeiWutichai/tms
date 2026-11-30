@@ -1,6 +1,6 @@
 import { Pressable, StyleSheet, Text, View } from 'react-native';
 import { useT, type MessageKey } from '../i18n';
-import { color, radius, size, space, text } from '../theme';
+import { color, radius, size, space, text, iconSize } from '../theme';
 import { Icon } from './Icon';
 import type { IconName } from './icons.gen';
 
@@ -47,7 +47,7 @@ export function BottomTabs({
             style={s.tab}
           >
             <View style={[s.pill, on && s.pillOn]}>
-              <Icon n={tab.icon} s={22} color={c} />
+              <Icon n={tab.icon} s={iconSize.lg} color={c} />
             </View>
             <Text style={[on ? text.tabOn : text.tab, { color: c }]}>{t(tab.label)}</Text>
           </Pressable>

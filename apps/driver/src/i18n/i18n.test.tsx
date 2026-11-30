@@ -50,7 +50,8 @@ describe('ภาษา EN/中文 แบบ fallback (DR-07, D-11)', () => {
     setLang('en');
     expect(getLang()).toBe('en');
     expect(t('tab.home')).toBe(en['tab.home']);
-    expect(t('gallery.title')).toBe(th['gallery.title']);
+    expect(en['login.phoneIncomplete']).toBeDefined();
+    expect(t('app.brand')).toBe(th['app.brand']); // ไม่มีคำแปล → ไทย
     expect(t('badge.expiresIn', { n: 25 })).toBe('Expires in 25 days');
     setLang('zh');
     expect(t('badge.expiresIn', { n: 25 })).toBe('25 天后到期');

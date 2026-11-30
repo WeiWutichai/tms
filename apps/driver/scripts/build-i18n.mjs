@@ -2,11 +2,13 @@
 //   src/i18n/problem.gen.ts — ข้อความ error `problem.*` ไทย/EN/中文 คัดจาก apps/web/src/i18n/{th,en,zh}.ts
 //                             (key เดียวกับเว็บ — แหล่งเดียวคือเว็บ ไม่ต้องแก้ build/Docker ของเว็บ)
 //   src/i18n/en.ts, zh.ts    — แปลจาก th.ts ด้วย (1) src/i18n/extra.mjs (2) พจนานุกรมต้นแบบ design/prototype/i18n.js
-//                             (3) ข้อความไทยเดียวกันในเว็บที่แปลแล้ว · หาไม่ได้ = ไม่ใส่ (fallback เป็นไทยตอนรัน — D-11/DR-07)
+//                             ตามกติกาใน scripts/i18n-resolve.mjs (ไม่จับคู่ข้อความไทยกับคำแปลของเว็บ — QA B2)
+//                             หาไม่ได้ = ไม่ใส่ (fallback เป็นไทยตอนรัน — D-11/DR-07)
 // `--check` = ไม่เขียนไฟล์ แต่ exit 1 ถ้าไฟล์ที่ commit ไว้ไม่ตรงกับที่สร้าง (lint เรียก — กันเว็บเพิ่ม problem.* แล้วแอปตกรุ่น)
 import { readFileSync, writeFileSync } from 'node:fs';
 import { format, resolveConfig } from 'prettier';
 import { EXTRA } from '../src/i18n/extra.mjs';
+import { buildDict, resolve } from './i18n-resolve.mjs';
 
 const app = new URL('..', import.meta.url).pathname;
 const repo = new URL('../../../', import.meta.url).pathname;
@@ -33,27 +35,11 @@ const web = {
   zh: readCatalog(repo + 'apps/web/src/i18n/zh.ts'),
 };
 
-// พจนานุกรมต้นแบบ: บรรทัด "ไทย|EN|中文"
-const dict = new Map();
-for (const line of readFileSync(repo + 'design/prototype/i18n.js', 'utf8').split('\n')) {
-  const parts = line.split('|');
-  if (parts.length === 3 && !dict.has(parts[0].trim()))
-    dict.set(parts[0].trim(), [parts[1].trim(), parts[2].trim()]);
-}
-// ข้อความไทยของเว็บ → คำแปลที่เว็บใช้อยู่ (ให้สองแอปพูดคำเดียวกัน)
-const webByText = { en: new Map(), zh: new Map() };
-for (const [k, v] of Object.entries(web.th))
-  for (const lang of ['en', 'zh'])
-    if (web[lang][k] && !webByText[lang].has(v)) webByText[lang].set(v, web[lang][k]);
-
-const out = { en: {}, zh: {} };
-const missing = [];
-for (const [k, v] of Object.entries(th)) {
-  ['en', 'zh'].forEach((lang, i) => {
-    const s = EXTRA[k]?.[lang] ?? dict.get(v)?.[i] ?? webByText[lang].get(v);
-    if (s) out[lang][k] = s;
-    else missing.push(`${k} (${lang})`);
-  });
+const dict = buildDict(readFileSync(repo + 'design/prototype/i18n.js', 'utf8'));
+const { out, missing, errors } = resolve(th, dict, EXTRA);
+if (errors.length) {
+  console.error(errors.join('\n'));
+  process.exit(1);
 }
 
 const HEAD = '// สร้างอัตโนมัติโดย scripts/build-i18n.mjs — อย่าแก้มือ';

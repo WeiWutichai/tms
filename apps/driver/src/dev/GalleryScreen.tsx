@@ -1,7 +1,7 @@
 import { useState, type ReactNode } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AppBar } from '../components/AppBar';
-import { BottomBar } from '../components/BottomBar';
+import { BottomBar, toastBottom } from '../components/BottomBar';
 import { BottomSheet, SheetOption, SheetOptions } from '../components/BottomSheet';
 import { BottomTabs, type TabKey } from '../components/BottomTabs';
 import { Callout } from '../components/Callout';
@@ -12,6 +12,7 @@ import { BADGES, StatusBadge, type BadgeKey } from '../components/StatusBadge';
 import { TextField } from '../components/TextField';
 import { Toast, useToast } from '../components/Toast';
 import { LANGS, useT, type Lang } from '../i18n';
+import { gt } from './i18n';
 import { color, radius, size, space, text } from '../theme';
 
 /** กรอบหนึ่งชิ้นแบบโหมด gallery ของต้นแบบ: ป้ายรหัส (พื้น accentSoft มุม 8 สูง 26 14/600) + ชื่อ 16/600 แล้วตามด้วยพื้นจอ */
@@ -61,21 +62,21 @@ export function GalleryScreen() {
     <View style={s.root}>
       <ScrollView contentContainerStyle={s.page} testID="gallery">
         <View style={s.head}>
-          <Text style={s.h1}>{t('gallery.title')}</Text>
-          <Text style={s.hdr}>{t('gallery.hdr')}</Text>
+          <Text style={s.h1}>{gt('title')}</Text>
+          <Text style={s.hdr}>{gt('hdr')}</Text>
           <Segmented<Lang> options={langs} value={lang} onChange={setLang} testID="gallery-lang" />
         </View>
 
-        <Row title={t('gallery.row.bars')}>
-          <Frame code="C1" name={t('gallery.c.appBar')}>
+        <Row title={gt('row.bars')}>
+          <Frame code="C1" name={gt('c.appBar')}>
             <AppBar
-              title={t('gallery.demo.home')}
+              title={gt('demo.home')}
               bell={{ count: 2, onPress: noop }}
               sync={{ pending: 3, online: true, onPress: noop }}
             />
             <View style={s.gap} />
             <AppBar
-              title={t('gallery.demo.pod')}
+              title={gt('demo.pod')}
               onBack={noop}
               sync={{ pending: 0, online: true, onPress: noop }}
             />
@@ -86,7 +87,7 @@ export function GalleryScreen() {
               sync={{ pending: 0, online: false, onPress: noop }}
             />
           </Frame>
-          <Frame code="C2" name={t('gallery.c.bottomBar')}>
+          <Frame code="C2" name={gt('c.bottomBar')}>
             <BottomBar
               primary={{
                 label: t('login.requestOtp'),
@@ -100,91 +101,91 @@ export function GalleryScreen() {
             <View style={s.gap} />
             <BottomBar
               primary={{
-                label: t('gallery.demo.accept'),
+                label: gt('demo.accept'),
                 icon: 'check',
-                onPress: () => say(t('gallery.demo.accept')),
+                onPress: () => say(gt('demo.accept')),
               }}
-              secondary={{ label: t('gallery.demo.decline'), danger: true, onPress: noop }}
+              secondary={{ label: gt('demo.decline'), danger: true, onPress: noop }}
               onBlocked={say}
             />
             <View style={s.gap} />
             <BottomBar
               primary={{
-                label: t('gallery.demo.reject'),
+                label: gt('demo.reject'),
                 icon: 'x',
                 danger: true,
                 ok: false,
-                why: t('gallery.demo.rejectWhy'),
+                why: gt('demo.rejectWhy'),
                 onPress: noop,
               }}
               secondary={{ label: t('common.back'), onPress: noop }}
               onBlocked={say}
             />
           </Frame>
-          <Frame code="C3" name={t('gallery.c.tabs')}>
+          <Frame code="C3" name={gt('c.tabs')}>
             <BottomTabs current={tab} onChange={setTab} />
           </Frame>
         </Row>
 
-        <Row title={t('gallery.row.content')}>
-          <Frame code="C4" name={t('gallery.c.list')}>
-            <SectionLabel>{t('gallery.demo.docs')}</SectionLabel>
+        <Row title={gt('row.content')}>
+          <Frame code="C4" name={gt('c.list')}>
+            <SectionLabel>{gt('demo.docs')}</SectionLabel>
             <ListGroup>
               <ListRow
                 icon="id-card"
-                title={t('gallery.demo.license')}
-                sub={t('gallery.demo.licenseSub')}
+                title={gt('demo.license')}
+                sub={gt('demo.licenseSub')}
                 right={<StatusBadge k="expiresIn" params={{ n: 25 }} />}
               />
             </ListGroup>
-            <SectionLabel>{t('gallery.demo.settings')}</SectionLabel>
+            <SectionLabel>{gt('demo.settings')}</SectionLabel>
             <ListGroup>
               <ListRow
                 title={t('me.lang')}
                 right={<Segmented<Lang> options={langs} value={lang} onChange={setLang} />}
               />
-              <ListRow title={t('gallery.demo.perm')} chevron onPress={noop} />
+              <ListRow title={gt('demo.perm')} chevron onPress={noop} />
               <ListRow title={t('common.syncQueue')} count={3} chevron onPress={noop} />
             </ListGroup>
           </Frame>
-          <Frame code="C5" name={t('gallery.c.callout')}>
+          <Frame code="C5" name={gt('c.callout')}>
             <Callout
               tone="err"
               icon="locate-off"
-              title={t('gallery.demo.gpsOff')}
-              desc={t('gallery.demo.gpsOffDesc')}
-              action={t('gallery.demo.gpsOn')}
+              title={gt('demo.gpsOff')}
+              desc={gt('demo.gpsOffDesc')}
+              action={gt('demo.gpsOn')}
               onAction={noop}
             />
             <Callout
               tone="warn"
               icon="clipboard-check"
-              title={t('gallery.demo.dvir')}
-              desc={t('gallery.demo.dvirDesc')}
-              action={t('gallery.demo.dvirAct')}
+              title={gt('demo.dvir')}
+              desc={gt('demo.dvirDesc')}
+              action={gt('demo.dvirAct')}
               onAction={noop}
             />
             <Callout
               tone="warn"
               icon="cloud-off"
-              title={t('gallery.demo.offline')}
-              desc={t('gallery.demo.offlineDesc')}
+              title={gt('demo.offline')}
+              desc={gt('demo.offlineDesc')}
             />
             <View style={s.gap} />
           </Frame>
-          <Frame code="C6" name={t('gallery.c.badge')}>
+          <Frame code="C6" name={gt('c.badge')}>
             <View style={s.badges}>
               {(Object.keys(BADGES) as BadgeKey[]).map((k) => (
                 <StatusBadge key={k} k={k} params={{ n: 25 }} />
               ))}
             </View>
           </Frame>
-          <Frame code="C7" name={t('gallery.c.seg')}>
+          <Frame code="C7" name={gt('c.seg')}>
             <View style={s.pad}>
               <Segmented
                 options={[
-                  ['ok', t('gallery.demo.ok')],
-                  ['bad', t('gallery.demo.bad')],
+                  ['ok', gt('demo.ok')],
+                  ['bad', gt('demo.bad')],
                 ]}
                 value={dv}
                 onChange={setDv}
@@ -193,7 +194,7 @@ export function GalleryScreen() {
               />
             </View>
           </Frame>
-          <Frame code="C8" name={t('gallery.c.input')}>
+          <Frame code="C8" name={gt('c.input')}>
             <View style={[s.pad, s.fields]}>
               <TextField
                 label={t('login.phone')}
@@ -204,26 +205,26 @@ export function GalleryScreen() {
                 onChangeText={setPhone}
                 keyboardType="phone-pad"
               />
-              <TextField placeholder={t('gallery.demo.note')} value={note} onChangeText={setNote} />
+              <TextField placeholder={gt('demo.note')} value={note} onChangeText={setNote} />
             </View>
           </Frame>
         </Row>
 
-        <Row title={t('gallery.row.overlay')}>
-          <Frame code="C9" name={t('gallery.c.sheet')}>
+        <Row title={gt('row.overlay')}>
+          <Frame code="C9" name={gt('c.sheet')}>
             <View style={s.pad}>
               <OutlineButton
-                label={t('gallery.openSheet')}
+                label={gt('openSheet')}
                 onPress={() => setSheet(true)}
                 testID="gallery-open-sheet"
               />
             </View>
           </Frame>
-          <Frame code="C10" name={t('gallery.c.toast')}>
+          <Frame code="C10" name={gt('c.toast')}>
             <View style={s.pad}>
               <OutlineButton
-                label={t('gallery.showToast')}
-                onPress={() => say(t('gallery.demo.accept'), t('sync.savedOffline'))}
+                label={gt('showToast')}
+                onPress={() => say(gt('demo.accept'), t('sync.savedOffline'))}
                 testID="gallery-show-toast"
               />
             </View>
@@ -232,10 +233,10 @@ export function GalleryScreen() {
       </ScrollView>
       <BottomSheet
         visible={sheet}
-        title={t('gallery.demo.sheetTitle')}
-        sub={t('gallery.demo.sheetSub')}
+        title={gt('demo.sheetTitle')}
+        sub={gt('demo.sheetSub')}
         ok={{
-          label: t('gallery.demo.sheetOk'),
+          label: gt('demo.sheetOk'),
           ok: !!veh,
           onPress: () => setSheet(false),
         }}
@@ -244,22 +245,29 @@ export function GalleryScreen() {
       >
         <SheetOptions>
           <SheetOption
-            label={t('gallery.demo.veh1')}
-            desc={t('gallery.demo.veh1Sub')}
+            label={gt('demo.veh1')}
+            desc={gt('demo.veh1Sub')}
             selected={veh === '1'}
             onPress={() => setVeh('1')}
             testID="sheet-opt-1"
           />
           <SheetOption
-            label={t('gallery.demo.veh2')}
-            desc={t('gallery.demo.veh2Sub')}
+            label={gt('demo.veh2')}
+            desc={gt('demo.veh2Sub')}
             selected={veh === '2'}
             onPress={() => setVeh('2')}
             testID="sheet-opt-2"
           />
+          <SheetOption
+            label={gt('demo.veh3')}
+            desc={gt('demo.veh3Sub')}
+            selected={veh === '3'}
+            onPress={() => setVeh('3')}
+            testID="sheet-opt-3"
+          />
         </SheetOptions>
       </BottomSheet>
-      <Toast message={toast} sub={toastSub} bottom={space[16]} />
+      <Toast message={toast} sub={toastSub} bottom={toastBottom({})} />
     </View>
   );
 }
