@@ -26941,8 +26941,6 @@ const { data, error } = await tms.GET('/v1/vehicles/{id}/work-orders', {
 | `workshopType` | ใช่ | `string` | ค่า: `INTERNAL`, `EXTERNAL` · null ได้ |   |   |
 | `workshopName` | ใช่ | `string` | null ได้ |   |   |
 | `odometerKm` | ใช่ | `number` | null ได้ | เลขไมล์ ณ วันแจ้ง (กม.) |   |
-| `estimatedAmount` | ใช่ | `string` | null ได้ |   | `4500.00` |
-| `totalAmount` | ใช่ | `string` | null ได้ | ยอดจริงตอนปิดงาน | `4820.00` |
 | `actualInAt` | ใช่ | `string (date-time)` | null ได้ | รถเข้าอู่ (เริ่มซ่อม) |   |
 | `actualOutAt` | ใช่ | `string (date-time)` | null ได้ | ซ่อมเสร็จ (ออกจากอู่) |   |
 | `approvedBy` | ใช่ | `WorkOrderPersonDto` | null ได้ |   |   |

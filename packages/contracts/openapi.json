@@ -134346,7 +134346,7 @@
       },
       "WebhookEvent_work_order_status_changed": {
         "type": "object",
-        "description": "`data.object` ของ work_order.status_changed — สถานะใบสั่งซ่อมเปลี่ยน (อนุมัติ / ไม่อนุมัติ / เริ่มซ่อม / ซ่อมเสร็จ / ส่งกลับซ่อมต่อ / ปิดงาน / ยกเลิก) · รูปเดียวกับ WorkOrderDto (ไม่มี field ราคา)",
+        "description": "`data.object` ของ work_order.status_changed — สถานะใบสั่งซ่อมเปลี่ยน (อนุมัติ / ไม่อนุมัติ / เริ่มซ่อม / ซ่อมเสร็จ / ส่งกลับซ่อมต่อ / ปิดงาน / ยกเลิก) · รูปเดียวกับ WorkOrderDto (ไม่มี field ราคา, estimatedAmount, totalAmount)",
         "properties": {
           "id": {
             "type": "string",
@@ -134458,17 +134458,6 @@
             "type": "number",
             "nullable": true,
             "description": "เลขไมล์ ณ วันแจ้ง (กม.)"
-          },
-          "estimatedAmount": {
-            "type": "string",
-            "nullable": true,
-            "example": "4500.00"
-          },
-          "totalAmount": {
-            "type": "string",
-            "nullable": true,
-            "example": "4820.00",
-            "description": "ยอดจริงตอนปิดงาน"
           },
           "actualInAt": {
             "type": "string",
@@ -134588,8 +134577,6 @@
           "workshopType",
           "workshopName",
           "odometerKm",
-          "estimatedAmount",
-          "totalAmount",
           "actualInAt",
           "actualOutAt",
           "approvedBy",

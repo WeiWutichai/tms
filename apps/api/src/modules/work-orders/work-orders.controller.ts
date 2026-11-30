@@ -11,7 +11,9 @@ import type { Request, Response } from 'express';
 import { AuditPageDto } from '../../audit/audit.controller';
 import { RequireScope, TenantResource } from '../../common/decorators';
 import { expectedVersion, setEtag } from '../../common/etag';
-import { decodeIdOr404, tryDecodeId } from '../../common/ids';
+import { resolveRef } from '../../common/external-id';
+import { decodeIdOr404, encodeId, tryDecodeId } from '../../common/ids';
+import { VehiclesService } from '../vehicles/vehicles.service';
 import { ProblemException } from '../../common/problem';
 import { ApiProblems } from '../../common/problem.dto';
 import { DbService } from '../../db/db.service';
@@ -300,7 +302,7 @@ export class WorkOrdersController {
 export class VehicleWorkOrdersController {
   constructor(
     private readonly svc: WorkOrdersService,
-    private readonly db: DbService,
+    private readonly vehicles: VehiclesService,
   ) {}
 
   @Get(':id/work-orders')
@@ -312,9 +314,13 @@ export class VehicleWorkOrdersController {
     @Param('id') id: string,
     @Query() q: VehicleWorkOrderListQuery,
   ): Promise<WorkOrderPageDto> {
-    const vid = decodeIdOr404('vehicle', id);
-    const v = await this.db.tx.vehicle.findFirst({ where: { id: vid, deletedAt: null } });
-    if (!v) throw new ProblemException('not_found');
-    return this.svc.list({ ...q, vehicleId: id });
+    // รับ `veh_…` และ `ext:{externalId}` เหมือน route อื่นของรถ (ST7-T08 resolveRef)
+    const v = await resolveRef(
+      'vehicle',
+      id,
+      (u) => this.vehicles.get(u),
+      (e) => this.vehicles.getByExternalId(e),
+    );
+    return this.svc.list({ ...q, vehicleId: encodeId('vehicle', v.id) });
   }
 }
