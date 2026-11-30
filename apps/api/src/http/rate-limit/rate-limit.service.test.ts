@@ -141,7 +141,7 @@ describe('ตัวจำกัดอัตรา: ที่เก็บล้�
     });
   });
 
-  it('freezeAt (test) → ส่งเวลานั้นให้ฐาน · ไม่ตั้ง (ค่าเริ่ม / production) → NULL = นาฬิกาของฐาน', async () => {
+  it('freezeAt (NODE_ENV=test เท่านั้น) → ส่งเวลานั้นให้ฐาน · ไม่ตั้ง (ค่าเริ่ม) → NULL = นาฬิกาของฐาน', async () => {
     const seen: unknown[][] = [];
     const rl = new RateLimitService();
     services.push(rl);
@@ -163,11 +163,14 @@ describe('ตัวจำกัดอัตรา: ที่เก็บล้�
     rl.freezeAt(null);
     await rl.take([gcra('clock:c', { rate: 1, burst: 1 }, 'tenant')], { failOpen: false });
     expect(seen[2]!.at(-1)).toBeNull();
-    // production ใช้ไม่ได้
+    // allow-list: นอก NODE_ENV=test ใช้ไม่ได้ (production / staging / development / ไม่ตั้ง)
     const env = process.env.NODE_ENV;
-    process.env.NODE_ENV = 'production';
     try {
-      expect(() => rl.freezeAt(new Date())).toThrow(/test-only/);
+      for (const v of ['production', 'staging', 'development', undefined]) {
+        if (v === undefined) delete process.env.NODE_ENV;
+        else process.env.NODE_ENV = v;
+        expect(() => rl.freezeAt(new Date()), String(v)).toThrow(/test-only/);
+      }
     } finally {
       process.env.NODE_ENV = env;
     }

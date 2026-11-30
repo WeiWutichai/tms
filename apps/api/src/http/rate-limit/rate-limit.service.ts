@@ -24,7 +24,7 @@ import { DEFAULT_PROFILE, profileOf, type RateLimitProfile, type RateSpec } from
  * connection เต็ม P2037, รอ pool P2024, ต่อฐานไม่ได้ P1001, connection หลุด, เส้นตายฝั่ง JS) — test ครบทุกชนิดใน rate-limit.service.test.ts
  *
  * เวลา: ใช้นาฬิกาของฐาน (`clock_timestamp()` — ทุก instance ใช้นาฬิกาเดียวกัน) · test หยุดเวลาของตัวจำกัดได้ด้วย `freezeAt(...)`
- * (ใช้ไม่ได้ใน production) → ส่งเวลานั้นให้ฐาน (`p_now_ms`, migration 0223) การเติม token จึงไม่ขึ้นกับความเร็วเครื่อง
+ * (ใช้ได้เฉพาะ NODE_ENV=test) → ส่งเวลานั้นให้ฐาน (`p_now_ms`, migration 0223) การเติม token จึงไม่ขึ้นกับความเร็วเครื่อง
  * (แยกจาก `Clock` ของแอป — test อื่นที่เลื่อน Clock ไปวันอื่นไม่ทำให้ bucket ของตัวจำกัดเพี้ยน)
  */
 export interface Bucket {
@@ -331,10 +331,10 @@ export class RateLimitService implements OnModuleDestroy {
     return value;
   }
 
-  /** test: หยุดเวลาของตัวจำกัด (token ไม่เติมจนกว่าจะเลื่อน/ปล่อย) · null = กลับไปใช้นาฬิกาของฐาน */
+  /** test เท่านั้น (NODE_ENV=test): หยุดเวลาของตัวจำกัด (token ไม่เติมจนกว่าจะเลื่อน/ปล่อย) · null = กลับไปใช้นาฬิกาของฐาน */
   freezeAt(at: Date | null): void {
-    if (process.env.NODE_ENV === 'production')
-      throw new Error('RateLimitService.freezeAt is test-only');
+    // allow-list: เฉพาะ NODE_ENV=test (ลืมตั้ง NODE_ENV / staging = ไม่ยอม — fail closed แบบ auth/tokens.ts)
+    if (process.env.NODE_ENV !== 'test') throw new Error('RateLimitService.freezeAt is test-only');
     this.frozenMs = at ? at.getTime() : null;
   }
 
