@@ -117,8 +117,10 @@ export class DriverTodayController {
     description:
       'เปลี่ยนรถของเที่ยว**วันนี้**ที่คนขับนี้เป็นคนขับหลักและยังไม่ปล่อยรถ (ASSIGNED) ผ่านการจัดรถเดิม (`/trips/{id}/assign` แบบเปลี่ยนรถ) — ' +
       'กฎเอกสารรถ/ใบขับขี่/รถซ้อนเวลา (D-07) บังคับเหมือนผู้จัดรถ และคนขับยกเว้นกฎไม่ได้ (409 `assignment_blocked`) · ' +
+      'รถต้องอยู่ใน `vehicleOptions` (รถประจำ + รถของเที่ยวตัวเอง ±1 วัน, READY) · รถซ้อนเวลากับเที่ยวของคนขับอื่น = บล็อก (`vehicle_overlap`) · ' +
+      '409 `assignment_blocked` ของคนขับมีแค่ `blocks[].code` · ' +
       'ทุกเที่ยวเปลี่ยนพร้อมกัน (ไม่ผ่านเที่ยวใด = ไม่เปลี่ยนเลย) · เที่ยวที่ปล่อยรถแล้ว = `LOCKED` (docs/01 §4.2) · ' +
-      'ไม่มีเที่ยวที่เปลี่ยนได้ → 409 `driver_vehicle_change_unavailable` · รถบริษัทเท่านั้น · audit `driver.vehicle_changed`',
+      'ไม่มีเที่ยวที่เปลี่ยนได้ / คนขับสำรองของเที่ยวใช้ไม่ได้แล้ว → 409 `driver_vehicle_change_unavailable` · audit `driver.vehicle_changed` + เหตุผลใน `trip.reassigned`',
   })
   @ApiHeader({ name: 'Idempotency-Key', required: false })
   @ApiOkResponse({ type: DriverVehicleChangeResultDto })
@@ -138,10 +140,10 @@ export class DriverTodayController {
         driver_vehicle_change_unavailable: P('driver_vehicle_change_unavailable', {
           lockedTrips: ['trp_…'],
         }),
-        assignment_blocked: P('assignment_blocked'),
+        assignment_blocked: P('assignment_blocked', { blocks: [{ code: 'vehicle_overlap' }] }),
       },
     },
-    D422('vehicleId', 'not_company_vehicle'),
+    D422('vehicleId', 'invalid_reference'),
   )
   async changeVehicle(@Body() body: DriverChangeVehicleDto): Promise<DriverVehicleChangeResultDto> {
     return this.today.changeVehicle({

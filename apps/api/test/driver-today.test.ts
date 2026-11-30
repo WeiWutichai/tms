@@ -7,6 +7,8 @@ import { requestContext } from '../src/common/request-context';
 import { DbService } from '../src/db/db.service';
 import { DeliveryOrderService } from '../src/modules/delivery-orders/delivery-order.service';
 import { DriverScope } from '../src/modules/driver-app/driver-scope';
+import { actorNames } from '../src/modules/stops/actor-names';
+import { Clock } from '../src/common/clock';
 import { EntitlementService } from '../src/modules/entitlements/entitlement.service';
 import {
   OrderIntakeService,
@@ -380,6 +382,48 @@ describe('P2-ST2-T02 งานวันนี้ของแอปคนขั�
     expect(changed.body.trips[0]).toMatchObject({ status: 'DISPATCHED', vehicleChangeable: false });
   });
 
+  it('เที่ยวที่ถูกยกเลิกยังแสดง (CANCELLED + cancelledAt) และ ETag เปลี่ยน · ?date= เมื่อวาน · ขอบเที่ยงคืนเวลาไทย (16:59Z / 17:01Z)', async () => {
+    const v = await newVehicle();
+    const me = await newDriver();
+    const a = await assignedTrip({ vehicle: v, driver: me });
+    const y = await assignedTrip({ vehicle: v, driver: me, date: addDays(today, -1) });
+    const d2 = await assignedTrip({ vehicle: v, driver: me, date: addDays(today, 2) });
+    const { token } = await tokenOf(tenantId, me.id);
+    const first = await getToday(token).expect(200);
+    const etag = first.headers.etag as string;
+    await api(app, admin)
+      .post(`/v1/trips/${a.trip.id}/cancel`)
+      .send({ reason: 'ลูกค้ายกเลิกทั้งเที่ยว' })
+      .expect(200);
+    const after = await getToday(token).set('If-None-Match', etag).expect(200);
+    expect(after.headers.etag).not.toBe(etag);
+    const ca = after.body.trips.find((t: { id: string }) => t.id === a.trip.id);
+    expect(ca).toMatchObject({ status: 'CANCELLED', vehicleChangeable: false });
+    expect(ca.cancelledAt).toBeTruthy();
+
+    const yd = await getToday(token, `?date=${addDays(today, -1)}`).expect(200);
+    expect(yd.body.trips.map((t: { id: string }) => t.id)).toEqual([y.trip.id]);
+
+    // ขอบวัน: วันไทยเปลี่ยนตอน 17:00Z — ก่อนเที่ยงคืนเห็นเมื่อวาน ไม่เห็น +2 · หลังเที่ยงคืนกลับกัน
+    const clock = app.get(Clock);
+    try {
+      clock.set(new Date(`${today}T16:59:00Z`));
+      const before = await getToday(token).expect(200);
+      expect(before.body.today).toBe(today);
+      const ids0 = before.body.trips.map((t: { id: string }) => t.id);
+      expect(ids0).toContain(y.trip.id);
+      expect(ids0).not.toContain(d2.trip.id);
+      clock.set(new Date(`${today}T17:01:00Z`));
+      const next = await getToday(token).expect(200);
+      expect(next.body.today).toBe(addDays(today, 1));
+      const ids1 = next.body.trips.map((t: { id: string }) => t.id);
+      expect(ids1).not.toContain(y.trip.id);
+      expect(ids1).toContain(d2.trip.id);
+    } finally {
+      clock.set(null);
+    }
+  });
+
   it('scope guard: token ผู้ใช้เรียก /driver/today ไม่ได้ · token คนขับเรียก route อื่นไม่ได้ · คนขับอื่น/บริษัทอื่น = 404', async () => {
     await getToday(admin).expect(403);
     const v = await newVehicle();
@@ -397,6 +441,10 @@ describe('P2-ST2-T02 งานวันนี้ของแอปคนขั�
     await expect(
       run(() => scope.requireTrip(uuid('trip', mine.trip.id)), tenantId, who),
     ).resolves.toMatchObject({ id: uuid('trip', mine.trip.id) });
+    // writable: เฉพาะเที่ยวที่ปล่อยรถแล้วและยังไม่จบ — เที่ยว ASSIGNED อ่านได้แต่บันทึกหน้างานไม่ได้ (404)
+    await expect(
+      run(() => scope.requireTrip(uuid('trip', mine.trip.id), { writable: true }), tenantId, who),
+    ).rejects.toMatchObject({ code: 'not_found' });
     const stops = await db.tripStop.findMany({ where: { tripId: uuid('trip', theirs.trip.id) } });
     const myStops = await db.tripStop.findMany({ where: { tripId: uuid('trip', mine.trip.id) } });
     await expect(run(() => scope.requireStop(myStops[0]!.id), tenantId, who)).resolves.toBeTruthy();
@@ -442,7 +490,8 @@ describe('P2-ST2-T02 งานวันนี้ของแอปคนขั�
     const relief = await newDriver();
     const open = await assignedTrip({ vehicle: v1, driver: me, relief });
     const sent = await assignedTrip({ vehicle: v1, driver: me, dispatch: true });
-    const tmr = await assignedTrip({ vehicle: v1, driver: me, date: tomorrow });
+    // รถคันที่ 2 อยู่ในรายการของคนขับเพราะเป็นรถของเที่ยวพรุ่งนี้ของตัวเอง
+    const tmr = await assignedTrip({ vehicle: v2, driver: me, date: tomorrow });
     const { token } = await tokenOf(tenantId, me.id);
     const reasons = (await getToday(token).expect(200)).body.vehicleChangeReasons as {
       id: string;
@@ -453,6 +502,62 @@ describe('P2-ST2-T02 งานวันนี้ของแอปคนขั�
     const rsn = reasons.find((r) => r.requiresNote)!;
     const plain = { id: rsn.id, note: 'รถประจำเข้าอู่' };
     const patch = (body: object) => api(app, token).patch('/v1/driver/today/vehicle').send(body);
+    const opts = async () =>
+      ((await getToday(token).expect(200)).body.vehicleOptions as { id: string }[]).map(
+        (o) => o.id,
+      );
+    // รายการรถ = รถประจำก่อน แล้วรถของเที่ยวตัวเอง
+    expect(await opts()).toEqual([v1.id, v2.id]);
+
+    // review M1: นอกรายการ = 422 invalid_reference (ไม่บอกว่ามีอยู่)
+    const strangerVeh = await newVehicle();
+    await assignedTrip({ vehicle: strangerVeh, driver: await newDriver(), date: tomorrow });
+    const reject = async (vehicleId: string) =>
+      expect(
+        (await patch({ vehicleId, reasonCodeId: plain.id, note: plain.note }).expect(422)).body
+          .errors[0],
+      ).toMatchObject({ field: 'vehicleId', code: 'invalid_reference' });
+    await reject(strangerVeh.id); // รถของเที่ยวคนขับอื่น
+    // รถของเที่ยวตัวเองแต่ซ่อมอยู่ / รถร่วม / หาง → ไม่อยู่ในรายการ
+    const vm = await newVehicle();
+    await assignedTrip({ vehicle: vm, driver: me, date: addDays(today, -1) });
+    expect(await opts()).toContain(vm.id);
+    await db.vehicle.update({
+      where: { id: uuid('vehicle', vm.id) },
+      data: { status: 'MAINTENANCE' },
+    });
+    expect(await opts()).not.toContain(vm.id);
+    await reject(vm.id);
+    const carrier = await db.carrier.create({
+      data: {
+        tenantId,
+        code: `SUB-${++seed}`,
+        legalName: `รถร่วม ${seed}`,
+        entityType: 'JURISTIC',
+      },
+    });
+    const vs = await newVehicle();
+    await db.vehicle.update({
+      where: { id: uuid('vehicle', vs.id) },
+      data: { ownership: 'SUBCONTRACT', carrierId: carrier.id },
+    });
+    const vt = await newVehicle();
+    await db.vehicle.update({
+      where: { id: uuid('vehicle', vt.id) },
+      data: { unitRole: 'TRAILER' },
+    });
+    for (const x of [vs, vt]) {
+      await db.driver.update({
+        where: { id: uuid('driver', me.id) },
+        data: { defaultVehicleId: uuid('vehicle', x.id) },
+      });
+      expect(await opts()).not.toContain(x.id);
+      await reject(x.id);
+    }
+    await db.driver.update({
+      where: { id: uuid('driver', me.id) },
+      data: { defaultVehicleId: uuid('vehicle', v1.id) },
+    });
 
     // ตรวจข้อมูล
     expect(
@@ -500,7 +605,7 @@ describe('P2-ST2-T02 งานวันนี้ของแอปคนขั�
       status: 'ASSIGNED',
     });
     expect(by(sent).vehicleId).toBe(uuid('vehicle', v1.id));
-    expect(by(tmr).vehicleId).toBe(uuid('vehicle', v1.id)); // พรุ่งนี้ไม่เปลี่ยน
+    expect(by(tmr).vehicleId).toBe(uuid('vehicle', v2.id)); // พรุ่งนี้ไม่ถูกแตะ
     const audits = await db.auditLog.findMany({
       where: { action: 'driver.vehicle_changed', entityId: uuid('driver', me.id) },
     });
@@ -509,12 +614,17 @@ describe('P2-ST2-T02 งานวันนี้ของแอปคนขั�
       actorId: `driver:${uuid('driver', me.id)}`,
       reason: `${rsn.label}: รถประจำยางแตก`,
     });
-    // ผ่านบริการจัดรถเดิม (audit reassign ของเที่ยว)
-    expect(
-      await db.auditLog.count({
-        where: { action: 'trip.reassigned', entityId: uuid('trip', open.trip.id) },
-      }),
-    ).toBe(1);
+    // ผ่านบริการจัดรถเดิม (audit reassign ของเที่ยว + เหตุผล) · ชื่อผู้ทำใน audit read model = ชื่อคนขับ
+    const ra = await db.auditLog.findMany({
+      where: { action: 'trip.reassigned', entityId: uuid('trip', open.trip.id) },
+    });
+    expect(ra).toHaveLength(1);
+    expect(ra[0]!.reason).toBe(`${rsn.label}: รถประจำยางแตก`);
+    const names = await run(
+      () => actorNames(app.get(DbService).tx, [`driver:${uuid('driver', me.id)}`]),
+      tenantId,
+    );
+    expect(names.get(`driver:${uuid('driver', me.id)}`)).toBe(me.name);
     // ซ้ำด้วยรถเดิม = UNCHANGED ไม่มี audit ใหม่
     const same = await patch({ vehicleId: v2.id, reasonCodeId: plain.id, note: plain.note }).expect(
       200,
@@ -528,20 +638,70 @@ describe('P2-ST2-T02 งานวันนี้ของแอปคนขั�
 
     // คนขับที่มีแต่เที่ยวที่ปล่อยรถแล้ว → 409
     const d2 = await newDriver();
-    await assignedTrip({ vehicle: await newVehicle(), driver: d2, dispatch: true });
+    const vd2 = await newVehicle();
+    await assignedTrip({ vehicle: vd2, driver: d2, dispatch: true });
     const t2 = await tokenOf(tenantId, d2.id);
     const none = await api(app, t2.token)
       .patch('/v1/driver/today/vehicle')
-      .send({ vehicleId: v2.id, reasonCodeId: plain.id, note: plain.note })
+      .send({ vehicleId: vd2.id, reasonCodeId: plain.id, note: plain.note })
       .expect(409);
     expect(none.body).toMatchObject({ code: 'driver_vehicle_change_unavailable' });
     expect(none.body.lockedTrips).toHaveLength(1);
+
+    // คนขับสำรอง (ไม่ใช่คนขับหลัก) เปลี่ยนรถของเที่ยวไม่ได้ → 409
+    const rt = await tokenOf(tenantId, relief.id);
+    expect(
+      (
+        await api(app, rt.token)
+          .patch('/v1/driver/today/vehicle')
+          .send({ vehicleId: v2.id, reasonCodeId: plain.id, note: plain.note })
+          .expect(409)
+      ).body.code,
+    ).toBe('driver_vehicle_change_unavailable');
+
+    // คนขับสำรองของเที่ยวถูกปิดใช้งาน → ข้อความที่คนขับเข้าใจ (ไม่ใช่ 422 reliefDriverId)
+    await db.driver.update({
+      where: { id: uuid('driver', relief.id) },
+      data: { status: 'INACTIVE' },
+    });
+    const bad = await patch({ vehicleId: v1.id, reasonCodeId: plain.id, note: plain.note }).expect(
+      409,
+    );
+    expect(bad.body).toMatchObject({
+      code: 'driver_vehicle_change_unavailable',
+      tripId: open.trip.id,
+    });
+  });
+
+  it('PATCH vehicle: รถซ้อนเวลากับเที่ยวของคนขับอื่น = บล็อกสำหรับคนขับ (ไม่มีเลขเที่ยว/ข้อความของคนอื่นใน 409) · ไม่เปลี่ยนอะไร', async () => {
+    const v1 = await newVehicle();
+    const shared = await newVehicle();
+    const me = await newDriver();
+    const mine = await assignedTrip({ vehicle: v1, driver: me });
+    // รถ shared อยู่ในรายการของฉัน (เที่ยวพรุ่งนี้) แต่วันนี้คนขับอื่นใช้อยู่
+    await assignedTrip({ vehicle: shared, driver: me, date: tomorrow });
+    const theirs = await assignedTrip({ vehicle: shared, driver: await newDriver() });
+    const { token } = await tokenOf(tenantId, me.id);
+    const reason = (await getToday(token).expect(200)).body.vehicleChangeReasons[0];
+    const r = await api(app, token)
+      .patch('/v1/driver/today/vehicle')
+      .send({ vehicleId: shared.id, reasonCodeId: reason.id, note: 'รถประจำเข้าอู่' })
+      .expect(409);
+    expect(r.body).toMatchObject({
+      code: 'assignment_blocked',
+      blocks: [{ code: 'vehicle_overlap' }],
+    });
+    expect(r.body.warnings).toBeUndefined();
+    expect(JSON.stringify(r.body)).not.toContain(theirs.trip.tripNo);
+    expect(
+      (await db.trip.findUniqueOrThrow({ where: { id: uuid('trip', mine.trip.id) } })).vehicleId,
+    ).toBe(uuid('vehicle', v1.id));
   });
 
   it('PATCH vehicle: กฎ D-07 ยังบังคับ (ใบขับขี่หมดอายุ → 409 assignment_blocked ไม่เปลี่ยนอะไร) · บริษัท read_only เปลี่ยนรถไม่ได้แต่ยังอ่านงานได้', async () => {
     const v1 = await newVehicle();
     const v2 = await newVehicle();
-    const me = await newDriver();
+    const me = await newDriver(admin, { defaultVehicleId: v2.id });
     const t = await assignedTrip({ vehicle: v1, driver: me });
     const { token } = await tokenOf(tenantId, me.id);
     const reason = (await getToday(token).expect(200)).body.vehicleChangeReasons[0];
@@ -554,6 +714,9 @@ describe('P2-ST2-T02 งานวันนี้ของแอปคนขั�
       .send({ vehicleId: v2.id, reasonCodeId: reason.id, note: 'รถประจำเข้าอู่' })
       .expect(409);
     expect(blocked.body.code).toBe('assignment_blocked');
+    // คนขับเห็นแค่รหัสกฎ (ไม่มี key/params/ข้อความ)
+    expect(blocked.body.blocks).toEqual([{ code: 'DRIVER_LICENCE_EXPIRED' }]);
+    expect(blocked.body.warnings).toBeUndefined();
     expect(
       (await db.trip.findUniqueOrThrow({ where: { id: uuid('trip', t.trip.id) } })).vehicleId,
     ).toBe(uuid('vehicle', v1.id));

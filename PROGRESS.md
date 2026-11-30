@@ -538,7 +538,8 @@
   - test helper `driverTokenFor` (ไม่ผ่าน endpoint OTP — merge base ง่าย)
 - **ไฟล์:** `apps/api/src/modules/driver-app/{driver-scope,driver-today.controller,driver-today.dto,driver-today.service}.ts`, `apps/api/src/app.module.ts`, `apps/api/src/common/problem.ts`, `apps/web/src/i18n/th.ts`, `apps/api/test/{driver-today.test.ts,helpers.ts}` · OpenAPI + api-docs + help-center build
 - **DECISION:** `spec/12` §3 แถว "แอปคนขับ M2/M3 งานวันนี้ — API"
-- **ค้าง / OPEN:** รายการ "รถสำรอง" ให้เลือก (PO) · หมวด reason เปลี่ยนรถ · §5.5 "ยังไม่ IN_TRANSIT" vs §4.2 · `dvirRequired`/`dvirDoneToday` (P2D-ST7) · `dispatcher_phone` (P2D-ST2-T05) · ซ่อนเบอร์ผู้ติดต่อ DRV-114 (ค่าตั้ง T05) · ไม่มี route `:id` ในงานนี้ จึงไม่มี fixture isolation ใหม่ (cross-tenant/cross-driver ทดสอบใน driver-today.test.ts)
+- **แก้ตาม review (30 พ.ย. 2569):** รถที่เปลี่ยนได้ = `vehicleOptions` (รถประจำ ∪ รถของเที่ยวตัวเอง ±1 วัน, รถบริษัท READY ไม่ใช่หาง) นอกนั้น 422 · `vehicle_overlap` กับเที่ยวคนขับอื่น = บล็อกสำหรับคนขับ · 409 ของคนขับเหลือ `blocks[].code` · `DriverScope` `{writable}` · ล็อกเที่ยวตาม id · `cleanLine` ที่ note · เหตุผลใน audit `trip.reassigned` + ชื่อคนขับใน audit read model (`actorNames` รองรับ `driver:`) · `defaultVehicle` กรองลบ/ปลดระวาง · คนขับสำรองปิดใช้งาน → 409 ที่คนขับเข้าใจ · test เพิ่ม (ยกเลิก + ETag, คนขับสำรอง 409, เมื่อวาน, ขอบเที่ยงคืน, allowlist, overlap)
+- **ค้าง / OPEN:** รายการ "รถสำรอง" ให้เลือก (PO) · หมวด reason เปลี่ยนรถ · เที่ยวที่ยกเลิกไม่มี DO เดิม (DRV-070) · เที่ยวที่ถูกถอนคนขับหายเงียบ (T03/push) · `dvirRequired`/`dvirDoneToday` (P2D-ST7) · `dispatcher_phone` (P2D-ST2-T05) · ซ่อนเบอร์ผู้ติดต่อ DRV-114 (ค่าตั้ง T05) · ไม่มี route `:id` ในงานนี้ จึงไม่มี fixture isolation ใหม่ (cross-tenant/cross-driver ทดสอบใน driver-today.test.ts)
 
 ### 30 พ.ย. 2569 (เฟส 2 lane p2b1: P2-ST2-T01 login คนขับด้วย OTP + จำเครื่อง (API) — `p2/st1-t01-driver-otp-login` · migration **0218**)
 

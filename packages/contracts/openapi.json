@@ -79853,7 +79853,7 @@
     },
     "/v1/driver/today/vehicle": {
       "patch": {
-        "description": "เปลี่ยนรถของเที่ยว**วันนี้**ที่คนขับนี้เป็นคนขับหลักและยังไม่ปล่อยรถ (ASSIGNED) ผ่านการจัดรถเดิม (`/trips/{id}/assign` แบบเปลี่ยนรถ) — กฎเอกสารรถ/ใบขับขี่/รถซ้อนเวลา (D-07) บังคับเหมือนผู้จัดรถ และคนขับยกเว้นกฎไม่ได้ (409 `assignment_blocked`) · ทุกเที่ยวเปลี่ยนพร้อมกัน (ไม่ผ่านเที่ยวใด = ไม่เปลี่ยนเลย) · เที่ยวที่ปล่อยรถแล้ว = `LOCKED` (docs/01 §4.2) · ไม่มีเที่ยวที่เปลี่ยนได้ → 409 `driver_vehicle_change_unavailable` · รถบริษัทเท่านั้น · audit `driver.vehicle_changed`",
+        "description": "เปลี่ยนรถของเที่ยว**วันนี้**ที่คนขับนี้เป็นคนขับหลักและยังไม่ปล่อยรถ (ASSIGNED) ผ่านการจัดรถเดิม (`/trips/{id}/assign` แบบเปลี่ยนรถ) — กฎเอกสารรถ/ใบขับขี่/รถซ้อนเวลา (D-07) บังคับเหมือนผู้จัดรถ และคนขับยกเว้นกฎไม่ได้ (409 `assignment_blocked`) · รถต้องอยู่ใน `vehicleOptions` (รถประจำ + รถของเที่ยวตัวเอง ±1 วัน, READY) · รถซ้อนเวลากับเที่ยวของคนขับอื่น = บล็อก (`vehicle_overlap`) · 409 `assignment_blocked` ของคนขับมีแค่ `blocks[].code` · ทุกเที่ยวเปลี่ยนพร้อมกัน (ไม่ผ่านเที่ยวใด = ไม่เปลี่ยนเลย) · เที่ยวที่ปล่อยรถแล้ว = `LOCKED` (docs/01 §4.2) · ไม่มีเที่ยวที่เปลี่ยนได้ / คนขับสำรองของเที่ยวใช้ไม่ได้แล้ว → 409 `driver_vehicle_change_unavailable` · audit `driver.vehicle_changed` + เหตุผลใน `trip.reassigned`",
         "operationId": "DriverToday_changeVehicle",
         "parameters": [
           {
@@ -80000,7 +80000,12 @@
                       "status": 409,
                       "code": "assignment_blocked",
                       "instance": "/v1/driver/today",
-                      "requestId": "b6a1c2d3-…"
+                      "requestId": "b6a1c2d3-…",
+                      "blocks": [
+                        {
+                          "code": "vehicle_overlap"
+                        }
+                      ]
                     }
                   }
                 }
@@ -80026,7 +80031,7 @@
                       "errors": [
                         {
                           "field": "vehicleId",
-                          "code": "not_company_vehicle",
+                          "code": "invalid_reference",
                           "message": "…"
                         }
                       ]
@@ -127087,6 +127092,13 @@
               }
             ]
           },
+          "vehicleOptions": {
+            "description": "รถที่เลือกใช้วันนี้ได้ (sheet \"เลือกรถวันนี้\") = รถประจำ + รถของเที่ยวตัวเองในช่วงนี้ — รถบริษัทที่พร้อมใช้ (READY) ไม่ใช่หาง · รถประจำอยู่ก่อน",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriverTodayVehicleDto"
+            }
+          },
           "vehicleChangeReasons": {
             "description": "เหตุผลที่เลือกได้เมื่อเปลี่ยนรถวันนี้ (reason master หมวด OVERRIDE ที่ใช้งานอยู่)",
             "type": "array",
@@ -127108,6 +127120,7 @@
           "dates",
           "dispatcherPhone",
           "defaultVehicle",
+          "vehicleOptions",
           "vehicleChangeReasons",
           "trips"
         ]

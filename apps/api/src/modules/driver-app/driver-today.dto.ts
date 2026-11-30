@@ -237,6 +237,12 @@ export class DriverTodayDto {
   })
   defaultVehicle!: DriverTodayVehicleDto | null;
   @ApiProperty({
+    type: [DriverTodayVehicleDto],
+    description:
+      'รถที่เลือกใช้วันนี้ได้ (sheet "เลือกรถวันนี้") = รถประจำ + รถของเที่ยวตัวเองในช่วงนี้ — รถบริษัทที่พร้อมใช้ (READY) ไม่ใช่หาง · รถประจำอยู่ก่อน',
+  })
+  vehicleOptions!: DriverTodayVehicleDto[];
+  @ApiProperty({
     type: [DriverTodayReasonDto],
     description:
       'เหตุผลที่เลือกได้เมื่อเปลี่ยนรถวันนี้ (reason master หมวด OVERRIDE ที่ใช้งานอยู่)',

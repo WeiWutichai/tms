@@ -27,6 +27,21 @@ export const DRIVER_VISIBLE_TRIP_STATUSES = [
   'CANCELLED',
 ] as const satisfies readonly TripStatus[];
 
+/**
+ * เที่ยวที่คนขับ**บันทึก**หน้างานได้ (ถึง/ออก/ปิดงาน/POD — P2D-ST2-T03): ปล่อยรถแล้วและยังไม่จบ
+ * (ชุดเดียวกับที่ `StopEventsService` รับ event ตามปกติ — docs/01 §4.2 DISPATCHED → IN_PROGRESS) · เที่ยวที่จบ/ยกเลิกแล้ว
+ * อ่านได้แต่เขียนไม่ได้ทางนี้ (event มาช้าจาก outbox ใช้ทาง batch ที่ติดธง late — T03 ตัดสิน)
+ */
+export const DRIVER_WRITABLE_TRIP_STATUSES = [
+  'DISPATCHED',
+  'IN_PROGRESS',
+] as const satisfies readonly TripStatus[];
+
+export interface DriverScopeOpts {
+  /** true = เฉพาะเที่ยวที่บันทึกหน้างานได้ (`DRIVER_WRITABLE_TRIP_STATUSES`) — นอกนั้น 404 เหมือนไม่มี */
+  writable?: boolean;
+}
+
 /** วันที่คนขับเห็นได้ (±1 วันจากวันนี้ เวลาไทย) — เรียงจากเก่าไปใหม่ */
 export function driverDays(now: Date): string[] {
   const today = bangkokToday(now);
@@ -36,12 +51,18 @@ export function driverDays(now: Date): string[] {
 const dayDate = (d: string) => new Date(`${d}T00:00:00Z`);
 
 /** where ของเที่ยวที่คนขับคนนี้เห็นได้ในวันที่ `days` (ต้องอยู่ใน `driverDays`) */
-export function driverTripWhere(driverId: string, days: readonly string[]): Prisma.TripWhereInput {
+export function driverTripWhere(
+  driverId: string,
+  days: readonly string[],
+  opts: DriverScopeOpts = {},
+): Prisma.TripWhereInput {
   const sorted = [...days].sort();
   return {
     OR: [{ driverId }, { reliefDriverId: driverId }],
     tripDate: { gte: dayDate(sorted[0]!), lte: dayDate(sorted[sorted.length - 1]!) },
-    status: { in: [...DRIVER_VISIBLE_TRIP_STATUSES] },
+    status: {
+      in: [...(opts.writable ? DRIVER_WRITABLE_TRIP_STATUSES : DRIVER_VISIBLE_TRIP_STATUSES)],
+    },
   };
 }
 
@@ -64,14 +85,20 @@ export class DriverScope {
   }
 
   /** where ของเที่ยวที่เห็นได้ (ทั้งช่วง ±1 วัน หรือเฉพาะ `days`) */
-  tripWhere(days: readonly string[] = this.days()): Prisma.TripWhereInput {
-    return driverTripWhere(this.who().id, days);
+  tripWhere(
+    days: readonly string[] = this.days(),
+    opts: DriverScopeOpts = {},
+  ): Prisma.TripWhereInput {
+    return driverTripWhere(this.who().id, days, opts);
   }
 
   /** เที่ยวนี้อยู่ในขอบเขตของคนขับ — ไม่ใช่ = 404 */
-  async requireTrip(tripId: string): Promise<{ id: string; status: TripStatus }> {
+  async requireTrip(
+    tripId: string,
+    opts: DriverScopeOpts = {},
+  ): Promise<{ id: string; status: TripStatus }> {
     const t = await this.db.tx.trip.findFirst({
-      where: { AND: [{ id: tripId }, this.tripWhere()] },
+      where: { AND: [{ id: tripId }, this.tripWhere(this.days(), opts)] },
       select: { id: true, status: true },
     });
     if (!t) throw new ProblemException('not_found');
@@ -79,9 +106,12 @@ export class DriverScope {
   }
 
   /** จุดแวะนี้ (ที่ยังไม่ถูกถอด) อยู่ในเที่ยวของคนขับ — ไม่ใช่ = 404 (ใช้กับ `/driver/stops/{id}/*` — P2D-ST2-T03) */
-  async requireStop(stopId: string): Promise<{ id: string; tripId: string }> {
+  async requireStop(
+    stopId: string,
+    opts: DriverScopeOpts = {},
+  ): Promise<{ id: string; tripId: string }> {
     const s = await this.db.tx.tripStop.findFirst({
-      where: { id: stopId, removedAt: null, trip: this.tripWhere() },
+      where: { id: stopId, removedAt: null, trip: this.tripWhere(this.days(), opts) },
       select: { id: true, tripId: true },
     });
     if (!s) throw new ProblemException('not_found');
