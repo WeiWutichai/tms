@@ -37,6 +37,15 @@ UPDATE "subscription_add_on" s SET "billing" = 'metered', "quantity" = 1
   FROM "add_on" a
  WHERE a.id = s.add_on_id AND a.billing = 'metered' AND s.billing <> 'metered';
 
+-- แถว driver_app ที่เปิดซ้อนกันอยู่ (0218 ใส่ซ้ำได้) → ปิดแถวเก่า คงแถวที่เริ่มล่าสุด (ไม่ลบ — ประวัติ + เหตุผล) ก่อนสร้าง unique
+UPDATE "subscription_add_on" s
+   SET "end_at" = greatest(now(), s.start_at), "ended_by" = s.created_by,
+       "end_reason" = 'migration 0227: add-on นับตามการใช้จริงเปิดได้ครั้งละแถว — ปิดแถวที่ซ้อนกัน (คงแถวล่าสุด)'
+ WHERE s.billing = 'metered' AND s.end_at IS NULL
+   AND EXISTS (SELECT 1 FROM "subscription_add_on" o
+                WHERE o.tenant_id = s.tenant_id AND o.add_on_id = s.add_on_id AND o.billing = 'metered'
+                  AND o.end_at IS NULL AND (o.start_at, o.created_at, o.id) > (s.start_at, s.created_at, s.id));
+
 -- เปิดได้ครั้งละแถวต่อบริษัท × add-on แบบ metered (กันคิดซ้ำ) — แถวที่สิ้นสุดแล้วคงเป็นประวัติ
 CREATE UNIQUE INDEX "subscription_add_on_metered_open" ON "subscription_add_on"("tenant_id", "add_on_id")
   WHERE "billing" = 'metered' AND "end_at" IS NULL;

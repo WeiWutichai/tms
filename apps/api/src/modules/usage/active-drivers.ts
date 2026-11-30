@@ -7,8 +7,9 @@ import { bangkokPeriod } from './active-vehicles';
  * คนขับ active ต่อเดือน — add-on Driver app (P2-ST2-T07; plan/14 P2D-ST2-T07 · docs/02 §3.3 "80 บาท/คนขับ active/เดือน" · K1)
  *
  * - นิยาม (DR-18 [DECISION — lead 30 พ.ย. 2569, ย้อนได้] · [OPEN — PO]): คนขับที่ sync จากแอปสำเร็จ ≥ 1 ครั้งในเดือนปฏิทินเวลาไทย
- *   ค่าตั้งแพลตฟอร์ม `usage.activeDriverRule`: `app_sync` (ค่าเริ่ม — ดึงงาน `/driver/today` หรือส่งคิวข้อมูลสำเร็จ) / `app_login`
- *   (ออก token: OTP หรือต่ออายุ) · คนขับเดียวกันหลายเครื่อง = 1 แถว (unique tenant × เดือน × คนขับ)
+ *   ค่าตั้งแพลตฟอร์ม `usage.activeDriverRule`: `app_sync` (ค่าเริ่ม — ตอนนี้ = ดึงงาน `GET /driver/today` สำเร็จ รวม 304 ·
+ *   route ส่งคิว (P2D-ST2-T03/T04) จะเรียกตัวนับเพิ่มเมื่อรับ batch สำเร็จ) / `app_login` (ออก token: OTP หรือต่ออายุ) ·
+ *   คำขอในช่วงผ่อนผันหลัง add-on สิ้นสุดไม่นับ · คนขับเดียวกันหลายเครื่อง = 1 แถว (unique tenant × เดือน × คนขับ)
  * - ทดลองใช้ (TRIALING / PENDING_VERIFICATION) นับแต่ไม่คิดเงิน: `billable_at` = ครั้งแรกที่เข้าเงื่อนไขขณะไม่อยู่ช่วงทดลอง ·
  *   ใช้ช่วงทดลองแล้วเปลี่ยนเป็นจ่ายเงินกลางเดือนแล้วใช้อีก = คิดเงิน
  * - sandbox (mode test) ไม่นับ · เดือนที่ปิดยอดแล้ว (มี usage_record `drivers.active`) ไม่เพิ่มแถว
@@ -118,17 +119,22 @@ export async function readActiveDrivers(
   };
 }
 
-/** ยอดปิดของเดือน (UsageFinalizeService) */
+/** ยอดปิดของเดือน (UsageFinalizeService) — `byRule` = คนขับที่คิดเงินแยกตามกติกาที่ใช้นับ (เปลี่ยนค่าตั้งกลางเดือนตรวจย้อนได้) */
 export async function tallyActiveDrivers(
   db: Db,
   tenantId: string,
   period: Month,
-): Promise<{ billable: number; trial: number }> {
-  const [t] = await db.$queryRaw<{ billable: number; trial: number }[]>`
-    SELECT count(*) FILTER (WHERE billable_at IS NOT NULL)::int AS billable,
+): Promise<{ billable: number; trial: number; byRule: Record<string, number> }> {
+  const rows = await db.$queryRaw<{ rule: string; billable: number; trial: number }[]>`
+    SELECT rule, count(*) FILTER (WHERE billable_at IS NOT NULL)::int AS billable,
            count(*) FILTER (WHERE billable_at IS NULL)::int AS trial
-      FROM active_driver_usage WHERE tenant_id = ${tenantId}::uuid AND period = ${period}`;
-  return t!;
+      FROM active_driver_usage WHERE tenant_id = ${tenantId}::uuid AND period = ${period}
+     GROUP BY rule ORDER BY rule`;
+  return {
+    billable: rows.reduce((n, r) => n + r.billable, 0),
+    trial: rows.reduce((n, r) => n + r.trial, 0),
+    byRule: Object.fromEntries(rows.filter((r) => r.billable).map((r) => [r.rule, r.billable])),
+  };
 }
 
 /** คนขับ active ที่คิดเงินของหลายบริษัท (ประมาณการ Console) — ปิดยอดแล้ว = usage_record · เปิดอยู่ = นับสด */

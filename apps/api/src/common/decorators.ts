@@ -41,6 +41,8 @@ export const DRIVER_QUEUE_FLUSH = 'tms:driverQueueFlush';
  * P2-ST2-T07 route ของแอปคนขับที่รับ "คิวค้าง" (events/POD/ไฟล์ที่บันทึกตอนออฟไลน์) — หลัง add-on Driver app สิ้นสุด
  * เครื่องที่จำไว้ก่อนสิ้นสุดยังส่งได้ภายในช่วงผ่อนผัน (`DRIVER_QUEUE_GRACE_MS`) · route อื่นตอบ `driver_app_not_enabled`
  * ใช้คู่กับ `@DriverApp()` — P2D-ST2-T03/T04 ติดที่ `POST /driver/events`, `/driver/stops/{id}/events|pod`, อัปโหลดไฟล์
+ * คำขอที่ผ่านด้วยช่วงผ่อนผัน: guard ตั้ง `requestContext.driverQueueGrace = true` → `ActiveDriverMeter.record` ไม่นับ (ไม่มี add-on แล้ว)
+ * handler เรียก `ActiveDriverMeter.record(..., 'app_sync')` หลังรับ batch สำเร็จได้ตามปกติ
  */
 export const DriverQueueFlush = () => SetMetadata(DRIVER_QUEUE_FLUSH, true);
 

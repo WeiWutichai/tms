@@ -140,10 +140,11 @@ export const BILLING_USAGE_CSV_HEADER = [
   'ใช้ขั้นต่ำ',
   'ค่ารถ',
   'ค่ารายปีจ่ายล่วงหน้า',
-  'คนขับ active (Driver app)',
   'Add-on',
   'ส่วนลด',
   'ยอดก่อน VAT',
+  // P2-ST2-T07 ต่อท้าย (ไม่เลื่อนคอลัมน์เดิมของไฟล์ที่ทีมการเงินใช้อยู่)
+  'คนขับ active (Driver app)',
 ] as const;
 
 const sumMoney = (xs: (string | null)[]) =>
@@ -213,10 +214,10 @@ export class PlatformBillingController {
           r.minimumApplied ? 'Y' : 'N',
           r.vehicleCharge,
           r.annualPrepaid,
-          r.activeDrivers,
           r.addons,
           r.discounts,
           r.subtotal,
+          r.activeDrivers,
         ]
           .map((v) => csvCell(v))
           .join(','),

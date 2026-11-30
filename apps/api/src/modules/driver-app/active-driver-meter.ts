@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { Clock } from '../../common/clock';
+import { requestContext } from '../../common/request-context';
 import { PrismaService } from '../../db/prisma.service';
 import { readPlatformSetting } from '../../platform/platform-settings.service';
 import { bangkokPeriod } from '../usage/active-vehicles';
@@ -17,7 +18,10 @@ import { DRIVER_APP_FEATURE } from './driver-session';
  *   ตอบ `driver_app_not_enabled` → แอปแสดงข้อความแต่ยังส่งคิวต่อ
  * - ไม่ครอบบริษัทที่ระงับ/ยกเลิก/หมดวันใช้งาน (`driver_tenant_unavailable` ตรวจก่อนเสมอ — ตาราง 1.6)
  */
+// TODO(P2D-ST2-T05 · DR-22): อ่านจากค่าตั้งต่อบริษัท `driverApp.offlineMaxHours` (ค่าเริ่ม 72) เมื่อมีหน้าค่าตั้งแอป — ตอนนี้ค่าคงที่
 export const DRIVER_QUEUE_GRACE_MS = 72 * 3_600_000;
+/** cache ค่าตั้ง `usage.activeDriverRule` (ค่าใหม่มีผลภายใน ≤ 60 วิ — ไม่อ่านฐานทุกคำขอ) */
+export const ACTIVE_DRIVER_RULE_TTL_MS = 60_000;
 
 type Db = PrismaClient | Prisma.TransactionClient;
 
@@ -47,31 +51,45 @@ export async function inDriverQueueGrace(
 }
 
 /**
- * ตัวนับคนขับ active (DR-18) — เรียกหลังคำขอของแอปสำเร็จ · ไม่ทำให้คำขอล้ม (error = log)
- * cache ในหน่วยความจำ: คนขับที่บันทึกเป็นแบบคิดเงินแล้วในเดือนนี้ไม่เขียนซ้ำ (แถวไม่ถูกลบ — no hard delete)
+ * ตัวนับคนขับ active (DR-18) — เรียกหลัง service ของคำขอทำงานสำเร็จ (ก่อนส่งคำตอบ) · ไม่ทำให้คำขอล้ม (error = log)
+ * - ไม่นับเมื่อคำขอผ่านด้วยช่วงผ่อนผันคิวค้าง (`requestContext.driverQueueGrace`) — ไม่มี add-on แล้ว
+ * - กติกาไม่ตรง `via` → ไม่ query ฐาน (ค่าตั้ง cache 60 วิ)
+ * - cache ในหน่วยความจำ: คนขับที่บันทึกเป็นแบบคิดเงินแล้วในเดือนนี้ไม่เขียนซ้ำ (แถวไม่ถูกลบ — no hard delete)
  */
 @Injectable()
 export class ActiveDriverMeter {
   private readonly log = new Logger('ActiveDriverMeter');
   private readonly done = new Set<string>();
+  private rule: { value: ActiveDriverRule; until: number } | null = null;
 
   constructor(
     private readonly prisma: PrismaService,
     private readonly clock: Clock,
   ) {}
 
+  private async currentRule(): Promise<ActiveDriverRule> {
+    const t = Date.now();
+    if (this.rule && this.rule.until > t) return this.rule.value;
+    const value = await readPlatformSetting<ActiveDriverRule>(
+      this.prisma.platform,
+      'usage.activeDriverRule',
+    );
+    this.rule = { value, until: t + ACTIVE_DRIVER_RULE_TTL_MS };
+    return value;
+  }
+
   async record(
     c: { tenantId: string; driverId: string; deviceRowId: string | null },
     via: ActiveDriverRule,
   ): Promise<void> {
+    if (requestContext.get()?.driverQueueGrace) return;
     const at = this.clock.now();
     const key = `${c.tenantId}:${c.driverId}:${bangkokPeriod(at)}`;
     if (this.done.has(key)) return;
     try {
-      const db = this.prisma.platform;
-      const rule = await readPlatformSetting<ActiveDriverRule>(db, 'usage.activeDriverRule');
+      const rule = await this.currentRule();
       if (rule !== via) return;
-      const r = await recordActiveDriver(db, {
+      const r = await recordActiveDriver(this.prisma.platform, {
         tenantId: c.tenantId,
         driverId: c.driverId,
         deviceId: c.deviceRowId,
@@ -90,5 +108,6 @@ export class ActiveDriverMeter {
   /** ล้าง cache (test / เปลี่ยนค่าตั้ง) */
   reset(): void {
     this.done.clear();
+    this.rule = null;
   }
 }

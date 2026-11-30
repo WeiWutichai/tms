@@ -88316,8 +88316,9 @@
           },
           "amount": {
             "type": "string",
+            "nullable": true,
             "example": "2000.00",
-            "description": "priceSnapshot × quantity · นับตามการใช้จริง (metered) = priceSnapshot × `meteredUnits` ของเดือนปัจจุบัน (ประมาณการ)"
+            "description": "priceSnapshot × quantity · นับตามการใช้จริง (metered) = priceSnapshot × `meteredUnits` ของเดือนปัจจุบัน (ประมาณการ) — คิดครั้งเดียวต่อเดือนต่อบริษัท: แถว metered อื่นที่ไม่ใช่แถวที่ใช้คิดเงินของเดือนปัจจุบัน (ปิดแล้ว/ถูกแทนด้วยแถวที่เปิดใหม่) = null"
           },
           "meteredUnits": {
             "type": "number",

@@ -260,7 +260,7 @@ function AddOnSection({ x, onToast }: { x: TenantDetail; onToast: (m: string) =>
                   ? [t('con.addon.metered', { n: a.meteredUnits })]
                   : []),
               ].join(' · ')}
-              b={t('con.fin.baht', { n: formatMoney(a.amount) })}
+              b={a.amount === null ? '—' : t('con.fin.baht', { n: formatMoney(a.amount) })}
               end={
                 manage && a.endable ? (
                   <button

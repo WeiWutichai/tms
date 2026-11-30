@@ -21,6 +21,7 @@ import { requestContext } from '../common/request-context';
 import { PrismaService } from '../db/prisma.service';
 import { EntitlementService } from '../modules/entitlements/entitlement.service';
 import { meteredAddOnCharge } from '@tms/domain';
+import { bangkokMonthRange, meteredRowsOfMonth } from '../modules/entitlements/add-ons';
 import { billableDriversFor } from '../modules/usage/active-drivers';
 import { ACTIVE_VEHICLES_METRIC, bangkokPeriod } from '../modules/usage/active-vehicles';
 import { couponState, fieldError } from './platform-addons.controller';
@@ -48,11 +49,14 @@ export class SubscriptionAddOnDto {
   @ApiProperty({ example: '2000.00', description: 'ราคาต่อหน่วย ณ ตอนซื้อ (PLT-111)' })
   priceSnapshot!: string;
   @ApiProperty({
+    type: String,
+    nullable: true,
     example: '2000.00',
     description:
-      'priceSnapshot × quantity · นับตามการใช้จริง (metered) = priceSnapshot × `meteredUnits` ของเดือนปัจจุบัน (ประมาณการ)',
+      'priceSnapshot × quantity · นับตามการใช้จริง (metered) = priceSnapshot × `meteredUnits` ของเดือนปัจจุบัน (ประมาณการ) — ' +
+      'คิดครั้งเดียวต่อเดือนต่อบริษัท: แถว metered อื่นที่ไม่ใช่แถวที่ใช้คิดเงินของเดือนปัจจุบัน (ปิดแล้ว/ถูกแทนด้วยแถวที่เปิดใหม่) = null',
   })
-  amount!: string;
+  amount!: string | null;
   @ApiProperty({
     type: Number,
     nullable: true,
@@ -162,9 +166,22 @@ export class PlatformTenantAddOnsController {
     const names = await this.names(rows.map((r) => r.createdBy));
     const now = this.clock.now();
     const open = await this.firstOpenPeriod(this.prisma.platform, t.id);
-    const drivers = rows.some((r) => r.billing === 'metered')
-      ? ((await billableDriversFor(this.prisma.platform, [t.id], bangkokPeriod(now))).get(t.id) ??
-        0)
+    // P2-ST2-T07 (review B1) metered: ยอด/หน่วยเฉพาะแถวที่ใช้คิดเงินของเดือนปัจจุบัน (1 แถว/add-on — meteredRowsOfMonth) · แถวอื่น null
+    const cur = bangkokPeriod(now);
+    const { start: mStart, end: mEnd } = bangkokMonthRange(cur);
+    const billed = new Set(
+      meteredRowsOfMonth(
+        rows.filter(
+          (r) =>
+            r.billing === 'metered' &&
+            r.period <= cur &&
+            r.startAt < mEnd &&
+            (!r.endAt || r.endAt > mStart),
+        ),
+      ).map((r) => r.id),
+    );
+    const drivers = billed.size
+      ? ((await billableDriversFor(this.prisma.platform, [t.id], cur)).get(t.id) ?? 0)
       : 0;
     return rows.map((r) => {
       const period = r.period;
@@ -180,10 +197,12 @@ export class PlatformTenantAddOnsController {
         quantity: r.quantity,
         priceSnapshot: r.priceSnapshot.toFixed(2),
         amount:
-          r.billing === 'metered'
-            ? meteredAddOnCharge(r.priceSnapshot.toFixed(2), drivers)
-            : r.priceSnapshot.mul(r.quantity).toFixed(2),
-        meteredUnits: r.billing === 'metered' ? drivers : null,
+          r.billing !== 'metered'
+            ? r.priceSnapshot.mul(r.quantity).toFixed(2)
+            : billed.has(r.id)
+              ? meteredAddOnCharge(r.priceSnapshot.toFixed(2), drivers)
+              : null,
+        meteredUnits: billed.has(r.id) ? drivers : null,
         startAt: r.startAt.toISOString(),
         endAt: r.endAt?.toISOString() ?? null,
         active: live,

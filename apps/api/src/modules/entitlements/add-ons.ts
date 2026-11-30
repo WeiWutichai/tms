@@ -52,13 +52,45 @@ export function bangkokMonthRange(period: string): { start: Date; end: Date } {
   return { start, end };
 }
 
+/** เงื่อนไขแถว metered ที่มีผลอย่างน้อยหนึ่งช่วงในเดือน `period` (เวลาไทย) */
+export function meteredWhere(period: string): Prisma.SubscriptionAddOnWhereInput {
+  const { start, end } = bangkokMonthRange(period);
+  return {
+    billing: 'metered',
+    period: { lte: period },
+    startAt: { lt: end },
+    OR: [{ endAt: null }, { endAt: { gt: start } }],
+  };
+}
+
+/**
+ * P2-ST2-T07 (review B1) แถว metered ที่ใช้คิดเงินของเดือน: 1 แถวต่อบริษัท × add-on = แถวที่เริ่มล่าสุด (ราคาของแถวนั้น)
+ * — ปิดแล้วเปิดใหม่ในเดือนเดียวกันมีหลายแถว แต่คิดครั้งเดียว (หน่วยที่ใช้จริงเป็นของทั้งเดือนอยู่แล้ว)
+ */
+export function meteredRowsOfMonth<
+  T extends { id: string; tenantId: string; addOnId: string; startAt: Date; createdAt: Date },
+>(rows: T[]): T[] {
+  const best = new Map<string, T>();
+  for (const r of rows) {
+    const k = `${r.tenantId}|${r.addOnId}`;
+    const cur = best.get(k);
+    const later =
+      !cur ||
+      r.startAt > cur.startAt ||
+      (+r.startAt === +cur.startAt &&
+        (r.createdAt > cur.createdAt || (+r.createdAt === +cur.createdAt && r.id > cur.id)));
+    if (later) best.set(k, r);
+  }
+  return [...best.values()];
+}
+
 /** ยอด add-on ต่อบริษัทของเดือน (บาท ก่อน VAT — รายการต่อแถว) */
 export async function addOnChargesFor(
   db: Db,
   tenantIds: string[],
   period: string,
 ): Promise<Map<string, string[]>> {
-  const { start, end } = bangkokMonthRange(period);
+  const { start } = bangkokMonthRange(period);
   const rows = await db.subscriptionAddOn.findMany({
     where: {
       tenantId: { in: tenantIds },
@@ -72,29 +104,31 @@ export async function addOnChargesFor(
         // ครั้งเดียว: เดือนที่เรียกเก็บ (period) · ยกเลิก (ใส่ผิด) = ไม่คิด
         { billing: 'one_time', period, endAt: null },
         // P2-ST2-T07 นับตามการใช้จริง: เดือนที่ add-on มีผลอย่างน้อยหนึ่งช่วง → ราคา × หน่วยที่ใช้จริงของเดือน (คนขับ active ที่คิดเงิน)
-        // [DECISION — lead 1 ธ.ค. 2569, ย้อนได้] ปิด add-on กลางเดือน → เดือนนั้นยังคิดตามคนขับที่นับได้ทั้งเดือน (ไม่ pro-rate)
-        {
-          billing: 'metered',
-          period: { lte: period },
-          startAt: { lt: end },
-          OR: [{ endAt: null }, { endAt: { gt: start } }],
-        },
+        // [DECISION — lead 1 ธ.ค. 2569, ย้อนได้] ปิด add-on กลางเดือน → เดือนนั้นยังคิดตามคนขับที่นับได้ทั้งเดือน (ไม่ pro-rate) ·
+        // คิด**ครั้งเดียวต่อเดือนต่อบริษัท × add-on** (ปิดแล้วเปิดใหม่ในเดือนเดียวกัน = แถวเดียว ราคาของแถวล่าสุด — meteredRowsOfMonth)
+        meteredWhere(period),
       ],
     },
     select: {
+      id: true,
       tenantId: true,
+      addOnId: true,
       quantity: true,
       priceSnapshot: true,
       billing: true,
+      startAt: true,
+      createdAt: true,
       addOn: { select: { meter: true } },
     },
   });
-  const meteredTenants = [
-    ...new Set(rows.filter((r) => r.billing === 'metered').map((r) => r.tenantId)),
-  ];
-  const drivers = await billableDriversFor(db, meteredTenants, period);
+  const metered = meteredRowsOfMonth(rows.filter((r) => r.billing === 'metered'));
+  const drivers = await billableDriversFor(
+    db,
+    [...new Set(metered.map((r) => r.tenantId))],
+    period,
+  );
   const out = new Map<string, string[]>();
-  for (const r of rows) {
+  for (const r of [...rows.filter((r) => r.billing !== 'metered'), ...metered]) {
     const amt =
       r.billing === 'metered'
         ? meteredAddOnCharge(

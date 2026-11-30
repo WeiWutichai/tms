@@ -102,13 +102,13 @@ export class UsageFinalizeService {
           VALUES (${tenantId}::uuid, ${m.metric}, ${period}, ${new Prisma.Decimal(m.value)}, 'finalized', ${now},
                   ${JSON.stringify(m.detail)}::jsonb)
           ON CONFLICT (tenant_id, metric, period) DO NOTHING`;
-      // P2-ST2-T07 คนขับ active (add-on Driver app) — ค่า = คนขับที่คิดเงิน · trial = นับเฉพาะช่วงทดลองใช้
+      // P2-ST2-T07 คนขับ active (add-on Driver app) — ค่า = คนขับที่คิดเงิน · trial = นับเฉพาะช่วงทดลองใช้ · byRule = คิดเงินแยกตามกติกา
       const drv = await tallyActiveDrivers(tx, tenantId, period);
       const driverRule = await readPlatformSetting<string>(tx, 'usage.activeDriverRule');
       await tx.$executeRaw`
         INSERT INTO usage_record (tenant_id, metric, period, value, status, finalized_at, detail)
         VALUES (${tenantId}::uuid, ${ACTIVE_DRIVERS_METRIC}, ${period}, ${new Prisma.Decimal(drv.billable)},
-                'finalized', ${now}, ${JSON.stringify({ trial: drv.trial, rule: driverRule })}::jsonb)
+                'finalized', ${now}, ${JSON.stringify({ trial: drv.trial, rule: driverRule, byRule: drv.byRule })}::jsonb)
         ON CONFLICT (tenant_id, metric, period) DO NOTHING`;
       const r = await tx.$executeRaw`
         INSERT INTO usage_record (tenant_id, metric, period, value, status, finalized_at, detail)

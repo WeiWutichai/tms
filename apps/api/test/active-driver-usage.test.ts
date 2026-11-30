@@ -9,6 +9,7 @@ import { signPlatformToken } from '../src/auth/tokens';
 import { createApp } from '../src/bootstrap';
 import { DriverApp, DriverQueueFlush } from '../src/common/decorators';
 import { encodeId } from '../src/common/ids';
+import { requestContext } from '../src/common/request-context';
 import { DbService } from '../src/db/db.service';
 import {
   ActiveDriverMeter,
@@ -266,7 +267,7 @@ describe('P2-ST2-T07 คนขับ active + add-on Driver app', () => {
     expect([Number(fin.value), fin.status, fin.detail]).toEqual([
       1,
       'finalized',
-      { trial: 1, rule: 'app_sync' },
+      { trial: 1, rule: 'app_sync', byRule: { app_sync: 1 } },
     ]);
     expect(await rec(d2.id, '2026-10-31T08:00:00+07:00')).toBe('trial'); // แถวเดิม (ช่วงทดลอง) ไม่เปลี่ยน
     const d3 = await driver(t.id);
@@ -410,6 +411,7 @@ describe('P2-ST2-T07 คนขับ active + add-on Driver app', () => {
       create: { key: 'usage.activeDriverRule', value: 'app_login' },
       update: { value: 'app_login' },
     });
+    app.get(ActiveDriverMeter).reset(); // ค่าตั้งถูก cache 60 วิ
     try {
       const p2 = newPhone();
       const d2 = await driver(t.id, p2);
@@ -417,18 +419,21 @@ describe('P2-ST2-T07 คนขับ active + add-on Driver app', () => {
         where: { key: 'usage.activeDriverRule' },
         data: { value: 'app_sync' },
       });
+      app.get(ActiveDriverMeter).reset();
       const l2 = await login(p2);
       expect((await rows(t.id)).map((x) => x.driverId)).not.toContain(d2.id);
       await owner.platformSetting.update({
         where: { key: 'usage.activeDriverRule' },
         data: { value: 'app_login' },
       });
+      app.get(ActiveDriverMeter).reset();
       const rf = await refresh(l2.r.body.refreshToken, l2.dv.installationId);
       expect(rf.status, JSON.stringify(rf.body)).toBe(200);
       const x = (await rows(t.id)).find((y) => y.driverId === d2.id);
       expect(x?.rule).toBe('app_login');
     } finally {
       await owner.platformSetting.deleteMany({ where: { key: 'usage.activeDriverRule' } });
+      app.get(ActiveDriverMeter).reset();
     }
   });
 
@@ -500,6 +505,81 @@ describe('P2-ST2-T07 คนขับ active + add-on Driver app', () => {
       data: { createdAt: new Date() },
     });
     expect((await flush(rf.body.accessToken)).body.code).toBe('driver_app_not_enabled');
+  });
+
+  it('review B1: ปิดแล้วเปิดใหม่ในเดือนเดียวกัน = คิดครั้งเดียว (ราคาแถวล่าสุด) ทั้งประมาณการ / CSV / MRR · แถวเก่าไม่มียอด', async () => {
+    const t = await company('เปิดปิดเปิด ขนส่ง');
+    const key = encodeId('tenant', t.id);
+    const aid = await addOnId();
+    const first = await as('BILLING')
+      .post(`/v1/platform/tenants/${key}/add-ons`, { addOnId: aid, reason: R })
+      .expect(201);
+    await as('BILLING')
+      .post(`/v1/platform/tenants/${key}/add-ons/${first.body.id}/end`, { reason: R })
+      .expect(200);
+    await as('BILLING')
+      .post(`/v1/platform/tenants/${key}/add-ons`, { addOnId: aid, reason: R })
+      .expect(201);
+    ent().invalidate(t.id);
+    const [d1, d2] = [await driver(t.id), await driver(t.id)];
+    for (const d of [d1, d2])
+      await recordActiveDriver(db, {
+        tenantId: t.id,
+        driverId: d.id,
+        deviceId: null,
+        rule: 'app_sync',
+        at: new Date(),
+      });
+    expect(await owner.subscriptionAddOn.count({ where: { tenantId: t.id } })).toBe(2);
+    const est = await as('BILLING')
+      .get(`/v1/platform/billing/estimates?period=${NOW_PERIOD()}`)
+      .expect(200);
+    const row = est.body.data.find((x: { tenantId: string }) => x.tenantId === key);
+    expect(row).toMatchObject({ activeDrivers: 2, addons: '160.00' });
+    const csv = await as('BILLING')
+      .get(`/v1/platform/billing/usage-export?period=${NOW_PERIOD()}`)
+      .buffer(true)
+      .parse((res, cb) => {
+        let s = '';
+        res.setEncoding('utf8');
+        res.on('data', (c: string) => (s += c));
+        res.on('end', () => cb(null, s));
+      })
+      .expect(200);
+    const mine = (csv.body as string)
+      .split('\r\n')
+      .find((l) => l.startsWith(key))!
+      .split(',');
+    expect(mine[BILLING_USAGE_CSV_HEADER.indexOf('Add-on')]).toBe('160.00');
+    expect(mine[BILLING_USAGE_CSV_HEADER.length - 1]).toBe('2'); // คอลัมน์ใหม่อยู่ท้าย
+    const detail = await as('BILLING').get(`/v1/platform/tenants/${key}`).expect(200);
+    expect(detail.body.mrr).toBe(row.subtotal);
+    const list = (await as('BILLING').get(`/v1/platform/tenants/${key}/add-ons`).expect(200))
+      .body as { id: string; amount: string | null; meteredUnits: number | null }[];
+    const old = list.find((a) => a.id === first.body.id)!;
+    const cur = list.find((a) => a.id !== first.body.id)!;
+    expect([old.amount, old.meteredUnits]).toEqual([null, null]);
+    expect([cur.amount, cur.meteredUnits]).toEqual(['160.00', 2]);
+  });
+
+  it('review M1: คำขอที่ผ่านด้วยช่วงผ่อนผันไม่นับคนขับ active', async () => {
+    const t = await company('ผ่อนผันไม่นับ ขนส่ง');
+    const d = await driver(t.id);
+    const meter = app.get(ActiveDriverMeter);
+    const base = {
+      requestId: randomUUID(),
+      tenantId: t.id,
+      actorId: `driver:${d.id}`,
+      locale: 'th',
+    } as Parameters<typeof requestContext.run>[0];
+    await requestContext.run({ ...base, driverQueueGrace: true }, () =>
+      meter.record({ tenantId: t.id, driverId: d.id, deviceRowId: null }, 'app_sync'),
+    );
+    expect(await rows(t.id)).toHaveLength(0);
+    await requestContext.run(base, () =>
+      meter.record({ tenantId: t.id, driverId: d.id, deviceRowId: null }, 'app_sync'),
+    );
+    expect(await rows(t.id)).toHaveLength(1);
   });
 
   it('ไม่เคยมี add-on → login ไม่ได้ (driver_app_not_enabled) และไม่นับ', async () => {
