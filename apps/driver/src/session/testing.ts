@@ -7,8 +7,9 @@ import { INSTALLATION_KEY, SESSION_KEY, createTokenStore, memoryKv } from '../ap
 import type { DriverSession } from '../api/session';
 import { fakeFetch, json, seqUuid, type Route } from '../api/testing';
 import { migrate } from '../offline/db';
-import { createSyncEngine, type SyncEngine } from '../offline/sync';
+import { createSyncEngine } from '../offline/sync';
 import { fakeClock, fakeNetwork, fakeScheduler, nodeSqlite } from '../offline/testing';
+import type { SqlDb } from '../offline/db';
 import { createAppController } from './controller';
 import { fakePermissions, type PermStatus } from './permissions';
 import { PERM_KEY, PRIVACY_NOTICE_VERSION, createPrefs, type PermKind } from './prefs';
@@ -66,12 +67,17 @@ export function testApp(
     perms?: Partial<Record<PermKind, PermStatus>>;
     answers?: Partial<Record<PermKind, PermStatus>>;
     lastPhone?: string;
-    /** เปิด outbox จริง (node:sqlite) ต่อ tenant */
+    /** เปิด outbox จริง (node:sqlite) — engine ใหม่ทุก login เหมือนเครื่องจริง, ฐานต่อ tenant คงอยู่ใน `dbs` */
     withEngine?: boolean;
+    /** จำลองเปิดแอปใหม่บนเครื่องเดิม: ใช้ secure storage / ฐานของรอบก่อน */
+    device?: { kv: ReturnType<typeof memoryKv>; dbs: Map<string, SqlDb> };
+    /** เปิดฐานไม่ได้ (เช่น build ไม่มี SQLCipher) */
+    openFails?: boolean;
   } = {},
 ) {
-  const kv = memoryKv();
-  kv.data.set(INSTALLATION_KEY, INSTALLATION);
+  const kv = o.device?.kv ?? memoryKv();
+  const dbs = o.device?.dbs ?? new Map<string, SqlDb>();
+  if (!kv.data.has(INSTALLATION_KEY)) kv.data.set(INSTALLATION_KEY, INSTALLATION);
   if (o.session) kv.data.set(SESSION_KEY, JSON.stringify(o.session));
   if (o.permDone)
     kv.data.set(
@@ -92,20 +98,30 @@ export function testApp(
   });
   const perms = fakePermissions(o.perms, o.answers);
   const network = fakeNetwork(true);
-  const engines = new Map<string, SyncEngine>();
+  const scheduler = fakeScheduler(clock);
+  const opened: { tenantId: string; driverId: string; closed: boolean }[] = [];
+  const errors: unknown[] = [];
   const app = createAppController({
     api,
     prefs: createPrefs(kv),
     permissions: perms,
     now: () => clock.now(),
+    onError: (e) => errors.push(e),
     ...(o.withEngine
       ? {
-          async openEngine(tenantId: string) {
-            const existing = engines.get(tenantId);
-            if (existing) return existing;
-            const db = nodeSqlite();
-            await migrate(db);
-            const e = createSyncEngine({
+          async openEngine(tenantId: string, driverId: string) {
+            if (o.openFails) throw new Error('SQLCipher missing');
+            if (opened.some((x) => x.tenantId === tenantId && !x.closed))
+              throw new Error('db file is already open'); // ต้องปิด handle เดิมก่อน
+            let db = dbs.get(tenantId);
+            if (!db) {
+              db = nodeSqlite();
+              await migrate(db);
+              dbs.set(tenantId, db);
+            }
+            const rec = { tenantId, driverId, closed: false };
+            opened.push(rec);
+            const engine = createSyncEngine({
               db,
               transport: {
                 syncBatch: (b, k) => api.syncBatch(b, k),
@@ -113,16 +129,26 @@ export function testApp(
               },
               clock,
               network,
-              scheduler: fakeScheduler(clock),
+              scheduler,
               newId: () => globalThis.crypto.randomUUID(),
+              tenantId,
+              sessionTenant: () => api.sessionTenant(),
+              driverId,
             });
-            engines.set(tenantId, e);
-            return e;
+            return {
+              engine,
+              close: async () => {
+                rec.closed = true;
+              },
+              wipe: async () => {
+                dbs.delete(tenantId);
+              },
+            };
           },
         }
       : {}),
   });
-  return { app, api, kv, seen: f.seen, perms, clock, network, engines };
+  return { app, api, kv, dbs, seen: f.seen, perms, clock, network, scheduler, opened, errors };
 }
 
 /** event ถึงจุด 1 รายการ (outbox) */

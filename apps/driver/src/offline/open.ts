@@ -152,3 +152,13 @@ export async function openEncryptedDb(
   await setMeta(db, 'recovery', JSON.stringify(recovery));
   return { db, file: nf, recovery };
 }
+
+/**
+ * ออกจากระบบสำเร็จ (คิวว่าง — DRV-246 "ลบข้อมูลในเครื่องของ tenant นั้น"): ลบไฟล์ฐานช่องปัจจุบัน + กุญแจ (ต้องปิด handle ก่อน)
+ * ไฟล์ที่ถูกกักไว้ (recovery) ลบตามรอบของ cleanupQuarantine
+ */
+export async function wipeTenantDb(tenantId: string, deps: OpenDeps): Promise<void> {
+  const gen = await currentDbGen(tenantId, deps.kv);
+  await deps.deleteDatabaseAsync?.(dbFileName(tenantId, gen));
+  await deps.kv.deleteItemAsync(dbKeyName(tenantId, gen));
+}

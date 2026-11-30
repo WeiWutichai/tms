@@ -91,10 +91,20 @@ export interface SyncDeps {
   tenantId?: string;
   /** tenant ของ session ปัจจุบัน (เช่น `api.sessionTenant`) */
   sessionTenant?: () => Promise<string | null>;
+  /**
+   * คนขับของ session ที่ใช้ engine นี้ (DRV-254) — บันทึกเป็นเจ้าของรายการ · ส่งเฉพาะรายการของคนนี้
+   * ฐานมีรายการค้างของคนอื่น → `foreignOwner` · ไม่ส่ง = ไม่ตรวจเจ้าของ (test เดิมของ outbox)
+   */
+  driverId?: string;
   /** รอคำตอบ sync batch นานสุด (ms) — ค่าเริ่ม 60 วิ (ชั้น API มี timeout 30 วิ อยู่แล้ว นี่คือกันชั้นสุดท้าย) */
   requestTimeoutMs?: number;
   /** รออัปโหลดไฟล์นานสุด (ms) — ค่าเริ่ม 5 นาที */
   uploadTimeoutMs?: number;
+}
+
+/** บันทึกลงฐานที่มีรายการค้างของคนขับคนอื่น (DRV-254) — UI ต้องไม่ใช้ engine นี้ */
+export class ForeignQueueError extends Error {
+  override name = 'ForeignQueueError';
 }
 
 export const BATCH_SIZE = 50;
@@ -164,7 +174,12 @@ export interface OutboxItem {
   body: DriverBatchEvent | DriverOdometerReading;
 }
 
-export type PauseReason = 'sessionExpired' | 'upgradeRequired' | 'tenantMismatch' | 'blocked';
+/**
+ * `foreignOwner` (DRV-254): ฐานนี้มีรายการค้างของคนขับคนอื่น — หยุดถาวรสำหรับ engine ตัวนี้ (resume / retry / ส่งซ้ำ ไม่ปลด)
+ * ไม่ส่งด้วย token ของคนขับปัจจุบัน และไม่รับบันทึกใหม่ (กันรายการสองคนปนกัน) — คนขับเจ้าของ login กลับมาแล้วส่งต่อได้
+ */
+export type PauseReason =
+  'sessionExpired' | 'upgradeRequired' | 'tenantMismatch' | 'blocked' | 'foreignOwner';
 
 export interface SyncStatus {
   online: boolean;
@@ -319,8 +334,48 @@ export function createSyncEngine(deps: SyncDeps) {
     }
   }
 
+  // ---------- เจ้าของคิว (DRV-254) ----------
+  /** รายการที่ยังไม่ส่งของคนอื่น (หรือไม่รู้เจ้าของ) */
+  async function foreignUnsent(): Promise<number> {
+    if (!deps.driverId) return 0;
+    const r = await db.getFirstAsync<{ n: number }>(
+      `SELECT COUNT(*) AS n FROM outbox WHERE state != 'synced' AND (driver_id IS NULL OR driver_id != ?)`,
+      [deps.driverId],
+    );
+    return r?.n ?? 0;
+  }
+
+  /**
+   * ตรวจเจ้าของก่อนส่ง/บันทึก: ฐานยังไม่มีเจ้าของ หรือเป็นของคนนี้ = ผ่าน · ของคนอื่นแต่ไม่มีอะไรค้าง = รับเป็นเจ้าของ
+   * ของคนอื่นและมีค้าง = `foreignOwner` (หยุดถาวรใน engine นี้)
+   */
+  async function checkOwner(): Promise<boolean> {
+    if (!deps.driverId) return true;
+    if (paused === 'foreignOwner') return false;
+    const owner = await getMeta(db, 'ownerDriverId');
+    if (owner !== deps.driverId) {
+      if ((await foreignUnsent()) > 0) {
+        pause('foreignOwner');
+        notify();
+        return false;
+      }
+      await setMeta(db, 'ownerDriverId', deps.driverId);
+    } else if ((await foreignUnsent()) > 0) {
+      // แถวที่ไม่รู้เจ้าของ/ของคนอื่นปนอยู่ — ชั้นที่สอง (ไม่ควรเกิด)
+      pause('foreignOwner');
+      notify();
+      return false;
+    }
+    return true;
+  }
+
+  async function assertOwner(): Promise<void> {
+    if (!(await checkOwner())) throw new ForeignQueueError('outbox belongs to another driver');
+  }
+
   // ---------- บันทึกลง outbox ----------
   async function recordStopEvent(input: StopEventInput): Promise<string> {
+    await assertOwner();
     const now = clock.now();
     const at = input.occurredAt ?? now;
     const gps = await gpsOf(input.gps);
@@ -346,8 +401,8 @@ export function createSyncEngine(deps: SyncDeps) {
     await serial(() =>
       db.withTransactionAsync(async () => {
         await db.runAsync(
-          `INSERT INTO outbox (client_event_id, kind, trip_id, trip_stop_id, occurred_at, occurred_ms, clock_offset_ms, body, state, created_ms)
-           VALUES (?, 'event', ?, ?, ?, ?, ?, ?, 'pending', ?)`,
+          `INSERT INTO outbox (client_event_id, kind, trip_id, trip_stop_id, occurred_at, occurred_ms, clock_offset_ms, body, state, created_ms, driver_id)
+           VALUES (?, 'event', ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
           [
             clientEventId,
             input.tripId,
@@ -357,6 +412,7 @@ export function createSyncEngine(deps: SyncDeps) {
             offset,
             JSON.stringify(body),
             now,
+            deps.driverId ?? null,
           ],
         );
         await insertFiles(files, clientEventId, input.tripId, now);
@@ -368,6 +424,7 @@ export function createSyncEngine(deps: SyncDeps) {
   }
 
   async function recordOdometer(input: OdometerInput): Promise<string> {
+    await assertOwner();
     const now = clock.now();
     const at = input.occurredAt ?? now;
     const offset = await clockOffset();
@@ -382,9 +439,18 @@ export function createSyncEngine(deps: SyncDeps) {
     await serial(() =>
       db.withTransactionAsync(async () => {
         await db.runAsync(
-          `INSERT INTO outbox (client_event_id, kind, trip_id, occurred_at, occurred_ms, clock_offset_ms, body, state, created_ms)
-           VALUES (?, 'odometerReading', ?, ?, ?, ?, ?, 'pending', ?)`,
-          [clientEventId, input.tripId, body.occurredAt, at, offset, JSON.stringify(body), now],
+          `INSERT INTO outbox (client_event_id, kind, trip_id, occurred_at, occurred_ms, clock_offset_ms, body, state, created_ms, driver_id)
+           VALUES (?, 'odometerReading', ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+          [
+            clientEventId,
+            input.tripId,
+            body.occurredAt,
+            at,
+            offset,
+            JSON.stringify(body),
+            now,
+            deps.driverId ?? null,
+          ],
         );
         if (input.file) await insertFiles([input.file], clientEventId, input.tripId, now);
       }),
@@ -537,8 +603,8 @@ export function createSyncEngine(deps: SyncDeps) {
   async function sendEvents(): Promise<Outcome> {
     for (;;) {
       const rows = await db.getAllAsync<OutboxRow>(
-        `SELECT * FROM outbox WHERE state = 'pending' ORDER BY occurred_ms, seq LIMIT ${BATCH_SIZE}`,
-        [],
+        `SELECT * FROM outbox WHERE state = 'pending' ${deps.driverId ? 'AND driver_id = ? ' : ''}ORDER BY occurred_ms, seq LIMIT ${BATCH_SIZE}`,
+        deps.driverId ? [deps.driverId] : [],
       );
       if (rows.length === 0) return 'ok';
       await serial(async () => {
@@ -568,9 +634,9 @@ export function createSyncEngine(deps: SyncDeps) {
       // ไฟล์ส่งหลัง event ที่อ้าง sync แล้วเท่านั้น (docs/04 E2.2 · docs/01 §5.5 "ไฟล์ส่งหลัง event เสมอ")
       const f = await db.getFirstAsync<FileRow & { server_id: string | null }>(
         `SELECT f.*, o.server_id FROM files f JOIN outbox o ON o.client_event_id = f.client_event_id
-         WHERE f.state = 'queued' AND o.state = 'synced'
+         WHERE f.state = 'queued' AND o.state = 'synced' ${deps.driverId ? 'AND o.driver_id = ?' : ''}
          ORDER BY o.occurred_ms, o.seq, f.created_ms LIMIT 1`,
-        [],
+        deps.driverId ? [deps.driverId] : [],
       );
       if (!f) return 'ok';
       await db.runAsync(`UPDATE files SET state = 'uploading' WHERE client_document_id = ?`, [
@@ -641,6 +707,7 @@ export function createSyncEngine(deps: SyncDeps) {
   async function runOnce(): Promise<void> {
     if (paused) return;
     try {
+      if (!(await checkOwner())) return; // ก่อนเช็กเน็ต — ออฟไลน์ก็รู้ว่าเป็นคิวของคนอื่น
       online = await network.isOnline();
       if (!online) return;
       if (!(await checkTenant())) return;
@@ -760,6 +827,7 @@ export function createSyncEngine(deps: SyncDeps) {
     async start(): Promise<void> {
       await db.runAsync(`UPDATE outbox SET state = 'pending' WHERE state = 'sending'`, []);
       await db.runAsync(`UPDATE files SET state = 'queued' WHERE state = 'uploading'`, []);
+      await checkOwner(); // DRV-254: ฐานมีคิวค้างของคนอื่น → foreignOwner ตั้งแต่เปิด (ไม่ขึ้นกับเน็ต)
       unsubscribe?.();
       unsubscribe = network.subscribe((on) => {
         const was = online;
@@ -787,6 +855,7 @@ export function createSyncEngine(deps: SyncDeps) {
 
     /** login ใหม่ / ติดตั้งเวอร์ชันใหม่ / กลับมาบริษัทเดิม → ส่งต่อ */
     resume(): Promise<void> {
+      if (paused === 'foreignOwner') return Promise.resolve(); // ปลดไม่ได้ — คนขับเจ้าของต้อง login (engine ใหม่)
       paused = null;
       pauseError = null;
       clearRetry();

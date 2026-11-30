@@ -77,6 +77,8 @@ const MIGRATIONS: string[] = [
   `,
   // 2: offset นาฬิกาตอนบันทึก — คิดอายุรายการค้างตามเวลา server (แบนเนอร์ 72 ชม. — DR-22)
   `ALTER TABLE outbox ADD COLUMN clock_offset_ms INTEGER;`,
+  // 3: คนขับเจ้าของรายการ (DRV-254) — ส่งเฉพาะรายการของคนขับใน session ปัจจุบัน (null = ไม่รู้เจ้าของ → ไม่ส่งเมื่อ engine รู้ตัวคนขับ)
+  `ALTER TABLE outbox ADD COLUMN driver_id TEXT;`,
 ];
 
 export async function migrate(db: SqlDb): Promise<void> {

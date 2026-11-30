@@ -30,6 +30,8 @@ describe('โครงแอปคนขับ (P2D-ST1-T01)', () => {
     expect(screen.getByTestId('toast')).toHaveTextContent('กรอกเบอร์โทรให้ครบ 9 หลัก');
     await fireEvent.changeText(screen.getByTestId('login-phone'), '81-234-55a07x99');
     expect(screen.getByTestId('login-phone')).toHaveDisplayValue('81234550799');
+    expect(btn).toBeDisabled(); // 11 หลัก = เกิน 9
+    await fireEvent.changeText(screen.getByTestId('login-phone'), '81-234-55a07');
     expect(btn).toBeEnabled();
     expect(btn).toHaveStyle({ backgroundColor: color.accent });
   });

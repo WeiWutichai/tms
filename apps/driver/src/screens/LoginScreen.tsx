@@ -14,10 +14,16 @@ import { useT, type T } from '../i18n';
 import { useApp } from '../session/context';
 import { color, iconSize, radius, size, space, text } from '../theme';
 
-/** เลข 9 หลักขึ้นไป = ปุ่มขอรหัสกดได้ (ต้นแบบ: d.length >= 9) · 0 นำหน้าไม่นับ (spec/04 §8 ตัด 0 อัตโนมัติ) */
+/**
+ * ครบ 9 หลักพอดีหลังตัด 0 นำหน้า = ปุ่มขอรหัสกดได้ (ต้นแบบ d.length >= 9 · spec/04 §8 +66 คงที่ + 9 หลัก ตัด 0 อัตโนมัติ)
+ * ยาวเกิน (เช่น พิมพ์ 66 นำหน้า) = ยังไม่ครบ — ไม่ส่งเบอร์ที่ผิดรูปไป server
+ */
 export function phoneComplete(phone: string): boolean {
-  return phone.replace(/\D/g, '').replace(/^0/, '').length >= 9;
+  return phone.replace(/\D/g, '').replace(/^0/, '').length === 9;
 }
+
+/** error ที่เกี่ยวกับตัวรหัส — ในขั้นเลือกบริษัทให้กลับไปกรอกรหัสใหม่ */
+const OTP_CODES = new Set(['otp_invalid', 'otp_expired', 'otp_locked', 'invalid_otp']);
 
 /** ต้นแบบรับเฉพาะตัวเลขกับช่องว่าง ยาวไม่เกิน 12 ตัว (onPhone) */
 export function sanitizePhone(v: string): string {
@@ -152,6 +158,11 @@ export function LoginScreen() {
           }
         } catch (e) {
           if (step === 'otp') setOtp('');
+          else if (e instanceof ApiProblemError && OTP_CODES.has(e.code)) {
+            // รหัสหมดอายุ/ล็อกระหว่างเลือกบริษัท → กลับขั้น OTP
+            setOtp('');
+            setStep('otp');
+          }
           setErr(loginError(e, t));
         }
       }),

@@ -1,20 +1,32 @@
-import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { AppRoot as App } from '../../App';
 import { json, problem, type Seen } from '../api/testing';
 import type { DriverSyncBatch } from '../api/types';
+import { createSyncEngine, ForeignQueueError } from '../offline/sync';
 import { arrive, otpAccepted, session, testApp, token } from '../session/testing';
+
+/** เรียก controller/engine ตรง ๆ ระหว่างที่จอ render อยู่ — ห่อ act ให้ React อัปเดตครบก่อนตรวจ */
+async function run<T>(f: () => Promise<T>): Promise<T> {
+  let out!: T;
+  await act(async () => {
+    out = await f();
+  });
+  return out;
+}
 
 /**
  * P2D-ST3-T02 S5 เซสชันหมดอายุ + คิวค้าง (DRV-254 / DRV-104) — ชั้น API จริง + outbox จริง (node:sqlite) + fetch ปลอม
  * server ปลอม: ก่อน login ใหม่ refresh = invalid_grant (เครื่องถูกเพิกถอน) · events ด้วย token เก่า = 401
  */
-function server(o: { reloginDriver?: string } = {}) {
+function server(o: { reloginDriver?: string; upgradeAfterLogin?: boolean } = {}) {
   let loggedIn = false;
   const applied = new Set<string>();
   const handler = (r: Seen) => {
     if (r.path === '/v1/oauth/otp') return otpAccepted();
     if (r.path === '/v1/oauth/revoke') return json(200, {});
     if (r.path === '/v1/oauth/token') {
+      if (o.upgradeAfterLogin && (r.body as { grant_type: string }).grant_type === 'otp')
+        return problem(426, 'upgrade_required', { storeUrl: 'https://play.google.com/x' });
       if ((r.body as { grant_type: string }).grant_type === 'otp') {
         loggedIn = true;
         return json(200, token(7, { driver: o.reloginDriver ?? 'd1' }));
@@ -37,7 +49,7 @@ function server(o: { reloginDriver?: string } = {}) {
   return { handler, applied };
 }
 
-async function expireWithQueue(o: { reloginDriver?: string } = {}) {
+async function expireWithQueue(o: Parameters<typeof server>[0] = {}) {
   const srv = server(o);
   const t = testApp(srv.handler, {
     session: session(),
@@ -48,8 +60,12 @@ async function expireWithQueue(o: { reloginDriver?: string } = {}) {
   await render(<App app={t.app} />);
   await screen.findByTestId('screen-home');
   const engine = t.app.engine()!;
+  t.network.set(false); // บันทึกตอนออฟไลน์ แล้วเน็ตกลับมา → ส่ง → 401 → refresh ถูกปฏิเสธ → S5
   for (let i = 0; i < 5; i++) await engine.recordStopEvent(arrive(`stop-${i}`));
-  await engine.syncNow();
+  await run(async () => {
+    t.network.set(true);
+    await engine.syncNow();
+  });
   expect(await screen.findByTestId('dialog-sess')).toBeOnTheScreen();
   return { t, srv, engine };
 }
@@ -77,25 +93,128 @@ describe('S5 เซสชันหมดอายุ', () => {
 
     await fireEvent.changeText(screen.getByTestId('login-otp'), '246810');
     expect(await screen.findByTestId('screen-home')).toBeOnTheScreen(); // ผ่าน M10 แล้ว ไม่ถามซ้ำ
-    await waitFor(async () => expect((await engine.status()).pending).toBe(0));
+    // engine ใหม่ของ session ใหม่ (ตัวเดิมปิดตอน S5) ส่งคิวเดิมต่อ
+    expect(t.app.engine()).not.toBe(engine);
+    await waitFor(async () => expect((await t.app.engine()!.status()).pending).toBe(0));
     expect(srv.applied.size).toBe(5);
-    expect(await engine.status()).toMatchObject({ paused: null, failed: 0 });
+    expect(await t.app.engine()!.status()).toMatchObject({ paused: null, failed: 0 });
     expect(t.app.get().foreignQueue).toBe(0);
+    expect(t.opened.map((x) => x.closed)).toEqual([true, false]); // ปิด handle เดิมก่อนเปิดใหม่
   });
 
-  it('login คนละคนใน tenant เดียวกัน → ไม่ส่งคิวเดิม (DRV-254)', async () => {
-    const { srv, t } = await expireWithQueue({ reloginDriver: 'd2' });
+  it('S5 → engine หยุดทันที: บันทึกเพิ่มหรือเน็ตกลับมาไม่ส่งอะไรจน login ใหม่', async () => {
+    const { t, srv } = await expireWithQueue();
+    expect(t.app.engine()).toBeNull();
+    await run(async () => {
+      t.network.set(false);
+      t.network.set(true);
+      await t.scheduler.tick();
+    });
+    expect(srv.applied.size).toBe(0);
+    expect(t.opened[0]!.closed).toBe(true);
+  });
+
+  it('426 หลัง S5 (ตอน login ใหม่) → dialog บังคับอัปเดต · คิวยังอยู่ในฐาน ไม่ถูกส่ง', async () => {
+    const { t, srv } = await expireWithQueue({ upgradeAfterLogin: true });
+    await fireEvent.press(screen.getByTestId('dialog-sess-login'));
+    await screen.findByText('กรอกรหัส OTP');
+    await fireEvent.changeText(screen.getByTestId('login-otp'), '246810');
+    expect(await screen.findByTestId('dialog-upgrade')).toBeOnTheScreen();
+    expect(screen.queryByTestId('dialog-sess')).toBeNull();
+    expect(screen.queryByTestId('callout-err')).toBeNull();
+    expect(srv.applied.size).toBe(0);
+    const n = await t.dbs
+      .get('t1')!
+      .getFirstAsync<{ n: number }>(`SELECT COUNT(*) AS n FROM outbox WHERE state != 'synced'`, []);
+    expect(n?.n).toBe(5);
+  });
+});
+
+/**
+ * DRV-254: คิวของคนขับ A ห้ามถูกส่งด้วย token ของ B ไม่ว่าทางไหน (ฐาน review — scratchpad/rev-p2a4/foreign.test.ts)
+ * A มีคิวค้าง → S5 → B login เครื่องเดียวกัน tenant เดียวกัน
+ */
+describe('คิวของคนขับคนอื่น (foreignOwner)', () => {
+  async function bOnADevice() {
+    const r = await expireWithQueue({ reloginDriver: 'd2' });
     await fireEvent.press(screen.getByTestId('dialog-sess-login'));
     await screen.findByText('กรอกรหัส OTP');
     await fireEvent.changeText(screen.getByTestId('login-otp'), '246810');
     expect(await screen.findByTestId('screen-home')).toBeOnTheScreen();
+    return r;
+  }
+
+  it('B login → ไม่ส่งคิวของ A · ไม่มี engine ให้ UI ของ B · foreignQueue = 5', async () => {
+    const { srv, t } = await bOnADevice();
     expect(srv.applied.size).toBe(0);
     expect(t.app.get().foreignQueue).toBe(5);
+    expect(t.app.engine()).toBeNull();
+  });
+
+  it('engine ตัวที่ติด foreignOwner: syncNow / resume / retryFailed / prepareSignOut / บันทึก — ไม่ส่งอะไร', async () => {
+    const { srv, t } = await bOnADevice();
+    // engine ของ B ตรง ๆ (UI ไม่ได้รับ — ทดสอบชั้นที่สองของ engine เอง)
+    const e = createSyncEngine({
+      db: t.dbs.get('t1')!,
+      transport: {
+        syncBatch: (b, k) => t.api.syncBatch(b, k),
+        uploadFile: async () => ({ documentId: 'x' }),
+      },
+      clock: t.clock,
+      network: t.network,
+      scheduler: t.scheduler,
+      newId: () => globalThis.crypto.randomUUID(),
+      driverId: 'd2',
+    });
+    await e.start();
+    expect((await e.status()).paused).toBe('foreignOwner');
+    await e.syncNow();
+    await e.resume();
+    await e.retryFailed();
+    expect((await e.prepareSignOut()).safe).toBe(false);
+    await expect(e.recordStopEvent(arrive('b0'))).rejects.toBeInstanceOf(ForeignQueueError);
+    t.network.set(false);
+    t.network.set(true);
+    await t.scheduler.tick();
+    expect(srv.applied.size).toBe(0);
+    expect((await e.status()).paused).toBe('foreignOwner');
+    e.stop();
+  });
+
+  it('B ออกจากระบบได้ (คิวไม่ใช่ของ B) · ไม่ลบฐานของ A · ไม่ส่งคิวของ A', async () => {
+    const { srv, t } = await bOnADevice();
+    expect(await run(() => t.app.signOut())).toEqual({ ok: true });
+    expect(srv.applied.size).toBe(0);
+    expect(t.dbs.has('t1')).toBe(true);
+  });
+
+  it('เปิดแอปใหม่ด้วย session ของ B → ยังไม่ส่งคิวของ A', async () => {
+    const { srv, t } = await bOnADevice();
+    const t2 = testApp(srv.handler, {
+      withEngine: true,
+      device: { kv: t.kv, dbs: t.dbs },
+    });
+    await t2.app.boot();
+    expect(t2.app.get().phase).toBe('ready');
+    expect(t2.app.get().foreignQueue).toBe(5);
+    expect(t2.app.engine()).toBeNull();
+    await t2.scheduler.tick();
+    expect(srv.applied.size).toBe(0);
+  });
+
+  it('A กลับมา login → ส่งคิวของ A ครบ', async () => {
+    const { srv, t } = await bOnADevice();
+    const t2 = testApp(server().handler, { withEngine: true, device: { kv: t.kv, dbs: t.dbs } });
+    await t2.app.boot(); // session ของ B
+    await t2.app.login({ phone: '+66812345678', otp: '111111', remember: true }); // driver d1
+    await waitFor(async () => expect((await t2.app.engine()!.status()).pending).toBe(0));
+    expect(t2.app.get().foreignQueue).toBe(0);
+    expect(srv.applied.size).toBe(0); // server เดิม (ของรอบ B) ไม่ได้รับ
   });
 });
 
 describe('ออกจากระบบ (DRV-246 — ใช้จาก M9)', () => {
-  it('มีคิวค้างส่งไม่ได้ → ไม่ออก บอกจำนวน · force → เพิกถอน token แล้วกลับ M1', async () => {
+  it('มีคิวค้างส่งไม่ได้ → ไม่ออก บอกจำนวน (ไม่มีทางบังคับออกในแอป)', async () => {
     const t = testApp(
       () => {
         throw new TypeError('offline');
@@ -106,33 +225,72 @@ describe('ออกจากระบบ (DRV-246 — ใช้จาก M9)', (
     await screen.findByTestId('screen-home');
     t.network.set(false);
     for (let i = 0; i < 2; i++) await t.app.engine()!.recordStopEvent(arrive(`s${i}`));
-    const r = await t.app.signOut();
+    const r = await run(() => t.app.signOut());
     expect(r).toEqual({
       ok: false,
       check: { safe: false, pending: 2, failed: 0, pendingFiles: 0, failedFiles: 0 },
     });
     expect(screen.getByTestId('screen-home')).toBeOnTheScreen();
-    expect(await t.app.signOut({ force: true })).toEqual({ ok: true });
-    expect(await screen.findByTestId('screen-login')).toBeOnTheScreen();
-    expect(t.kv.data.has('tms.driver.session')).toBe(false);
+    expect(t.kv.data.has('tms.driver.session')).toBe(true);
+    expect(t.dbs.has('t1')).toBe(true);
   });
 
-  it('ไม่มีคิวค้าง → ออกได้ · revoke refresh token ของเครื่องนี้', async () => {
+  it('ไม่มีคิวค้าง → ออกได้ · revoke · ลบฐานของ tenant + เบอร์ที่จำไว้', async () => {
     const seen: Seen[] = [];
     const t = testApp(
       (r) => {
         seen.push(r);
         return r.path === '/v1/oauth/revoke' ? json(200, {}) : json(207, { results: [] });
       },
-      { session: session(), permDone: true, withEngine: true },
+      { session: session(), permDone: true, withEngine: true, lastPhone: '+66812345678' },
     );
     await render(<App app={t.app} />);
     await screen.findByTestId('screen-home');
-    expect(await t.app.signOut()).toEqual({ ok: true });
+    expect(await run(() => t.app.signOut())).toEqual({ ok: true });
     expect(seen.find((r) => r.path === '/v1/oauth/revoke')?.body).toEqual({
       token: 'ref-1',
       deviceId: 'inst-0001',
     });
     expect(await screen.findByTestId('screen-login')).toBeOnTheScreen();
+    expect(t.dbs.has('t1')).toBe(false);
+    expect(t.kv.data.has('tms.driver.lastPhone')).toBe(false);
+    expect(t.opened[0]!.closed).toBe(true);
+  });
+});
+
+describe('เปิดฐานไม่ได้ / boot ล้ม (DECISION 6)', () => {
+  it('login ได้ token แต่เปิดฐานไม่ได้ → ยังเข้าแอปได้ ไม่มีคิว + log error', async () => {
+    const t = testApp((r) => (r.path === '/v1/oauth/otp' ? otpAccepted() : json(200, token(2))), {
+      withEngine: true,
+      openFails: true,
+      permDone: true,
+    });
+    await t.app.boot();
+    await t.app.login({ phone: '+66812345678', otp: '123456', remember: true });
+    expect(t.app.get().phase).toBe('ready');
+    expect(t.app.engine()).toBeNull();
+    expect(String(t.errors[0])).toContain('SQLCipher');
+  });
+
+  it('session ไม่มี driverId → ไม่เปิดคิว (fail-safe)', async () => {
+    const t = testApp(() => json(200, {}), {
+      session: session({ driverId: null }),
+      permDone: true,
+      withEngine: true,
+    });
+    await t.app.boot();
+    expect(t.app.get().phase).toBe('ready');
+    expect(t.app.engine()).toBeNull();
+    expect(t.opened).toHaveLength(0);
+  });
+
+  it('boot ล้มผิดคาด (secure storage อ่านไม่ได้) → M1 + log', async () => {
+    const t = testApp(() => json(200, {}), { withEngine: true });
+    t.kv.getItemAsync = async () => {
+      throw new Error('keystore unavailable');
+    };
+    await t.app.boot();
+    expect(t.app.get().phase).toBe('signedOut');
+    expect(String(t.errors[0])).toContain('keystore');
   });
 });

@@ -40,7 +40,7 @@ export function permBlocker(a: Answers, pdpa: boolean): MessageKey | null {
 
 /**
  * M10 สิทธิ์และ PDPA (TMS Driver App.dc.html `is.perm`) — ครั้งแรกหลังเข้าสู่ระบบ ก่อนเห็น M2
- * กด "อนุญาต" = หน้าต่างขอสิทธิ์ของระบบ (ต้นแบบจำลองด้วย dialog — ของจริงใช้ของ OS) · ปฏิเสธถาวร = "เปิดในการตั้งค่า"
+ * กด "อนุญาต" = หน้าต่างขอสิทธิ์ของระบบ (ต้นแบบจำลองด้วย dialog — ของจริงใช้ของ OS) · ปฏิเสธแล้ว = "เปิดในการตั้งค่า" (เปิดหน้าตั้งค่าเครื่อง)
  * กลับจากหน้าตั้งค่าเครื่อง → อ่านสถานะใหม่ · ประกาศความเป็นส่วนตัว = ร่าง รอทนาย (DR-27 / X-17)
  */
 export function PermScreen() {
@@ -70,8 +70,9 @@ export function PermScreen() {
     return () => sub.remove();
   }, [refresh]);
 
+  // ปฏิเสธแล้ว (ปุ่ม "เปิดในการตั้งค่า" ตามต้นแบบ) = เปิดหน้าตั้งค่าเครื่องจริง ตรงกับป้าย · ยังไม่เคยถาม = หน้าต่างขอสิทธิ์ของระบบ
   const ask = async (k: PermKind) => {
-    if (a[k] === 'blocked') {
+    if (a[k] === 'denied' || a[k] === 'blocked') {
       await g.openSettings();
       return;
     }

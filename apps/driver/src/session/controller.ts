@@ -9,9 +9,10 @@ import { PRIVACY_NOTICE_VERSION, permDone, type PermRecord, type Prefs } from '.
  * สถานะการเข้าใช้แอปคนขับ (P2D-ST3-T02 — M1 / M10 / S5 / บังคับอัปเดต) แยกจาก React เพื่อ test flow ได้โดยไม่ต้อง render
  *
  * signedOut → (M1 OTP → เลือกบริษัท) → perm (M10 ครั้งแรกของเครื่อง) → ready (M2)
- * ระหว่างใช้งาน: ชั้น API บอก `sessionExpired` → dialog S5 (คิวในเครื่องอยู่ครบ — engine หยุดเอง) → M1 ขั้น OTP เบอร์เดิม
- *   → login คนเดิม = `engine.resume()` ส่งคิวต่อ (DRV-254 / DRV-104 "ส่งคิวค้างก่อน")
- *   → login คนละคนใน tenant เดียวกัน = ไม่ส่งคิวเดิม (`foreignQueue`)
+ * outbox: เปิด engine ใหม่ทุกครั้งที่ได้ session (ต่อ tenant + คนขับ) · ปิดทันทีเมื่อ S5 / ออกจากระบบ
+ *   engine ตรวจเจ้าของคิวในฐานเอง (DRV-254): คิวค้างของคนขับคนอื่น → `foreignOwner` ไม่ส่ง ไม่รับบันทึก
+ *   → controller ไม่คืน engine ตัวนั้นให้ UI (`engine()` = null) และบอกจำนวนใน `foreignQueue`
+ * S5: ชั้น API บอก `sessionExpired` → ปิด engine + dialog → M1 ขั้น OTP เบอร์เดิม → login คนเดิม = engine ใหม่ส่งคิวต่อ
  * `upgradeRequired` (426) → dialog บังคับอัปเดต ปิดไม่ได้ (คงจนติดตั้งเวอร์ชันใหม่)
  */
 export type Phase = 'booting' | 'signedOut' | 'perm' | 'ready';
@@ -23,16 +24,25 @@ export interface AppSnapshot {
   /** M1 เปิดที่ขั้น OTP ด้วยเบอร์เดิม (หลังกด "เข้าสู่ระบบ" ใน S5) */
   relogin: { phone: string } | null;
   session: DriverSession | null;
-  /** DRV-254: คิวในเครื่องเป็นของคนขับคนอื่น — ไม่ส่ง (จำนวนรายการ) */
+  /** DRV-254: ฐานของ tenant นี้มีคิวค้างของคนขับคนอื่น — ไม่ส่ง และไม่มีคิวให้คนขับปัจจุบันใช้ (จำนวนรายการ) */
   foreignQueue: number;
+}
+
+/** engine ของ tenant + คนขับหนึ่งคน พร้อมปิด/ลบฐาน */
+export interface EngineHandle {
+  engine: SyncEngine;
+  /** ปิด handle ของฐาน (ต้องปิดก่อนเปิดตัวใหม่บนไฟล์เดียวกัน) */
+  close(): Promise<void>;
+  /** ลบฐาน + กุญแจของ tenant (เรียกหลัง close — ออกจากระบบสำเร็จ DRV-246) */
+  wipe(): Promise<void>;
 }
 
 export interface AppDeps {
   api: DriverApi;
   prefs: Prefs;
   permissions: PermissionGateway;
-  /** เปิดฐาน + outbox ของ tenant (ไม่ส่ง = ไม่มีคิว เช่น test จอ) */
-  openEngine?: (tenantId: string) => Promise<SyncEngine>;
+  /** เปิดฐาน + outbox ของ tenant สำหรับคนขับ (ไม่ส่ง = ไม่มีคิว เช่น test จอ) */
+  openEngine?: (tenantId: string, driverId: string) => Promise<EngineHandle>;
   now?: () => number;
   /** error ที่กลืนไว้ไม่ให้แอปค้าง (log) */
   onError?: (e: unknown) => void;
@@ -50,13 +60,31 @@ export function createAppController(deps: AppDeps) {
     foreignQueue: 0,
   };
   const listeners = new Set<() => void>();
-  let engine: { tenantId: string; engine: SyncEngine; driverId: string | null } | null = null;
-  /** คนขับของ session ที่หมดอายุ — login ใหม่คนเดิมจึงส่งคิวต่อ */
-  let expiredDriverId: string | null = null;
+  let cur: { tenantId: string; driverId: string; h: EngineHandle; usable: boolean } | null = null;
+  /** งานเปิด/ปิด engine ทำทีละงาน (S5 ระหว่างกำลังเปิด ฯลฯ) */
+  let chain: Promise<unknown> = Promise.resolve();
+  const serial = <T>(fn: () => Promise<T>): Promise<T> => {
+    const p = chain.then(fn, fn);
+    chain = p.catch(() => undefined);
+    return p;
+  };
 
   function set(p: Partial<AppSnapshot>) {
     snap = { ...snap, ...p };
     for (const l of listeners) l();
+  }
+
+  async function detach(o: { wipe?: boolean } = {}): Promise<void> {
+    const c = cur;
+    if (!c) return;
+    cur = null;
+    c.h.engine.stop();
+    try {
+      await c.h.close();
+      if (o.wipe) await c.h.wipe();
+    } catch (e) {
+      deps.onError?.(e);
+    }
   }
 
   deps.api.onStateChange((s) => {
@@ -66,7 +94,8 @@ export function createAppController(deps: AppDeps) {
       snap.phase !== 'signedOut' &&
       snap.phase !== 'booting'
     ) {
-      expiredDriverId = snap.session?.driverId ?? null;
+      // หยุด outbox ทันที (ไม่ส่งอะไรจนกว่าจะ login และตรวจเจ้าของคิวใหม่) — คิวอยู่ในฐานครบ
+      void serial(() => detach());
       set({ overlay: { kind: 'sess' } });
     }
   });
@@ -75,39 +104,40 @@ export function createAppController(deps: AppDeps) {
     return permDone(await deps.prefs.perm()) ? 'ready' : 'perm';
   }
 
-  /** เปิด/ต่อ outbox ของ tenant ของ session — คิวของคนขับคนอื่นไม่ส่ง (DRV-254) */
-  async function attachEngine(s: DriverSession): Promise<void> {
-    if (!deps.openEngine || !s.tenantId) return;
-    const driverId = s.driverId;
-    if (engine && engine.tenantId !== s.tenantId) {
-      engine.engine.stop(); // ฐานของ tenant เดิมอยู่ในเครื่อง กลับมา login บริษัทเดิมแล้วส่งต่อ (DRV-103)
-      engine = null;
-    }
-    if (!engine) {
+  /**
+   * เปิด engine ใหม่ของ session (ปิดตัวเดิมก่อนเสมอ) — ไม่มี driverId = ไม่เปิด (fail-safe ไม่ส่งคิวที่ไม่รู้เจ้าของ)
+   * เปิดไม่ได้ = ยังเข้าแอปได้แต่ไม่มีคิว (DECISION 6 ใน spec/12 §3)
+   */
+  function attachEngine(s: DriverSession): Promise<void> {
+    return serial(async () => {
+      await detach();
+      set({ foreignQueue: 0 });
+      if (!deps.openEngine || !s.tenantId) return;
+      if (!s.driverId) {
+        deps.onError?.(new Error('session has no driverId — outbox disabled'));
+        return;
+      }
+      let h: EngineHandle;
       try {
-        engine = { tenantId: s.tenantId, engine: await deps.openEngine(s.tenantId), driverId };
+        h = await deps.openEngine(s.tenantId, s.driverId);
       } catch (e) {
-        // เปิดฐานไม่ได้ (เช่น build ไม่มี SQLCipher) — ยังเข้าแอปได้ แต่ไม่มีคิว (ไม่เปิดฐานแบบไม่เข้ารหัส)
         deps.onError?.(e);
         return;
       }
-    }
-    const owner = await deps.prefs.queueOwner(s.tenantId);
-    if (owner && driverId && owner !== driverId) {
-      const c = await engine.engine.signOutCheck();
-      if (!c.safe) {
-        engine.engine.stop();
-        set({ foreignQueue: c.pending + c.failed });
-        return;
+      cur = { tenantId: s.tenantId, driverId: s.driverId, h, usable: false };
+      try {
+        await h.engine.start(); // ตรวจเจ้าของก่อนส่ง (foreignOwner = ไม่ส่ง)
+        const st = await h.engine.status();
+        if (st.paused === 'foreignOwner') {
+          set({ foreignQueue: st.pending + st.failed });
+          return;
+        }
+        cur.usable = true;
+      } catch (e) {
+        deps.onError?.(e);
+        await detach();
       }
-    }
-    if (driverId) await deps.prefs.setQueueOwner(s.tenantId, driverId);
-    set({ foreignQueue: 0 });
-    engine.driverId = driverId;
-    // คนเดิมหลัง S5 → ส่งคิวที่ค้างต่อ · เปิดใหม่ → start (คืน sending ค้างเป็นคิว + ฟังเครือข่าย)
-    if (expiredDriverId && expiredDriverId === driverId) await engine.engine.resume();
-    else await engine.engine.start();
-    expiredDriverId = null;
+    });
   }
 
   return {
@@ -117,18 +147,24 @@ export function createAppController(deps: AppDeps) {
       return () => listeners.delete(cb);
     },
     permissions: deps.permissions,
-    engine: (): SyncEngine | null => engine?.engine ?? null,
+    /** outbox ของคนขับปัจจุบัน — null = ไม่มีคิวให้ใช้ (ยังไม่ login / เปิดฐานไม่ได้ / คิวค้างของคนอื่น) */
+    engine: (): SyncEngine | null => (cur?.usable ? cur.h.engine : null),
 
-    /** เปิดแอป: มี token ในเครื่อง = เข้าใช้ต่อได้ทันที (ไม่ต้องต่อเน็ต — offline-first) */
+    /** เปิดแอป: มี token ในเครื่อง = เข้าใช้ต่อได้ทันที (ไม่ต้องต่อเน็ต — offline-first) · ล้มผิดคาด = M1 */
     async boot(): Promise<void> {
-      const s = await deps.api.restore();
-      if (!s) {
+      try {
+        const s = await deps.api.restore();
+        if (!s) {
+          set({ phase: 'signedOut', session: null, relogin: null });
+          return;
+        }
+        set({ session: s });
+        await attachEngine(s);
+        set({ phase: await phaseAfterLogin() });
+      } catch (e) {
+        deps.onError?.(e);
         set({ phase: 'signedOut', session: null, relogin: null });
-        return;
       }
-      set({ session: s });
-      await attachEngine(s);
-      set({ phase: await phaseAfterLogin() });
     },
 
     /** M1 "ขอรหัส OTP" / "ส่งรหัสอีกครั้ง" — `phone` เป็น E.164 */
@@ -145,17 +181,23 @@ export function createAppController(deps: AppDeps) {
     }): Promise<LoginResult> {
       const r = await deps.api.login(input);
       if (r.kind === 'signedIn') {
-        await deps.prefs.setLastPhone(input.phone);
+        await deps.prefs.setLastPhone(input.phone).catch((e: unknown) => deps.onError?.(e));
         set({ session: r.session, overlay: null, relogin: null });
-        await attachEngine(r.session);
-        set({ phase: await phaseAfterLogin() });
+        await attachEngine(r.session); // ล้มภายใน = ไม่มีคิว แต่ยังเข้าแอป (ได้ token แล้ว)
+        let phase: Phase = 'perm';
+        try {
+          phase = await phaseAfterLogin();
+        } catch (e) {
+          deps.onError?.(e);
+        }
+        set({ phase });
       }
       return r;
     },
 
     /** S5 ปุ่ม "เข้าสู่ระบบ" → M1 ขั้น OTP ด้วยเบอร์เดิม (ต้นแบบ lstep: 'otp') */
     async reloginFromS5(): Promise<void> {
-      const phone = (await deps.prefs.lastPhone()) ?? '';
+      const phone = (await deps.prefs.lastPhone().catch(() => null)) ?? '';
       set({
         overlay: null,
         phase: 'signedOut',
@@ -175,18 +217,20 @@ export function createAppController(deps: AppDeps) {
     },
 
     /**
-     * ออกจากระบบ (ใช้จาก M9 — DRV-246): ส่งคิวก่อน ยังค้าง = ไม่ออก (คืนจำนวนให้ UI เตือน)
-     * `force` = ยืนยันออกทั้งที่ค้าง (คิวยังอยู่ในฐานของ tenant นั้น login คนเดิมแล้วส่งต่อได้)
+     * ออกจากระบบ (ใช้จาก M9 — DRV-246): ส่งคิวของตัวเองก่อน ยังค้าง = ไม่ออก (คืนจำนวนให้ UI แสดง "ส่งตอนนี้")
+     * บังคับออกทั้งที่ค้างทำได้เฉพาะ admin จากเว็บ (ไม่มีในแอป) · ออกสำเร็จ = ลบฐาน + กุญแจของ tenant นั้น + เบอร์ที่จำไว้
+     * คิวค้างของคนขับคนอื่น (foreignOwner) ไม่ใช่ของคนนี้ — ออกได้ และไม่ลบฐาน (เจ้าของ login แล้วส่งต่อได้)
      */
-    async signOut(o: { force?: boolean } = {}): Promise<SignOutResult> {
-      if (engine && !o.force) {
-        const check = await engine.engine.prepareSignOut();
+    async signOut(): Promise<SignOutResult> {
+      const c = cur;
+      if (c?.usable) {
+        const check = await c.h.engine.prepareSignOut();
         if (!check.safe) return { ok: false, check };
       }
       await deps.api.logout();
-      engine?.engine.stop();
-      engine = null;
-      set({ phase: 'signedOut', session: null, relogin: null, overlay: null });
+      await serial(() => detach({ wipe: !!c?.usable }));
+      await deps.prefs.clearLastPhone().catch((e: unknown) => deps.onError?.(e));
+      set({ phase: 'signedOut', session: null, relogin: null, overlay: null, foreignQueue: 0 });
       return { ok: true };
     },
   };
