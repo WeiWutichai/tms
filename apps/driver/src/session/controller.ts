@@ -141,7 +141,7 @@ export function createAppController(deps: AppDeps) {
         await h.engine.start(); // ตรวจเจ้าของก่อนส่ง (foreignOwner = ไม่ส่ง)
         const st = await h.engine.status();
         if (st.paused === 'foreignOwner') {
-          set({ foreignQueue: st.pending + st.failed });
+          set({ foreignQueue: st.pending + st.failed + st.pendingFiles + st.failedFiles });
           return;
         }
         cur.usable = true;

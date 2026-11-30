@@ -395,4 +395,46 @@ describe('review รอบ 2', () => {
     expect(await n('today_cache')).toBe(0);
     expect(await n('trip_seen')).toBe(0);
   });
+
+  it('N1 event ของ A ส่งแล้วแต่รูปยังค้าง → B login = foreignOwner (รูปไม่หาย) · A กลับมา → อัปโหลดรูปได้', async () => {
+    const a = testApp(
+      () => {
+        throw new TypeError('offline');
+      },
+      { session: session(), permDone: true, withEngine: true },
+    );
+    await a.app.boot();
+    a.network.set(false);
+    await a.app.engine()!.recordStopEvent({
+      ...arrive('a0'),
+      files: [{ kind: 'POD_PHOTO', uri: 'file:///a.jpg', mime: 'image/jpeg', bytes: 10 }],
+    });
+    const db = a.dbs.get('t1')!;
+    await db.runAsync(`UPDATE outbox SET state = 'synced', server_id = 's1'`, []); // event ถึง server แล้ว รูปยังไม่ขึ้น
+    a.kv.data.delete('tms.driver.session');
+    let driver = 'd2';
+    const t = testApp(
+      (r) => {
+        if (r.path === '/v1/oauth/token') return json(200, token(8, { driver }));
+        if (r.path === '/v1/oauth/revoke') return json(200, {});
+        return json(207, { results: [], serverTime: new Date(T0).toISOString() });
+      },
+      { permDone: true, withEngine: true, device: { kv: a.kv, dbs: a.dbs } },
+    );
+    await t.app.boot();
+    await t.app.login({ phone: '+66800000002', otp: '111111', remember: true });
+    expect(t.app.get().foreignQueue).toBe(1);
+    expect(t.app.engine()).toBeNull();
+    const files = () => db.getAllAsync<{ state: string }>(`SELECT state FROM files`, []);
+    expect(await files()).toEqual([{ state: 'queued' }]);
+    expect((await db.getFirstAsync<{ n: number }>(`SELECT COUNT(*) AS n FROM outbox`, []))?.n).toBe(
+      1,
+    );
+    expect(await t.app.signOut()).toEqual({ ok: true }); // B ออกได้ (ไม่ใช่คิวของ B) ไม่ลบฐาน
+    expect(t.dbs.has('t1')).toBe(true);
+    driver = 'd1';
+    await t.app.login({ phone: '+66812345678', otp: '111111', remember: true });
+    expect(t.app.engine()).not.toBeNull();
+    await waitFor(async () => expect(await files()).toEqual([{ state: 'uploaded' }]));
+  });
 });

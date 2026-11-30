@@ -335,12 +335,15 @@ export function createSyncEngine(deps: SyncDeps) {
   }
 
   // ---------- เจ้าของคิว (DRV-254) ----------
-  /** รายการที่ยังไม่ส่งของคนอื่น (หรือไม่รู้เจ้าของ) */
+  /** รายการ + ไฟล์ที่ยังไม่ส่งของคนอื่น (หรือไม่รู้เจ้าของ) — ไฟล์ของ event ที่ synced แล้วแต่รูปยังไม่ขึ้นก็นับ */
   async function foreignUnsent(): Promise<number> {
     if (!deps.driverId) return 0;
     const r = await db.getFirstAsync<{ n: number }>(
-      `SELECT COUNT(*) AS n FROM outbox WHERE state != 'synced' AND (driver_id IS NULL OR driver_id != ?)`,
-      [deps.driverId],
+      `SELECT
+         (SELECT COUNT(*) FROM outbox WHERE state != 'synced' AND (driver_id IS NULL OR driver_id != ?))
+       + (SELECT COUNT(*) FROM files f LEFT JOIN outbox o ON o.client_event_id = f.client_event_id
+          WHERE f.state != 'uploaded' AND (o.driver_id IS NULL OR o.driver_id != ?)) AS n`,
+      [deps.driverId, deps.driverId],
     );
     return r?.n ?? 0;
   }
@@ -364,7 +367,12 @@ export function createSyncEngine(deps: SyncDeps) {
         await serial(() =>
           db.withTransactionAsync(async () => {
             await db.runAsync(`DELETE FROM files WHERE state = 'uploaded'`, []);
-            await db.runAsync(`DELETE FROM outbox WHERE state = 'synced'`, []);
+            // แถวที่ส่งแล้วเฉพาะที่ไม่มีไฟล์ค้าง (ไฟล์ค้างต้องมี event ให้ผูก — ป้องกันซ้ำแม้ foreignUnsent ตรวจแล้ว)
+            await db.runAsync(
+              `DELETE FROM outbox WHERE state = 'synced'
+               AND client_event_id NOT IN (SELECT client_event_id FROM files WHERE state != 'uploaded')`,
+              [],
+            );
             await db.runAsync(`DELETE FROM today_cache`, []);
             await db.runAsync(`DELETE FROM trip_seen`, []);
           }),
