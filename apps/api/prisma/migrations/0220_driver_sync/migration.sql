@@ -59,6 +59,11 @@ BEGIN
   END IF;
 END $$;
 
+-- เลขไมล์จากคิวแอปที่ค้างเกิน 72 ชม. (DR-22) = PENDING_REVIEW รอผู้จัดรถยืนยัน (ไม่ใช่ค่าปัจจุบัน)
+ALTER TABLE "vehicle_odometer_reading" DROP CONSTRAINT "vehicle_odometer_reading_status";
+ALTER TABLE "vehicle_odometer_reading" ADD CONSTRAINT "vehicle_odometer_reading_status"
+  CHECK ("status" IN ('ACCEPTED', 'SUPERSEDED', 'PENDING_REVIEW'));
+
 -- AlterTable
 ALTER TABLE "vehicle_odometer_reading" ADD COLUMN     "client_event_id" UUID,
 ADD COLUMN     "photo_document_id" UUID,

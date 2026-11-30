@@ -1228,12 +1228,33 @@ export class VehiclesService {
       tripId: string;
       clientEventId: string;
       photoDocumentId: string | null;
+      /**
+       * DR-22 ค้างในคิวแอปเกิน 72 ชม. → เก็บเป็น `PENDING_REVIEW` (ไม่ใช่ค่าปัจจุบันของรถ ไม่ตรวจ/ไม่เป็นฐานลำดับเวลา)
+       * รอผู้จัดรถยืนยัน [DECISION — lead 1 ธ.ค. 2569, ย้อนได้]
+       */
+      pendingReview?: boolean;
     },
   ) {
     const tx = this.db.tx;
     const current = await this.lockOdometer(id);
     if (input.readAt.getTime() > Date.now() + 5 * 60_000)
       throw field422('occurredAt', 'future', 'occurredAt must not be in the future');
+    if (input.pendingReview) {
+      const r = await this.insertReading(id, input.readingKm, input.readAt, 'TRIP', {
+        tripId: input.tripId,
+        clientEventId: input.clientEventId,
+        photoDocumentId: input.photoDocumentId,
+        status: 'PENDING_REVIEW',
+      });
+      await this.audit.changed(
+        'vehicle.odometer_pending_review',
+        'vehicle',
+        id,
+        { odometerKm: num(current.odometerKm) },
+        { readingKm: input.readingKm, source: 'TRIP', tripId: encodeId('trip', input.tripId) },
+      );
+      return { reading: r, deltaKm: null };
+    }
     const floor = await this.assertTimeline(id, input.readingKm, input.readAt, 'readingKm');
     const r = await this.insertReading(id, input.readingKm, input.readAt, 'TRIP', {
       tripId: input.tripId,

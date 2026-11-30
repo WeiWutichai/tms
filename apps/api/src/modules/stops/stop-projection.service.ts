@@ -482,7 +482,7 @@ export class StopProjectionService {
         action: 'pod.app_failed',
         entityType: 'stop_event',
         entityId: r.id,
-        after: { code: 'event_ignored', errors: [] },
+        after: { code: 'pod_event_ignored', errors: [] },
       });
       return;
     }

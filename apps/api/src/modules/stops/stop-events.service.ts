@@ -8,6 +8,7 @@ import {
   stopEventFlagsOf,
   stopEventReasonRule,
   stopInfoReasonRule,
+  isStopInfoType,
   stopOutcomeError,
   type StopEventDecision,
   type StopEventFlag,
@@ -440,6 +441,8 @@ export class StopEventsService {
         accuracyM: input.accuracyM ?? null,
         occurredAt: new Date(input.occurredAt),
         receivedAt: this.clock.now(),
+        // P2D-ST2-T03: ค้างคิวเกิน 72 ชม. / เกิดหลังคนขับถูกเปลี่ยน — ติด LATE ให้ประวัติไม่หลอก (ยังไม่ขับสถานะ · ไม่เข้าศูนย์ข้อยกเว้น)
+        lateReason: input.lateReason ?? null,
         payload: payload as Prisma.InputJsonValue,
         ...this.appColumns(source, input.app),
       },
@@ -540,7 +543,9 @@ export class StopEventsService {
     // การตัดสินที่มีผลอยู่ (ธงยังตรง) → ตัดสินซ้ำไม่ได้ · ธงเปลี่ยนแล้ว (resolution_id ว่าง) → ตัดสินใหม่ได้ = แถวใหม่
     if (e.resolutionId) throw new ProblemException('stop_event_already_resolved');
     const flags = flagsOf(e);
-    if (!flags.length) throw new ProblemException('stop_event_not_flagged');
+    // DELAY/NOTE (P2D-ST2-T03) ติด LATE เพื่อประวัติเท่านั้น — ไม่มีผลให้ตัดสิน
+    if (!flags.length || isStopInfoType(e.type))
+      throw new ProblemException('stop_event_not_flagged');
     // ธงแจ้งเท่านั้น (ผลจุดขัด DO) = รับทราบได้อย่างเดียว — "ไม่ใช้" ไม่มีผลกับการนับ (แก้ DO ด้วยงานส่งใหม่/คืนคลัง ST4-T11)
     if (decision === 'IGNORE' && flags.every((f) => f === 'OUTCOME_MISMATCH'))
       throw field422(
@@ -648,7 +653,7 @@ export class StopEventsService {
   }) {
     const limit = q.limit ?? 25;
     const flagged = Prisma.sql`(e.sequence_conflict OR e.clock_skew OR e.late_reason IS NOT NULL
-      OR e.pickup_pending OR e.outcome_mismatch)`;
+      OR e.pickup_pending OR e.outcome_mismatch) AND e.type::text NOT IN ('DELAY', 'NOTE')`;
     const conds: Prisma.Sql[] = [
       q.status === 'open'
         ? Prisma.sql`${flagged} AND e.resolution_id IS NULL`
@@ -797,7 +802,9 @@ export class StopEventsService {
   }
 }
 
+/** ธงที่รอผู้จัดรถ — เฉพาะ event สถานะ (DELAY/NOTE ติด LATE เพื่อประวัติเท่านั้น ไม่มีอะไรให้ตัดสิน — P2D-ST2-T03) */
 const FLAGGED: Prisma.StopEventWhereInput = {
+  type: SEQ_EVENT_TYPES,
   OR: [
     { sequenceConflict: true },
     { clockSkew: true },

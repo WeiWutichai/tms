@@ -180,6 +180,8 @@ export class DriverSyncService {
       );
     const appVersion = await this.appVersion(appHeader);
     const tx = this.db.tx;
+    // checklist POD ของลูกค้า ฯลฯ ไม่เปลี่ยนระหว่าง sync — อ่านครั้งเดียวต่อคำขอ
+    requestContext.require().readMemo ??= new Map();
     // ไล่ projection รวมต่อเที่ยว · การไล่รวมล้ม → ย้อนทั้งชุด แล้วไล่ทีละรายการ (ผลเท่ากัน ช้ากว่า)
     let results: DriverSyncResultDto[];
     await tx.$executeRawUnsafe('SAVEPOINT tms_driver_batch');
@@ -407,6 +409,20 @@ export class DriverSyncService {
     const pods: DriverPodResultDto[] = [];
     for (const id of doIds)
       pods.push(podResult(encodeId('deliveryOrder', id), await this.pods.view(id)));
+    // หลักฐานบันทึกไม่ได้: ส่งเหตุผลเดิม (audit `pod.app_failed`) เหมือนครั้งแรก
+    let podsError: DriverSyncErrorDto | undefined;
+    if (prior.podsState === 'FAILED') {
+      const a = await this.db.tx.auditLog.findFirst({
+        where: { action: 'pod.app_failed', entityType: 'stop_event', entityId: prior.id },
+        orderBy: { seq: 'desc' },
+        select: { after: true },
+      });
+      const after = (a?.after ?? {}) as { code?: string; errors?: FieldError[] };
+      if (after.code && after.code in PROBLEMS)
+        podsError = errorOf(
+          new ProblemException(after.code as keyof typeof PROBLEMS, undefined, after.errors ?? []),
+        );
+    }
     return {
       kind: 'event',
       clientEventId: prior.clientEventId,
@@ -419,6 +435,7 @@ export class DriverSyncService {
         ? { podsState: prior.podsState as DriverSyncResultDto['podsState'] }
         : {}),
       ...(pods.length ? { pods } : {}),
+      ...(podsError ? { podsError } : {}),
     };
   }
 
@@ -619,6 +636,8 @@ export class DriverSyncService {
       geofenceDistanceM: distance,
       status: 'applied',
       ...this.eventOutcome(out.event, opts.sink),
+      // DELAY/NOTE: ธง LATE เป็นประวัติ ไม่มีอะไรรอผู้จัดรถ → applied เสมอ
+      ...(info ? { status: 'applied' as const } : {}),
     };
     // batch: ผลจริงอ่านหลังไล่ projection ครบ (`settle`)
     if (opts.batch || !opts.strictPod) return result;
@@ -738,14 +757,22 @@ export class DriverSyncService {
       if (!ODOMETER_PHOTO_KINDS.includes(doc.kind) || !IMAGE_MIME.includes(doc.mimeType))
         throw field422('photoDocumentId', 'invalid_kind', 'document must be an odometer photo');
     }
+    // DR-22: ค้างในคิวเกิน 72 ชม. → เก็บไว้รอผู้จัดรถยืนยัน (ไม่ตั้งเป็นเลขไมล์ปัจจุบันของรถ / ไม่ตรวจลำดับกับค่าอื่น)
+    const expired = this.scope.isQueueExpired(new Date(dto.occurredAt).getTime());
     const r = await this.vehicles.recordTripReading(vehicleId, {
       readingKm: dto.readingKm,
       readAt: new Date(dto.occurredAt),
       tripId: trip.id,
       clientEventId: dto.clientEventId,
       photoDocumentId: photo,
+      pendingReview: expired,
     });
-    return { ...base, status: 'applied', serverId: encodeId('odometerReading', r.reading.id) };
+    return {
+      ...base,
+      status: expired ? 'conflict' : 'applied',
+      serverId: encodeId('odometerReading', r.reading.id),
+      ...(expired ? { flags: ['LATE'] } : {}),
+    };
   }
 }
 

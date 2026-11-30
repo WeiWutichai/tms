@@ -69,7 +69,7 @@
 ## อ้างอิง
 
 - [Webhook events](webhook-events.md) — 31 event: connector.health_changed, credit_note.finalized, debit_note.finalized, delivery_order.status_changed, invoice.adjusted, invoice.finalized, invoice.paid, invoice.voided, …
-- [รหัส error](errors.md) — 175 code ของ problem+json
+- [รหัส error](errors.md) — 176 code ของ problem+json
 - [Changelog](changelog.md) — ประวัติเวอร์ชันของ API (added/changed/deprecated)
 
 ---
@@ -5711,7 +5711,7 @@ const { data, error } = await tms.POST('/v1/stop-event-flags/{id}/resolve', {
 | `flags` | ใช่ | `array<string>` |   | ธงที่รอผู้จัดรถตัดสิน (หน้า ศูนย์ข้อยกเว้น) — ว่าง = ปกติ |   |
 | `geofenceWarning` |   | `boolean` |   | P2D- แอปคนขับ: กดนอกรัศมี geofence ของสถานที่ (เตือนไม่บล็อก — นับผลตามปกติ · `geofenceDistanceM` = ระยะ) |   |
 | `geofenceDistanceM` |   | `number` | null ได้ | ระยะจากพิกัดสถานที่ (เมตร) |   |
-| `podsState` |   | `string` | ค่า: `PENDING`, `APPLIED`, `FAILED` · null ได้ | P2D- หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล (ตัดสินธงแล้วบันทึกให้อัตโนมัติ) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ (เติมในเว็บ) · null = ไม่มี |   |
+| `podsState` |   | `string` | ค่า: `PENDING`, `APPLIED`, `FAILED` · null ได้ | P2D- หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล ("ใช้" ในศูนย์ข้อยกเว้น = บันทึกให้ แม้เที่ยวจบแล้ว) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ หรือ "ไม่ใช้" event (เติมในเว็บ) · null = ไม่มี |   |
 
 ### StopEventFlagDto {#schema-StopEventFlagDto}
 
@@ -26488,6 +26488,7 @@ const { data, error } = await tms.GET('/v1/usage/active-vehicles');
 | [`payment_exceeds_outstanding`](#payment_exceeds_outstanding) | 409 | ยอดตัดหนี้เกินยอดคงค้าง |
 | [`plan_change_unavailable`](#plan_change_unavailable) | 409 | เปลี่ยนแพ็กเกจเองไม่ได้ในขณะนี้ — ติดต่อผู้ให้บริการระบบ |
 | [`plan_version_immutable`](#plan_version_immutable) | 409 | เวอร์ชันนี้เผยแพร่แล้วแก้ไขไม่ได้ — สร้างเวอร์ชันใหม่แทน |
+| [`pod_event_ignored`](#pod_event_ignored) | 409 | ฝ่ายจัดรถไม่ใช้การปิดงานนี้ หลักฐานส่งจึงไม่ถูกบันทึก |
 | [`pod_exists`](#pod_exists) | 409 | ส่ง POD ของใบส่งของนี้แล้ว |
 | [`pod_not_allowed`](#pod_not_allowed) | 409 | บันทึกหลักฐานส่งของใบส่งของนี้ไม่ได้ในสถานะปัจจุบัน |
 | [`queue_action_not_allowed`](#queue_action_not_allowed) | 409 | ทำรายการนี้กับคำสั่งนี้ไม่ได้ (จัดการไปแล้ว หรือไม่ใช่รายการที่ล้มเหลว หรือต้องทำในระบบบัญชีเอง) |
@@ -27171,6 +27172,12 @@ HTTP `409` · เปลี่ยนแพ็กเกจเองไม่ได
 ## plan_version_immutable {#plan_version_immutable}
 
 HTTP `409` · เวอร์ชันนี้เผยแพร่แล้วแก้ไขไม่ได้ — สร้างเวอร์ชันใหม่แทน
+
+อาจตอบได้จากหลาย endpoint
+
+## pod_event_ignored {#pod_event_ignored}
+
+HTTP `409` · ฝ่ายจัดรถไม่ใช้การปิดงานนี้ หลักฐานส่งจึงไม่ถูกบันทึก
 
 อาจตอบได้จากหลาย endpoint
 

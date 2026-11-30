@@ -497,6 +497,8 @@ export class PodService {
       podDoEvent(status, check.ok),
       latest ? reason : null,
     );
+    // P2D-ST2-T03 (perf): อ่านมุมมองครั้งเดียว — snapshot ของ event และค่าที่คืนเป็นข้อมูลเดียวกัน (audit ไม่เปลี่ยนหลักฐาน)
+    const view = await this.view(deliveryOrderId, tx);
     await tx.domainEvent.create({
       data: {
         tenantId: ctx.tenantId!,
@@ -504,9 +506,7 @@ export class PodService {
         entityType: 'delivery_order',
         localId: deliveryOrderId,
         // ST7-T06 (QA): data.object = รูปเดียวกับ `GET /v1/delivery-orders/{id}/pod` (ไม่มี URL ไฟล์/ราคา; PIN แบบปิดบัง)
-        snapshot: JSON.parse(
-          JSON.stringify(await this.view(deliveryOrderId, tx)),
-        ) as Prisma.InputJsonValue,
+        snapshot: JSON.parse(JSON.stringify(view)) as Prisma.InputJsonValue,
         requestId: ctx.requestId ?? null,
         actorId: ctx.actorId ?? null,
       },
@@ -521,7 +521,7 @@ export class PodService {
       after: { version: row.version, podStatus, doStatus: status, ...this.auditView(row) },
       ...(latest && reason ? { reason } : {}),
     });
-    return this.view(deliveryOrderId, tx);
+    return view;
   }
 
   /**

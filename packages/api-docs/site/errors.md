@@ -106,6 +106,7 @@
 | [`payment_exceeds_outstanding`](#payment_exceeds_outstanding) | 409 | ยอดตัดหนี้เกินยอดคงค้าง |
 | [`plan_change_unavailable`](#plan_change_unavailable) | 409 | เปลี่ยนแพ็กเกจเองไม่ได้ในขณะนี้ — ติดต่อผู้ให้บริการระบบ |
 | [`plan_version_immutable`](#plan_version_immutable) | 409 | เวอร์ชันนี้เผยแพร่แล้วแก้ไขไม่ได้ — สร้างเวอร์ชันใหม่แทน |
+| [`pod_event_ignored`](#pod_event_ignored) | 409 | ฝ่ายจัดรถไม่ใช้การปิดงานนี้ หลักฐานส่งจึงไม่ถูกบันทึก |
 | [`pod_exists`](#pod_exists) | 409 | ส่ง POD ของใบส่งของนี้แล้ว |
 | [`pod_not_allowed`](#pod_not_allowed) | 409 | บันทึกหลักฐานส่งของใบส่งของนี้ไม่ได้ในสถานะปัจจุบัน |
 | [`queue_action_not_allowed`](#queue_action_not_allowed) | 409 | ทำรายการนี้กับคำสั่งนี้ไม่ได้ (จัดการไปแล้ว หรือไม่ใช่รายการที่ล้มเหลว หรือต้องทำในระบบบัญชีเอง) |
@@ -789,6 +790,12 @@ HTTP `409` · เปลี่ยนแพ็กเกจเองไม่ได
 ## plan_version_immutable {#plan_version_immutable}
 
 HTTP `409` · เวอร์ชันนี้เผยแพร่แล้วแก้ไขไม่ได้ — สร้างเวอร์ชันใหม่แทน
+
+อาจตอบได้จากหลาย endpoint
+
+## pod_event_ignored {#pod_event_ignored}
+
+HTTP `409` · ฝ่ายจัดรถไม่ใช้การปิดงานนี้ หลักฐานส่งจึงไม่ถูกบันทึก
 
 อาจตอบได้จากหลาย endpoint
 

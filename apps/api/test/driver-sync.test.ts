@@ -605,6 +605,13 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
       status: 'POD_PENDING',
     });
     expect(await rowOf(close.clientEventId)).toMatchObject({ podsState: 'FAILED' });
+    // ส่งซ้ำ = ผลเดิม รวมเหตุผลที่บันทึกหลักฐานไม่ได้
+    const dupFailed = await sync(s3.token, { events: [close] }).expect(207);
+    expect(dupFailed.body.results[0]).toMatchObject({
+      status: 'duplicate',
+      podsState: 'FAILED',
+      podsError: { code: 'validation_failed' },
+    });
     expect(await db.auditLog.count({ where: { tenantId, action: 'pod.app_failed' } })).toBe(1);
     // ไฟล์ที่ไม่มีในบริษัท → rejected ตั้งแต่รับ (field อ้างตำแหน่งใน body)
     const s4 = await setup();
@@ -993,6 +1000,39 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
     expect(r.body.results[0].status).toBe('conflict');
     expect(r.body.results[0].flags).toContain('LATE');
     expect(await rowOf(old.clientEventId)).toMatchObject({ lateReason: 'QUEUE_EXPIRED' });
+    // NOTE/DELAY ที่ค้างเกิน 72 ชม. ติด LATE เพื่อประวัติ (ไม่ขับสถานะ ไม่เข้าศูนย์ข้อยกเว้น — ผลยัง applied)
+    const oldNote = ev(s.drop, 'NOTE', { occurredAt: h(75), payload: { marker: 'WORK_START' } });
+    const on = await sync(s.token, { events: [oldNote] }).expect(207);
+    expect(on.body.results[0]).toMatchObject({ status: 'applied', flags: ['LATE'] });
+    expect(await rowOf(oldNote.clientEventId)).toMatchObject({ lateReason: 'QUEUE_EXPIRED' });
+    const open = await api(app, admin)
+      .get('/v1/stop-event-flags?status=open&limit=100')
+      .expect(200);
+    expect(JSON.stringify(open.body)).not.toContain(
+      encodeId('event', (await rowOf(oldNote.clientEventId)).id),
+    );
+    // เลขไมล์ที่ค้างเกิน 72 ชม. → เก็บรอผู้จัดรถยืนยัน (PENDING_REVIEW) ไม่ตั้งเป็นเลขไมล์ปัจจุบันของรถ
+    const vBefore = await db.vehicle.findUniqueOrThrow({
+      where: { id: uuid('vehicle', s.vehicle.id) },
+    });
+    const oldOdo = {
+      clientEventId: randomUUID(),
+      vehicleId: s.vehicle.id,
+      tripId: s.tripId,
+      readingKm: 999_999,
+      occurredAt: h(80),
+    };
+    const oo = await sync(s.token, { odometerReadings: [oldOdo] }).expect(207);
+    expect(oo.body.results[0]).toMatchObject({ status: 'conflict', flags: ['LATE'] });
+    expect(
+      await db.vehicleOdometerReading.findFirstOrThrow({
+        where: { clientEventId: oldOdo.clientEventId },
+      }),
+    ).toMatchObject({ status: 'PENDING_REVIEW' });
+    const vAfter = await db.vehicle.findUniqueOrThrow({
+      where: { id: uuid('vehicle', s.vehicle.id) },
+    });
+    expect(String(vAfter.odometerKm)).toBe(String(vBefore.odometerKm));
     // เครื่องช้าไป 4 วัน (offset เกิน 72 ชม. = เชื่อไม่ได้) → ไม่ใช้ offset → เก่าเกิน + CLOCK_SKEW
     const slow = ev(s.pickup, 'ARRIVE', {
       occurredAt: h(96),
@@ -1101,6 +1141,53 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
       expect(
         (await db.trip.findUniqueOrThrow({ where: { id: uuid('trip', t.tripId) } })).status,
       ).toBe('COMPLETED');
+    expect(ms).toBeLessThan(5000);
+  }, 300_000);
+
+  it('ประสิทธิภาพ: batch 100 รายการมีหลักฐานส่ง (ปิดงาน + POD ครบ checklist 20 เที่ยว) < 5 วิ บนฐาน test', async () => {
+    const driver = await newDriver();
+    const vehicle = await newVehicle();
+    const trips = [];
+    for (let k = 0; k < 20; k++) trips.push(await dispatched({ vehicle, driver }));
+    const { token } = await tokenOf(tenantId, driver.id);
+    const podsOf = new Map<string, unknown[]>();
+    for (const t of trips)
+      podsOf.set(t.tripId, [
+        {
+          deliveryOrderId: t.do.id,
+          photoDocumentIds: [await doc('POD_PHOTO')],
+          signatureDocumentId: await doc('POD_SIGNATURE'),
+        },
+      ]);
+    const events = trips.flatMap((t, k) => [
+      ev(t.pickup, 'ARRIVE', { occurredAt: at(-200 + k * 5) }),
+      ev(t.pickup, 'LOADED', { occurredAt: at(-199 + k * 5) }),
+      ev(t.drop, 'ARRIVE', { occurredAt: at(-198 + k * 5), ...NEAR }),
+      ev(t.drop, 'COMPLETE', {
+        outcome: 'DELIVERED',
+        occurredAt: at(-197 + k * 5),
+        ...NEAR,
+        pods: podsOf.get(t.tripId),
+      }),
+      ev(t.drop, 'NOTE', { payload: { marker: 'WORK_FINISH' }, occurredAt: at(-197.5 + k * 5) }),
+    ]);
+    const t0 = Date.now();
+    const r = await sync(token, { events }).expect(207);
+    const ms = Date.now() - t0;
+    console.info(`[P2D-ST2-T03] batch 100 รายการมี POD (20 เที่ยว): ${ms} ms`);
+    // บันทึกเวลาลงไฟล์ (vitest ซ่อน stdout ของ test ที่ผ่าน)
+    if (process.env.DRIVER_SYNC_PERF_OUT)
+      (await import('node:fs')).appendFileSync(process.env.DRIVER_SYNC_PERF_OUT, `pods ${ms}\n`);
+    expect(r.body.results).toHaveLength(100);
+    expect(r.body.results.every((x: { status: string }) => x.status === 'applied')).toBe(true);
+    for (const t of trips)
+      expect(
+        (await db.trip.findUniqueOrThrow({ where: { id: uuid('trip', t.tripId) } })).status,
+      ).toBe('COMPLETED');
+    for (const t of trips)
+      expect((await db.deliveryOrder.findUniqueOrThrow({ where: { id: t.do.uuid } })).status).toBe(
+        'UNBILLED',
+      );
     expect(ms).toBeLessThan(5000);
   }, 300_000);
 });

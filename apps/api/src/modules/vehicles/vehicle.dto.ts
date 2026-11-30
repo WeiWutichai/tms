@@ -717,7 +717,12 @@ export class OdometerReadingDto {
   @ApiProperty() readingKm!: number;
   @ApiProperty({ format: 'date-time' }) readAt!: string;
   @ApiProperty({ example: 'MANUAL' }) source!: string;
-  @ApiProperty({ enum: ['ACCEPTED', 'SUPERSEDED'] }) status!: string;
+  @ApiProperty({
+    enum: ['ACCEPTED', 'SUPERSEDED', 'PENDING_REVIEW'],
+    description:
+      'PENDING_REVIEW = จากแอปคนขับที่ค้างเกิน 72 ชม. รอผู้จัดรถยืนยัน (ไม่ใช่ค่าปัจจุบัน — P2D-ST2-T03)',
+  })
+  status!: string;
   @ApiProperty({ enum: ODOMETER_REASONS, nullable: true }) reasonType!: OdometerReason | null;
   @ApiProperty({ nullable: true, type: String }) note!: string | null;
   @ApiProperty({ nullable: true, type: Number, description: 'ต่างจากค่าก่อนหน้า (กม.)' })

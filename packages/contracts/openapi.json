@@ -99353,7 +99353,7 @@
               "FAILED"
             ],
             "nullable": true,
-            "description": "P2D-ST2-T03 หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล (ตัดสินธงแล้วบันทึกให้อัตโนมัติ) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ (เติมในเว็บ) · null = ไม่มี"
+            "description": "P2D-ST2-T03 หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล (\"ใช้\" ในศูนย์ข้อยกเว้น = บันทึกให้ แม้เที่ยวจบแล้ว) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ หรือ \"ไม่ใช้\" event (เติมในเว็บ) · null = ไม่มี"
           }
         },
         "required": [
@@ -118639,7 +118639,7 @@
               "FAILED"
             ],
             "nullable": true,
-            "description": "P2D-ST2-T03 หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล (ตัดสินธงแล้วบันทึกให้อัตโนมัติ) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ (เติมในเว็บ) · null = ไม่มี"
+            "description": "P2D-ST2-T03 หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล (\"ใช้\" ในศูนย์ข้อยกเว้น = บันทึกให้ แม้เที่ยวจบแล้ว) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ หรือ \"ไม่ใช้\" event (เติมในเว็บ) · null = ไม่มี"
           },
           "seqStatus": {
             "type": "string",
@@ -119169,7 +119169,7 @@
               "FAILED"
             ],
             "nullable": true,
-            "description": "P2D-ST2-T03 หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล (ตัดสินธงแล้วบันทึกให้อัตโนมัติ) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ (เติมในเว็บ) · null = ไม่มี"
+            "description": "P2D-ST2-T03 หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล (\"ใช้\" ในศูนย์ข้อยกเว้น = บันทึกให้ แม้เที่ยวจบแล้ว) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ หรือ \"ไม่ใช้\" event (เติมในเว็บ) · null = ไม่มี"
           },
           "seqStatus": {
             "type": "string",
@@ -125316,8 +125316,10 @@
             "type": "string",
             "enum": [
               "ACCEPTED",
-              "SUPERSEDED"
-            ]
+              "SUPERSEDED",
+              "PENDING_REVIEW"
+            ],
+            "description": "PENDING_REVIEW = จากแอปคนขับที่ค้างเกิน 72 ชม. รอผู้จัดรถยืนยัน (ไม่ใช่ค่าปัจจุบัน — P2D-ST2-T03)"
           },
           "reasonType": {
             "type": "string",
@@ -128474,7 +128476,7 @@
               "APPLIED",
               "FAILED"
             ],
-            "description": "หลักฐานส่งที่แนบมา: PENDING = รอการปิดงานมีผล (ขัดลำดับ/รอผู้จัดรถ — บันทึกให้อัตโนมัติเมื่อมีผล) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ (`podsError` — การปิดงานยังมีผล ผู้จัดรถเติมในเว็บ)"
+            "description": "หลักฐานส่งที่แนบมา: PENDING = รอการปิดงานมีผล (บันทึกให้อัตโนมัติเมื่อมีผล หรือเมื่อผู้จัดรถ \"ใช้\" แม้เที่ยวจบแล้ว) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ (`podsError`) หรือผู้จัดรถ \"ไม่ใช้\" event — ผู้จัดรถเติมในเว็บ"
           },
           "pods": {
             "type": "array",
@@ -136483,6 +136485,11 @@
       "status": 409,
       "title": "เวอร์ชันนี้เผยแพร่แล้วแก้ไขไม่ได้ — สร้างเวอร์ชันใหม่แทน",
       "titleEn": "Published plan versions are immutable — create a new version"
+    },
+    "pod_event_ignored": {
+      "status": 409,
+      "title": "ฝ่ายจัดรถไม่ใช้การปิดงานนี้ หลักฐานส่งจึงไม่ถูกบันทึก",
+      "titleEn": "The dispatcher did not use this stop close — its proof of delivery was not recorded"
     },
     "pod_exists": {
       "status": 409,
