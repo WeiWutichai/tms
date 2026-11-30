@@ -575,10 +575,8 @@ describe('P2-ST2-T02 งานวันนี้ของแอปคนขั�
         .send({ vehicleId: v2.id, reasonCodeId: reason.id, note: 'รถประจำเข้าอู่' })
         .expect(403);
       // guard กลางตอบ tenant_read_only → แบบของคนขับ (P2-ST2-T01: ไม่บอกเหตุผลการเงิน)
-      expect(ro.body).toMatchObject({
-        code: 'driver_tenant_unavailable',
-        tenantStatus: 'read_only',
-      });
+      expect(ro.body.code).toBe('driver_tenant_unavailable');
+      expect(ro.body.tenantStatus).toBeUndefined();
     } finally {
       await db.tenant.update({ where: { id: tenantId }, data: { status: 'ACTIVE' } });
     }

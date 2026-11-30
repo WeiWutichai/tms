@@ -91,6 +91,11 @@ export class DriverTenantRefDto {
 
 export class DriverTenantChoiceDto extends DriverTenantRefDto {
   @ApiProperty({
+    example: 'ten_0123456789abcdef0123456789abcdef',
+    description: 'docs/01 §5.5 — ส่งกลับใน `tenantId` ของ grant otp (ค่าเดียวกับ `id`)',
+  })
+  tenantId!: string;
+  @ApiProperty({
     enum: ['EMPLOYEE_SALARIED', 'EMPLOYEE_PER_TRIP', 'CARRIER_DRIVER'],
     description: 'ประเภทคนขับในบริษัทนั้น (บรรทัดรองของตัวเลือก — ต้นแบบ M1)',
   })

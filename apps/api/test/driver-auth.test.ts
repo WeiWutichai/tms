@@ -3,6 +3,8 @@ import request from 'supertest';
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { encodeId } from '../src/common/ids';
 import {
+  DriverAuthService,
+  DRIVER_OTP_DAILY_MAX_FAILS,
   driverPhoneKey,
   hashDriverOtp,
   DRIVER_SHIFT_TRUST_MS,
@@ -12,6 +14,9 @@ import { EntitlementService } from '../src/modules/entitlements/entitlement.serv
 import { OtpChannelService, type OtpMessage } from '../src/modules/signup/otp-channel';
 import { verifyAccessToken } from '../src/auth/tokens';
 import { purgeAuthData } from '../src/auth/maintenance';
+import { ProblemException } from '../src/common/problem';
+import { toDriverProblem } from '../src/modules/driver-app/driver-session';
+import { errInfo } from '../src/modules/driver-app/driver-auth.service';
 import { Clock } from '../src/common/clock';
 import { createTenantWithDefaults } from '../src/modules/tenants/bootstrap';
 import { api, bootApp, createTenant, platform, tokenFor, truncateAll } from './helpers';
@@ -58,6 +63,7 @@ describe('P2-ST2-T01 login คนขับ OTP + driver_device', () => {
   });
   beforeEach(() => {
     delete process.env.DRIVER_OTP_RATE_LIMIT_PER_PHONE_10MIN;
+    delete process.env.DRIVER_OTP_RATE_LIMIT_PER_PHONE_HOUR;
   });
 
   const invalidate = () => app.get(EntitlementService).invalidate();
@@ -84,11 +90,16 @@ describe('P2-ST2-T01 login คนขับ OTP + driver_device', () => {
       },
     });
   }
-  const req = (phone: string, ip = nextIp()) =>
-    http().post('/v1/oauth/otp').set('X-Forwarded-For', ip).send({ phone });
-  const verify = (phone: string, code: string, extra: Record<string, unknown> = {}) => {
+  /** งานหลังตอบ (SMS / audit) จบแล้ว */
+  const idle = () => app.get(DriverAuthService).idle();
+  const req = async (phone: string, ip = nextIp()) => {
+    const r = await http().post('/v1/oauth/otp').set('X-Forwarded-For', ip).send({ phone });
+    await idle();
+    return r;
+  };
+  const verify = async (phone: string, code: string, extra: Record<string, unknown> = {}) => {
     const { device: dv = device(), ...rest } = extra as { device?: ReturnType<typeof device> };
-    return http()
+    const r = await http()
       .post('/v1/oauth/token')
       .set('X-Forwarded-For', nextIp())
       .send({
@@ -102,6 +113,8 @@ describe('P2-ST2-T01 login คนขับ OTP + driver_device', () => {
         appVersion: dv.appVersion,
         ...rest,
       });
+    await idle();
+    return r;
   };
   const refreshCall = (refreshToken: string, deviceId: string, appVersion?: string) =>
     http()
@@ -309,6 +322,11 @@ describe('P2-ST2-T01 login คนขับ OTP + driver_device', () => {
       ['ศรีราชาโลจิสติกส์', 'ศรีไทยขนส่ง'].sort(),
     );
     expect(v.body.tenants[0].defaultVehiclePlate).toBeNull();
+    // docs/01 §5.5: แต่ละรายการมี tenantId (ค่าเดียวกับ id)
+    for (const x of v.body.tenants as { tenantId: string; id: string }[]) {
+      expect(x.tenantId).toMatch(/^ten_[0-9a-f]{32}$/);
+      expect(x.tenantId).toBe(x.id);
+    }
     const other = await company('อื่น');
     const wrong = await verify(phone, code, { tenantId: encodeId('tenant', other.id) });
     expect(wrong.status).toBe(422);
@@ -381,7 +399,7 @@ describe('P2-ST2-T01 login คนขับ OTP + driver_device', () => {
     expect([me.status, me.body.code, me.body.tenantStatus]).toEqual([
       403,
       'driver_tenant_unavailable',
-      'service_expired',
+      undefined,
     ]);
     // ไม่บอกเหตุผลการเงินแก่คนขับ
     expect(JSON.stringify(me.body)).toContain('ติดต่อฝ่ายจัดรถ');
@@ -396,7 +414,7 @@ describe('P2-ST2-T01 login คนขับ OTP + driver_device', () => {
     expect([v.status, v.body.code, v.body.tenantStatus]).toEqual([
       403,
       'driver_tenant_unavailable',
-      'service_expired',
+      undefined,
     ]);
     const dev = await db.driverDevice.findFirstOrThrow({ where: { tenantId: t.id } });
     const rf = await refreshCall(body.refreshToken, dev.deviceId);
@@ -412,14 +430,14 @@ describe('P2-ST2-T01 login คนขับ OTP + driver_device', () => {
     expect([me2.status, me2.body.code, me2.body.tenantStatus]).toEqual([
       403,
       'driver_tenant_unavailable',
-      'suspended',
+      undefined,
     ]);
     const dev2 = await db.driverDevice.findFirstOrThrow({ where: { tenantId: s.id } });
     const rf2 = await refreshCall(b2.refreshToken, dev2.deviceId);
     expect([rf2.status, rf2.body.code, rf2.body.tenantStatus]).toEqual([
       403,
       'driver_tenant_unavailable',
-      'suspended',
+      undefined,
     ]);
     await ageSend(p2, 61_000);
     const n0 = sent.length;
@@ -686,7 +704,7 @@ describe('P2-ST2-T01 login คนขับ OTP + driver_device', () => {
       expect([pick.status, pick.body.code, pick.body.tenantStatus]).toEqual([
         403,
         'driver_tenant_unavailable',
-        'service_expired',
+        undefined,
       ]);
     } finally {
       clock.set(null);
@@ -703,7 +721,7 @@ describe('P2-ST2-T01 login คนขับ OTP + driver_device', () => {
       expect([rf.status, rf.body.code, rf.body.tenantStatus]).toEqual([
         403,
         'driver_tenant_unavailable',
-        'service_expired',
+        undefined,
       ]);
     } finally {
       clock.set(null);
@@ -811,6 +829,120 @@ describe('P2-ST2-T01 login คนขับ OTP + driver_device', () => {
     ]);
     expect([x.status, y.status].sort()).toEqual([200, 422]);
     expect(await db.driverDevice.count({ where: { driverId: d.id, revokedAt: null } })).toBe(1);
+  });
+
+  it('เพดานรายวัน: ผิดสะสม 15 ครั้งใน 24 ชม. → ล็อก 24 ชม. (ขอรหัสใหม่หลังปลดล็อก 15 นาทีไม่ล้าง)', async () => {
+    process.env.DRIVER_OTP_RATE_LIMIT_PER_PHONE_10MIN = '1000';
+    process.env.DRIVER_OTP_RATE_LIMIT_PER_PHONE_HOUR = '1000';
+    const clock = app.get(Clock);
+    const phone = newPhone();
+    let t = Date.now();
+    try {
+      for (let round = 0; round < 3; round++) {
+        clock.set(new Date(t));
+        expect((await req(phone)).status).toBe(202);
+        for (let i = 0; i < 5; i++) await verify(phone, '000000');
+        const row = await otpRow(phone);
+        expect(row.dailyFailedCount).toBe((round + 1) * 5);
+        const lockMs = row.otpLockedUntil!.getTime() - t;
+        if (round < 2) expect(lockMs).toBeLessThanOrEqual(15 * 60_000 + 1000);
+        else expect(lockMs).toBeGreaterThan(23 * 3_600_000); // ครั้งที่ 15 → ล็อก 24 ชม.
+        t += 16 * 60_000; // พ้นล็อก 15 นาที
+      }
+      clock.set(new Date(t));
+      const r = await req(phone);
+      expect(r.body.code).toBe('otp_locked');
+      expect(Number(r.headers['retry-after'])).toBeGreaterThan(22 * 3600);
+      expect(DRIVER_OTP_DAILY_MAX_FAILS).toBe(15);
+      // พ้น 24 ชม. → ขอรหัสได้ · หน้าต่างใหม่
+      clock.set(new Date(t + 24 * 3_600_000));
+      expect((await req(phone)).status).toBe(202);
+      await verify(phone, '000000');
+      expect((await otpRow(phone)).dailyFailedCount).toBe(1);
+    } finally {
+      clock.set(null);
+      delete process.env.DRIVER_OTP_RATE_LIMIT_PER_PHONE_HOUR;
+    }
+  });
+
+  it('ไม่มีบริษัทใดเข้าได้ → problem ลำดับแน่นอน (บริษัทใช้ไม่ได้ > ไม่มีฟีเจอร์ > รถร่วม) ไม่ขึ้นกับลำดับแถว', async () => {
+    const carrierCo = await company('บริษัท ลำดับ รถร่วม');
+    const offCo = await company('บริษัท ลำดับ ไม่มีแอป', { app: false });
+    const susp = await company('บริษัท ลำดับ ระงับ');
+    const phone = newPhone();
+    const sub = await db.carrier.create({
+      data: {
+        tenantId: carrierCo.id,
+        code: `SUB-${++seq}`,
+        legalName: 'ผู้รับเหมา',
+        entityType: 'INDIVIDUAL',
+      },
+    });
+    await driver(carrierCo.id, phone, { employmentType: 'CARRIER_DRIVER', carrierId: sub.id });
+    await driver(offCo.id, phone);
+    await driver(susp.id, phone);
+    await db.tenant.update({ where: { id: susp.id }, data: { status: 'SUSPENDED' } });
+    invalidate();
+    await req(phone);
+    await knownCode(phone, '777111');
+    const v = await verify(phone, '777111');
+    expect([v.status, v.body.code]).toEqual([403, 'driver_tenant_unavailable']);
+    // ไม่มีบริษัทที่ระงับ → ไม่มีฟีเจอร์ มาก่อน รถร่วม
+    const p2 = newPhone();
+    await driver(carrierCo.id, p2, { employmentType: 'CARRIER_DRIVER', carrierId: sub.id });
+    await driver(offCo.id, p2);
+    await req(p2);
+    await knownCode(p2, '777222');
+    expect((await verify(p2, '777222')).body.code).toBe('driver_app_not_enabled');
+  });
+
+  it('คนขับไม่เห็นเรื่องแพ็กเกจ/สถานะบริษัท: feature_not_in_plan / tenant_* → driver_tenant_unavailable (ไม่มี tenantStatus) · log error ไม่มีข้อความ', () => {
+    for (const code of ['feature_not_in_plan', 'tenant_read_only', 'tenant_suspended'] as const) {
+      const p = toDriverProblem(
+        new ProblemException(code, undefined, undefined, { featureKey: 'x', tenantStatus: 'y' }),
+      ) as ProblemException;
+      expect(p.code).toBe('driver_tenant_unavailable');
+      expect(p.extra).toBeUndefined();
+    }
+    const other = new ProblemException('not_found');
+    expect(toDriverProblem(other)).toBe(other);
+    const info = errInfo(
+      Object.assign(new Error('send to +66812345678 code 123456'), { code: 'E_SMS', status: 503 }),
+    );
+    expect(info).toBe('name=Error code=E_SMS status=503');
+    expect(info).not.toMatch(/\d{6}/);
+  });
+
+  it('ผู้ให้บริการ SMS ล้ม → ยังตอบ 202 · log เฉพาะชนิด/รหัส/สถานะ', async () => {
+    const t = await company('บริษัท SMS ล่ม');
+    const phone = newPhone();
+    await driver(t.id, phone);
+    const svc = app.get(OtpChannelService);
+    const orig = svc.channel;
+    svc.channel = {
+      kind: 'sms',
+      destination: (a) => a.mobile,
+      send: async () => {
+        throw Object.assign(new Error(`boom ${phone}`), { code: 'E_PROVIDER', status: 502 });
+      },
+    };
+    const logs: string[] = [];
+    const svcAuth = app.get(DriverAuthService) as unknown as {
+      log: { error: (m: string) => void };
+    };
+    const origErr = svcAuth.log.error.bind(svcAuth.log);
+    svcAuth.log.error = (m: string) => {
+      logs.push(m);
+    };
+    try {
+      expect((await req(phone)).status).toBe(202);
+      expect(logs).toHaveLength(1);
+      expect(logs[0]).toContain('code=E_PROVIDER status=502');
+      expect(logs[0]).not.toContain(phone.slice(1));
+    } finally {
+      svc.channel = orig;
+      svcAuth.log.error = origErr;
+    }
   });
 
   it('แยกข้อมูล: driver_otp เป็นตาราง platform (tms_app ไม่มีสิทธิ์) · driver_device role แอปลบไม่ได้', async () => {

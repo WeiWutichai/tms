@@ -156,7 +156,7 @@
             "description": "แอปคนขับ: driver_reauth_required — เครื่องถูกเพิกถอน / ครบวันที่จำไว้ / deviceId ไม่ตรง / คนขับถูกปิด (ต้อง OTP ใหม่)"
           },
           "403": {
-            "description": "แอปคนขับ: driver_not_registered (หลังรหัสถูก) / driver_carrier_use_link / driver_app_not_enabled / driver_tenant_unavailable (มี `tenantStatus`)"
+            "description": "แอปคนขับ: driver_not_registered (หลังรหัสถูก) / driver_carrier_use_link / driver_app_not_enabled / driver_tenant_unavailable"
           },
           "422": {
             "description": "grant otp: otp_invalid (มี `attemptsLeft`) / otp_expired / validation_failed (`tenantId` not_a_choice)"
@@ -79965,8 +79965,7 @@
                       "status": 403,
                       "code": "driver_tenant_unavailable",
                       "instance": "/v1/driver/today",
-                      "requestId": "b6a1c2d3-…",
-                      "tenantStatus": "read_only"
+                      "requestId": "b6a1c2d3-…"
                     }
                   }
                 }
@@ -82713,6 +82712,11 @@
             "type": "string",
             "example": "ศรีไทยขนส่ง"
           },
+          "tenantId": {
+            "type": "string",
+            "example": "ten_0123456789abcdef0123456789abcdef",
+            "description": "docs/01 §5.5 — ส่งกลับใน `tenantId` ของ grant otp (ค่าเดียวกับ `id`)"
+          },
           "employmentType": {
             "type": "string",
             "enum": [
@@ -82732,6 +82736,7 @@
         "required": [
           "id",
           "name",
+          "tenantId",
           "employmentType",
           "defaultVehiclePlate"
         ]

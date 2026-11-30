@@ -5228,23 +5228,21 @@ model DriverDevice {
 
 /// P2-ST2-T01 สถานะ OTP เข้าสู่ระบบแอปคนขับต่อเบอร์ (ก่อนรู้บริษัท — ตาราง platform ไม่มี tenant_id · tms_app ถูก REVOKE)
 /// - 1 แถวต่อเบอร์ (`phoneKey` = HMAC ของเบอร์ E.164 — ไม่เก็บเบอร์ดิบ) · สร้างทุกเบอร์ที่ขอ (มีหรือไม่มีคนขับ) ให้คำตอบเหมือนกัน
-/// - OTP เก็บเป็น HMAC เท่านั้น · ผิด 5 ครั้ง → ล็อก 15 นาที (ตัวนับเป็นของเบอร์ ขอรหัสใหม่ไม่ล้าง — แบบเดียวกับการสมัคร)
-/// - ผ่าน OTP แล้วแต่เบอร์อยู่หลายบริษัท → `selectionTokenHash` (อายุ 5 นาที ใช้ครั้งเดียว) + ข้อมูลเครื่องที่รอผูก
+/// - OTP เก็บเป็น HMAC เท่านั้น · ผิด 5 ครั้ง → ล็อก 15 นาที · ผิดสะสม 15 ครั้งใน 24 ชม. → ล็อก 24 ชม. (ไม่ล้างเมื่อขอรหัสใหม่)
 model DriverOtp {
-  id                 String    @id @default(uuid()) @db.Uuid
-  phoneKey           String    @unique @map("phone_key")
-  otpHash            String?   @map("otp_hash")
-  otpSentAt          DateTime? @map("otp_sent_at") @db.Timestamptz(6)
-  otpExpiresAt       DateTime? @map("otp_expires_at") @db.Timestamptz(6)
-  otpFailedCount     Int       @default(0) @map("otp_failed_count")
-  otpLockedUntil     DateTime? @map("otp_locked_until") @db.Timestamptz(6)
-  otpSendCount       Int       @default(0) @map("otp_send_count")
-  selectionTokenHash String?   @unique @map("selection_token_hash")
-  selectionExpiresAt DateTime? @map("selection_expires_at") @db.Timestamptz(6)
-  /// ข้อมูลเครื่อง + driver id ที่เลือกได้ (ระหว่างรอเลือกบริษัท) — ไม่มี secret
-  pending            Json?
-  createdAt          DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt          DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id               String    @id @default(uuid()) @db.Uuid
+  phoneKey         String    @unique @map("phone_key")
+  otpHash          String?   @map("otp_hash")
+  otpSentAt        DateTime? @map("otp_sent_at") @db.Timestamptz(6)
+  otpExpiresAt     DateTime? @map("otp_expires_at") @db.Timestamptz(6)
+  otpFailedCount   Int       @default(0) @map("otp_failed_count")
+  otpLockedUntil   DateTime? @map("otp_locked_until") @db.Timestamptz(6)
+  otpSendCount     Int       @default(0) @map("otp_send_count")
+  /// ผิดสะสมในหน้าต่าง 24 ชม. ที่เริ่มที่ `dailyWindowStart` (ครบ 15 = ล็อก 24 ชม.)
+  dailyFailedCount Int       @default(0) @map("daily_failed_count")
+  dailyWindowStart DateTime? @map("daily_window_start") @db.Timestamptz(6)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("driver_otp")
 }
