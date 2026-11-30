@@ -67,7 +67,7 @@ export interface DriverToken {
 export interface DriverTodayVehicle {
   id: string;
   plate: string;
-  vehicleType?: string | null;
+  vehicleType: string | null;
 }
 
 export type TripStatus =
@@ -79,21 +79,21 @@ export interface DriverTodayLine {
   description: string;
   unit: string;
   qtyPlanned: string;
-  qtyActual?: string | null;
-  weightKg?: string | null;
+  qtyActual: string | null;
+  weightKg: string | null;
 }
 
 export interface DriverTodayDeliveryOrder {
   id: string;
-  doNo?: string | null;
+  doNo: string | null;
   customerName: string;
-  customerRef?: string | null;
+  customerRef: string | null;
   status: string;
   podStatus: 'NONE' | 'PARTIAL' | 'COMPLETE';
-  weightKg?: string | null;
-  cbm?: string | null;
+  weightKg: string | null;
+  cbm: string | null;
   lines: DriverTodayLine[];
-  podRequirements?: { success: unknown[]; failure: unknown[] } | null;
+  podRequirements: { success: unknown[]; failure: unknown[] } | null;
 }
 
 export interface DriverTodayStop {
@@ -101,41 +101,41 @@ export interface DriverTodayStop {
   sequence: number;
   type: 'PICKUP' | 'DELIVERY';
   status: 'PENDING' | 'ARRIVED' | 'COMPLETED' | 'FAILED' | 'SKIPPED';
-  outcome?: string | null;
-  windowStart?: string | null;
-  windowEnd?: string | null;
-  plannedArrival?: string | null;
-  plannedDeparture?: string | null;
-  arrivedAt?: string | null;
-  departedAt?: string | null;
+  outcome: string | null;
+  windowStart: string | null;
+  windowEnd: string | null;
+  plannedArrival: string | null;
+  plannedDeparture: string | null;
+  arrivedAt: string | null;
+  departedAt: string | null;
   site: {
     id: string;
     name: string;
     address: unknown;
-    lat?: number | null;
-    lng?: number | null;
+    lat: number | null;
+    lng: number | null;
     geofenceRadiusM: number;
-    contact?: { name: string; phone?: string | null } | null;
-    notes?: string | null;
-    openTime?: string | null;
-    closeTime?: string | null;
+    contact: { name: string; phone: string | null } | null;
+    notes: string | null;
+    openTime: string | null;
+    closeTime: string | null;
   };
   deliveryOrders: DriverTodayDeliveryOrder[];
 }
 
 export interface DriverTodayTrip {
   id: string;
-  tripNo?: string | null;
+  tripNo: string | null;
   tripDate: string;
   status: TripStatus;
   role: 'PRIMARY' | 'RELIEF';
-  plannedStartAt?: string | null;
-  plannedEndAt?: string | null;
-  dispatchedAt?: string | null;
-  cancelledAt?: string | null;
-  vehicle?: DriverTodayVehicle | null;
-  trailer?: { id: string; plate: string } | null;
-  partnerName?: string | null;
+  plannedStartAt: string | null;
+  plannedEndAt: string | null;
+  dispatchedAt: string | null;
+  cancelledAt: string | null;
+  vehicle: DriverTodayVehicle | null;
+  trailer: { id: string; plate: string } | null;
+  partnerName: string | null;
   vehicleChangeable: boolean;
   stops: DriverTodayStop[];
 }

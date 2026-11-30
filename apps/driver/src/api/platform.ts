@@ -19,9 +19,12 @@ export const secureKv: SecureKv = {
   deleteItemAsync: (k) => SecureStore.deleteItemAsync(k),
 };
 
+/** token store ตัวเดียวทั้งแอป (cache เดียว — กัน 2 instance ถือ refresh token คนละตัวแล้วส่งตัวเก่าเกินช่วงผ่อนผัน) */
+export const deviceTokenStore = createTokenStore(secureKv, randomUUID);
+
 export function createDeviceDriverApi(): DriverApi {
   return createDriverApi({
-    tokens: createTokenStore(secureKv, randomUUID),
+    tokens: deviceTokenStore,
     appVersion: resolveAppVersion(),
     platform: Platform.OS === 'ios' ? 'ios' : 'android',
     newId: randomUUID,

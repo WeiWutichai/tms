@@ -26,7 +26,8 @@ export interface SecureKv {
 }
 
 export interface TokenStore {
-  load(): Promise<DriverSession | null>;
+  /** `fresh` = อ่าน secure store ใหม่ (ไม่ใช้ cache) — ใช้ก่อน refresh เพราะ refresh token อาจถูกหมุนโดย instance อื่น */
+  load(o?: { fresh?: boolean }): Promise<DriverSession | null>;
   save(s: DriverSession): Promise<void>;
   clear(): Promise<void>;
   /** installation id ของแอป (ส่งเป็น `deviceId` ตอน OTP/refresh) — สร้างครั้งแรกแล้วคงที่จนลบแอป */
@@ -39,8 +40,8 @@ export const INSTALLATION_KEY = 'tms.driver.installationId';
 export function createTokenStore(kv: SecureKv, newId: () => string): TokenStore {
   let cache: DriverSession | null | undefined;
   return {
-    async load() {
-      if (cache !== undefined) return cache;
+    async load(o) {
+      if (cache !== undefined && !o?.fresh) return cache;
       const raw = await kv.getItemAsync(SESSION_KEY);
       try {
         cache = raw ? (JSON.parse(raw) as DriverSession) : null;
@@ -50,12 +51,13 @@ export function createTokenStore(kv: SecureKv, newId: () => string): TokenStore 
       return cache;
     },
     async save(s) {
-      cache = s;
+      // เขียนลงเครื่องก่อน แล้วค่อยตั้ง cache — เขียนไม่สำเร็จ = cache ยังเป็นค่าเดิม (ไม่ใช้ token ที่ไม่ได้เก็บจริง)
       await kv.setItemAsync(SESSION_KEY, JSON.stringify(s));
+      cache = s;
     },
     async clear() {
-      cache = null;
       await kv.deleteItemAsync(SESSION_KEY);
+      cache = null;
     },
     async installationId() {
       const v = await kv.getItemAsync(INSTALLATION_KEY);

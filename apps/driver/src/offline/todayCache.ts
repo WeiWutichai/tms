@@ -68,10 +68,10 @@ export function createTodayCache(deps: {
          ON CONFLICT (k) DO UPDATE SET etag = excluded.etag, body = excluded.body, fetched_ms = excluded.fetched_ms`,
         [keyOf(date), r.etag, JSON.stringify(r.data), now],
       );
-      // วัด offset นาฬิกาจาก serverTime (DR-13: ใช้เป็นข้อมูลประกอบ ไม่แก้ occurredAt)
+      // offset = เวลาเครื่อง − เวลา server (สัญญาเดียวกับ server: occurredAt − offset · DR-13 ไม่แก้ occurredAt)
       const server = Date.parse(r.data.serverTime);
       if (Number.isFinite(server)) {
-        await setMeta(db, 'clockOffsetMs', String(Math.round(server - (t0 + now) / 2)));
+        await setMeta(db, 'clockOffsetMs', String(Math.round((t0 + now) / 2 - server)));
       }
       await deps.onTrips?.(r.data.trips.map((t) => ({ id: t.id, status: t.status })));
       return { data: r.data, etag: r.etag, fetchedAt: now, source: 'network' };

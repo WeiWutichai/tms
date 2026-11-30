@@ -122,10 +122,10 @@ describe('cache งานวันนี้ + ETag', () => {
     await expect(cache.refresh()).rejects.toBeInstanceOf(SessionExpiredError);
   });
 
-  it('วัด offset นาฬิกาจาก serverTime ของ /today', async () => {
+  it('วัด offset นาฬิกาจาก serverTime ของ /today = เวลาเครื่อง − เวลา server (server เร็วกว่า 2 นาที → −120000)', async () => {
     const { cache, db } = await setup(() => json(200, body(1), { ETag: 'x' }));
     await cache.refresh();
-    expect(await getMeta(db, 'clockOffsetMs')).toBe('120000');
+    expect(await getMeta(db, 'clockOffsetMs')).toBe('-120000');
   });
 
   it('cache แยกตามวันที่ขอ', async () => {

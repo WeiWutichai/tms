@@ -3,7 +3,7 @@ import { join } from 'node:path';
 import { API_VERSION } from '@tms/contracts';
 import { ConfigError, DEV_API_BASE_URL, resolveApiBaseUrl, resolveAppVersion } from '../config';
 import { th } from '../i18n/th';
-import { assertV1Path, createDriverApi, type ApiState } from './client';
+import { assertV1Path, createDriverApi, parseRetryAfter, type ApiState } from './client';
 import {
   ApiProblemError,
   NetworkError,
@@ -37,7 +37,10 @@ function session(over: Partial<DriverSession> = {}): DriverSession {
   };
 }
 
-function setup(handler: Route, o: { signedIn?: boolean | DriverSession; now?: () => number } = {}) {
+function setup(
+  handler: Route,
+  o: { signedIn?: boolean | DriverSession; now?: () => number; timeoutMs?: number } = {},
+) {
   const kv = memoryKv();
   if (o.signedIn !== false) {
     kv.data.set(
@@ -56,6 +59,7 @@ function setup(handler: Route, o: { signedIn?: boolean | DriverSession; now?: ()
     fetch: f.fetch,
     now: o.now ?? (() => T0),
     newId: seqUuid,
+    ...(o.timeoutMs ? { timeoutMs: o.timeoutMs } : {}),
   });
   const states: ApiState['kind'][] = [];
   api.onStateChange((s) => states.push(s.kind));
@@ -95,6 +99,9 @@ describe('ค่าตั้ง', () => {
 
   it('release ที่ไม่ได้ตั้งฐาน URL → ConfigError (ไม่ใช้ 10.0.2.2 นอก dev)', () => {
     expect(() => resolveApiBaseUrl(undefined, null, false)).toThrow(ConfigError);
+    // release บังคับ https · dev ใช้ http ได้
+    expect(() => resolveApiBaseUrl('http://api.example.com', null, false)).toThrow(ConfigError);
+    expect(resolveApiBaseUrl('http://10.0.2.2:4410', null, true)).toBe('http://10.0.2.2:4410');
     expect(resolveApiBaseUrl(undefined, 'https://api.example.com', false)).toBe(
       'https://api.example.com',
     );
@@ -375,6 +382,132 @@ describe('401 → refresh → S5', () => {
       signedIn: session({ refreshToken: null }),
     });
     await expect(api.today()).rejects.toBeInstanceOf(SessionExpiredError);
+  });
+});
+
+describe('refresh token หมุน / ช่วงผ่อนผัน / timeout (review M1, M2, m3)', () => {
+  const stored = (kv: ReturnType<typeof memoryKv>) =>
+    JSON.parse(kv.data.get(SESSION_KEY)!) as DriverSession;
+
+  it('invalid_grant แต่ในเครื่องมี refresh token ใหม่กว่า (instance อื่นหมุนแล้ว) → ใช้ตัวใหม่ ไม่ไป S5', async () => {
+    let kvRef: ReturnType<typeof memoryKv> | null = null;
+    const { api, kv, seen } = setup((r) => {
+      if (r.path === '/v1/oauth/token') {
+        kvRef!.data.set(
+          SESSION_KEY,
+          JSON.stringify(session({ accessToken: 'acc-x', refreshToken: 'ref-x' })),
+        );
+        return problem(400, 'invalid_grant');
+      }
+      return r.headers.get('Authorization') === 'Bearer acc-x'
+        ? json(200, today)
+        : problem(401, 'unauthorized');
+    });
+    kvRef = kv;
+    await api.today();
+    expect(api.state().kind).not.toBe('sessionExpired');
+    expect(stored(kv).refreshToken).toBe('ref-x');
+    expect(seen.filter((s) => s.path === '/v1/oauth/token')).toHaveLength(1);
+  });
+
+  it('instance อื่นหมุนแล้วแต่ access ของตัวใหม่ก็หมด → refresh ด้วย refresh token ตัวใหม่', async () => {
+    let kvRef: ReturnType<typeof memoryKv> | null = null;
+    const { api, seen, kv } = setup((r) => {
+      if (r.path === '/v1/oauth/token') {
+        const body = r.body as { refresh_token: string };
+        if (body.refresh_token === 'ref-1') {
+          kvRef!.data.set(
+            SESSION_KEY,
+            JSON.stringify(
+              session({ accessToken: 'acc-x', refreshToken: 'ref-x', accessExpiresAt: T0 - 1 }),
+            ),
+          );
+          return problem(400, 'invalid_grant');
+        }
+        return json(200, tokenBody(8));
+      }
+      return r.headers.get('Authorization') === 'Bearer acc-8'
+        ? json(200, today)
+        : problem(401, 'unauthorized');
+    });
+    kvRef = kv;
+    await api.today();
+    expect(
+      seen
+        .filter((s) => s.path === '/v1/oauth/token')
+        .map((s) => (s.body as { refresh_token: string }).refresh_token),
+    ).toEqual(['ref-1', 'ref-x']);
+    expect(stored(kv).refreshToken).toBe('ref-8');
+  });
+
+  it('refresh ล้มเพราะเน็ต → ลองซ้ำทันทีด้วยตัวเดิม (ภายในช่วงผ่อนผัน 30 วิ ของ server)', async () => {
+    let n = 0;
+    const { api, seen, kv } = setup((r) => {
+      if (r.path === '/v1/oauth/token') {
+        n += 1;
+        if (n < 3) throw new TypeError('Network request failed');
+        return json(200, tokenBody(6));
+      }
+      return r.headers.get('Authorization') === 'Bearer acc-6'
+        ? json(200, today)
+        : problem(401, 'unauthorized');
+    });
+    await api.today();
+    const tokenReqs = seen.filter((s) => s.path === '/v1/oauth/token');
+    expect(tokenReqs).toHaveLength(3);
+    expect(
+      tokenReqs.every((s) => (s.body as { refresh_token: string }).refresh_token === 'ref-1'),
+    ).toBe(true);
+    expect(stored(kv).refreshToken).toBe('ref-6');
+  });
+
+  it('refresh ลองซ้ำเฉพาะในช่วงผ่อนผัน — เลยช่วงแล้วหยุด (NetworkError คง session)', async () => {
+    let t = T0;
+    const { api, seen, kv } = setup(
+      (r) => {
+        if (r.path === '/v1/oauth/token') {
+          t += 26_000;
+          throw new TypeError('Network request failed');
+        }
+        return problem(401, 'unauthorized');
+      },
+      { now: () => t },
+    );
+    await expect(api.today()).rejects.toBeInstanceOf(NetworkError);
+    expect(seen.filter((s) => s.path === '/v1/oauth/token')).toHaveLength(1);
+    expect(kv.data.has(SESSION_KEY)).toBe(true);
+  });
+
+  it('คำขอไม่ตอบ (เน็ตมือถือค้าง) → หมดเวลา = NetworkError', async () => {
+    const { api } = setup(() => new Promise<Response>(() => undefined), { timeoutMs: 20 });
+    await expect(api.today()).rejects.toBeInstanceOf(NetworkError);
+  });
+
+  it('ออกจากระบบระหว่าง refresh → ผล refresh ถูกทิ้ง ไม่เขียน token กลับ', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const { api, kv } = setup(async (r) => {
+      if (r.path === '/v1/oauth/token') {
+        await gate;
+        return json(200, tokenBody(5));
+      }
+      if (r.path === '/v1/oauth/revoke') return json(200, {});
+      return problem(401, 'unauthorized');
+    });
+    const p = api.today().catch((e: unknown) => e);
+    await new Promise((r) => setTimeout(r, 0));
+    await api.logout();
+    release();
+    expect(await p).toBeInstanceOf(SessionExpiredError);
+    expect(kv.data.has(SESSION_KEY)).toBe(false);
+    expect(api.state().kind).toBe('signedOut');
+  });
+
+  it('Retry-After แบบ HTTP-date', () => {
+    expect(parseRetryAfter('120', T0)).toBe(120);
+    expect(parseRetryAfter(new Date(T0 + 90_000).toUTCString(), T0)).toBe(90);
+    expect(parseRetryAfter(new Date(T0 - 1000).toUTCString(), T0)).toBeNull();
+    expect(parseRetryAfter('soon', T0)).toBeNull();
   });
 });
 

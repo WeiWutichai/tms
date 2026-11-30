@@ -166,7 +166,7 @@ describe('ฐานในเครื่อง', () => {
     expect(t.map((x) => x.name)).toEqual(
       expect.arrayContaining(['files', 'meta', 'outbox', 'today_cache', 'trip_seen']),
     );
-    expect(await db.getFirstAsync('PRAGMA user_version', [])).toEqual({ user_version: 1 });
+    expect(await db.getFirstAsync('PRAGMA user_version', [])).toEqual({ user_version: 2 });
   });
 
   it('กุญแจ 256 bit ต่อ tenant ใน secure storage — คงที่ และแยกไฟล์ฐานต่อ tenant (DRV-103)', async () => {
@@ -180,7 +180,10 @@ describe('ฐานในเครื่อง', () => {
     expect(b).not.toBe(a);
     expect(kv.data.get(dbKeyName('tenant-a'))).toBe(a);
     expect(dbFileName('tenant-a')).not.toBe(dbFileName('tenant-b'));
-    expect(dbKeyName('a/b c')).toBe('tms.driver.dbkey.a_b_c');
+    expect(dbKeyName('a/b c')).toBe('tms.driver.dbkey.a_2fb_20c');
+    // ไม่ชนกัน: `_` เองก็ถูกแปลง
+    expect(dbFileName('a/b')).not.toBe(dbFileName('a_b'));
+    expect(dbFileName('a_2fb')).not.toBe(dbFileName('a/b'));
   });
 });
 
@@ -359,19 +362,160 @@ describe('ส่งเมื่อออนไลน์', () => {
     expect([...server.applied.keys()].sort()).toEqual([ids[0], ids[2]].sort());
   });
 
-  it('4xx ถาวรของทั้งคำขอ (403) → failed + เหตุผล แต่ยังอยู่ในเครื่อง · "ส่งซ้ำ" → ส่งได้เมื่อ server รับ', async () => {
+  it.each([
+    [401, 'unauthorized'],
+    [403, 'tenant_service_expired'],
+    [404, 'not_found'],
+    [409, 'conflict'],
+  ])(
+    '4xx ระดับคำขอ (%i) → หยุดทั้งคิว (blocked + เหตุผล) ไม่มี failed · backoff แล้วส่งต่อเมื่อ server รับ',
+    async (status, code) => {
+      const { engine, server, network, scheduler, clock } = await setup({ online: false });
+      await engine.recordStopEvent(ev('s1', { occurredAt: T0 }));
+      await engine.recordStopEvent(ev('s2', { occurredAt: T0 + 1 }));
+      server.setMode(() => ({ status, code }));
+      network.set(true);
+      await engine.syncNow();
+      expect(server.batches).toHaveLength(1); // ไม่แยกยิงทีละรายการ
+      const st = await engine.status();
+      expect(st).toMatchObject({ pending: 2, failed: 0, paused: 'blocked' });
+      expect(st.pauseError).toMatchObject({ code, status });
+      // ระหว่างหยุด บันทึกใหม่ไม่ยิง
+      await engine.recordStopEvent(ev('s3'));
+      await settle();
+      expect(server.batches).toHaveLength(1);
+      server.setMode(() => 'ok');
+      clock.advance(scheduler.pending()[0]!);
+      await scheduler.tick();
+      await engine.syncNow();
+      expect(await engine.status()).toMatchObject({
+        pending: 0,
+        failed: 0,
+        paused: null,
+        pauseError: null,
+      });
+    },
+  );
+
+  it('ส่งซ้ำรายการ failed (M17) → ส่งได้เมื่อ server รับ', async () => {
     const { engine, server, network } = await setup({ online: false });
     const id = await engine.recordStopEvent(ev());
-    server.setMode(() => ({ status: 403, code: 'tenant_service_expired' }));
+    server.reject.set(id, { code: 'validation_failed', status: 422 });
     network.set(true);
     await engine.syncNow();
     let [item] = await engine.items();
     expect(item!.state).toBe('failed');
-    expect(item!.error!.messageKey).toBe('problem.tenant_service_expired');
-    server.setMode(() => 'ok');
+    server.reject.clear();
     await engine.retryFailed([id]);
     [item] = await engine.items({ includeSynced: true });
     expect(item!.state).toBe('synced');
+  });
+
+  it('session คนละบริษัทกับฐาน (สลับบริษัท) → หยุด tenantMismatch ไม่ส่ง · กลับบริษัทเดิม + resume → ส่ง (DRV-103)', async () => {
+    let tenant: string | null = 't-other';
+    const { engine, server, deps } = await setup({ online: true });
+    engine.stop();
+    const e2 = createSyncEngine({ ...deps, tenantId: 't-1', sessionTenant: async () => tenant });
+    await e2.start();
+    await e2.recordStopEvent(ev());
+    await settle();
+    expect(server.batches).toHaveLength(0);
+    expect(await e2.status()).toMatchObject({ paused: 'tenantMismatch', pending: 1, failed: 0 });
+    tenant = null;
+    await e2.resume();
+    expect((await e2.status()).paused).toBe('sessionExpired');
+    tenant = 't-1';
+    await e2.resume();
+    expect(await e2.status()).toMatchObject({ paused: null, pending: 0 });
+  });
+
+  it('ก่อนออกจากระบบ/สลับบริษัท: prepareSignOut ลองส่งก่อนแล้วบอกสิ่งที่ค้าง (DRV-104)', async () => {
+    const { engine, server, network } = await setup({ online: false });
+    await engine.recordStopEvent(
+      ev('s1', { files: [{ kind: 'POD_PHOTO', uri: 'file://a', mime: 'image/jpeg', bytes: 5 }] }),
+    );
+    expect(await engine.prepareSignOut()).toEqual({
+      safe: false,
+      pending: 1,
+      failed: 0,
+      pendingFiles: 1,
+      failedFiles: 0,
+    });
+    network.set(true);
+    await settle();
+    expect(await engine.prepareSignOut()).toEqual({
+      safe: true,
+      pending: 0,
+      failed: 0,
+      pendingFiles: 0,
+      failedFiles: 0,
+    });
+    expect(server.uploads).toHaveLength(1);
+  });
+
+  it('คำขอค้าง (ไม่มีคำตอบ) → หมดเวลา 60 วิ = ล้มชั่วคราว คืนคิว + backoff แล้วส่งใหม่', async () => {
+    const { engine, server, scheduler, clock } = await setup({ online: true });
+    let n = 0;
+    server.setMode(() => (n++ === 0 ? 'hang' : 'ok'));
+    await engine.recordStopEvent(ev());
+    await settle();
+    expect(scheduler.pending()).toEqual([60_000]);
+    clock.advance(60_000);
+    await scheduler.tick();
+    await settle();
+    expect(await engine.status()).toMatchObject({ pending: 1, nextRetryAt: T0 + 65_000 });
+    clock.advance(5_000);
+    await scheduler.tick();
+    await engine.syncNow();
+    expect((await engine.status()).pending).toBe(0);
+  });
+
+  it('error ผิดคาดระหว่างส่ง (เช่น ฐาน) → รายการกลับ pending + backoff ไม่มี unhandled rejection', async () => {
+    const { engine, server, scheduler, db } = await setup({ online: true });
+    const orig = server.transport.syncBatch;
+    server.transport.syncBatch = async () => {
+      throw new TypeError('boom');
+    };
+    await engine.recordStopEvent(ev());
+    await settle();
+    const rows = await db.getAllAsync<{ state: string }>('SELECT state FROM outbox', []);
+    expect(rows).toEqual([{ state: 'pending' }]);
+    expect(scheduler.pending()).toEqual([5_000]);
+    server.transport.syncBatch = orig;
+  });
+
+  it('lastSyncAt ตั้งเมื่อมีรายการถูกรับจริงเท่านั้น (207 ไม่มีผลไม่นับ)', async () => {
+    const { engine, server, clock } = await setup({ online: true });
+    const orig = server.transport.syncBatch;
+    server.transport.syncBatch = async () => ({
+      results: [],
+      serverTime: new Date(clock.now()).toISOString(),
+    });
+    await engine.recordStopEvent(ev());
+    await settle();
+    expect((await engine.status()).lastSyncAt).toBeNull();
+    server.transport.syncBatch = orig;
+    await engine.resume();
+    expect((await engine.status()).lastSyncAt).toBe(T0);
+  });
+
+  it('426 / S5 ตอนอัปโหลดไฟล์ → หยุด ไฟล์ยังอยู่ในคิว (ไม่ failed)', async () => {
+    for (const m of [
+      { status: 426, code: 'upgrade_required' },
+      { status: 401, code: 'session' },
+    ] as const) {
+      const { engine, server } = await setup({ online: true });
+      server.setUploadMode(() => m);
+      await engine.recordStopEvent(
+        ev('s1', { files: [{ kind: 'POD_PHOTO', uri: 'file://a', mime: 'image/jpeg', bytes: 1 }] }),
+      );
+      await settle();
+      expect(await engine.status()).toMatchObject({
+        pendingFiles: 1,
+        failedFiles: 0,
+        paused: m.status === 426 ? 'upgradeRequired' : 'sessionExpired',
+      });
+    }
   });
 
   it('ฆ่าแอประหว่างส่ง → เปิดใหม่ส่งต่อ (sending → pending) ไม่ซ้ำ ไม่หาย', async () => {
@@ -536,31 +680,55 @@ describe('ไฟล์ส่งหลัง event ที่อ้าง', () => 
 });
 
 describe('นาฬิกา ออฟไลน์นาน และ purge', () => {
-  it('วัด offset จาก serverTime → ส่งเป็น deviceClockOffsetMs (ไม่แก้ occurredAt — DR-13)', async () => {
+  it('วัด offset จาก serverTime → deviceClockOffsetMs = เวลาเครื่อง − เวลา server (ไม่แก้ occurredAt — DR-13)', async () => {
     const { engine, server, clock } = await setup({ online: true });
-    server.setSkew(90_000);
+    server.setSkew(90_000); // server เร็วกว่าเครื่อง 90 วิ → offset (เครื่อง − server) = −90 วิ
     await engine.recordStopEvent(ev('s1'));
     await settle();
-    expect((await engine.status()).clockOffsetMs).toBe(90_000);
+    expect((await engine.status()).clockOffsetMs).toBe(-90_000);
     clock.advance(1000);
     const id = await engine.recordStopEvent(ev('s2'));
     await settle();
     const sent = server.batches
       .flatMap((b) => b.batch.events ?? [])
       .find((e) => e.clientEventId === id)!;
-    expect(sent.deviceClockOffsetMs).toBe(90_000);
+    expect(sent.deviceClockOffsetMs).toBe(-90_000);
     expect(sent.occurredAt).toBe(new Date(T0 + 1000).toISOString());
   });
 
   it('ส่งข้อมูลไม่ได้ ≥ 72 ชม. (DR-22) → แบนเนอร์เตือน แต่ยังบันทึกได้', async () => {
     const { engine, clock } = await setup({ online: false });
     await engine.recordStopEvent(ev());
-    clock.advance(71 * 3600_000);
+    clock.advance(59 * 3600_000);
+    expect(await engine.status()).toMatchObject({
+      offlineWarningSoon: false,
+      offlineWarning: false,
+    });
+    clock.advance(3600_000);
+    // เตือนล่วงหน้า 12 ชม. (DECISION — DR-22 ไม่ระบุ)
+    expect(await engine.status()).toMatchObject({
+      unsentHours: 60,
+      offlineWarningSoon: true,
+      offlineWarning: false,
+    });
+    clock.advance(11 * 3600_000);
     expect(await engine.status()).toMatchObject({ unsentHours: 71, offlineWarning: false });
     clock.advance(3600_000);
     expect(await engine.status()).toMatchObject({ unsentHours: 72, offlineWarning: true });
     await engine.recordStopEvent(ev('s2'));
     expect((await engine.status()).pending).toBe(2);
+  });
+
+  it('อายุรายการค้างนับตามเวลา server (หัก offset นาฬิกา) — นาฬิกาเครื่องถูกแก้ภายหลังไม่ทำให้เตือนผิด', async () => {
+    const { engine, clock, db } = await setup({ online: false });
+    // ตอนบันทึก เครื่องเร็วกว่า server 1 ชม.
+    await db.runAsync(`INSERT INTO meta (k, v) VALUES ('clockOffsetMs', ?)`, [String(3600_000)]);
+    await engine.recordStopEvent(ev());
+    // ผู้ใช้แก้นาฬิกาเครื่องให้ตรง (ถอย 1 ชม.) แล้ววัด offset ใหม่ได้ 0
+    await db.runAsync(`UPDATE meta SET v = '0' WHERE k = 'clockOffsetMs'`, []);
+    clock.advance(-3600_000 + 72 * 3600_000);
+    // เวลา server ผ่านไป 72 ชม. จริง
+    expect(await engine.status()).toMatchObject({ unsentHours: 72, offlineWarning: true });
   });
 
   it('ไม่มีรายการค้าง → ไม่เตือนแม้ไม่ได้ต่อเน็ตนาน', async () => {
@@ -600,6 +768,34 @@ describe('นาฬิกา ออฟไลน์นาน และ purge', ()
       [],
     );
     expect(left.map((x) => x.trip_id)).toEqual(['open', 'stuck']);
+  });
+
+  it('purge: บันทึก event ใหม่ของเที่ยวระหว่าง purge → ไม่ถูกลบ (ตรวจซ้ำใน transaction + ลบเฉพาะ synced)', async () => {
+    const { engine, clock, network, db } = await setup({ online: true });
+    await engine.recordStopEvent({ ...ev('a'), tripId: 'old' });
+    await settle();
+    await engine.observeTrips([{ id: 'old', status: 'COMPLETED' }]);
+    clock.advance(8 * 24 * 3600_000);
+    network.set(false);
+    const orig = db.getFirstAsync.bind(db);
+    let late = '';
+    let hooked = false;
+    db.getFirstAsync = (async (sql: string, p: (string | number | null)[]) => {
+      const r = await orig(sql, p);
+      if (!hooked && sql.includes(' AS n')) {
+        hooked = true;
+        late = await engine.recordStopEvent({ ...ev('late'), tripId: 'old' });
+      }
+      return r;
+    }) as SqlDb['getFirstAsync'];
+    const r = await engine.purge();
+    expect(r.trips).toBe(0);
+    const rows = await db.getAllAsync<{ client_event_id: string; state: string }>(
+      'SELECT client_event_id, state FROM outbox ORDER BY seq',
+      [],
+    );
+    expect(rows.find((x) => x.client_event_id === late)?.state).toBe('pending');
+    expect(rows).toHaveLength(2);
   });
 
   it('เที่ยวที่หายจาก /today ≥ 7 วัน (นอกช่วง ±1 วัน) และ sync ครบ → ลบ', async () => {

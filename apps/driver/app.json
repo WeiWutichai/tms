@@ -11,6 +11,7 @@
     "platforms": ["android", "ios"],
     "android": {
       "package": "th.co.innovera.tms.driver",
+      "allowBackup": false,
       "adaptiveIcon": {
         "backgroundColor": "#13213F",
         "foregroundImage": "./assets/android-icon-foreground.png",

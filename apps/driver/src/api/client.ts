@@ -48,6 +48,10 @@ export interface DriverApiOptions {
   now?: () => number;
   /** สร้าง Idempotency-Key (UUIDv4) */
   newId: () => string;
+  /** timeout ต่อคำขอ (ms) — เกิน = NetworkError (เน็ตมือถือค้างไม่ตอบ) · ค่าเริ่ม 30 วิ */
+  timeoutMs?: number;
+  /** timeout ของคำขอ refresh (ms) — สั้นกว่าเพื่อให้ลองซ้ำได้ภายในช่วงผ่อนผันของ refresh token เก่า · ค่าเริ่ม 10 วิ */
+  refreshTimeoutMs?: number;
 }
 
 export interface CallOptions {
@@ -76,6 +80,23 @@ export type TodayResult =
 
 /** access token ที่จะหมดในไม่กี่วินาที → refresh ก่อนส่ง (กันส่งแล้วได้ 401 ทุกครั้งหลังพักแอป) */
 const REFRESH_SKEW_MS = 30_000;
+/**
+ * server ยอมรับ refresh token ตัวเก่าอีก 30 วิ หลังหมุน (ถ้าเกินแล้วยังใช้ตัวเก่า = ถือว่าถูกขโมย → เพิกถอนเครื่อง)
+ * → refresh ที่ล้มเพราะเน็ต (คำขออาจถึง server แล้วแต่คำตอบหาย) ลองซ้ำทันทีภายในช่วงนี้เท่านั้น
+ */
+const REFRESH_GRACE_MS = 25_000;
+const REFRESH_TRIES = 3;
+
+/** `Retry-After` เป็นวินาที หรือ HTTP-date (RFC 9110 §10.2.3) → วินาที */
+export function parseRetryAfter(v: string | null, nowMs: number): number | null {
+  if (!v) return null;
+  const n = Number(v);
+  if (Number.isFinite(n)) return n > 0 ? n : null;
+  const at = Date.parse(v);
+  if (!Number.isFinite(at)) return null;
+  const sec = Math.ceil((at - nowMs) / 1000);
+  return sec > 0 ? sec : null;
+}
 
 /** path ต้องเป็น /v1/... บนฐาน URL เดียว — กัน endpoint นอก API สาธารณะ (ไม่มี endpoint ลับ) */
 export function assertV1Path(path: string): void {
@@ -91,6 +112,9 @@ export function createDriverApi(opts: DriverApiOptions) {
   let state: ApiState = { kind: 'signedOut' };
   const listeners = new Set<(s: ApiState) => void>();
   let refreshing: Promise<DriverSession> | null = null;
+  /** เพิ่มทุกครั้งที่ login / logout — ผล refresh ที่ค้างจากรอบก่อนถูกทิ้ง (ไม่เขียนทับ session ใหม่) */
+  let epoch = 0;
+  const timeoutMs = opts.timeoutMs ?? 30_000;
 
   function setState(s: ApiState) {
     // upgradeRequired ค้างไว้จนติดตั้งเวอร์ชันใหม่ (เปิดแอปใหม่ = สร้าง client ใหม่)
@@ -106,6 +130,7 @@ export function createDriverApi(opts: DriverApiOptions) {
     o: CallOptions,
     session: DriverSession | null,
     idemKey: string | undefined,
+    timeout: number = timeoutMs,
   ): Promise<CallResult<T>> {
     assertV1Path(path);
     const qs = o.query
@@ -124,16 +149,29 @@ export function createDriverApi(opts: DriverApiOptions) {
     if (o.body !== undefined) headers.set('Content-Type', 'application/json');
     if (session) headers.set('Authorization', `Bearer ${session.accessToken}`);
     if (idemKey) headers.set('Idempotency-Key', idemKey);
+    const ac = new AbortController();
     const req = new Request(`${baseUrl}${path}${qs ? `?${qs}` : ''}`, {
       method,
       headers,
+      signal: ac.signal,
       ...(o.body !== undefined ? { body: JSON.stringify(o.body) } : {}),
     });
     let res: Response;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      res = await doFetch(req);
+      res = await Promise.race([
+        doFetch(req),
+        new Promise<never>((_, reject) => {
+          timer = setTimeout(() => {
+            ac.abort();
+            reject(new Error('request timeout'));
+          }, timeout);
+        }),
+      ]);
     } catch (e) {
       throw new NetworkError(e);
+    } finally {
+      clearTimeout(timer);
     }
     let body: unknown = null;
     if (res.status !== 204 && res.status !== 304) {
@@ -152,10 +190,9 @@ export function createDriverApi(opts: DriverApiOptions) {
       throw err;
     }
     if (res.status >= 400) {
-      const ra = Number(res.headers.get('Retry-After'));
       throw new ApiProblemError(
         toProblem(res.status, body),
-        Number.isFinite(ra) && ra > 0 ? ra : null,
+        parseRetryAfter(res.headers.get('Retry-After'), now()),
       );
     }
     return { status: res.status, headers: res.headers, data: body as T };
@@ -180,12 +217,17 @@ export function createDriverApi(opts: DriverApiOptions) {
     };
   }
 
-  /** refresh แบบ single-flight — คำขอที่ได้ 401 พร้อมกันรอ refresh ครั้งเดียว (refresh หมุนทุกครั้ง ส่งซ้อนจะ invalid_grant) */
-  function refresh(): Promise<DriverSession> {
-    refreshing ??= (async () => {
-      const prev = await opts.tokens.load();
-      const unauth: ApiProblemError = new ApiProblemError(toProblem(401, null));
-      if (!prev?.refreshToken) return expire(unauth);
+  async function doRefresh(): Promise<DriverSession> {
+    const myEpoch = epoch;
+    const unauth = new ApiProblemError(toProblem(401, null));
+    // อ่านจาก secure store ใหม่ — refresh token อาจถูกหมุนโดย instance อื่นของแอป (เช่น งานเบื้องหลัง)
+    let prev = await opts.tokens.load({ fresh: true });
+    if (!prev?.refreshToken) return expire(unauth);
+    const started = now();
+    let tries = 0;
+    let followedRotation = false;
+    for (;;) {
+      tries += 1;
       try {
         const r = await rawSend<DriverToken>(
           'POST',
@@ -200,19 +242,60 @@ export function createDriverApi(opts: DriverApiOptions) {
           },
           null,
           undefined,
+          opts.refreshTimeoutMs ?? 10_000,
         );
+        if (epoch !== myEpoch) throw new SessionExpiredError(unauth.problem); // logout/login ระหว่างรอ — ทิ้งผล
         const s = sessionFromToken(r.data, prev);
         await opts.tokens.save(s);
         setState({ kind: 'active' });
         return s;
       } catch (e) {
-        // ไม่มีสัญญาณ / 5xx / 429 → คง session ไว้ (ลองใหม่ภายหลัง) — หมดอายุเฉพาะเมื่อ server ปฏิเสธ refresh token
+        if (e instanceof SessionExpiredError) throw e;
+        // เน็ตหลุด/หมดเวลา: คำขออาจถึง server แล้ว (token หมุนแล้ว) — ลองซ้ำทันทีด้วยตัวเดิมภายในช่วงผ่อนผัน
+        if (
+          e instanceof NetworkError &&
+          tries < REFRESH_TRIES &&
+          now() - started < REFRESH_GRACE_MS
+        ) {
+          continue;
+        }
         if (e instanceof ApiProblemError && !(e instanceof UpgradeRequiredError) && e.permanent) {
+          // invalid_grant อาจเพราะ instance อื่นหมุน token ไปแล้ว → ใช้ตัวล่าสุดในเครื่อง ไม่ไป S5
+          const cur = await opts.tokens.load({ fresh: true });
+          if (!followedRotation && cur?.refreshToken && cur.refreshToken !== prev.refreshToken) {
+            followedRotation = true;
+            if (cur.accessExpiresAt - REFRESH_SKEW_MS > now()) {
+              setState({ kind: 'active' });
+              return cur;
+            }
+            prev = cur;
+            continue;
+          }
+          if (epoch !== myEpoch) throw new SessionExpiredError(e.problem);
           return expire(e);
         }
+        // ไม่มีสัญญาณ / 5xx / 429 → คง session ไว้ (ลองใหม่ภายหลัง)
         throw e;
       }
-    })().finally(() => {
+    }
+  }
+
+  /**
+   * refresh แบบ single-flight — คำขอที่ได้ 401 พร้อมกันรอ refresh ครั้งเดียว (refresh หมุนทุกครั้ง ส่งซ้อนจะ invalid_grant)
+   * `usedAccessToken` = token ที่คำขอนั้นใช้ — ถ้าในเครื่องมีตัวใหม่แล้ว (refresh รอบก่อนเสร็จระหว่างคำขอช้า) ใช้ตัวใหม่ ไม่ refresh ซ้ำ
+   */
+  async function refresh(usedAccessToken?: string): Promise<DriverSession> {
+    if (usedAccessToken && !refreshing) {
+      const cur = await opts.tokens.load();
+      if (
+        cur &&
+        cur.accessToken !== usedAccessToken &&
+        cur.accessExpiresAt - REFRESH_SKEW_MS > now()
+      ) {
+        return cur;
+      }
+    }
+    refreshing ??= doRefresh().finally(() => {
       refreshing = null;
     });
     return refreshing;
@@ -245,7 +328,7 @@ export function createDriverApi(opts: DriverApiOptions) {
     } catch (e) {
       if (!(e instanceof ApiProblemError) || e.status !== 401) throw e;
       // 401 → refresh ครั้งเดียวแล้วส่งซ้ำด้วย Idempotency-Key เดิม · ยัง 401 = token ถูกเพิกถอน → S5
-      session = await refresh();
+      session = await refresh(session.accessToken);
       try {
         return await rawSend<T>(method, path, o, session, idemKey);
       } catch (e2) {
@@ -270,6 +353,10 @@ export function createDriverApi(opts: DriverApiOptions) {
     },
     call,
     refresh,
+    /** tenant ของ session ในเครื่อง (outbox ใช้ตรวจว่าตรงกับฐานของ tenant ที่เปิดอยู่ — DRV-103) */
+    async sessionTenant(): Promise<string | null> {
+      return (await opts.tokens.load())?.tenantId ?? null;
+    },
 
     // ---------- M1 เข้าสู่ระบบ ----------
     async requestOtp(phone: string): Promise<DriverOtpRequestResult> {
@@ -312,13 +399,15 @@ export function createDriverApi(opts: DriverApiOptions) {
       }
       const token = r.data as DriverToken;
       const session = sessionFromToken(token, null);
+      epoch += 1; // refresh ที่ค้างของ session ก่อนหน้าห้ามเขียนทับ
+      refreshing = null;
       await opts.tokens.save(session);
-      state = { kind: 'active' };
-      for (const l of listeners) l(state);
+      setState({ kind: 'active' });
       return { kind: 'signedIn', session, token };
     },
     /** ออกจากระบบ: เพิกถอน refresh token (ถ้าต่อเน็ตได้) แล้วลบ token ในเครื่องเสมอ */
     async logout(): Promise<void> {
+      epoch += 1; // ยกเลิกผล refresh ที่ค้าง
       const s = await opts.tokens.load();
       try {
         if (s?.refreshToken) {
@@ -330,9 +419,10 @@ export function createDriverApi(opts: DriverApiOptions) {
       } catch {
         // ออฟไลน์ / server ปฏิเสธ — ลบในเครื่องต่อ (server หมดอายุเองใน 30 วัน หรือ admin เพิกถอน)
       } finally {
+        epoch += 1;
+        refreshing = null;
         await opts.tokens.clear();
-        state = { kind: 'signedOut' };
-        for (const l of listeners) l(state);
+        setState({ kind: 'signedOut' });
       }
     },
 

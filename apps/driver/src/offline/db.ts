@@ -75,6 +75,8 @@ const MIGRATIONS: string[] = [
     closed_ms INTEGER
   );
   `,
+  // 2: offset นาฬิกาตอนบันทึก — คิดอายุรายการค้างตามเวลา server (แบนเนอร์ 72 ชม. — DR-22)
+  `ALTER TABLE outbox ADD COLUMN clock_offset_ms INTEGER;`,
 ];
 
 export async function migrate(db: SqlDb): Promise<void> {
