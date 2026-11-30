@@ -546,6 +546,17 @@
 - **DECISION:** `spec/12` §3 แถว "แอปคนขับ M1 เข้าสู่ระบบ — API"
 - **ส่งต่อ T02+:** route `/v1/driver/*` ที่เขียนข้อมูลต้องคิดเรื่อง `@AllowReadOnlyTenant` (ตาราง 1.6: read_only ปิดงานที่ออกวิ่งแล้ว + POD ได้) — ตอนนี้ guard แปลง `tenant_read_only` ของคนขับเป็น `driver_tenant_unavailable`
 - **ค้าง / OPEN:** ผู้ให้บริการ SMS (X-04) — นอก dev ส่ง OTP คนขับไม่ได้ · ค่าตั้ง `driverApp.allowCarrierDrivers` / `driver_device_trust_days` ยังเป็นค่าคงที่ · ราคา/นับคนขับ active (P2-ST2-T07, DR-18 — plan/14 ใช้ชื่อฟีเจอร์ `drv_app` ส่วนงานนี้ใช้ `driver_app`) · scope guard + `/v1/driver/today` (P2-ST2-T02) · หน้าเว็บเครื่อง (P2-ST2-T05) · `X-App-Version`/426
+### 1 ธ.ค. 2569 (แก้ test/โค้ดที่ล้มข้ามขอบเดือน — `fix/month-boundary-tests` · ไม่มี migration)
+
+- **อาการ:** 1 ธ.ค. 2569 00:xx น. ไทย (= 30 พ.ย. 17:xx UTC) test API 5 ข้อล้มบน main ทั้งรันซ้ำ (console-tenant-drawer ×2, quota, service-until, usage-metrics) — reproduce ได้ในช่วงนั้น · ส่วนใหญ่ **ล้มถาวรตั้งแต่ ธ.ค.** ไม่ใช่แค่ช่วง 00–07 น.
+- **สาเหตุร่วม:** test ตรึง `Clock` ไว้ พ.ย. 2569 แต่บางทางในโค้ดอ่านเวลาเครื่อง (`new Date()`) หรือเวลา DB (`now()`) → เมื่อเวลาจริงข้ามเดือน ค่าที่มาจากนาฬิกาคนละตัวตกคนละเดือน (กติกาเดือน = เวลาไทยถูกต้องอยู่แล้วทุกจุด — `bangkokPeriod`/`tms_bkk_period`)
+  - **quota** (โค้ด): `TripService` ปล่อยรถ/ปิดเที่ยวเขียน `dispatched_at`/`completed_at` ด้วย `new Date()` แต่คำเตือนโควตาใช้ `bangkokPeriod(clock.now())` → เดือนที่เตือนกับเดือนที่ trigger 0190 นับมาจากนาฬิกาคนละตัว · แก้: ใช้ `this.clock.now()` (ระบบจริงผลเท่าเดิม) + test ขอบเดือนใหม่ 16:59Z / 17:01Z วันสุดท้าย + กลางเดือน
+  - **console-tenant-drawer** (โค้ด + fixture): (1) fixture `ensureSubscription` ตั้งต้นรอบ = เวลาเครื่อง (1 ธ.ค.) > สิ้นรอบที่ test ตั้ง → ชน `subscription_period_check` · แก้: `ensureSubscription(db, id, now = new Date())` รับเวลาอ้างอิง, fixture ส่ง NOW (2) `platformPending` เทียบ `effectiveAt` (จาก Clock) กับ `subscription_change.created_at` (เวลา DB) · แก้: เพิ่มเงื่อนไข `effectiveAt > now` (Clock) — ระบบจริง now ≥ created_at จึงได้ผลเท่าเดิม
+  - **service-until** (test): tenant อื่นสร้างด้วยวันหมดทดลอง = เวลาเครื่อง + 30 วัน = 31 ธ.ค. พอดีเมื่อรันวันที่ 1 ธ.ค. ชนค่าที่ assert ว่า "ไม่ใช่" · แก้: ตั้งวันหมดทดลองของ tenant อื่นให้ชัด และ assert ว่าได้ค่าของตัวเอง (เข้มขึ้น)
+  - **usage-metrics** (test): ตัวนับ API calls บน hot path ลงวันที่ด้วยเวลาจริงของคำขอ (ถูกต้อง) แต่ test อ่านยอดตามเดือนของ Clock · แก้: ตรึง `Date` (vi fake timers เฉพาะ Date) เท่ากับ Clock ในข้อนั้น — ขอบ 16:59:59Z/17:00Z ของ `bangkokDate` มี test อยู่แล้ว
+  - tracking-link concurrency ในรอบ CI เดียวกัน — ไม่เกี่ยวกับวันที่ (โหลด) ดูผลรัน API ทั้งชุดใน PR body
+- **ไฟล์:** `apps/api/src/modules/trips/trip.service.ts`, `apps/api/src/modules/entitlements/subscription.ts`, `apps/api/src/modules/billing-account/plan-change.service.ts`, `apps/api/test/{quota,console-tenant-drawer,service-until,usage-metrics}.test.ts`
+- **ค้าง:** ไม่มี · ข้อสังเกต: ยังมี `new Date()` ปะปนกับ Clock ในที่อื่น (เช่น `ensureSubscription` ผู้เรียกจริงใน bootstrap/signup, `plan-catalog` effectiveFrom) — ไม่กระทบระบบจริง แต่ test ที่ตรึง Clock ไกลจากเวลาจริงอาจเจออีก
 
 ### 29 พ.ย. 2569 (P1-ST5-T07 PEAK adapter ตามเอกสารสาธารณะ · `p1/st5-t07-peak-client`)
 
