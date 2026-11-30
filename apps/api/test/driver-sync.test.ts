@@ -6,6 +6,7 @@ import { encodeId, tryDecodeId } from '../src/common/ids';
 import { priceFieldNames } from '../src/common/price-fields';
 import { requestContext } from '../src/common/request-context';
 import { DbService } from '../src/db/db.service';
+import { appQueryStats } from '../src/db/prisma.service';
 import { DeliveryOrderService } from '../src/modules/delivery-orders/delivery-order.service';
 import { EntitlementService } from '../src/modules/entitlements/entitlement.service';
 import {
@@ -79,6 +80,8 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
   }
 
   beforeAll(async () => {
+    // นับ query ของ client app (งบ query ของชุดวัดประสิทธิภาพ) — ต้องตั้งก่อนสร้างแอป
+    process.env.TMS_QUERY_COUNT = '1';
     await truncateAll();
     app = await bootApp();
     tenantId = (await createTenantWithDefaults(db, { name: 'บริษัท แอปคนขับ' })).id;
@@ -1113,52 +1116,26 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
     expect(again.body.results[0].status).toBe('duplicate');
   });
 
-  it('ประสิทธิภาพ: batch 100 รายการ (ถึง/ปิดงานปน 20 เที่ยว) < 5 วิ บนฐาน test', async () => {
+  /**
+   * ชุดวัดประสิทธิภาพ (เกณฑ์ plan/14 "100 event < 5 วิ"): 20 เที่ยว × ถึง/ขึ้นของ/ถึง/ปิดงาน(+POD)/บันทึก = 100 รายการ
+   * วัด query ของ client app ในคำขอ (deterministic — `TMS_QUERY_COUNT=1`) + CPU ของ process + wall-clock (ข้อมูลประกอบเท่านั้น)
+   */
+  const perfScenario = async (withPods: boolean, nTrips = 20) => {
     const driver = await newDriver();
     const vehicle = await newVehicle();
     const trips = [];
-    for (let k = 0; k < 20; k++) trips.push(await dispatched({ vehicle, driver }));
-    const { token } = await tokenOf(tenantId, driver.id);
-    const events = trips.flatMap((t, k) => [
-      ev(t.pickup, 'ARRIVE', { occurredAt: at(-200 + k * 5) }),
-      ev(t.pickup, 'LOADED', { occurredAt: at(-199 + k * 5) }),
-      ev(t.drop, 'ARRIVE', { occurredAt: at(-198 + k * 5), ...NEAR }),
-      ev(t.drop, 'COMPLETE', { outcome: 'DELIVERED', occurredAt: at(-197 + k * 5), ...NEAR }),
-      ev(t.drop, 'NOTE', { payload: { marker: 'WORK_FINISH' }, occurredAt: at(-197.5 + k * 5) }),
-    ]);
-    const t0 = Date.now();
-    const r = await sync(token, { events }).expect(207);
-    const ms = Date.now() - t0;
-    console.info(
-      `[P2D-ST2-T03] batch 100 รายการ (ARRIVE/LOADED/COMPLETE/NOTE, 20 เที่ยว): ${ms} ms`,
-    );
-    // บันทึกเวลาลงไฟล์ (vitest ซ่อน stdout ของ test ที่ผ่าน)
-    if (process.env.DRIVER_SYNC_PERF_OUT)
-      (await import('node:fs')).appendFileSync(process.env.DRIVER_SYNC_PERF_OUT, `${ms}\n`);
-    expect(r.body.results).toHaveLength(100);
-    expect(r.body.results.every((x: { status: string }) => x.status === 'applied')).toBe(true);
-    for (const t of trips)
-      expect(
-        (await db.trip.findUniqueOrThrow({ where: { id: uuid('trip', t.tripId) } })).status,
-      ).toBe('COMPLETED');
-    expect(ms).toBeLessThan(5000);
-  }, 300_000);
-
-  it('ประสิทธิภาพ: batch 100 รายการมีหลักฐานส่ง (ปิดงาน + POD ครบ checklist 20 เที่ยว) < 5 วิ บนฐาน test', async () => {
-    const driver = await newDriver();
-    const vehicle = await newVehicle();
-    const trips = [];
-    for (let k = 0; k < 20; k++) trips.push(await dispatched({ vehicle, driver }));
+    for (let k = 0; k < nTrips; k++) trips.push(await dispatched({ vehicle, driver }));
     const { token } = await tokenOf(tenantId, driver.id);
     const podsOf = new Map<string, unknown[]>();
-    for (const t of trips)
-      podsOf.set(t.tripId, [
-        {
-          deliveryOrderId: t.do.id,
-          photoDocumentIds: [await doc('POD_PHOTO')],
-          signatureDocumentId: await doc('POD_SIGNATURE'),
-        },
-      ]);
+    if (withPods)
+      for (const t of trips)
+        podsOf.set(t.tripId, [
+          {
+            deliveryOrderId: t.do.id,
+            photoDocumentIds: [await doc('POD_PHOTO')],
+            signatureDocumentId: await doc('POD_SIGNATURE'),
+          },
+        ]);
     const events = trips.flatMap((t, k) => [
       ev(t.pickup, 'ARRIVE', { occurredAt: at(-200 + k * 5) }),
       ev(t.pickup, 'LOADED', { occurredAt: at(-199 + k * 5) }),
@@ -1167,27 +1144,100 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
         outcome: 'DELIVERED',
         occurredAt: at(-197 + k * 5),
         ...NEAR,
-        pods: podsOf.get(t.tripId),
+        ...(withPods ? { pods: podsOf.get(t.tripId) } : {}),
       }),
       ev(t.drop, 'NOTE', { payload: { marker: 'WORK_FINISH' }, occurredAt: at(-197.5 + k * 5) }),
     ]);
+    const q0 = appQueryStats.count;
+    const cpu0 = process.cpuUsage();
     const t0 = Date.now();
     const r = await sync(token, { events }).expect(207);
     const ms = Date.now() - t0;
-    console.info(`[P2D-ST2-T03] batch 100 รายการมี POD (20 เที่ยว): ${ms} ms`);
-    // บันทึกเวลาลงไฟล์ (vitest ซ่อน stdout ของ test ที่ผ่าน)
-    if (process.env.DRIVER_SYNC_PERF_OUT)
-      (await import('node:fs')).appendFileSync(process.env.DRIVER_SYNC_PERF_OUT, `pods ${ms}\n`);
-    expect(r.body.results).toHaveLength(100);
+    const cpu = process.cpuUsage(cpu0);
+    const queries = appQueryStats.count - q0;
+    // ผลต้องถูกต้องครบ (ไม่ตรวจน้อยลงกว่าเดิม)
+    expect(r.body.results).toHaveLength(events.length);
     expect(r.body.results.every((x: { status: string }) => x.status === 'applied')).toBe(true);
-    for (const t of trips)
+    for (const t of trips) {
       expect(
         (await db.trip.findUniqueOrThrow({ where: { id: uuid('trip', t.tripId) } })).status,
       ).toBe('COMPLETED');
-    for (const t of trips)
       expect((await db.deliveryOrder.findUniqueOrThrow({ where: { id: t.do.uuid } })).status).toBe(
-        'UNBILLED',
+        withPods ? 'UNBILLED' : 'POD_PENDING',
       );
-    expect(ms).toBeLessThan(5000);
+    }
+    return { ms, queries, cpuMs: Math.round((cpu.user + cpu.system) / 1000) };
+  };
+  const perfLog = async (label: string, x: { ms: number; queries: number; cpuMs: number }) => {
+    console.info(
+      `[P2D-ST2-T03] ${label}: ${x.queries} query · CPU ${x.cpuMs} ms · wall ${x.ms} ms`,
+    );
+    if (process.env.DRIVER_SYNC_PERF_OUT)
+      (await import('node:fs')).appendFileSync(
+        process.env.DRIVER_SYNC_PERF_OUT,
+        `${label}\t${x.queries}\t${x.cpuMs}\t${x.ms}\n`,
+      );
+  };
+
+  /**
+   * งบ query (deterministic — จับ N+1/ถดถอย): ค่าที่วัดได้ 1 ธ.ค. 2569 + margin ~3% · ต่อเที่ยวที่จบ = batch 1 เที่ยว (5 รายการ)
+   * เวลา wall-clock บนเครื่อง dev ที่รัน test ขนานแกว่งเกินใช้ตัดสิน (2.9–7.5 วิ ที่ load เดียวกัน) → เกณฑ์ "< 5 วิ" ตัดสินบน
+   * server จริงใน P2D-ST8-T01 ([OPEN — PO] spec/12 §3) · CPU ของ process = เพดานกันพังรุนแรงเท่านั้น
+   */
+  const QUERY_BUDGET = {
+    batchNoPods: 3_100,
+    batchPods: 3_950,
+    perTripNoPods: 166,
+    perTripPods: 208,
+  };
+  const CPU_CEILING_MS = 20_000;
+
+  it('ประสิทธิภาพ: batch 100 รายการ (ถึง/ปิดงานปน 20 เที่ยว) — งบ query + ต่อเที่ยวที่จบ', async () => {
+    const one = await perfScenario(false, 1);
+    await perfLog('1 เที่ยว ไม่มี POD', one);
+    expect(one.queries).toBeLessThanOrEqual(QUERY_BUDGET.perTripNoPods);
+    const x = await perfScenario(false);
+    await perfLog('batch 100 ไม่มี POD', x);
+    expect(x.queries).toBeLessThanOrEqual(QUERY_BUDGET.batchNoPods);
+    expect(x.cpuMs).toBeLessThan(CPU_CEILING_MS);
   }, 300_000);
+
+  it('ประสิทธิภาพ: batch 100 รายการมีหลักฐานส่ง (ปิดงาน + POD ครบ checklist 20 เที่ยว) — งบ query + ต่อเที่ยวที่จบ', async () => {
+    const one = await perfScenario(true, 1);
+    await perfLog('1 เที่ยว มี POD', one);
+    expect(one.queries).toBeLessThanOrEqual(QUERY_BUDGET.perTripPods);
+    const x = await perfScenario(true);
+    await perfLog('batch 100 มี POD', x);
+    expect(x.queries).toBeLessThanOrEqual(QUERY_BUDGET.batchPods);
+    expect(x.cpuMs).toBeLessThan(CPU_CEILING_MS);
+  }, 300_000);
+
+  /**
+   * benchmark wall-clock (opt-in: `pnpm --filter @tms/api bench:driver-sync`) — ชุดวัดเดียวกัน หลายรอบ → p50/p95 + query
+   * ไม่รันใน CI (เวลาขึ้นกับเครื่อง)
+   */
+  it.runIf(process.env.DRIVER_SYNC_BENCH === '1')(
+    'benchmark: batch 100 รายการ p50/p95',
+    async () => {
+      const runs = Number(process.env.DRIVER_SYNC_BENCH_RUNS ?? 5);
+      const pct = (xs: number[], p: number) =>
+        [...xs].sort((a, b) => a - b)[
+          Math.min(xs.length - 1, Math.ceil((p / 100) * xs.length) - 1)
+        ]!;
+      for (const withPods of [false, true]) {
+        const ms: number[] = [];
+        let queries = 0;
+        for (let k = 0; k < runs; k++) {
+          const x = await perfScenario(withPods);
+          ms.push(x.ms);
+          queries = x.queries;
+        }
+        const line = `[bench] batch 100 ${withPods ? 'มี POD' : 'ไม่มี POD'} × ${runs}: p50 ${pct(ms, 50)} ms · p95 ${pct(ms, 95)} ms · ${queries} query · runs ${ms.join(', ')}`;
+        process.stderr.write(`${line}\n`);
+        if (process.env.DRIVER_SYNC_PERF_OUT)
+          (await import('node:fs')).appendFileSync(process.env.DRIVER_SYNC_PERF_OUT, `${line}\n`);
+      }
+    },
+    1_800_000,
+  );
 });
