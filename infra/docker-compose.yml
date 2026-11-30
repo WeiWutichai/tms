@@ -5,6 +5,10 @@ services:
   postgres:
     image: postgres:16-alpine
     container_name: tms-postgres
+    # หลาย worktree (lane) + คิว merge CI ใช้ container นี้พร้อมกัน — ค่าเริ่ม 100 connection ไม่พอ: test ที่ยิงคำขอพร้อมกัน
+    # (เช่น rate-limit แถวร้อน 40 คำขอ) ได้ "sorry, too many clients already" (Prisma P2037 → 500) ทั้งที่โค้ดถูก (30 พ.ย. 2569)
+    # เปลี่ยนค่านี้แล้วต้องสร้าง container ใหม่: `pnpm db:up` (ข้อมูลอยู่ใน volume ไม่หาย — ตัด connection ที่เปิดอยู่ทั้งหมด)
+    command: ["postgres", "-c", "max_connections=500"]
     environment:
       POSTGRES_USER: tms
       POSTGRES_PASSWORD: tms

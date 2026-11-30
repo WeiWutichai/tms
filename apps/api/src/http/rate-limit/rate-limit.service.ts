@@ -20,6 +20,12 @@ import { DEFAULT_PROFILE, profileOf, type RateLimitProfile, type RateSpec } from
  *
  * ฐานล่ม/ช้า [DECISION spec/12 §3]: ชั้น tenant/key/user/heavy = fail-open (ปล่อยผ่าน + log)
  * ตัวกันการใช้ระบบเป็นเครื่องยิง (สาธารณะ, ลิงก์, webhook, ขอ token) = fail-closed → 503 `service_busy`
+ * "ใช้ไม่ได้" = ทุก error/การหมดเวลาของการถามที่เก็บ ไม่แยกชนิด (ล็อกค้าง P2010/55P03, statement timeout 57014,
+ * connection เต็ม P2037, รอ pool P2024, ต่อฐานไม่ได้ P1001, connection หลุด, เส้นตายฝั่ง JS) — test ครบทุกชนิดใน rate-limit.service.test.ts
+ *
+ * เวลา: ใช้นาฬิกาของฐาน (`clock_timestamp()` — ทุก instance ใช้นาฬิกาเดียวกัน) · test หยุดเวลาของตัวจำกัดได้ด้วย `freezeAt(...)`
+ * (ใช้ไม่ได้ใน production) → ส่งเวลานั้นให้ฐาน (`p_now_ms`, migration 0223) การเติม token จึงไม่ขึ้นกับความเร็วเครื่อง
+ * (แยกจาก `Clock` ของแอป — test อื่นที่เลื่อน Clock ไปวันอื่นไม่ทำให้ bucket ของตัวจำกัดเพี้ยน)
  */
 export interface Bucket {
   key: string;
@@ -141,6 +147,9 @@ export class RateLimitService implements OnModuleDestroy {
   private lastWarn = 0;
   private readonly timer: NodeJS.Timeout;
 
+  /** เวลาที่หยุดไว้ (มิลลิวินาที) — test เท่านั้น (`freezeAt`) · null = นาฬิกาของฐาน */
+  private frozenMs: number | null = null;
+
   constructor() {
     current = this;
     this.db = new PrismaClient({ datasources: { db: { url: limiterUrl() } } });
@@ -170,7 +179,8 @@ export class RateLimitService implements OnModuleDestroy {
     }
     const list = [...merged.values()];
     // ถูกจำกัดอยู่ (จำในเครื่อง) → ตอบทันที ไม่แตะแถวร้อน
-    const now = Date.now();
+    const fixedNow = this.frozenMs;
+    const now = fixedNow ?? Date.now();
     let cachedUntil = 0;
     let cachedB: Bucket | undefined;
     for (const b of list) {
@@ -208,7 +218,7 @@ export class RateLimitService implements OnModuleDestroy {
         this.db.$queryRaw<typeof rows>`SELECT * FROM tms_rate_limit_take(
           ${list.map((b) => b.key)}::text[], ${list.map((b) => b.kind)}::text[],
           ${list.map((b) => b.periodMs)}::float8[], ${list.map((b) => b.limit)}::int[],
-          ${list.map((b) => b.cost!)}::int[])`,
+          ${list.map((b) => b.cost!)}::int[], ${fixedNow}::float8)`,
       );
     };
     const run = (this.chains.get(gate) ?? Promise.resolve()).then(query, query);
@@ -321,6 +331,13 @@ export class RateLimitService implements OnModuleDestroy {
     return value;
   }
 
+  /** test: หยุดเวลาของตัวจำกัด (token ไม่เติมจนกว่าจะเลื่อน/ปล่อย) · null = กลับไปใช้นาฬิกาของฐาน */
+  freezeAt(at: Date | null): void {
+    if (process.env.NODE_ENV === 'production')
+      throw new Error('RateLimitService.freezeAt is test-only');
+    this.frozenMs = at ? at.getTime() : null;
+  }
+
   invalidateProfile(tenantId?: string) {
     // ST7-T09: sandbox อ่านโปรไฟล์ของบริษัทจริง — เปลี่ยนของบริษัทใดก็ล้างทั้งหมด (ไม่ต้องรู้ id ของ sandbox)
     void tenantId;
@@ -356,7 +373,7 @@ export class RateLimitService implements OnModuleDestroy {
     if (Date.now() - this.lastWarn < 10_000) return;
     this.lastWarn = Date.now();
     this.logger.warn(
-      `rate limit store unavailable (${open ? 'fail-open' : 'fail-closed'}): ${(e as Error).message?.slice(-200)}`,
+      `rate limit store unavailable (${open ? 'fail-open' : 'fail-closed'}): ${(e instanceof Error ? e.message : String(e)).slice(-200)}`,
     );
   }
 
