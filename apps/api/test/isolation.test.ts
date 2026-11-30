@@ -1325,6 +1325,8 @@ describe('tenant isolation harness', () => {
     add_on:
       'P1-ST4-T04 แคตตาล็อก add-on (ราคาเป็นข้อมูล) — แก้จาก /v1/platform/* เท่านั้น (แอปอ่านอย่างเดียว)',
     coupon: 'P1-ST4-T04 แคตตาล็อกคูปอง (ข้อมูลภายใน Innovera) — role แอปเข้าไม่ได้',
+    driver_otp:
+      'P2-ST2-T01 OTP เข้าแอปคนขับต่อเบอร์ — ก่อนรู้บริษัท (เบอร์เดียวข้ามบริษัท) · client platform เท่านั้น',
   };
   it('(1b) ตารางที่ไม่มี tenant_id อยู่ในรายการยกเว้นพร้อมเหตุผล · role แอปเขียนตารางระดับแพลตฟอร์มใหม่ไม่ได้', async () => {
     const rows = await plat.$queryRaw<{ table: string }[]>`
@@ -1523,6 +1525,8 @@ describe('tenant isolation harness', () => {
     company_lookup_log:
       'P1-ST2-T04 log การส่งเลขผู้เสียภาษีออกไปหน่วยงานภายนอก (PDPA) + ตัวนับ circuit breaker — ระดับแพลตฟอร์ม ไม่ผูกบริษัท; append-only',
     coupon: 'P1-ST4-T04 แคตตาล็อกคูปอง — รหัสคูปองเป็นข้อมูลภายใน Innovera (Console เท่านั้น)',
+    driver_otp:
+      'P2-ST2-T01 สถานะ OTP เข้าแอปคนขับ (key = HMAC ของเบอร์, OTP/selection token เก็บ hash) — ก่อนรู้บริษัท ไม่ผูก tenant',
   };
   it('(5) ตาราง platform ที่ไม่มี tenant_id: tms_app ไม่มีสิทธิ์ใด ๆ', async () => {
     const rows = await plat.$queryRaw<{ table: string; priv: string }[]>`

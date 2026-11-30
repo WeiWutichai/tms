@@ -76,6 +76,17 @@ const PUBLIC_ROUTES: Record<string, string> = {
     'X-Signup-Token · แคตตาล็อกแพ็กเกจของแพลตฟอร์ม (ราคาเฉพาะเมื่อ pricing.publicVisible) (signup-complete.test.ts)',
   'POST /v1/public/signup/session/complete':
     'X-Signup-Token (ส่งขั้น 2 แล้ว) · สร้างบริษัทในธุรกรรมเดียว + ตรวจเลขซ้ำใต้ advisory lock (signup-complete.test.ts)',
+  // P2-ST2-T01 แอปคนขับ (driver-auth.test.ts)
+  'POST /v1/driver-auth/otp/request':
+    'ตอบเหมือนกันทุกเบอร์ · resend 60 วิ · ต่อเบอร์ 3/10 นาที + 5/ชม. · ต่อ IP 30/ชม. (driver-auth.test.ts)',
+  'POST /v1/driver-auth/otp/verify':
+    'OTP 6 หลัก (HMAC) อายุ 5 นาที ผิด 5 ครั้งล็อก 15 นาที · ต่อ IP 60/ชม. (driver-auth.test.ts)',
+  'POST /v1/driver-auth/select-tenant':
+    'selectionToken สุ่ม 256 bit (เก็บ hash) อายุ 5 นาที ใช้ครั้งเดียว · เลือกได้เฉพาะบริษัทในรายการ (driver-auth.test.ts)',
+  'POST /v1/driver-auth/refresh':
+    'refresh token สุ่ม 256 bit ผูกเครื่อง (hash) + installationId · หมุนทุกครั้ง · ใช้ซ้ำ = เพิกถอน (driver-auth.test.ts)',
+  'POST /v1/driver-auth/logout':
+    'เพิกถอนเฉพาะเครื่องของ refresh token ที่ส่งมา · ตอบ 204 เสมอ (driver-auth.test.ts)',
   'GET /v1/public/plans':
     'ราคาแพ็กเกจของแพลตฟอร์มเอง (ไม่มีข้อมูล tenant) · ปิดด้วย pricing.publicVisible → 404 · rate limit ต่อ IP (public-plans.test.ts)',
   'GET /v1/public/tracking/pod-image/:doc':

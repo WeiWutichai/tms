@@ -1,6 +1,6 @@
 # คนขับ (drivers)
 
-15 endpoint · ทุกคำขอส่ง `Authorization: Bearer <API key>` — ดู [ยืนยันตัวตน](authentication.md) และ [แนวทางการใช้ API](conventions.md)
+17 endpoint · ทุกคำขอส่ง `Authorization: Bearer <API key>` — ดู [ยืนยันตัวตน](authentication.md) และ [แนวทางการใช้ API](conventions.md)
 
 | Endpoint | scope |
 |---|---|
@@ -19,6 +19,8 @@
 | [`GET /v1/drivers/{id}/history`](#get-drivers-id-history) | `master:read` |
 | [`POST /v1/drivers/{id}/status`](#post-drivers-id-status) | `master:write` |
 | [`POST /v1/drivers/{id}/delete`](#post-drivers-id-delete) | `master:write` |
+| [`GET /v1/drivers/{id}/devices`](#get-drivers-id-devices) | `master:read` |
+| [`POST /v1/drivers/{id}/devices/{deviceId}/revoke`](#post-drivers-id-devices-deviceId-revoke) | `master:write` |
 
 ## GET /v1/drivers/{id}/attachments {#get-drivers-id-attachments}
 
@@ -729,6 +731,92 @@ const { data, error } = await tms.POST('/v1/drivers/{id}/delete', {
 });
 ```
 
+## เครื่องที่คนขับเคยเข้าแอป (ใหม่สุดก่อน รวมที่เพิกถอนแล้ว) {#get-drivers-id-devices}
+
+`GET /v1/drivers/{id}/devices`
+
+scope: `master:read` · operationId: `DriverDevices_list`
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `id` | path | ใช่ | `string` | id ของ resource หรือ `ext:{externalId}` (เลขของระบบต้นทาง — ASCII ที่พิมพ์ได้ 1–100 ตัว; ไม่พบ/ผิดรูปแบบ = 404) |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` |   | `DriverDeviceListDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`master:read`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `404` | ไม่พบ (รวมข้อมูลของบริษัทอื่น — ไม่บอกว่ามีอยู่) — [not_found](errors.md#not_found) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X GET "$TMS_BASE_URL/v1/drivers/<id>/devices" \
+  -H "Authorization: Bearer $TMS_API_KEY"
+```
+
+```ts
+const { data, error } = await tms.GET('/v1/drivers/{id}/devices', {
+  params: { path: { id: "…" } },
+});
+```
+
+## เพิกถอนเครื่อง (เครื่องหาย/เปลี่ยนเครื่อง) — เหตุผลบังคับ {#post-drivers-id-devices-deviceId-revoke}
+
+`POST /v1/drivers/{id}/devices/{deviceId}/revoke`
+
+scope: `master:write` · operationId: `DriverDevices_revoke`
+
+เพิกถอนแล้ว = 409 `invalid_state_transition` · เครื่องไม่ใช่ของคนขับนี้ = 404
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `id` | path | ใช่ | `string` | id ของ resource หรือ `ext:{externalId}` (เลขของระบบต้นทาง — ASCII ที่พิมพ์ได้ 1–100 ตัว; ไม่พบ/ผิดรูปแบบ = 404) |
+| `deviceId` | path | ใช่ | `string` |   |
+
+**Request body** `RevokeDriverDeviceDto`
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `reason` | ใช่ | `string` | ยาว ≤ 500 · ยาว ≥ 10 |   | `เลิกใช้บริการตั้งแต่ ธ.ค. 2569` |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` |   | `DriverDeviceDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`master:write`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `404` | ไม่พบ (รวมข้อมูลของบริษัทอื่น — ไม่บอกว่ามีอยู่) — [not_found](errors.md#not_found) | `ProblemDto` |
+| `422` | ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง (query/body) — [validation_failed](errors.md#validation_failed) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X POST "$TMS_BASE_URL/v1/drivers/<id>/devices/<deviceId>/revoke" \
+  -H "Authorization: Bearer $TMS_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"reason":"เลิกใช้บริการตั้งแต่ ธ.ค. 2569"}'
+```
+
+```ts
+const { data, error } = await tms.POST('/v1/drivers/{id}/devices/{deviceId}/revoke', {
+  params: { path: { id: "…", deviceId: "…" } },
+  body: {
+    "reason": "เลิกใช้บริการตั้งแต่ ธ.ค. 2569"
+  },
+});
+```
+
 ## Schema ของ response {#schemas}
 
 ### AttachmentListDto {#schema-AttachmentListDto}
@@ -748,6 +836,34 @@ const { data, error } = await tms.POST('/v1/drivers/{id}/delete', {
 | `data` | ใช่ | `array<AuditEntryDto>` |   |   |   |
 | `nextCursor` | ใช่ | `string` | null ได้ |   |   |
 | `hasMore` | ใช่ | `boolean` |   |   |   |
+
+### DriverDeviceDto {#schema-DriverDeviceDto}
+
+
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `id` | ใช่ | `string` |   |   | `dev_0123456789abcdef0123456789abcdef` |
+| `platform` | ใช่ | `string` | ค่า: `android`, `ios`, `web` |   |   |
+| `model` | ใช่ | `string` | null ได้ |   | `Samsung SM-A155F` |
+| `osVersion` | ใช่ | `string` | null ได้ |   | `14` |
+| `appVersion` | ใช่ | `string` |   |   | `1.0.0` |
+| `status` | ใช่ | `string` | ค่า: `active`, `expired`, `revoked` | active = ใช้ได้ · expired = ครบวันที่จำไว้ (ต้อง OTP ใหม่) · revoked = ถูกเพิกถอน/ออกจากระบบ |   |
+| `remembered` | ใช่ | `boolean` |   | เลือก "จำเครื่องนี้ 30 วัน" |   |
+| `trustedUntil` | ใช่ | `string (date-time)` |   |   |   |
+| `lastSeenAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
+| `createdAt` | ใช่ | `string (date-time)` |   | เข้าสู่ระบบด้วย OTP เมื่อ |   |
+| `revokedAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
+| `revokedByKind` | ใช่ | `string` | ค่า: `admin`, `driver`, `system` · null ได้ | ผู้เพิกถอน: admin = ผู้ใช้ของบริษัท · driver = คนขับออกจากระบบเอง · system = ตรวจพบ token ถูกใช้ซ้ำ |   |
+| `revokeReason` | ใช่ | `string` | null ได้ |   |   |
+
+### DriverDeviceListDto {#schema-DriverDeviceListDto}
+
+
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `data` | ใช่ | `array<DriverDeviceDto>` |   | ใหม่สุดก่อน (รวมที่เพิกถอนแล้ว) |   |
 
 ### DriverDto {#schema-DriverDto}
 

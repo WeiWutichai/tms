@@ -32,7 +32,13 @@ function secret(): Uint8Array {
  * `imp` = ทีม Innovera เข้าใช้งานแทนผู้ใช้ของลูกค้า (ST1-T24) — sub = ผู้ใช้ที่สวม, act = platform user
  * `client` = API key / OAuth2 client credentials (ST7-T01) — ออกโดย guard จาก key เท่านั้น (ไม่เคยมาจาก token HS256)
  */
-export type PrincipalType = 'user' | 'dev' | 'imp' | 'client';
+export type PrincipalType = 'user' | 'dev' | 'imp' | 'client' | 'driver';
+
+/**
+ * P2-ST2-T01 token ของแอปคนขับ (`pt=driver`) — sub = driver id, `dev` = driver_device id, scope = `driver` เท่านั้น
+ * (docs/01 §5.5 · docs/04 A3 role Driver) · AuthGuard ตรวจเครื่อง/คนขับ/บริษัท/สิทธิ์ add-on สดทุกคำขอ
+ */
+export const DRIVER_SCOPE = 'driver';
 
 export interface AccessClaims {
   sub: string;
@@ -44,6 +50,8 @@ export interface AccessClaims {
   act?: string;
   /** impersonation session id */
   sid?: string;
+  /** P2-ST2-T01 driver_device id (เฉพาะ pt=driver) */
+  dev?: string;
 }
 
 export async function signAccessToken(c: AccessClaims, ttl: string | number = ACCESS_TTL_SECONDS) {
@@ -55,6 +63,7 @@ export async function signAccessToken(c: AccessClaims, ttl: string | number = AC
     ...(c.tv !== undefined ? { tv: c.tv } : {}),
     ...(c.act ? { act: { sub: c.act } } : {}),
     ...(c.sid ? { sid: c.sid } : {}),
+    ...(c.dev ? { dev: c.dev } : {}),
   })
     .setProtectedHeader({ alg: 'HS256' })
     .setSubject(c.sub)
@@ -70,6 +79,17 @@ export async function verifyAccessToken(token: string): Promise<AccessClaims | n
     if (payload.pur !== undefined) return null; // token เฉพาะทาง (เช่น step-up) ใช้แทน access token ไม่ได้
     // token ของ client ภายนอกออกเป็น RS256 เท่านั้น — HS256 ที่อ้าง pt=client ถือว่าปลอม (ST7-T01 review)
     if (payload.pt === 'client') return null;
+    // P2-ST2-T01 token แอปคนขับ: ต้องมี driver_device id และ scope `driver` อย่างเดียว (ฝัง scope อื่นมา = ปลอม)
+    if (payload.pt === 'driver') {
+      if (typeof payload.dev !== 'string' || payload.scope !== DRIVER_SCOPE) return null;
+      return {
+        sub: payload.sub,
+        tid: payload.tid,
+        scope: DRIVER_SCOPE,
+        pt: 'driver',
+        dev: payload.dev,
+      };
+    }
     const pt: PrincipalType = payload.pt === 'user' ? 'user' : payload.pt === 'imp' ? 'imp' : 'dev';
     if (pt === 'dev' && !isLocalEnv()) return null;
     if (pt === 'user' && typeof payload.tv !== 'number') return null;

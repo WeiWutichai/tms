@@ -28,6 +28,14 @@ export const REQUIRED_SCOPE = 'tms:requiredScope';
 export const RequireScope = (...scopes: [string, ...string[]]) =>
   applyDecorators(SetMetadata(REQUIRED_SCOPE, scopes), ApiExtension('x-required-scopes', scopes));
 
+export const DRIVER_APP = 'tms:driverApp';
+/**
+ * P2-ST2-T01 route ของแอปคนขับ (`/v1/driver/*` — docs/01 §5.5) — รับเฉพาะ token แอปคนขับ (`pt=driver`, scope `driver`)
+ * token แอปคนขับเรียก route อื่นไม่ได้ (403 `permission_denied`) และ token อื่น (ผู้ใช้/API key/dev) เรียก route นี้ไม่ได้
+ */
+export const DriverApp = () =>
+  applyDecorators(SetMetadata(DRIVER_APP, true), RequireScope('driver'));
+
 export const REQUIRE_STEP_UP = 'tms:requireStepUp';
 /** ต้องยืนยัน 2FA ซ้ำภายใน 5 นาที (header `X-Step-Up` จาก POST /v1/auth/step-up) — A3 "เปลี่ยน role ต้อง step-up" */
 export const RequireStepUp = () =>

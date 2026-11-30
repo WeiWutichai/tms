@@ -59783,6 +59783,166 @@
         ]
       }
     },
+    "/v1/drivers/{id}/devices": {
+      "get": {
+        "operationId": "DriverDevices_list",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "description": "id ของ resource หรือ `ext:{externalId}` (เลขของระบบต้นทาง — ASCII ที่พิมพ์ได้ 1–100 ตัว; ไม่พบ/ผิดรูปแบบ = 404)"
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverDeviceListDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_master.read"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "เครื่องที่คนขับเคยเข้าแอป (ใหม่สุดก่อน รวมที่เพิกถอนแล้ว)",
+        "tags": [
+          "drivers"
+        ],
+        "x-required-scopes": [
+          "master:read"
+        ]
+      }
+    },
+    "/v1/drivers/{id}/devices/{deviceId}/revoke": {
+      "post": {
+        "description": "เพิกถอนแล้ว = 409 `invalid_state_transition` · เครื่องไม่ใช่ของคนขับนี้ = 404",
+        "operationId": "DriverDevices_revoke",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "description": "id ของ resource หรือ `ext:{externalId}` (เลขของระบบต้นทาง — ASCII ที่พิมพ์ได้ 1–100 ตัว; ไม่พบ/ผิดรูปแบบ = 404)"
+          },
+          {
+            "name": "deviceId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeDriverDeviceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverDeviceDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_master.write"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "เพิกถอนเครื่อง (เครื่องหาย/เปลี่ยนเครื่อง) — เหตุผลบังคับ",
+        "tags": [
+          "drivers"
+        ],
+        "x-required-scopes": [
+          "master:write"
+        ]
+      }
+    },
     "/v1/vehicles/{id}/documents": {
       "get": {
         "operationId": "VehicleDocuments_listForVehicle",
@@ -70977,6 +71137,113 @@
           "legalName"
         ]
       },
+      "DriverDeviceDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "dev_0123456789abcdef0123456789abcdef"
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "android",
+              "ios",
+              "web"
+            ]
+          },
+          "model": {
+            "type": "string",
+            "nullable": true,
+            "example": "Samsung SM-A155F"
+          },
+          "osVersion": {
+            "type": "string",
+            "nullable": true,
+            "example": "14"
+          },
+          "appVersion": {
+            "type": "string",
+            "example": "1.0.0"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "expired",
+              "revoked"
+            ],
+            "description": "active = ใช้ได้ · expired = ครบวันที่จำไว้ (ต้อง OTP ใหม่) · revoked = ถูกเพิกถอน/ออกจากระบบ"
+          },
+          "remembered": {
+            "type": "boolean",
+            "description": "เลือก \"จำเครื่องนี้ 30 วัน\""
+          },
+          "trustedUntil": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastSeenAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "เข้าสู่ระบบด้วย OTP เมื่อ"
+          },
+          "revokedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "revokedByKind": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "admin",
+              "driver",
+              "system"
+            ],
+            "description": "ผู้เพิกถอน: admin = ผู้ใช้ของบริษัท · driver = คนขับออกจากระบบเอง · system = ตรวจพบ token ถูกใช้ซ้ำ"
+          },
+          "revokeReason": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "platform",
+          "model",
+          "osVersion",
+          "appVersion",
+          "status",
+          "remembered",
+          "trustedUntil",
+          "lastSeenAt",
+          "createdAt",
+          "revokedAt",
+          "revokedByKind",
+          "revokeReason"
+        ]
+      },
+      "DriverDeviceListDto": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "description": "ใหม่สุดก่อน (รวมที่เพิกถอนแล้ว)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriverDeviceDto"
+            }
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
       "DriverDto": {
         "type": "object",
         "properties": {
@@ -81511,6 +81778,20 @@
             "description": "หมายเหตุ"
           }
         }
+      },
+      "RevokeDriverDeviceDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 500,
+            "example": "เลิกใช้บริการตั้งแต่ ธ.ค. 2569"
+          }
+        },
+        "required": [
+          "reason"
+        ]
       },
       "RevokeTripSheetLinksDto": {
         "type": "object",
@@ -98388,6 +98669,32 @@
           }
         }
       },
+      "Forbidden_driver": {
+        "description": "ไม่มีสิทธิ์ (`driver`)",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDto"
+            },
+            "examples": {
+              "permission_denied": {
+                "value": {
+                  "type": "https://docs.tms.example/problems/permission_denied",
+                  "title": "ไม่มีสิทธิ์ทำรายการนี้",
+                  "status": 403,
+                  "code": "permission_denied",
+                  "instance": "/v1/driver/me",
+                  "requestId": "b6a1c2d3-…",
+                  "module": "driver",
+                  "required": [
+                    "driver"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
       "Forbidden_master.write_trips.assign_settlements.create": {
         "description": "ไม่มีสิทธิ์ (`master:write` / `trips:assign` / `settlements:create` — มีตัวใดตัวหนึ่งก็พอ)",
         "content": {
@@ -98911,6 +99218,26 @@
       "status": 409,
       "title": "เอกสารนี้กำลังรอส่งถึงผู้รับเดิมอยู่ — รอสักครู่แล้วตรวจสถานะการส่ง",
       "titleEn": "This document is already queued for the same recipient — wait and check the delivery status"
+    },
+    "driver_app_not_enabled": {
+      "status": 403,
+      "title": "บริษัทยังไม่ได้เปิดใช้แอปคนขับ ติดต่อฝ่ายจัดรถของบริษัท",
+      "titleEn": "Your company has not enabled the driver app — contact your dispatcher"
+    },
+    "driver_not_registered": {
+      "status": 403,
+      "title": "เบอร์นี้ยังไม่ได้ลงทะเบียน ติดต่อฝ่ายจัดรถของบริษัท",
+      "titleEn": "This number is not registered — contact your company dispatcher"
+    },
+    "driver_reauth_required": {
+      "status": 401,
+      "title": "ต้องยืนยันเบอร์โทรด้วย OTP อีกครั้ง",
+      "titleEn": "Please verify your phone number with a new code"
+    },
+    "driver_selection_invalid": {
+      "status": 401,
+      "title": "หมดเวลาเลือกบริษัท ขอรหัส OTP ใหม่",
+      "titleEn": "Company selection expired — request a new code"
     },
     "duplicate": {
       "status": 409,

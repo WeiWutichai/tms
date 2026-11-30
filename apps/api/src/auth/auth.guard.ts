@@ -11,6 +11,7 @@ import {
   REQUIRE_STEP_UP,
   REQUIRED_FEATURE,
   REQUIRED_SCOPE,
+  DRIVER_APP,
   SANDBOX_AWARE,
   LIVE_ONLY,
 } from '../common/decorators';
@@ -28,6 +29,7 @@ import { isRs256, verifyClientToken } from './signing-keys';
 import { canWrite, tenantStatusOut } from '../modules/tenants/tenant-status';
 import { expiredRow, serviceRowOf } from '../modules/tenants/service-until';
 import { Clock } from '../common/clock';
+import { assertDriverSession, DRIVER_APP_FEATURE } from '../modules/driver-app/driver-session';
 import {
   signAccessToken,
   verifyAccessToken,
@@ -212,6 +214,17 @@ export class AuthGuard implements CanActivate {
         throw new ProblemException('impersonation_read_only');
       }
     }
+    // P2-ST2-T01 แอปคนขับ: token `pt=driver` ใช้ได้เฉพาะ route @DriverApp และ route นั้นรับเฉพาะ token แอปคนขับ (docs/04 A3 role Driver)
+    const driverRoute = this.reflector.getAllAndOverride<boolean>(DRIVER_APP, targets) === true;
+    if ((claims.pt === 'driver') !== driverRoute)
+      throw new ProblemException('permission_denied', undefined, undefined, {
+        module: 'driver',
+        action: driverRoute ? 'app' : 'route',
+        required: driverRoute ? ['driver'] : [],
+      });
+    // เครื่องยังไม่ถูกเพิกถอน/หมดอายุ + คนขับยังไม่ถูกปิด — ตรวจสดทุกคำขอ (DRV-104: ปิดคนขับ/เพิกถอนเครื่อง = ใช้ไม่ได้ทันที)
+    if (claims.pt === 'driver')
+      await assertDriverSession(this.prisma.platform, claims, this.clock.now());
     // A1 token version: ระงับผู้ใช้/เปลี่ยน role → bump → token เดิมใช้ไม่ได้ทันที
     if (claims.pt === 'user') {
       const s = await this.auth.currentSession(claims.tid, claims.sub);
@@ -228,6 +241,13 @@ export class AuthGuard implements CanActivate {
     // spec/01 PLT-001 ลำดับ: สถานะ tenant (ตรวจกับ tokenVersion แล้ว) → entitlement → สิทธิ์ role
     // P1-ST1-T03: read_only เขียนไม่ได้ · suspended/cancelled ใช้ได้เฉพาะเส้นทางที่ยกเว้น — tenant ของ token (sandbox ใช้สถานะบริษัทจริง)
     await this.assertTenantAllowed(req, targets, claims.tid, claims.pt);
+    // P2-ST2-T01 ตาราง 1.6 แถว "แอปคนขับ": suspended/cancelled/หมดวันใช้งาน ✗ — `/v1/driver/*` ไม่อยู่ในเส้นทางยกเว้น (ตรวจข้างบนแล้ว)
+    // · บริษัทต้องมี add-on Driver app (docs/02 §3.3) — ถอด add-on = token เดิมใช้ไม่ได้ในรอบ cache ถัดไป (≤ 60 วิ)
+    if (
+      claims.pt === 'driver' &&
+      !(await this.entitlements.enabled(claims.tid, DRIVER_APP_FEATURE))
+    )
+      throw new ProblemException('driver_app_not_enabled');
     const feature = this.reflector.getAllAndOverride<string>(REQUIRED_FEATURE, targets);
     if (feature && !(await this.entitlements.enabled(claims.tid, feature)))
       throw new ProblemException('feature_not_in_plan', undefined, undefined, {
@@ -273,9 +293,10 @@ export class AuthGuard implements CanActivate {
         liveOnly === 'billing_sandbox_unavailable' ? liveOnly : 'sandbox_unsupported',
       );
 
-    ctx.actorId = claims.sub;
+    ctx.actorId = claims.pt === 'driver' ? `driver:${claims.sub}` : claims.sub;
     ctx.scopes = scopes;
     ctx.principalType = claims.pt;
+    if (claims.pt === 'driver') ctx.driver = { id: claims.sub, deviceId: claims.dev! };
     if (claims.pt === 'imp') {
       ctx.actAs = `platform:${claims.act}`;
       ctx.impersonationSessionId = claims.sid;
