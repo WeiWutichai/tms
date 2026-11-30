@@ -1,0 +1,263 @@
+import { ApiProperty, ApiPropertyOptional, OmitType } from '@nestjs/swagger';
+import { Type } from 'class-transformer';
+import {
+  ArrayMaxSize,
+  IsArray,
+  IsIn,
+  IsInt,
+  IsObject,
+  IsOptional,
+  IsUUID,
+  Matches,
+  Max,
+  Min,
+  ValidateNested,
+} from 'class-validator';
+import {
+  POD_STATUSES,
+  STOP_EVENT_FLAGS,
+  STOP_EVENT_KINDS,
+  STOP_NOTE_MARKERS,
+  STOP_OUTCOMES,
+} from '@tms/domain';
+import { IsDecimal, IsDateTimeWithOffset } from '../../common/validation';
+import { IsNullable } from '../master/master-kit';
+import { SubmitPodDto, PodMissingDto } from '../pod/pod.dto';
+import { StopEventBaseDto } from '../stops/stop-event.dto';
+
+/**
+ * P2D-ST2-T03 sync ของแอปคนขับ (docs/01 §5.5 `POST /driver/events`, `/driver/stops/{id}/events`, `/driver/stops/{id}/pod`)
+ * ไม่มี field ราคา/ต้นทุนในคำตอบ (docs/04 A3 role Driver) — ผลต่อรายการมีแค่สถานะ/id/ธง/สถานะ DO
+ */
+export const DRIVER_SYNC_MAX_ITEMS = 100;
+export const DRIVER_SYNC_STATUSES = ['applied', 'duplicate', 'conflict', 'rejected'] as const;
+export type DriverSyncStatus = (typeof DRIVER_SYNC_STATUSES)[number];
+export const DRIVER_SYNC_KINDS = ['event', 'odometerReading'] as const;
+export type DriverSyncKind = (typeof DRIVER_SYNC_KINDS)[number];
+
+/**
+ * หลักฐานส่งของ DO หนึ่งใบที่จุดนี้ (ชื่อช่องเดียวกับ `PUT /v1/delivery-orders/{id}/pod` — docs/01 §5.3) ·
+ * POD เก็บต่อ DO (D-81 · D68-38) จึงส่งเป็นรายการต่อ DO แทนช่องแบนของ docs/01 §5.5 — [DECISION — lead 30 พ.ย. 2569, ย้อนได้]
+ * · ไม่มี `reason` (แอปแก้หลักฐานที่บันทึกแล้วไม่ได้ — แก้ = ผู้จัดรถในเว็บ) · ไม่มี `scanCodes` (ใช้ `barcodes`)
+ */
+export class DriverPodDto extends OmitType(SubmitPodDto, ['reason', 'scanCodes'] as const) {
+  @ApiProperty({
+    example: 'do_0123456789abcdef0123456789abcdef',
+    description: 'DO ที่ส่งที่จุดนี้',
+  })
+  @Matches(/^do_[0-9a-f]{32}$/)
+  deliveryOrderId!: string;
+}
+
+/** ข้อมูลเฉพาะชนิด (docs/01 §3.9 `payload`) — DELAY: `etaMinutes` · NOTE: `marker` (DR-15) */
+export class DriverEventPayloadDto {
+  @ApiPropertyOptional({
+    type: Number,
+    nullable: true,
+    minimum: 0,
+    maximum: 1440,
+    description: 'DELAY: คาดว่าจะช้ากี่นาที',
+  })
+  @IsOptional()
+  @IsNullable()
+  @IsInt()
+  @Min(0)
+  @Max(1440)
+  etaMinutes?: number | null;
+
+  @ApiPropertyOptional({
+    enum: STOP_NOTE_MARKERS,
+    nullable: true,
+    description: 'NOTE: WORK_START = เริ่มลงของ · WORK_FINISH = ลงของเสร็จ (M14 — DR-15)',
+  })
+  @IsOptional()
+  @IsNullable()
+  @IsIn(STOP_NOTE_MARKERS)
+  marker?: (typeof STOP_NOTE_MARKERS)[number] | null;
+}
+
+/** event หนึ่งรายการของแอป (ช่องร่วมเหมือน `/v1/stops/{id}/*` + ช่องของแอป) — จุดมาจาก path หรือ `tripStopId` */
+export class DriverStopEventDto extends StopEventBaseDto {
+  @ApiProperty({
+    enum: STOP_EVENT_KINDS,
+    description:
+      'DEPART ออกเดินทางไปจุดนี้ · ARRIVE ถึงจุด · LOADED ขึ้นของเสร็จ (จุดรับ) · COMPLETE ปิดงาน (มี outcome) · FAIL ส่งไม่สำเร็จ · ' +
+      'DELAY แจ้งล่าช้า · NOTE บันทึกประกอบ (DELAY/NOTE ไม่เปลี่ยนสถานะจุด)',
+  })
+  @IsIn(STOP_EVENT_KINDS)
+  type!: (typeof STOP_EVENT_KINDS)[number];
+
+  @ApiPropertyOptional({
+    enum: STOP_OUTCOMES,
+    nullable: true,
+    description: 'COMPLETE ต้องมี · FAIL มีได้',
+  })
+  @IsOptional()
+  @IsNullable()
+  @IsIn(STOP_OUTCOMES)
+  outcome?: (typeof STOP_OUTCOMES)[number] | null;
+
+  @ApiPropertyOptional({
+    minimum: 0,
+    maximum: 50,
+    default: 0,
+    description:
+      'จำนวนไฟล์ที่อ้างแต่ยังอัปโหลดไม่เสร็จ (แอปส่ง event ก่อน ไฟล์ตามมา) — `/pod`: > 0 = ยอมให้หลักฐานยังไม่ครบ (PARTIAL)',
+  })
+  @IsOptional()
+  @IsInt()
+  @Min(0)
+  @Max(50)
+  attachmentsPending?: number;
+
+  @ApiPropertyOptional({
+    type: Number,
+    nullable: true,
+    example: -1250,
+    description:
+      'เวลาเครื่อง − เวลา server (มิลลิวินาที) ตอน sync ล่าสุด (`serverTime` ของ `/driver/today`) — ข้อมูลประกอบ **ไม่ใช้แก้เวลา** (DR-13)',
+  })
+  @IsOptional()
+  @IsNullable()
+  @IsInt()
+  @Min(-1e13)
+  @Max(1e13)
+  deviceClockOffsetMs?: number | null;
+
+  @ApiPropertyOptional({ type: DriverEventPayloadDto, nullable: true })
+  @IsOptional()
+  @IsNullable()
+  @ValidateNested()
+  @Type(() => DriverEventPayloadDto)
+  payload?: DriverEventPayloadDto | null;
+
+  @ApiPropertyOptional({
+    type: [DriverPodDto],
+    maxItems: 20,
+    description:
+      'หลักฐานส่งต่อ DO ที่จุดนี้ — ใช้กับ COMPLETE / FAIL ของจุดส่ง (บันทึกเมื่อการปิดงานมีผล · ไม่มีผล = เก็บใน event รอผู้จัดรถ)',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(20)
+  @ValidateNested({ each: true })
+  @Type(() => DriverPodDto)
+  pods?: DriverPodDto[];
+}
+
+/** รายการ event ใน batch — ระบุจุดด้วย `tripStopId` */
+export class DriverBatchEventDto extends DriverStopEventDto {
+  @ApiProperty({ example: 'stp_0123456789abcdef0123456789abcdef' })
+  @Matches(/^stp_[0-9a-f]{32}$/)
+  tripStopId!: string;
+}
+
+/** เลขไมล์ปิดเที่ยว (M16 — DR-16/DR-25) → `vehicle_odometer_reading` source TRIP */
+export class DriverOdometerReadingDto {
+  @ApiProperty({ format: 'uuid', description: 'UUID ที่แอปสร้าง — ส่งซ้ำ = ผลเดิม' })
+  @IsUUID('all')
+  clientEventId!: string;
+
+  @ApiProperty({ example: 'veh_0123456789abcdef0123456789abcdef', description: 'รถของเที่ยว' })
+  @Matches(/^veh_[0-9a-f]{32}$/)
+  vehicleId!: string;
+
+  @ApiProperty({ example: 'trp_0123456789abcdef0123456789abcdef' })
+  @Matches(/^trp_[0-9a-f]{32}$/)
+  tripId!: string;
+
+  @ApiProperty({
+    example: 150320.5,
+    description: 'เลขไมล์ (กม.) — ไม่น้อยกว่าเลขไมล์ก่อนหน้าของรถ',
+  })
+  @IsDecimal(1)
+  @Min(0)
+  @Max(99_999_999)
+  readingKm!: number;
+
+  @ApiProperty({ format: 'date-time', example: '2026-11-30T17:40:00+07:00' })
+  @IsDateTimeWithOffset()
+  occurredAt!: string;
+
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    example: 'doc_0123456789abcdef0123456789abcdef',
+    description: 'รูปหน้าปัด (ถ้าบริษัทตั้งให้ถ่าย)',
+  })
+  @IsOptional()
+  @IsNullable()
+  @Matches(/^doc_[0-9a-f]{32}$/)
+  photoDocumentId?: string | null;
+}
+
+/**
+ * body ของ `POST /v1/driver/events` — รายการแต่ละตัวตรวจแยกกัน (รายการผิดรูปแบบ = `rejected` ไม่ทำให้ทั้ง batch ล้ม)
+ * รวมทุกชนิด ≤ 100 รายการ · `issues[]` / `expenses[]` / `dvirReports[]` ตาม docs/01 §5.5 เพิ่มในงานถัดไป (DR-24)
+ */
+export class DriverSyncBatchDto {
+  @ApiPropertyOptional({ type: [DriverBatchEventDto], maxItems: DRIVER_SYNC_MAX_ITEMS })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(DRIVER_SYNC_MAX_ITEMS)
+  @IsObject({ each: true })
+  events?: Record<string, unknown>[];
+
+  @ApiPropertyOptional({ type: [DriverOdometerReadingDto], maxItems: DRIVER_SYNC_MAX_ITEMS })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(DRIVER_SYNC_MAX_ITEMS)
+  @IsObject({ each: true })
+  odometerReadings?: Record<string, unknown>[];
+}
+
+export class DriverSyncErrorFieldDto {
+  @ApiProperty({ example: 'reasonCodeId' }) field!: string;
+  @ApiProperty({ example: 'outside_geofence' }) code!: string;
+  @ApiProperty() message!: string;
+}
+
+/** ข้อผิดพลาดของรายการที่ถูกปฏิเสธ — รูปเดียวกับ problem+json (ย่อ) */
+export class DriverSyncErrorDto {
+  @ApiProperty({ example: 'validation_failed' }) code!: string;
+  @ApiProperty({ example: 422 }) status!: number;
+  @ApiProperty({ example: 'ข้อมูลไม่ถูกต้อง' }) title!: string;
+  @ApiPropertyOptional({ type: [DriverSyncErrorFieldDto] }) errors?: DriverSyncErrorFieldDto[];
+  @ApiPropertyOptional({ type: [PodMissingDto], description: '`pod_incomplete`: สิ่งที่ยังขาด' })
+  missing?: PodMissingDto[];
+}
+
+/** สถานะ DO หลังบันทึกหลักฐานส่ง (ไม่มีราคา/ชื่อผู้บันทึก/PIN) */
+export class DriverPodResultDto {
+  @ApiProperty({ example: 'do_0123456789abcdef0123456789abcdef' }) deliveryOrderId!: string;
+  @ApiProperty({ example: 'UNBILLED' }) doStatus!: string;
+  @ApiProperty({ enum: POD_STATUSES, nullable: true }) podStatus!: string | null;
+  @ApiProperty({ type: [PodMissingDto] }) missing!: PodMissingDto[];
+}
+
+/** ผลต่อรายการ (docs/01 §5.5) — เรียงตามที่ส่ง (events ก่อน แล้ว odometerReadings) */
+export class DriverSyncResultDto {
+  @ApiProperty({ enum: DRIVER_SYNC_KINDS }) kind!: DriverSyncKind;
+  @ApiProperty({ type: String, nullable: true, format: 'uuid' }) clientEventId!: string | null;
+  @ApiProperty({
+    enum: DRIVER_SYNC_STATUSES,
+    description:
+      'applied = บันทึกและมีผล · duplicate = เคยรับแล้ว (ผลเดิม) · conflict = บันทึกแล้วแต่ติดธงรอผู้จัดรถตัดสิน (ขัดลำดับ/เวลาเพี้ยน/มาหลังปิด) · ' +
+      'rejected = ไม่บันทึก (ข้อมูลผิด / ไม่ใช่งานของตน / ขัดกฎ) — แอปเอาออกจากคิวและแจ้งคนขับ',
+  })
+  status!: DriverSyncStatus;
+  @ApiProperty({ type: String, nullable: true, example: 'evt_0123456789abcdef0123456789abcdef' })
+  serverId!: string | null;
+  @ApiPropertyOptional({ enum: STOP_EVENT_FLAGS, isArray: true, description: 'ธงของ event' })
+  flags?: string[];
+  @ApiPropertyOptional({ type: Number, nullable: true, description: 'ระยะจากสถานที่ (เมตร)' })
+  geofenceDistanceM?: number | null;
+  @ApiPropertyOptional({ type: [DriverPodResultDto] }) pods?: DriverPodResultDto[];
+  @ApiPropertyOptional({ type: DriverSyncErrorDto }) error?: DriverSyncErrorDto;
+}
+
+export class DriverSyncBatchResultDto {
+  @ApiProperty({ type: [DriverSyncResultDto] }) results!: DriverSyncResultDto[];
+  @ApiProperty({ format: 'date-time', description: 'เวลาเซิร์ฟเวอร์ (แอปวัด clock offset)' })
+  serverTime!: string;
+}

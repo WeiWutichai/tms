@@ -13,6 +13,51 @@ import type { TripStatus } from './trip';
 export const STOP_EVENT_TYPES = ['ARRIVE', 'DEPART', 'LOADED', 'COMPLETE', 'FAIL'] as const;
 export type StopEventType = (typeof STOP_EVENT_TYPES)[number];
 
+/**
+ * P2D-ST2-T03 event ข้อมูลประกอบจากแอปคนขับ (docs/01 §3.9 enum `DELAY` / `NOTE`) — **ไม่อยู่ในลำดับสถานะของจุด**
+ * (ไม่เปลี่ยนสถานะ/เวลาถึง-ออก ไม่ติดธงให้ผู้จัดรถตัดสิน) · `DELAY` = แจ้งล่าช้า (M6) · `NOTE` = บันทึกประกอบ
+ * (M14 เริ่ม/เสร็จลงของ = `payload.marker` — DR-15) · [DECISION — lead 30 พ.ย. 2569, ย้อนได้]
+ */
+export const STOP_EVENT_INFO_TYPES = ['DELAY', 'NOTE'] as const;
+export type StopEventInfoType = (typeof STOP_EVENT_INFO_TYPES)[number];
+/** ทุกชนิดที่เก็บใน `stop_event` */
+export const STOP_EVENT_KINDS = [...STOP_EVENT_TYPES, ...STOP_EVENT_INFO_TYPES] as const;
+export type StopEventKind = StopEventType | StopEventInfoType;
+export const isStopInfoType = (t: string): t is StopEventInfoType =>
+  (STOP_EVENT_INFO_TYPES as readonly string[]).includes(t);
+
+/** `payload.marker` ของ NOTE (DR-15 — M14 เวลารอลงของ) */
+export const STOP_NOTE_MARKERS = ['WORK_START', 'WORK_FINISH'] as const;
+export type StopNoteMarker = (typeof STOP_NOTE_MARKERS)[number];
+
+/** เหตุผลของ event ข้อมูลประกอบ: DELAY เลือกเหตุผลหมวดล่าช้าได้ (ไม่บังคับ) · NOTE ไม่รับเหตุผล */
+export function stopInfoReasonRule(type: StopEventInfoType): StopEventReasonRule {
+  return type === 'DELAY'
+    ? { required: false, categories: ['DELAY'] }
+    : { required: false, categories: [] };
+}
+
+/**
+ * Geofence (docs/04 E2 "เตือนไม่บล็อก": กดถึง/ปิดงานนอกรัศมี → เตือน + บังคับเลือกเหตุผล; บันทึกระยะลง event)
+ * ตรวจกับ ถึงจุด / ขึ้นของเสร็จ / ปิดงาน / ส่งไม่สำเร็จ (ออกเดินทาง = กดจากจุดก่อนหน้า ไม่ตรวจ)
+ * ไม่มีพิกัดเครื่องหรือสถานที่ไม่มีพิกัด = ไม่ตรวจ (plan/14 §4.1 — ธง no_geofence = ระยะว่าง)
+ */
+export const GEOFENCE_CHECKED_TYPES = [
+  'ARRIVE',
+  'LOADED',
+  'COMPLETE',
+  'FAIL',
+] as const satisfies readonly StopEventType[];
+export function isOutsideGeofence(
+  type: StopEventType,
+  distanceM: number | null,
+  radiusM: number | null,
+): boolean {
+  if (distanceM === null || radiusM === null) return false;
+  if (!(GEOFENCE_CHECKED_TYPES as readonly string[]).includes(type)) return false;
+  return distanceM > radiusM;
+}
+
 /** ผลปิดงาน (docs/04 E1: delivered / partial / failed / undelivered_retain) */
 export const STOP_OUTCOMES = ['DELIVERED', 'PARTIAL', 'FAILED', 'UNDELIVERED_RETAIN'] as const;
 export type StopOutcome = (typeof STOP_OUTCOMES)[number];
@@ -63,7 +108,20 @@ const FAIL_REASON: readonly StopEventReasonCategory[] = ['DELIVERY_FAILED', 'REJ
 export function stopEventReasonRule(
   type: StopEventType,
   outcome: StopOutcome | null,
+  opts: { outsideGeofence?: boolean } = {},
 ): StopEventReasonRule {
+  const base = baseReasonRule(type, outcome);
+  // P2D-ST2-T03 นอกรัศมี geofence → บังคับเหตุผล (เหตุผลส่งไม่สำเร็จที่บังคับอยู่แล้วใช้แทนได้ — ช่องเหตุผลมีช่องเดียว)
+  if (!opts.outsideGeofence || base.required) return base;
+  return {
+    required: true,
+    categories: base.categories.includes('OVERRIDE')
+      ? base.categories
+      : [...base.categories, 'OVERRIDE'],
+  };
+}
+
+function baseReasonRule(type: StopEventType, outcome: StopOutcome | null): StopEventReasonRule {
   switch (type) {
     case 'ARRIVE':
     case 'DEPART':

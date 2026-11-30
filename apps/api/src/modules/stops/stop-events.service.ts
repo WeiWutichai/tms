@@ -6,9 +6,12 @@ import {
   stopEventAdmission,
   stopEventFlagsOf,
   stopEventReasonRule,
+  stopInfoReasonRule,
   stopOutcomeError,
   type StopEventDecision,
   type StopEventFlag,
+  type StopEventInfoType,
+  type StopEventKind,
   type StopEventLateReason,
   type StopEventSource,
   type StopEventType,
@@ -28,7 +31,7 @@ import { actorNames } from './actor-names';
 import { AuditService } from '../../audit/audit.service';
 import { ReasonCodesService } from '../reason-codes/reason-codes.service';
 import type { ReasonSnapshot } from '../reason-codes/snapshot';
-import { toSeqEvent } from './stop-event-seq';
+import { SEQ_EVENT_TYPES, toSeqEvent } from './stop-event-seq';
 import { StopProjectionService } from './stop-projection.service';
 
 export { toSeqEvent, type StopEventWithResolution } from './stop-event-seq';
@@ -45,6 +48,24 @@ export interface StopEventInput {
   note?: string | null;
   /** Q-LINK: รูปประกอบ (uuid ของ stored_document — ผู้เรียกตรวจความเป็นเจ้าของแล้ว) เช่น รับบางส่วนที่จุดรับผ่านลิงก์ */
   photoDocumentIds?: string[];
+  /** P2D-ST2-T03 แอปคนขับ (source APP): ใครกดจากเครื่องไหน + ข้อมูลประกอบของเครื่อง (docs/01 §3.9) */
+  app?: DriverEventMeta;
+  /** P2D-ST2-T03 ข้อมูลเฉพาะชนิดที่ผู้เรียกตรวจแล้ว (เช่น หลักฐานส่งที่แนบมากับการปิดงาน) — ลง `payload` */
+  extra?: Omit<StopEventPayload, 'note' | 'reason' | 'photoDocumentIds'>;
+}
+
+/** P2D-ST2-T03 ช่องของแอปคนขับใน `stop_event` (docs/01 §3.9 + DR-26) — server เป็นผู้คำนวณระยะ geofence */
+export interface DriverEventMeta {
+  driverId: string;
+  deviceId: string;
+  appVersion: string | null;
+  deviceClockOffsetMs: number | null;
+  /** ระยะจากพิกัดสถานที่ (เมตร) — null = ไม่มีพิกัดเครื่อง/สถานที่ */
+  geofenceDistanceM: number | null;
+  /** เกินรัศมี geofence ของสถานที่ → เหตุผลบังคับ (docs/04 E2 Geofence "เตือนไม่บล็อก") */
+  outsideGeofence: boolean;
+  /** ไฟล์ที่อ้างแต่ยังไม่อัปโหลด (docs/01 §3.9 `attachments_pending`) */
+  attachmentsPending: number;
 }
 
 /** payload ของแถว (docs/01 §3.9 "snapshot ข้อความลง payload") — ช่องเฉพาะชนิดของ POD = ST4-T07/T09 */
@@ -52,6 +73,12 @@ export interface StopEventPayload {
   note?: string;
   reason?: ReasonSnapshot;
   photoDocumentIds?: string[];
+  /** P2D-ST2-T03 DELAY: เวลาที่คาดว่าจะช้า (นาที) */
+  etaMinutes?: number;
+  /** P2D-ST2-T03 NOTE: เครื่องหมาย (DR-15 WORK_START / WORK_FINISH) */
+  marker?: string;
+  /** P2D-ST2-T03 หลักฐานส่งที่แนบมากับการปิดงานจากแอป (ต่อ DO — เก็บเป็นหลักฐานแม้ event ไม่ถูกนับ) */
+  pods?: Record<string, unknown>[];
 }
 
 const field422 = (field: string, code: string, message: string) =>
@@ -64,6 +91,7 @@ const field422 = (field: string, code: string, message: string) =>
 export function stopEventSourceOf(principalType: string | undefined): StopEventSource {
   if (principalType === 'link') return 'LINK';
   if (principalType === 'user' || principalType === 'imp' || principalType === 'dev') return 'WEB';
+  if (principalType === 'driver') return 'APP'; // P2D-ST2-T03 แอปคนขับ
   return 'API';
 }
 
@@ -169,8 +197,14 @@ export class StopEventsService {
       throw field422(hasLat ? 'lng' : 'lat', 'required', 'lat and lng must be sent together');
 
     const note = input.note ?? null;
-    const reason = await this.reason(type, outcome, input.reasonCodeId ?? null, note);
-    const payload: StopEventPayload = {};
+    const reason = await this.reason(
+      type,
+      outcome,
+      input.reasonCodeId ?? null,
+      note,
+      input.app?.outsideGeofence ?? false,
+    );
+    const payload: StopEventPayload = { ...(input.extra ?? {}) };
     if (note) payload.note = note;
     if (reason) payload.reason = reason;
     if (input.photoDocumentIds?.length) payload.photoDocumentIds = input.photoDocumentIds;
@@ -199,6 +233,7 @@ export class StopEventsService {
         clockSkew: isClockSkewed(occurredAt, receivedAt),
         lateReason: admission.kind === 'late' ? admission.reason : null,
         payload: payload as Prisma.InputJsonValue,
+        ...this.appColumns(source, input.app),
       },
     });
     if (!created) {
@@ -214,13 +249,100 @@ export class StopEventsService {
     };
   }
 
+  /** ช่องของแอปคนขับ — เฉพาะ source APP (CHECK `stop_event_app_driver`) */
+  private appColumns(source: StopEventSource, app: DriverEventMeta | undefined) {
+    if (source !== 'APP') return {};
+    if (!app) throw new Error('driver event without app meta');
+    return {
+      driverId: app.driverId,
+      driverDeviceId: app.deviceId,
+      appVersion: app.appVersion,
+      geofenceDistanceM: app.geofenceDistanceM,
+      deviceClockOffsetMs:
+        app.deviceClockOffsetMs === null ? null : BigInt(app.deviceClockOffsetMs),
+      attachmentsPending: app.attachmentsPending,
+    };
+  }
+
+  /**
+   * P2D-ST2-T03 event ข้อมูลประกอบ `DELAY` / `NOTE` (docs/01 §3.9) — append-only + idempotent ด้วย clientEventId เหมือน `record`
+   * แต่**ไม่อยู่ในลำดับสถานะของจุด** (ไม่เรียงใหม่/ไม่ไล่สถานะ/ไม่ติดธง — [DECISION — lead 30 พ.ย. 2569, ย้อนได้])
+   * · เที่ยวที่ยังไม่ปล่อยรถ = 409 `trip_not_in_progress` เหมือน event อื่น · มาหลังเที่ยวจบ/ยกเลิก/จุดถูกถอด = รับเก็บ (ไม่ติดธง)
+   */
+  async recordInfo(
+    stopId: string,
+    type: StopEventInfoType,
+    input: StopEventInput,
+    tx: Tx = this.db.tx,
+  ): Promise<{ event: StopEvent; replayed: boolean }> {
+    const ctx = requestContext.require();
+    const tenantId = ctx.tenantId!;
+    const stop = await tx.tripStop.findFirst({
+      where: { id: stopId },
+      select: { id: true, tripId: true, removedAt: true },
+    });
+    if (!stop) throw new ProblemException('not_found');
+    const { status: tripStatus, dispatched } = await this.lockTrip(tx, stop.tripId);
+    const replay = await this.replayOf(tx, tenantId, input.clientEventId, stop.id, type);
+    if (replay) return { event: replay, replayed: true };
+    if (stopEventAdmission(tripStatus, stop.removedAt !== null, dispatched).kind === 'reject')
+      throw new ProblemException('trip_not_in_progress', undefined, undefined, { tripStatus });
+    if (input.outcome)
+      throw field422('outcome', 'not_applicable', `outcome not applicable for ${type}`);
+    const hasLat = input.lat !== undefined && input.lat !== null;
+    const hasLng = input.lng !== undefined && input.lng !== null;
+    if (hasLat !== hasLng)
+      throw field422(hasLat ? 'lng' : 'lat', 'required', 'lat and lng must be sent together');
+    const note = input.note ?? null;
+    const rule = stopInfoReasonRule(type);
+    let reason: Readonly<ReasonSnapshot> | null = null;
+    if (input.reasonCodeId) {
+      if (!rule.categories.length)
+        throw field422('reasonCodeId', 'not_applicable', `no reason for ${type}`);
+      reason = await this.reasonCodes.snapshotFor(input.reasonCodeId, rule.categories);
+      if (reason.flags.requiresNote && !note)
+        throw field422('note', 'required', `reason ${reason.code} requires a note`);
+    }
+    const payload: StopEventPayload = { ...(input.extra ?? {}) };
+    if (note) payload.note = note;
+    if (reason) payload.reason = reason;
+    const source = stopEventSourceOf(ctx.principalType);
+    const [created] = await tx.stopEvent.createManyAndReturn({
+      skipDuplicates: true,
+      data: {
+        tenantId,
+        tripStopId: stop.id,
+        tripId: stop.tripId,
+        type,
+        outcome: null,
+        reasonCodeId: reason?.sourceId ?? null,
+        clientEventId: input.clientEventId,
+        source,
+        actor: ctx.actorId ?? null,
+        lat: hasLat ? input.lat : null,
+        lng: hasLng ? input.lng : null,
+        accuracyM: input.accuracyM ?? null,
+        occurredAt: new Date(input.occurredAt),
+        receivedAt: this.clock.now(),
+        payload: payload as Prisma.InputJsonValue,
+        ...this.appColumns(source, input.app),
+      },
+    });
+    if (!created) {
+      const again = await this.replayOf(tx, tenantId, input.clientEventId, stop.id, type);
+      if (again) return { event: again, replayed: true };
+      throw new ProblemException('concurrent_update');
+    }
+    return { event: created, replayed: false };
+  }
+
   /** แถวเดิมของ clientEventId: จุด + ชนิดเดียวกัน = คืนแถวเดิม · คนละจุด/ชนิด = 409 stop_event_duplicate */
   private async replayOf(
     tx: Tx,
     tenantId: string,
     clientEventId: string,
     stopId: string,
-    type: StopEventType,
+    type: StopEventKind,
   ): Promise<StopEvent | null> {
     const dup = await tx.stopEvent.findUnique({
       where: { tenantId_clientEventId: { tenantId, clientEventId } },
@@ -258,7 +380,7 @@ export class StopEventsService {
   /** event ทั้งหมดของจุด + การตัดสิน → ลำดับที่มีผล (domain) */
   async sequence(stopId: string, tx: Tx = this.db.tx) {
     const rows = await tx.stopEvent.findMany({
-      where: { tripStopId: stopId },
+      where: { tripStopId: stopId, type: SEQ_EVENT_TYPES },
       include: { resolutions: { orderBy: { createdAt: 'asc' } } },
     });
     return effectiveStopSequence(rows.map(toSeqEvent));
@@ -490,7 +612,7 @@ export class StopEventsService {
    */
   async tripTimeline(tripId: string, tx: Tx = this.db.tx) {
     const rows = await tx.stopEvent.findMany({
-      where: { tripId },
+      where: { tripId, type: SEQ_EVENT_TYPES },
       include: {
         resolutions: { orderBy: { createdAt: 'asc' } },
         tripStop: { select: { sequence: true, removedAt: true } },
@@ -532,14 +654,16 @@ export class StopEventsService {
     outcome: StopOutcome | null,
     reasonCodeId: string | null,
     note: string | null,
+    outsideGeofence = false,
   ): Promise<Readonly<ReasonSnapshot> | null> {
-    const rule = stopEventReasonRule(type, outcome);
+    const rule = stopEventReasonRule(type, outcome, { outsideGeofence });
     if (!reasonCodeId) {
       if (rule.required)
         throw field422(
           'reasonCodeId',
-          'required',
-          `reason is required for ${type} ${outcome ?? ''}`,
+          // P2D-ST2-T03 เหตุผลบังคับเพราะกดนอกรัศมี geofence (ไม่ใช่เพราะชนิด/ผล) — แอปแสดงตัวเลือกเหตุผล
+          stopEventReasonRule(type, outcome).required ? 'required' : 'outside_geofence',
+          `reason is required for ${type} ${outcome ?? ''}${outsideGeofence ? ' outside the geofence' : ''}`,
         );
       return null;
     }

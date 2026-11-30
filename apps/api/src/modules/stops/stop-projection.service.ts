@@ -33,7 +33,7 @@ import { TripService } from '../trips/trip.service';
 import { VehiclesService } from '../vehicles/vehicles.service';
 import { readSettings } from '../settings/settings.service';
 import { bangkokToday } from '../vehicle-documents/expiry';
-import { toSeqEvent, type StopEventWithResolution } from './stop-event-seq';
+import { SEQ_EVENT_TYPES, toSeqEvent, type StopEventWithResolution } from './stop-event-seq';
 
 /** ช่อง projection ของ trip_stop ที่ติดตาม (เทียบก่อนเขียน — ไม่เปลี่ยน = ไม่เขียน ไม่ออก event) */
 const FIELDS = [
@@ -164,7 +164,7 @@ export class StopProjectionService {
       orderBy: { sequence: 'asc' },
     });
     const rows = await tx.stopEvent.findMany({
-      where: { tripId, tripStopId: { in: stops.map((s) => s.id) } },
+      where: { tripId, tripStopId: { in: stops.map((s) => s.id) }, type: SEQ_EVENT_TYPES },
       include: { resolutions: { orderBy: { createdAt: 'asc' } } },
     });
     const byStop = new Map<string, StopEventWithResolution[]>();

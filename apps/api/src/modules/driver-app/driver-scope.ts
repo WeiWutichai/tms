@@ -117,4 +117,25 @@ export class DriverScope {
     if (!s) throw new ProblemException('not_found');
     return s;
   }
+
+  /**
+   * P2D-ST2-T03 จุดแวะสำหรับ**บันทึก event** จากแอป (รวมจุดที่ถูกถอดแล้ว) — เที่ยวของคนขับ ±1 วัน สถานะที่เห็นได้ทั้งหมด
+   * (ไม่ใช่เฉพาะ writable): event ที่ค้างในคิวออฟไลน์แล้วมาหลังเที่ยวจบ/ยกเลิก/จุดถูกถอด ต้อง**รับเก็บ + ธง LATE**
+   * (spec/04 DRV-072/075 · ST4-T02) — `StopEventsService` ตัดสินว่ารับ/ติดธง/ปฏิเสธ (ยังไม่ปล่อยรถ = 409) ตามกฎเดิม
+   * [DECISION — lead 30 พ.ย. 2569, ย้อนได้] · ไม่ใช่ของตน/นอกช่วงวัน = 404
+   */
+  async requireEventStop(stopId: string) {
+    const s = await this.db.tx.tripStop.findFirst({
+      where: { id: stopId, trip: this.tripWhere(this.days()) },
+      select: {
+        id: true,
+        tripId: true,
+        type: true,
+        removedAt: true,
+        site: { select: { lat: true, lng: true, geofenceRadiusM: true } },
+      },
+    });
+    if (!s) throw new ProblemException('not_found');
+    return s;
+  }
 }

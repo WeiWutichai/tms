@@ -320,6 +320,8 @@ import { DriverDevicesController } from './modules/driver-app/driver-devices.con
 import { DriverScope } from './modules/driver-app/driver-scope';
 import { DriverTodayController } from './modules/driver-app/driver-today.controller';
 import { DriverTodayService } from './modules/driver-app/driver-today.service';
+import { DriverSyncController } from './modules/driver-app/driver-sync.controller';
+import { DriverSyncService } from './modules/driver-app/driver-sync.service';
 import { VehiclesController } from './modules/vehicles/vehicles.controller';
 import { VehiclesService } from './modules/vehicles/vehicles.service';
 import { GeoService } from './modules/geo/geo.service';
@@ -484,6 +486,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     DriverOtpController,
     DriverMeController,
     DriverTodayController,
+    DriverSyncController,
     VehicleDocumentsController,
     CarrierDocsController,
     CarrierDocsPublicController,
@@ -620,6 +623,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     DriverAuthService,
     DriverScope,
     DriverTodayService,
+    DriverSyncService,
     CarrierDocsService,
     MessagingProviders,
     MessagingService,

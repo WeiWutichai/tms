@@ -529,6 +529,21 @@
 
 ## บันทึกรายวัน
 
+### 30 พ.ย. 2569 (เฟส 2 lane p2b3: P2D-ST2-T03 sync batch + POD ของแอปคนขับ (API) — `p2/st2-t03-driver-sync` ซ้อนบน `p2/st2-t02-driver-today` · migration **0220**)
+
+- **ทำแล้ว (API — docs/01 §3.9, §5.5):** `POST /v1/driver/events` (batch ≤ 100 รายการรวม `events[]` + `odometerReadings[]` → **207** `results[]` ต่อรายการ applied/duplicate/conflict/rejected, SAVEPOINT ต่อรายการ — ไม่ใช่ transaction เดียว) · `POST /v1/driver/stops/{id}/events` (201 / ซ้ำ 200 / ผิด = problem) · `POST /v1/driver/stops/{id}/pod` (COMPLETE/FAIL + `pods[]` ต่อ DO → ขาด checklist 422 `pod_incomplete` ยกเว้น `attachmentsPending > 0`)
+  - **เรียก service เดิม:** `StopEventsService.record` (idempotent clientEventId, เรียงตาม occurredAt, `sequence_conflict`, `clock_skew` ไม่แก้เวลา, LATE, ล็อกบิล, projection → webhook `stop.*`) · `PodService.submit` (source APP, `pod.captured`) · `VehiclesService.recordTripReading` (กฎเลขไมล์เดิม, source TRIP) · source `APP` จาก `pt=driver` (`stopEventSourceOf`)
+  - geofence: server คำนวณระยะจากพิกัดสถานที่ → `geofence_distance_m` · นอกรัศมี (ถึง/ขึ้นของ/ปิดงาน/ไม่สำเร็จ) ต้องมีเหตุผล (`outside_geofence`) — domain `isOutsideGeofence` + `stopEventReasonRule(…, {outsideGeofence})`
+  - `DELAY`/`NOTE` = event ข้อมูลประกอบ (`StopEventsService.recordInfo`) ไม่อยู่ในลำดับสถานะ — ทุก query ที่ส่งเข้า `effectiveStopSequence` กรองด้วย `SEQ_EVENT_TYPES`
+  - `DriverScope.requireEventStop` (เที่ยวของตน ±1 วัน ทุกสถานะที่เห็นได้ รวมจุดที่ถูกถอด — ให้ event มาช้าถูกเก็บ + ธง LATE) · read_only: `@AllowReadOnlyTenant` + `ReadOnlyTripGate` → `driver_tenant_unavailable`
+  - ตัวนับ `driver_sync_stat` (บริษัท × วัน: batches/applied/duplicate/conflict/rejected/เวลา) + audit `driver.events_synced` ต่อ batch
+  - harness แยก tenant: route `@DriverApp` ใช้ token คนขับของ tenant B (`RouteInfo.driverApp`) + body ของ `/driver/stops/:id/events|pod`
+- **migration 0220:** `stop_event` + `driver_id`, `driver_device_id`, `app_version`, `geofence_distance_m`, `device_clock_offset_ms` (+ CHECK APP ⇔ คนขับ/เครื่อง) · enum `DELAY`, `NOTE` (+ CHECK outcome) · `vehicle_odometer_reading` + `client_event_id` (unique ต่อบริษัท), `trip_id`, `photo_document_id` · ตาราง `driver_sync_stat` (RLS)
+- **ไฟล์:** `apps/api/src/modules/driver-app/{driver-sync.controller,driver-sync.dto,driver-sync.service,driver-scope}.ts`, `apps/api/src/modules/stops/{stop-events.service,stop-event-seq,stop-projection.service}.ts`, `apps/api/src/modules/vehicles/vehicles.service.ts`, `apps/api/src/modules/orders/order-resources.controller.ts`, `apps/api/src/common/validation.ts`, `apps/api/src/app.module.ts`, `packages/domain/src/stop-event{,.test}.ts`, `apps/api/test/{driver-sync.test,isolation.test,route-inventory}.ts`, migration `0220_driver_sync` · OpenAPI (api-docs/help-center ไม่เปลี่ยน — tag driver ไม่อยู่ในหน้าเอกสาร) · ไม่มี problem/ข้อความใหม่ใน th.ts
+- **ทดสอบ:** `driver-sync.test.ts` (7) · `isolation.test.ts` + `route-inventory.test.ts` · stop-events/stop-event-flags/pod/subcon-link-pod/driver-today/vehicles เดิมผ่าน · domain `stop-event.test.ts` · OpenAPI diff: no breaking · batch 100 รายการ (ถึง/บันทึก/ล่าช้าสลับ) บนฐาน test ขณะเครื่องมีงาน CI ขนาน (load ~16): **5.0–6.5 วิ** (NOTE ล้วน 3.3–3.8 วิ · ARRIVE ล้วน 8–9 วิ — ต่อรายการไล่ projection ทั้งเที่ยวตามเดิม) → test ใช้เพดานกันถดถอย 15 วิ (`DRIVER_SYNC_BUDGET_MS`)
+- **DECISION:** `spec/12` §3 แถว "แอปคนขับ sync batch + POD — API" (11 ข้อ)
+- **ค้าง / OPEN:** DR-25 / DR-26 (PO) · body `/pod` ต่อ DO (`pods[]`) ต่างจากรูปแบนของ docs/01 §5.5 (PO) · หมวด reason นอก geofence (ตอนนี้ `OVERRIDE` — บังคับหมายเหตุ) (PO) · ขอบเขตวันที่ของการเขียนจากคิวออฟไลน์ (±1 วัน vs ออฟไลน์ 72 ชม. — PO) · **เกณฑ์ < 5 วิ ยังไม่ผ่านบนเครื่องที่มีงานขนาน** → วัดซ้ำบนเครื่องว่าง/เซิร์ฟเวอร์ (P2D-ST8-T01) หรือรวม projection ต่อเที่ยวใน batch · ไฟล์ตามหลัง event + ลด `attachments_pending` (P2D-ST2-T04) · DELAY/NOTE ในไทม์ไลน์เว็บ (P2D-ST4-T05/P2D-ST5-T03) · plan/14 ยังไม่อยู่ใน branch นี้ — แถวงานใน plan ติดสถานะตอน merge
+
 ### 30 พ.ย. 2569 (เฟส 2 lane p2b2: P2D-ST2-T02 scope guard + งานวันนี้ (API) — `p2/st2-t02-driver-today` ซ้อนบน `p2/st1-t01-driver-otp-login` · ไม่มี migration)
 
 - **ทำแล้ว:** `GET /v1/driver/today?date=` + `PATCH /v1/driver/today/vehicle` (`@DriverApp`, scope `driver`)
