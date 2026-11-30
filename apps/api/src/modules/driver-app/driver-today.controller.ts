@@ -107,7 +107,7 @@ export class DriverTodayController {
 
   /**
    * ไม่ติด `@AllowReadOnlyTenant()` — [DECISION — lead 30 พ.ย. 2569, ย้อนได้] เปลี่ยนรถ = แก้การจัดรถของเที่ยวที่ยังไม่ปล่อยรถ
-   * (ตาราง 1.6: read_only สร้าง/จ่ายงานใหม่ไม่ได้ — ข้อยกเว้นของแอปคนขับคือปิดงานที่ออกวิ่งแล้ว + POD) → 403 `tenant_read_only`
+   * (ตาราง 1.6: read_only สร้าง/จ่ายงานใหม่ไม่ได้ — ข้อยกเว้นของแอปคนขับคือปิดงานที่ออกวิ่งแล้ว + POD) → 403 `driver_tenant_unavailable` (tenantStatus read_only)
    */
   @Patch('vehicle')
   @HttpCode(200)
@@ -126,7 +126,10 @@ export class DriverTodayController {
     D401,
     {
       ...D403,
-      examples: { ...D403.examples, tenant_read_only: P('tenant_read_only') },
+      examples: {
+        ...D403.examples,
+        driver_tenant_unavailable: P('driver_tenant_unavailable', { tenantStatus: 'read_only' }),
+      },
     },
     {
       status: 409,

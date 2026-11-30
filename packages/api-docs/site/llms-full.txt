@@ -69,7 +69,7 @@
 ## อ้างอิง
 
 - [Webhook events](webhook-events.md) — 31 event: connector.health_changed, credit_note.finalized, debit_note.finalized, delivery_order.status_changed, invoice.adjusted, invoice.finalized, invoice.paid, invoice.voided, …
-- [รหัส error](errors.md) — 174 code ของ problem+json
+- [รหัส error](errors.md) — 175 code ของ problem+json
 - [Changelog](changelog.md) — ประวัติเวอร์ชันของ API (added/changed/deprecated)
 
 ---
@@ -17069,7 +17069,7 @@ const { data, error } = await tms.POST('/v1/vehicles/{id}/odometer/correct', {
 | [`POST /v1/drivers/{id}/status`](#post-drivers-id-status) | `master:write` |
 | [`POST /v1/drivers/{id}/delete`](#post-drivers-id-delete) | `master:write` |
 | [`GET /v1/drivers/{id}/devices`](#get-drivers-id-devices) | `master:read` |
-| [`POST /v1/drivers/{id}/devices/{deviceId}/revoke`](#post-drivers-id-devices-deviceId-revoke) | `master:write` |
+| [`DELETE /v1/drivers/{id}/devices/{deviceId}`](#delete-drivers-id-devices-deviceId) | `master:write` |
 
 ## GET /v1/drivers/{id}/attachments {#get-drivers-id-attachments}
 
@@ -17815,13 +17815,13 @@ const { data, error } = await tms.GET('/v1/drivers/{id}/devices', {
 });
 ```
 
-## เพิกถอนเครื่อง (เครื่องหาย/เปลี่ยนเครื่อง) — เหตุผลบังคับ {#post-drivers-id-devices-deviceId-revoke}
+## เพิกถอนเครื่อง (เครื่องหาย/เปลี่ยนเครื่อง) — เหตุผลใน body บังคับ (≥ 10 ตัว) {#delete-drivers-id-devices-deviceId}
 
-`POST /v1/drivers/{id}/devices/{deviceId}/revoke`
+`DELETE /v1/drivers/{id}/devices/{deviceId}`
 
 scope: `master:write` · operationId: `DriverDevices_revoke`
 
-เพิกถอนแล้ว = 409 `invalid_state_transition` · เครื่องไม่ใช่ของคนขับนี้ = 404
+`DELETE /drivers/{id}/devices/{deviceId}` · ไม่ลบแถว (ตั้ง revokedAt + เหตุผล + audit) — token ของเครื่องใช้ไม่ได้ทันที · เพิกถอนแล้ว = 409 `invalid_state_transition` · เครื่องไม่ใช่ของคนขับนี้ = 404
 
 **Parameters**
 
@@ -17840,7 +17840,7 @@ scope: `master:write` · operationId: `DriverDevices_revoke`
 
 | สถานะ | ความหมาย | body |
 |---|---|---|
-| `200` |   | `DriverDeviceDto` |
+| `204` | เพิกถอนแล้ว |   |
 | `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
 | `403` | ไม่มีสิทธิ์ (`master:write`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
 | `404` | ไม่พบ (รวมข้อมูลของบริษัทอื่น — ไม่บอกว่ามีอยู่) — [not_found](errors.md#not_found) | `ProblemDto` |
@@ -17850,15 +17850,14 @@ scope: `master:write` · operationId: `DriverDevices_revoke`
 **ตัวอย่าง**
 
 ```bash
-curl -sS -X POST "$TMS_BASE_URL/v1/drivers/<id>/devices/<deviceId>/revoke" \
+curl -sS -X DELETE "$TMS_BASE_URL/v1/drivers/<id>/devices/<deviceId>" \
   -H "Authorization: Bearer $TMS_API_KEY" \
-  -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
   -d '{"reason":"เลิกใช้บริการตั้งแต่ ธ.ค. 2569"}'
 ```
 
 ```ts
-const { data, error } = await tms.POST('/v1/drivers/{id}/devices/{deviceId}/revoke', {
+const { data, error } = await tms.DELETE('/v1/drivers/{id}/devices/{deviceId}', {
   params: { path: { id: "…", deviceId: "…" } },
   body: {
     "reason": "เลิกใช้บริการตั้งแต่ ธ.ค. 2569"
@@ -17885,26 +17884,6 @@ const { data, error } = await tms.POST('/v1/drivers/{id}/devices/{deviceId}/revo
 | `data` | ใช่ | `array<AuditEntryDto>` |   |   |   |
 | `nextCursor` | ใช่ | `string` | null ได้ |   |   |
 | `hasMore` | ใช่ | `boolean` |   |   |   |
-
-### DriverDeviceDto {#schema-DriverDeviceDto}
-
-
-
-| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
-|---|---|---|---|---|---|
-| `id` | ใช่ | `string` |   |   | `dev_0123456789abcdef0123456789abcdef` |
-| `platform` | ใช่ | `string` | ค่า: `android`, `ios`, `web` |   |   |
-| `model` | ใช่ | `string` | null ได้ |   | `Samsung SM-A155F` |
-| `osVersion` | ใช่ | `string` | null ได้ |   | `14` |
-| `appVersion` | ใช่ | `string` |   |   | `1.0.0` |
-| `status` | ใช่ | `string` | ค่า: `active`, `expired`, `revoked` | active = ใช้ได้ · expired = ครบวันที่จำไว้ (ต้อง OTP ใหม่) · revoked = ถูกเพิกถอน/ออกจากระบบ |   |
-| `remembered` | ใช่ | `boolean` |   | เลือก "จำเครื่องนี้ 30 วัน" |   |
-| `trustedUntil` | ใช่ | `string (date-time)` |   |   |   |
-| `lastSeenAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
-| `createdAt` | ใช่ | `string (date-time)` |   | เข้าสู่ระบบด้วย OTP เมื่อ |   |
-| `revokedAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
-| `revokedByKind` | ใช่ | `string` | ค่า: `admin`, `driver`, `system` · null ได้ | ผู้เพิกถอน: admin = ผู้ใช้ของบริษัท · driver = คนขับออกจากระบบเอง · system = ตรวจพบ token ถูกใช้ซ้ำ |   |
-| `revokeReason` | ใช่ | `string` | null ได้ |   |   |
 
 ### DriverDeviceListDto {#schema-DriverDeviceListDto}
 
@@ -21923,8 +21902,24 @@ scope: — · operationId: `Auth_token`
 
 | ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
 |---|---|---|---|---|---|
-| `grantType` |   | `string` | ค่า: `authorization_code`, `refresh_token`, `client_credentials` | client_credentials = client ภายนอกด้วย API key: clientId `key_…` + clientSecret `tk_live_…` (หรือ HTTP Basic) → JWT RS256 1 ชม. · ต้องส่ง grantType หรือ grant_type |   |
-| `grant_type` |   | `string` | ค่า: `authorization_code`, `refresh_token`, `client_credentials` | RFC 6749 — เหมือน grantType |   |
+| `phone` |   | `string` |   | grant otp — เบอร์มือถือไทย | `0812345678` |
+| `otp` |   | `string` |   | grant otp — รหัส 6 หลักจาก SMS | `123456` |
+| `deviceId` |   | `string` |   | grant otp / refresh_token ของแอปคนขับ — id ที่แอปสร้างตอนติดตั้ง (ติดตั้งใหม่ = id ใหม่ = ต้อง OTP ใหม่) | `3f1c2a9e-5b7d-4e1a-9c2f-0a1b2c3d4e5f` |
+| `device_id` |   | `string` |   | RFC 6749 snake_case — เหมือน deviceId |   |
+| `platform` |   | `string` | ค่า: `android`, `ios` | grant otp |   |
+| `appVersion` |   | `string` |   | grant otp / refresh_token — เวอร์ชันแอป | `1.0.0` |
+| `app_version` |   | `string` |   | เหมือน appVersion |   |
+| `osVersion` |   | `string` |   | grant otp — เวอร์ชัน OS | `14` |
+| `model` |   | `string` |   | grant otp — รุ่นเครื่อง | `Samsung SM-A155F` |
+| `pushToken` |   | `string` |   | grant otp — FCM / APNs token |   |
+| `push_token` |   | `string` |   | เหมือน pushToken |   |
+| `tenantId` |   | `string` |   | grant otp — บริษัทที่เลือก (หลังได้ 300 `{tenants}`) | `ten_0123456789abcdef0123456789abcdef` |
+| `tenant_id` |   | `string` |   | เหมือน tenantId |   |
+| `remember` |   | `boolean` |   | grant otp — "จำเครื่องนี้ 30 วัน" (ไม่ส่ง = true · false = จำถึงสิ้นกะ 12 ชั่วโมง) |   |
+| `refreshToken` |   | `string` |   | refresh_token ของแอปคนขับ (คู่กับ deviceId) — เว็บใช้ cookie `tms_rt` แทน |   |
+| `refresh_token` |   | `string` |   | RFC 6749 §6 — เหมือน refreshToken |   |
+| `grantType` |   | `string` | ค่า: `authorization_code`, `refresh_token`, `client_credentials`, `otp` | client_credentials = client ภายนอกด้วย API key: clientId `key_…` + clientSecret `tk_live_…` (หรือ HTTP Basic) → JWT RS256 1 ชม. · otp = แอปคนขับ: phone + otp + deviceId + platform + appVersion → JWT scope `driver` 15 นาที + refreshToken ผูกเครื่อง (หลายบริษัท = 300 `{tenants}` ส่งซ้ำพร้อม tenantId) · refresh_token + refreshToken + deviceId = ต่ออายุของแอปคนขับ (ไม่ใช้ cookie) · ต้องส่ง grantType หรือ grant_type |   |
+| `grant_type` |   | `string` | ค่า: `authorization_code`, `refresh_token`, `client_credentials`, `otp` | RFC 6749 — เหมือน grantType |   |
 | `code` |   | `string` |   | grantType=authorization_code |   |
 | `codeVerifier` |   | `string` |   | grantType=authorization_code (PKCE) |   |
 | `code_verifier` |   | `string` |   | RFC 6749/7636 — เหมือน codeVerifier |   |
@@ -21939,7 +21934,12 @@ scope: — · operationId: `Auth_token`
 | สถานะ | ความหมาย | body |
 |---|---|---|
 | `200` | authorization_code / refresh_token: ตั้ง refresh token ใน cookie httpOnly `tms_rt` — รับเฉพาะ JSON จากหน้าเว็บเดียวกัน (form / `Sec-Fetch-Site` ข้ามเว็บ → 403 `forbidden`) · client_credentials: รับ JSON หรือ form (RFC 6749) ไม่มี refresh token (error: 401 invalid_client / key_revoked / key_expired, 400 invalid_scope, 403 ip_not_allowed / api_disabled_by_platform) | `TokenDto` |
-| `429` | rate_limited — เกิน 120 ครั้ง/นาที ต่อ IP หรือ 30 ครั้ง/นาที ต่อ client id (client_credentials) มี header Retry-After | `ProblemDto` |
+| `300` | grant otp: เบอร์นี้เป็นคนขับหลายบริษัท — ส่งซ้ำ (เบอร์ + รหัสเดิม + deviceId) พร้อม `tenantId` (รหัสใช้ได้จนหมดอายุ 5 นาที) | `DriverTenantChoicesDto` |
+| `400` | invalid_grant — code/refresh ไม่ถูกต้อง · แอปคนขับ: refresh token เพิ่งถูกหมุนโดยคำขอที่มาพร้อมกัน (ลองใหม่ด้วยตัวล่าสุด) |   |
+| `401` | แอปคนขับ: driver_reauth_required — เครื่องถูกเพิกถอน / ครบวันที่จำไว้ / deviceId ไม่ตรง / คนขับถูกปิด (ต้อง OTP ใหม่) |   |
+| `403` | แอปคนขับ: driver_not_registered (หลังรหัสถูก) / driver_carrier_use_link / driver_app_not_enabled / driver_tenant_unavailable (มี `tenantStatus`) |   |
+| `422` | grant otp: otp_invalid (มี `attemptsLeft`) / otp_expired / validation_failed (`tenantId` not_a_choice) |   |
+| `429` | rate_limited — เกิน 120 ครั้ง/นาที ต่อ IP หรือ 30 ครั้ง/นาที ต่อ client id (client_credentials) มี header Retry-After · grant otp: otp_locked (ผิด 5 ครั้ง ล็อก 15 นาที) | `ProblemDto` |
 
 **ตัวอย่าง**
 
@@ -21948,12 +21948,19 @@ curl -sS -X POST "$TMS_BASE_URL/v1/oauth/token" \
   -H "Authorization: Bearer $TMS_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
-  -d '{"clientId":"tk_live_8f3a","scope":"orders:read orders:write"}'
+  -d '{"phone":"0812345678","otp":"123456","deviceId":"3f1c2a9e-5b7d-4e1a-9c2f-0a1b2c3d4e5f","appVersion":"1.0.0","osVersion":"14","model":"Samsung SM-A155F","tenantId":"ten_0123456789abcdef0123456789abcdef","clientId":"tk_live_8f3a","scope":"orders:read orders:write"}'
 ```
 
 ```ts
 const { data, error } = await tms.POST('/v1/oauth/token', {
   body: {
+    "phone": "0812345678",
+    "otp": "123456",
+    "deviceId": "3f1c2a9e-5b7d-4e1a-9c2f-0a1b2c3d4e5f",
+    "appVersion": "1.0.0",
+    "osVersion": "14",
+    "model": "Samsung SM-A155F",
+    "tenantId": "ten_0123456789abcdef0123456789abcdef",
     "clientId": "tk_live_8f3a",
     "scope": "orders:read orders:write"
   },
@@ -21989,22 +21996,34 @@ const { data, error } = await tms.GET('/v1/.well-known/jwks.json');
 
 scope: — · operationId: `Auth_revoke`
 
+**Request body** `RevokeRequestDto`
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `token` |   | `string` |   | แอปคนขับ: refresh token ของเครื่องนี้ (RFC 7009) |   |
+| `deviceId` |   | `string` |   | แอปคนขับ: installationId ของเครื่อง |   |
+| `device_id` |   | `string` |   | เหมือน deviceId |   |
+
 **Responses**
 
 | สถานะ | ความหมาย | body |
 |---|---|---|
-| `204` |   |   |
+| `204` | เว็บ: ออกจากระบบด้วย cookie · แอปคนขับ: ส่ง `token` (refresh token) + `deviceId` → เพิกถอนเครื่องนี้ (ตอบ 204 เสมอ) |   |
 
 **ตัวอย่าง**
 
 ```bash
 curl -sS -X POST "$TMS_BASE_URL/v1/oauth/revoke" \
   -H "Authorization: Bearer $TMS_API_KEY" \
-  -H "Idempotency-Key: $(uuidgen)"
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
 ```
 
 ```ts
-const { data, error } = await tms.POST('/v1/oauth/revoke');
+const { data, error } = await tms.POST('/v1/oauth/revoke', {
+  body: {},
+});
 ```
 
 ## GET /v1/health {#get-health}
@@ -22032,6 +22051,14 @@ const { data, error } = await tms.GET('/v1/health');
 
 ## Schema ของ response {#schemas}
 
+### DriverTenantChoicesDto {#schema-DriverTenantChoicesDto}
+
+
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `tenants` | ใช่ | `array<DriverTenantChoiceDto>` |   | HTTP 300 — เบอร์นี้เป็นคนขับหลายบริษัท: ส่ง `POST /v1/oauth/token` `grant_type=otp` ซ้ำ (เบอร์ + รหัสเดิม + deviceId) พร้อม `tenantId` ที่เลือก |   |
+
 ### JwksDto {#schema-JwksDto}
 
 
@@ -22053,6 +22080,12 @@ const { data, error } = await tms.GET('/v1/health');
 | `access_token` |   | `string` |   | RFC 6749 §5.1 — มีเฉพาะเมื่อขอแบบ application/x-www-form-urlencoded (ค่าเดียวกับ accessToken) |   |
 | `token_type` |   | `string` |   | RFC 6749 §5.1 — เฉพาะคำขอแบบ form | `Bearer` |
 | `expires_in` |   | `number` |   | RFC 6749 §5.1 — เฉพาะคำขอแบบ form | `3600` |
+| `refreshToken` |   | `string` |   | แอปคนขับ: refresh token ของเครื่อง (แสดงครั้งเดียว · หมุนทุกครั้ง · server เก็บแค่ hash) — เว็บได้ทาง cookie แทน |   |
+| `refreshExpiresAt` |   | `string (date-time)` |   | แอปคนขับ: จำเครื่องถึงเวลานี้ — หลังจากนั้นต้อง OTP ใหม่ (ต่ออายุไม่ยืดวัน) |   |
+| `device` |   | `DriverSessionDeviceDto` |   |   |   |
+| `driver` |   | `DriverProfileDto` |   |   |   |
+| `tenant` |   | `DriverTenantRefDto` |   |   |   |
+| `refresh_token` |   | `string` |   | RFC 6749 §5.1 — เฉพาะคำขอแบบ form (แอปคนขับ) |   |
 
 ---
 
@@ -26357,7 +26390,6 @@ const { data, error } = await tms.GET('/v1/usage/active-vehicles');
 | [`invitation_invalid`](#invitation_invalid) | 400 | ลิงก์คำเชิญไม่ถูกต้อง หมดอายุ หรือใช้ไปแล้ว ขอให้ผู้ดูแลส่งคำเชิญใหม่ |
 | [`reset_link_invalid`](#reset_link_invalid) | 400 | ลิงก์ตั้งรหัสผ่านไม่ถูกต้อง หมดอายุ หรือใช้ไปแล้ว ขอลิงก์ใหม่อีกครั้ง |
 | [`driver_reauth_required`](#driver_reauth_required) | 401 | ต้องยืนยันเบอร์โทรด้วย OTP อีกครั้ง |
-| [`driver_selection_invalid`](#driver_selection_invalid) | 401 | หมดเวลาเลือกบริษัท ขอรหัส OTP ใหม่ |
 | [`invalid_client`](#invalid_client) | 401 | client_id หรือ client_secret ไม่ถูกต้อง |
 | [`invalid_credentials`](#invalid_credentials) | 401 | อีเมลหรือรหัสผ่านไม่ถูกต้อง |
 | [`invalid_otp`](#invalid_otp) | 401 | รหัสยืนยันไม่ถูกต้องหรือหมดอายุ |
@@ -26373,7 +26405,9 @@ const { data, error } = await tms.GET('/v1/usage/active-vehicles');
 | [`billing_sandbox_unavailable`](#billing_sandbox_unavailable) | 403 | แพ็กเกจและค่าบริการ TMS ดูได้เฉพาะบริษัทจริง ไม่ใช่ Sandbox — ใช้ key tk_live_ หรือสลับกลับเป็นโหมดใช้งานจริง |
 | [`bot_check_failed`](#bot_check_failed) | 403 | ยืนยันว่าไม่ใช่บอทไม่สำเร็จ กรุณาลองใหม่อีกครั้ง |
 | [`driver_app_not_enabled`](#driver_app_not_enabled) | 403 | บริษัทยังไม่ได้เปิดใช้แอปคนขับ ติดต่อฝ่ายจัดรถของบริษัท |
+| [`driver_carrier_use_link`](#driver_carrier_use_link) | 403 | คนขับรถร่วมใช้ลิงก์งานที่ฝ่ายจัดรถส่งให้ ติดต่อฝ่ายจัดรถของบริษัท |
 | [`driver_not_registered`](#driver_not_registered) | 403 | เบอร์นี้ยังไม่ได้ลงทะเบียน ติดต่อฝ่ายจัดรถของบริษัท |
+| [`driver_tenant_unavailable`](#driver_tenant_unavailable) | 403 | ตอนนี้ใช้แอปคนขับกับบริษัทนี้ไม่ได้ ติดต่อฝ่ายจัดรถของบริษัท |
 | [`edit_lock_user_required`](#edit_lock_user_required) | 403 | การล็อกเพื่อแก้ไขใช้ได้เฉพาะผู้ใช้ในระบบ |
 | [`erp_replace_self_approval`](#erp_replace_self_approval) | 403 | ผู้ขอแทนที่เอกสารในระบบบัญชี (ผู้ออกใบใหม่ ผู้ยกเลิกใบเดิม หรือผู้สั่งส่งซ้ำ) อนุมัติเองไม่ได้ ต้องให้ผู้อนุมัติคนอื่น |
 | [`feature_not_in_plan`](#feature_not_in_plan) | 403 | แพ็กเกจปัจจุบันยังไม่มีฟีเจอร์นี้ |
@@ -26567,12 +26601,6 @@ HTTP `401` · ต้องยืนยันเบอร์โทรด้วย
 
 อาจตอบได้จากหลาย endpoint
 
-## driver_selection_invalid {#driver_selection_invalid}
-
-HTTP `401` · หมดเวลาเลือกบริษัท ขอรหัส OTP ใหม่
-
-อาจตอบได้จากหลาย endpoint
-
 ## invalid_client {#invalid_client}
 
 HTTP `401` · client_id หรือ client_secret ไม่ถูกต้อง
@@ -26663,9 +26691,21 @@ HTTP `403` · บริษัทยังไม่ได้เปิดใช้
 
 อาจตอบได้จากหลาย endpoint
 
+## driver_carrier_use_link {#driver_carrier_use_link}
+
+HTTP `403` · คนขับรถร่วมใช้ลิงก์งานที่ฝ่ายจัดรถส่งให้ ติดต่อฝ่ายจัดรถของบริษัท
+
+อาจตอบได้จากหลาย endpoint
+
 ## driver_not_registered {#driver_not_registered}
 
 HTTP `403` · เบอร์นี้ยังไม่ได้ลงทะเบียน ติดต่อฝ่ายจัดรถของบริษัท
+
+อาจตอบได้จากหลาย endpoint
+
+## driver_tenant_unavailable {#driver_tenant_unavailable}
+
+HTTP `403` · ตอนนี้ใช้แอปคนขับกับบริษัทนี้ไม่ได้ ติดต่อฝ่ายจัดรถของบริษัท
 
 อาจตอบได้จากหลาย endpoint
 

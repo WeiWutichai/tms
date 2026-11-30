@@ -1,5 +1,11 @@
-import { Body, Controller, Get, HttpCode, Param, Post } from '@nestjs/common';
-import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiTags } from '@nestjs/swagger';
+import { Body, Controller, Delete, Get, HttpCode, Param } from '@nestjs/common';
+import {
+  ApiBearerAuth,
+  ApiNoContentResponse,
+  ApiOkResponse,
+  ApiOperation,
+  ApiTags,
+} from '@nestjs/swagger';
 import type { DriverDevice } from '@prisma/client';
 import { AuditService } from '../../audit/audit.service';
 import { AllowReadOnlyTenant, RequireScope, TenantResource } from '../../common/decorators';
@@ -75,21 +81,23 @@ export class DriverDevicesController {
     return { data: rows.map((r) => driverDeviceDto(r, now)) };
   }
 
-  @Post(':id/devices/:deviceId/revoke')
-  @HttpCode(200)
+  @Delete(':id/devices/:deviceId')
+  @HttpCode(204)
   @AllowReadOnlyTenant() // เครื่องหาย = เรื่องความปลอดภัย ทำได้แม้บัญชีอ่านอย่างเดียว
   @TenantResource('driver')
   @RequireScope('master:write')
   @ApiOperation({
-    summary: 'เพิกถอนเครื่อง (เครื่องหาย/เปลี่ยนเครื่อง) — เหตุผลบังคับ',
-    description: 'เพิกถอนแล้ว = 409 `invalid_state_transition` · เครื่องไม่ใช่ของคนขับนี้ = 404',
+    summary: 'เพิกถอนเครื่อง (เครื่องหาย/เปลี่ยนเครื่อง) — เหตุผลใน body บังคับ (≥ 10 ตัว)',
+    description:
+      'docs/01 §5.5 `DELETE /drivers/{id}/devices/{deviceId}` · ไม่ลบแถว (ตั้ง revokedAt + เหตุผล + audit) — token ของเครื่องใช้ไม่ได้ทันที · ' +
+      'เพิกถอนแล้ว = 409 `invalid_state_transition` · เครื่องไม่ใช่ของคนขับนี้ = 404',
   })
-  @ApiOkResponse({ type: DriverDeviceDto })
+  @ApiNoContentResponse({ description: 'เพิกถอนแล้ว' })
   async revoke(
     @Param('id') id: string,
     @Param('deviceId') deviceRef: string,
     @Body() body: RevokeDriverDeviceDto,
-  ): Promise<DriverDeviceDto> {
+  ): Promise<void> {
     const d = await this.driver(id);
     const devId = tryDecodeId('driverDevice', deviceRef);
     const tx = this.db.tx;
@@ -118,7 +126,5 @@ export class DriverDevicesController {
       after: { status: 'revoked', driverId: encodeId('driver', d.id), by: 'admin' },
       reason: body.reason,
     });
-    const after = await tx.driverDevice.findUniqueOrThrow({ where: { id: dev.id } });
-    return driverDeviceDto(after, now);
   }
 }

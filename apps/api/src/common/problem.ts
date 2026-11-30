@@ -301,11 +301,20 @@ export const PROBLEMS = {
     th: 'บริษัทยังไม่ได้เปิดใช้แอปคนขับ ติดต่อฝ่ายจัดรถของบริษัท',
     en: 'Your company has not enabled the driver app — contact your dispatcher',
   },
-  /** P2-ST2-T01 token เลือกบริษัทผิด/หมดอายุ (5 นาที)/ใช้ไปแล้ว */
-  driver_selection_invalid: {
-    status: 401,
-    th: 'หมดเวลาเลือกบริษัท ขอรหัส OTP ใหม่',
-    en: 'Company selection expired — request a new code',
+  /**
+   * P2-ST2-T01 บริษัทของคนขับใช้แอปไม่ได้ตอนนี้ (ระงับ/ยกเลิก/หมดวันใช้งาน/อ่านอย่างเดียว) — คนขับไม่ใช่คู่สัญญาค่าบริการ
+   * จึงไม่บอกเหตุผลการเงิน · มี `tenantStatus` (suspended / cancelled / service_expired / read_only)
+   */
+  driver_tenant_unavailable: {
+    status: 403,
+    th: 'ตอนนี้ใช้แอปคนขับกับบริษัทนี้ไม่ได้ ติดต่อฝ่ายจัดรถของบริษัท',
+    en: 'The driver app is not available for this company right now — contact your dispatcher',
+  },
+  /** P2-ST2-T01 DR-19: คนขับรถร่วมใช้ลิงก์งานจากฝ่ายจัดรถ (M10) ไม่ใช้แอป */
+  driver_carrier_use_link: {
+    status: 403,
+    th: 'คนขับรถร่วมใช้ลิงก์งานที่ฝ่ายจัดรถส่งให้ ติดต่อฝ่ายจัดรถของบริษัท',
+    en: 'Subcontractor drivers use the job link sent by the dispatcher — contact your dispatcher',
   },
   /** P2-ST2-T01 ต่ออายุไม่ได้: เครื่องถูกเพิกถอน / ครบวันที่จำไว้ / ติดตั้งแอปใหม่ / คนขับถูกปิดใช้งาน → ต้อง OTP ใหม่ */
   driver_reauth_required: {

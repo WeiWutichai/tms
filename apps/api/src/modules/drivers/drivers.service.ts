@@ -9,6 +9,7 @@ import {
 } from '@prisma/client';
 import { scopeAllows, transition, type TransitionTable } from '@tms/domain';
 import { AuditService } from '../../audit/audit.service';
+import { revokeDevicesOnPhoneChange } from '../driver-app/driver-session';
 import { BlindIndex } from '../../common/blind-index';
 import { FieldCipher } from '../../common/crypto';
 import { encodeId, tryDecodeId } from '../../common/ids';
@@ -676,6 +677,14 @@ export class DriversService {
     if (input.externalId) await this.assertUniqueExternal(input.externalId, current.id);
     if (rotate) data.nationalIdEnc = rotate;
     const d = await this.bumpVersion(current, data);
+    // P2-ST2-T01: เบอร์เปลี่ยน → เครื่องที่จำไว้ของแอปคนขับ (ผูกกับเบอร์เดิม) ถูกเพิกถอน — ต้อง OTP ด้วยเบอร์ใหม่
+    if (d.phoneNorm !== current.phoneNorm) {
+      const ctx = requestContext.require();
+      await revokeDevicesOnPhoneChange(this.db.tx, d.tenantId, d.id, {
+        requestId: ctx.requestId,
+        ip: ctx.ip,
+      });
+    }
     const before = auditView(current);
     const after = auditView(d);
     // เลขบัตรเปลี่ยนแต่ 4 หลักท้ายเท่าเดิม → ค่าก่อนเป็น •••• (ประวัติเห็นว่าเปลี่ยน โดยไม่มีเลขเต็ม)
