@@ -59,7 +59,6 @@ const s = StyleSheet.create({
   badge: {
     flexDirection: 'row',
     alignItems: 'center',
-    alignSelf: 'flex-start',
     gap: space[4],
     height: size.badge,
     paddingHorizontal: space[10],
