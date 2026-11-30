@@ -99239,6 +99239,11 @@
       "title": "หมดเวลาเลือกบริษัท ขอรหัส OTP ใหม่",
       "titleEn": "Company selection expired — request a new code"
     },
+    "driver_vehicle_change_unavailable": {
+      "status": 409,
+      "title": "ไม่มีงานวันนี้ที่เปลี่ยนรถได้ งานที่ปล่อยรถแล้วให้ฝ่ายจัดรถเปลี่ยนให้",
+      "titleEn": "No trip today can change vehicle — ask your dispatcher for dispatched trips"
+    },
     "duplicate": {
       "status": 409,
       "title": "ข้อมูลซ้ำกับที่มีอยู่",

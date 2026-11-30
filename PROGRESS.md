@@ -529,6 +529,17 @@
 
 ## บันทึกรายวัน
 
+### 30 พ.ย. 2569 (เฟส 2 lane p2b2: P2D-ST2-T02 scope guard + งานวันนี้ (API) — `p2/st2-t02-driver-today` ซ้อนบน `p2/st1-t01-driver-otp-login` · ไม่มี migration)
+
+- **ทำแล้ว:** `GET /v1/driver/today?date=` + `PATCH /v1/driver/today/vehicle` (`@DriverApp`, scope `driver`)
+  - `DriverScope` (`driver-scope.ts`): เที่ยวที่ตนเป็นคนขับหลัก/สำรอง สถานะ ASSIGNED ขึ้นไป วันที่ ±1 (เวลาไทย) · `requireTrip`/`requireStop` → 404 (ใช้กับ `/driver/stops/{id}/*` ใน P2D-ST2-T03)
+  - today: เที่ยว + จุดแวะ (สถานที่ พิกัด รัศมี geofence ผู้ติดต่อ หมายเหตุ เวลาเปิด-ปิด) + DO + บรรทัด (แผน/ส่งจริง) + checklist POD ต่อ DO (success/failure) + `dispatcherPhone` + `serverTime` + `defaultVehicle` + `vehicleChangeReasons` · ETag ตามเนื้อหา → `If-None-Match` 304 · DTO ไม่มี field ราคา/ต้นทุน/ที่อยู่ลูกค้า
+  - เปลี่ยนรถ: เที่ยววันนี้ ASSIGNED ของคนขับหลัก ผ่าน `TripService.assign` เดิม (กฎ D-07 บังคับ) · ปล่อยรถแล้ว = LOCKED · audit `driver.vehicle_changed` + เหตุผล · problem ใหม่ `driver_vehicle_change_unavailable` (+ th.ts)
+  - test helper `driverTokenFor` (ไม่ผ่าน endpoint OTP — merge base ง่าย)
+- **ไฟล์:** `apps/api/src/modules/driver-app/{driver-scope,driver-today.controller,driver-today.dto,driver-today.service}.ts`, `apps/api/src/app.module.ts`, `apps/api/src/common/problem.ts`, `apps/web/src/i18n/th.ts`, `apps/api/test/{driver-today.test.ts,helpers.ts}` · OpenAPI + api-docs + help-center build
+- **DECISION:** `spec/12` §3 แถว "แอปคนขับ M2/M3 งานวันนี้ — API"
+- **ค้าง / OPEN:** รายการ "รถสำรอง" ให้เลือก (PO) · หมวด reason เปลี่ยนรถ · §5.5 "ยังไม่ IN_TRANSIT" vs §4.2 · `dvirRequired`/`dvirDoneToday` (P2D-ST7) · `dispatcher_phone` (P2D-ST2-T05) · ซ่อนเบอร์ผู้ติดต่อ DRV-114 (ค่าตั้ง T05) · ไม่มี route `:id` ในงานนี้ จึงไม่มี fixture isolation ใหม่ (cross-tenant/cross-driver ทดสอบใน driver-today.test.ts)
+
 ### 30 พ.ย. 2569 (เฟส 2 lane p2b1: P2-ST2-T01 login คนขับด้วย OTP + จำเครื่อง (API) — `p2/st1-t01-driver-otp-login` · migration **0218**)
 
 - **ทำแล้ว (API อย่างเดียว — แอป `apps/driver` อยู่ lane อื่น):** `POST /v1/driver-auth/otp/request|otp/verify|select-tenant|refresh|logout` (@Public) + `GET /v1/driver/me` (scope `driver`) + admin `GET /v1/drivers/{id}/devices` / `POST /v1/drivers/{id}/devices/{deviceId}/revoke` (เหตุผล ≥ 10 + audit `driver_device.revoked`)

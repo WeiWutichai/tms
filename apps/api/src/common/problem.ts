@@ -313,6 +313,15 @@ export const PROBLEMS = {
     th: 'ต้องยืนยันเบอร์โทรด้วย OTP อีกครั้ง',
     en: 'Please verify your phone number with a new code',
   },
+  /**
+   * P2-ST2-T02 แอปคนขับเปลี่ยนรถของวันนี้ไม่ได้: ไม่มีเที่ยววันนี้ที่ตนเป็นคนขับหลักและยังไม่ปล่อยรถ
+   * (ปล่อยรถแล้วห้ามแก้ snapshot รถ — docs/01 §4.2) · `lockedTrips` = เที่ยวที่ปล่อยรถแล้ว
+   */
+  driver_vehicle_change_unavailable: {
+    status: 409,
+    th: 'ไม่มีงานวันนี้ที่เปลี่ยนรถได้ งานที่ปล่อยรถแล้วให้ฝ่ายจัดรถเปลี่ยนให้',
+    en: 'No trip today can change vehicle — ask your dispatcher for dispatched trips',
+  },
   /** P1-ST2-T04 สมัคร: (เลขผู้เสียภาษี, สาขา) ใช้ TMS อยู่แล้ว — ไม่สร้างบริษัทใหม่ ส่งคำขอเข้าร่วม/ติดต่อเรา (PLT-022) */
   company_exists: {
     status: 409,

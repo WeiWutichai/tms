@@ -1413,6 +1413,8 @@ export const th = {
   'problem.driver_app_not_enabled': 'บริษัทยังไม่ได้เปิดใช้แอปคนขับ ติดต่อฝ่ายจัดรถของบริษัท',
   'problem.driver_selection_invalid': 'หมดเวลาเลือกบริษัท ขอรหัส OTP ใหม่',
   'problem.driver_reauth_required': 'ต้องยืนยันเบอร์โทรด้วย OTP อีกครั้ง',
+  'problem.driver_vehicle_change_unavailable':
+    'ไม่มีงานวันนี้ที่เปลี่ยนรถได้ งานที่ปล่อยรถแล้วให้ฝ่ายจัดรถเปลี่ยนให้',
   'problem.company_exists': 'บริษัทนี้ใช้ TMS อยู่แล้ว ส่งคำขอเข้าร่วมบริษัทหรือติดต่อเรา',
   'problem.signup_lookup_limit': 'ค้นหาเลขผู้เสียภาษีครบจำนวนครั้งแล้ว กรอกข้อมูลบริษัทเองได้',
   'problem.seat_limit_reached': 'จำนวนผู้ใช้ครบตามแพ็กเกจแล้ว',
