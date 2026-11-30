@@ -458,13 +458,19 @@ describe('วันใช้งานได้ถึง (P1-ST3-T09)', () => {
       serviceDaysLeft: 5,
     });
     // cross-tenant: tenant อื่นไม่เห็นวันของบริษัทนี้ (RLS — ได้ของตัวเอง = ไม่จำกัด)
+    // วันหมดทดลองใช้ของ tenant อื่นตั้งให้ชัด — ค่าเริ่มต้นมาจากเวลาเครื่อง +30 วัน ซึ่งวันที่ 1 ธ.ค. (ไทย) ตกวันที่ 31 ธ.ค. พอดี
     const o = await createTenant(db);
+    await db.subscription.update({
+      where: { tenantId: o.id },
+      data: { serviceUntil: null, trialEndsAt: bkk('2027-01-15 12:00') },
+    });
     const ot = await signAccessToken({ sub: randomUUID(), tid: o.id, scope: '*', pt: 'dev' });
     const ob = await request(srv())
       .get('/v1/billing/summary')
       .set('Authorization', `Bearer ${ot}`)
       .expect(200);
     expect(ob.body.serviceUntilSet).toBe(false);
+    expect(ob.body.serviceUntil).toBe('2027-01-15'); // ของตัวเอง (วันหมดทดลองใช้)
     expect(ob.body.serviceUntil).not.toBe('2026-12-31');
   });
 

@@ -62,7 +62,9 @@ describe('Console ลูกค้า drawer + การกระทำ (P1-ST4-T
       const t = await tx.tenant.create({
         data: { name, planCode, status: sub.status === 'trialing' ? 'TRIALING' : 'ACTIVE' },
       });
-      await ensureSubscription(tx, t.id);
+      // รอบแรกเริ่มที่ NOW (เวลาเดียวกับ Clock ของ test) — ไม่ใช่เวลาเครื่อง: ใกล้ขอบเดือนเวลาจริงอาจเลย currentPeriodEnd
+      // ที่ test ตั้ง (1 ธ.ค. 00:00 ไทย) แล้วชน subscription_period_check
+      await ensureSubscription(tx, t.id, NOW);
       return t;
     });
     await owner.subscription.update({ where: { tenantId: t.id }, data: sub });
