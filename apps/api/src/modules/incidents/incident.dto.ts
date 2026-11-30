@@ -152,7 +152,14 @@ export class CreateIncidentDto {
   @Matches(DOC_ID_RE, { each: true })
   photoDocumentIds!: string[];
 
-  @ApiPropertyOptional({ nullable: true, type: String, maxLength: 60, example: '2611/0457' })
+  @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    maxLength: 60,
+    example: '2611/0457',
+    description:
+      'เลขแจ้งความ — บังคับเมื่อ severity = INJURY · กรอกแล้วต้องมี policeStation + policeReportDocumentId',
+  })
   @IsNullable()
   @CleanText()
   @IsText(1, 60)
@@ -199,7 +206,8 @@ export class CreateIncidentDto {
     nullable: true,
     type: String,
     example: 'wo_…',
-    description: 'แจ้งจากใบสั่งซ่อม (ที่มา WORK_ORDER) — ใบของรถคันเดียวกันที่ยังไม่ผูกเคส',
+    description:
+      'แจ้งจากใบสั่งซ่อม (ที่มา WORK_ORDER) — ใบประเภทอุบัติเหตุของรถคันเดียวกันที่ยังไม่ผูกเคส · ต้องมี `work-orders:write`',
   })
   @IsNullable()
   @IsString()
@@ -297,7 +305,7 @@ export class RejectIncidentClaimDto {
 export class PayIncidentClaimDto {
   @ApiProperty({
     example: '43500.00',
-    description: 'ยอดที่ได้รับ (มากกว่ายอดอนุมัติได้ — ไม่บล็อก spec/06 FLT-K ข้อ 8)',
+    description: 'ยอดที่ได้รับ ≤ ยอดอนุมัติ (เกิน → 422 `too_large`)',
   })
   @Matches(MONEY_RE)
   paidAmount!: string;
@@ -338,7 +346,8 @@ export class SummarizeIncidentDto {
     nullable: true,
     type: String,
     example: 'wo_…',
-    description: 'ผูกใบสั่งซ่อมที่มีอยู่ (รถคันเดียวกัน ประเภทอุบัติเหตุ ยังไม่ผูกเคส)',
+    description:
+      'ผูกใบสั่งซ่อมที่มีอยู่ (รถคันเดียวกัน ประเภทอุบัติเหตุ ยังไม่ผูกเคส — ไม่ใช่ ACCIDENT → 422 `work_type_mismatch`) · ต้องมี `work-orders:write`',
   })
   @IsNullable()
   @IsString()
@@ -357,7 +366,13 @@ export class SummarizeIncidentDto {
 
 /** ปิดเคส = สรุปผล + ปิด (CLOSED แก้ไม่ได้อีก) */
 export class CloseIncidentDto extends SummarizeIncidentDto {
-  @ApiPropertyOptional({ nullable: true, type: String, maxLength: 500 })
+  @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    maxLength: 500,
+    description:
+      'หมายเหตุปิดเคส (ลงเป็นเหตุผลใน audit) — บังคับ ≥ 5 ตัวอักษรเมื่อเคสไม่มีเคลมและไม่มีใบสั่งซ่อม (แจ้งผิด/ไม่ดำเนินการต่อ)',
+  })
   @IsNullable()
   @CleanText()
   @IsText(1, 500)

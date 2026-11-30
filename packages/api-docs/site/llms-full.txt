@@ -23022,7 +23022,7 @@ scope: `incidents:write` · operationId: `Incidents_create`
 | `severity` |   | `string` | ค่า: `MINOR`, `MODERATE`, `SEVERE`, `INJURY` · null ได้ |   |   |
 | `description` | ใช่ | `string` | ยาว ≤ 2000 · ยาว ≥ 10 |   | `เฉี่ยวท้ายรถเก๋ง ไม่มีผู้บาดเจ็บ` |
 | `photoDocumentIds` | ใช่ | `array<string>` | ≤ 20 รายการ | รูปที่เกิดเหตุ (`doc_…` รูปที่อัปโหลดเสร็จแล้ว ยังไม่ผูกกับรายการอื่น) อย่างน้อย 1 รูป |   |
-| `policeReportNo` |   | `string` | ยาว ≤ 60 · null ได้ |   | `2611/0457` |
+| `policeReportNo` |   | `string` | ยาว ≤ 60 · null ได้ | เลขแจ้งความ — บังคับเมื่อ severity = INJURY · กรอกแล้วต้องมี policeStation + policeReportDocumentId | `2611/0457` |
 | `policeStation` |   | `string` | ยาว ≤ 120 · null ได้ |   | `บก.ทล.` |
 | `policeReportDocumentId` |   | `string` | null ได้ | ใบแจ้งความ (`doc_…` PDF/รูป) — บังคับเมื่อกรอกเลขแจ้งความ |   |
 | `thirdParty` |   | `IncidentThirdPartyDto` | null ได้ |   |   |
@@ -23033,7 +23033,7 @@ scope: `incidents:write` · operationId: `Incidents_create`
 | `thirdParty.policyNo` |   | `string` | ยาว ≤ 60 · null ได้ |   |   |
 | `claimDocumentIds` |   | `array<string>` | ≤ 10 รายการ | ใบเคลมจากหน้างาน (`doc_…`) |   |
 | `estimatedDamage` |   | `string` | null ได้ |   | `15000.00` |
-| `workOrderId` |   | `string` | null ได้ | แจ้งจากใบสั่งซ่อม (ที่มา WORK_ORDER) — ใบของรถคันเดียวกันที่ยังไม่ผูกเคส | `wo_…` |
+| `workOrderId` |   | `string` | null ได้ | แจ้งจากใบสั่งซ่อม (ที่มา WORK_ORDER) — ใบประเภทอุบัติเหตุของรถคันเดียวกันที่ยังไม่ผูกเคส · ต้องมี `work-orders:write` | `wo_…` |
 
 **Responses**
 
@@ -23396,7 +23396,7 @@ scope: `incidents:write` · operationId: `Incidents_payClaim`
 
 | ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
 |---|---|---|---|---|---|
-| `paidAmount` | ใช่ | `string` |   | ยอดที่ได้รับ | `43500.00` |
+| `paidAmount` | ใช่ | `string` |   | ยอดที่ได้รับ ≤ ยอดอนุมัติ (เกิน → 422 `too_large`) | `43500.00` |
 | `paidOn` | ใช่ | `string` |   |   | `2026-11-20` |
 | `ref` |   | `string` | ยาว ≤ 60 · null ได้ | เลขอ้างอิงการโอน |   |
 
@@ -23454,7 +23454,7 @@ scope: `incidents:write` · operationId: `Incidents_summarize`
 |---|---|---|---|---|---|
 | `atFault` | ใช่ | `string` | ค่า: `US`, `THIRD_PARTY`, `SHARED`, `UNKNOWN` |   |   |
 | `ownExpenseAmount` |   | `string` | null ได้ | ส่วนที่เราจ่ายเอง (นอกจากค่าเสียหายส่วนแรก) → vehicle_cost INCIDENT ตอนปิดเคส | `3000.00` |
-| `workOrderId` |   | `string` | null ได้ | ผูกใบสั่งซ่อมที่มีอยู่ (รถคันเดียวกัน ประเภทอุบัติเหตุ ยังไม่ผูกเคส) | `wo_…` |
+| `workOrderId` |   | `string` | null ได้ | ผูกใบสั่งซ่อมที่มีอยู่ (รถคันเดียวกัน ประเภทอุบัติเหตุ ยังไม่ผูกเคส — ไม่ใช่ ACCIDENT → 422 `work_type_mismatch`) · ต้องมี `work-orders:write` | `wo_…` |
 | `openWorkOrder` |   | `boolean` |   | เปิดใบสั่งซ่อมใหม่จากเคสนี้ (ที่มา INCIDENT · ประเภทอุบัติเหตุ · รถบริษัทเท่านั้น) |   |
 
 **Responses**
@@ -23510,9 +23510,9 @@ scope: `incidents:write` · operationId: `Incidents_close`
 |---|---|---|---|---|---|
 | `atFault` | ใช่ | `string` | ค่า: `US`, `THIRD_PARTY`, `SHARED`, `UNKNOWN` |   |   |
 | `ownExpenseAmount` |   | `string` | null ได้ | ส่วนที่เราจ่ายเอง (นอกจากค่าเสียหายส่วนแรก) → vehicle_cost INCIDENT ตอนปิดเคส | `3000.00` |
-| `workOrderId` |   | `string` | null ได้ | ผูกใบสั่งซ่อมที่มีอยู่ (รถคันเดียวกัน ประเภทอุบัติเหตุ ยังไม่ผูกเคส) | `wo_…` |
+| `workOrderId` |   | `string` | null ได้ | ผูกใบสั่งซ่อมที่มีอยู่ (รถคันเดียวกัน ประเภทอุบัติเหตุ ยังไม่ผูกเคส — ไม่ใช่ ACCIDENT → 422 `work_type_mismatch`) · ต้องมี `work-orders:write` | `wo_…` |
 | `openWorkOrder` |   | `boolean` |   | เปิดใบสั่งซ่อมใหม่จากเคสนี้ (ที่มา INCIDENT · ประเภทอุบัติเหตุ · รถบริษัทเท่านั้น) |   |
-| `note` |   | `string` | ยาว ≤ 500 · null ได้ |   |   |
+| `note` |   | `string` | ยาว ≤ 500 · null ได้ | หมายเหตุปิดเคส (ลงเป็นเหตุผลใน audit) — บังคับ ≥ 5 ตัวอักษรเมื่อเคสไม่มีเคลมและไม่มีใบสั่งซ่อม (แจ้งผิด/ไม่ดำเนินการต่อ) |   |
 
 **Responses**
 

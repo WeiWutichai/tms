@@ -1130,7 +1130,6 @@ export const zh: Partial<Record<MessageKey, string>> = {
   'acc.sum.appr': '已审批',
   'acc.sum.got': '已收款',
   'acc.ft.amt': '索赔合计',
-  'acc.ft.none': '未提交理赔',
   'acc.act.claim': '提交理赔',
   'acc.act.sum': '总结 / 结案',
   'acc.act.appr': '保险已批准',

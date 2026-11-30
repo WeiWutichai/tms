@@ -129,7 +129,8 @@ describe('อุบัติเหตุ — drawer', () => {
     expect(screen.getByText('รอสรุป')).toBeTruthy();
     expect(screen.getByText('ยังไม่ได้ยื่นเคลม')).toBeTruthy();
     expect(screen.getByText('ขั้นตอนเคส')).toBeTruthy();
-    expect(foot().textContent).toContain('ยังไม่ยื่นเคลม');
+    // ต้นแบบ: footer ไม่มีข้อความซ้ายเมื่อยังไม่ยื่นเคลม
+    expect(foot().textContent).not.toContain('ยังไม่ยื่นเคลม');
     fireEvent.click(screen.getByRole('button', { name: 'สรุปผล / ปิดเคส' }));
     expect(fns.onSummary).toHaveBeenCalled();
     const claimBtns = screen.getAllByRole('button', { name: /ยื่นเคลม/ });
@@ -157,7 +158,7 @@ describe('อุบัติเหตุ — drawer', () => {
     );
     expect(screen.getAllByText('ซ่อม').length).toBeGreaterThan(0);
     expect(screen.getByText('ประกันเรา')).toBeTruthy();
-    expect(screen.getByText('ยื่นแล้ว')).toBeTruthy();
+    expect(screen.getByTestId('acc-claim-status').textContent).toBe('ยื่นแล้ว');
     expect(screen.getByText('ค่าเสียหายส่วนแรก ฿5,000.00')).toBeTruthy();
     expect(foot().textContent).toContain('ยอดเรียกร้องรวม');
     expect(foot().textContent).toContain('฿48,500.00');
@@ -277,8 +278,19 @@ describe('อุบัติเหตุ — ฟอร์ม', () => {
     fireEvent.change(document.querySelector('select[name=workOrderId]')!, {
       target: { value: 'none' },
     });
+    // ไม่มีเคลม + ไม่ต้องซ่อม → หมายเหตุบังคับ
     fireEvent.click(screen.getByRole('button', { name: 'บันทึกและปิดเคส' }));
-    expect(onOk).toHaveBeenCalledWith(true, { atFault: 'SHARED', ownExpenseAmount: '3000.00' });
+    expect(onOk).not.toHaveBeenCalled();
+    expect(screen.getByText('ระบุหมายเหตุอย่างน้อย 5 ตัวอักษร')).toBeTruthy();
+    fireEvent.change(document.querySelector('textarea[name=note]')!, {
+      target: { value: 'แจ้งผิดคัน' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'บันทึกและปิดเคส' }));
+    expect(onOk).toHaveBeenCalledWith(true, {
+      atFault: 'SHARED',
+      ownExpenseAmount: '3000.00',
+      note: 'แจ้งผิดคัน',
+    });
     // เปิดใบสั่งซ่อมใหม่ = openWorkOrder
     fireEvent.change(document.querySelector('select[name=workOrderId]')!, {
       target: { value: 'new' },
@@ -289,5 +301,32 @@ describe('อุบัติเหตุ — ฟอร์ม', () => {
       ownExpenseAmount: '3000.00',
       openWorkOrder: true,
     });
+  });
+
+  it('รับเงิน: เกินยอดอนุมัติ/ทศนิยมเกิน 2 ตำแหน่ง = ข้อความที่ถูกต้อง', () => {
+    const onOk = vi.fn();
+    const appr = base({
+      status: 'CLAIMING',
+      stage: 'INSURER_APPROVED',
+      claim: claim({ status: 'APPROVED', claimAmount: '48500.00', approvedAmount: '43500.00' }),
+    });
+    wrap(
+      <ClaimActDrawer
+        i={appr}
+        act="got"
+        busy={false}
+        error={null}
+        onClose={() => {}}
+        onOk={onOk}
+      />,
+    );
+    const amt = document.querySelector('input[name=paidAmount]') as HTMLInputElement;
+    fireEvent.change(amt, { target: { value: '50000' } });
+    fireEvent.click(screen.getByRole('button', { name: 'บันทึก' }));
+    expect(screen.getByText('เกินยอดอนุมัติ ฿43,500.00')).toBeTruthy();
+    fireEvent.change(amt, { target: { value: '100.123' } });
+    fireEvent.click(screen.getByRole('button', { name: 'บันทึก' }));
+    expect(screen.getByText('ตัวเลขไม่เกินทศนิยม 2 ตำแหน่ง')).toBeTruthy();
+    expect(onOk).not.toHaveBeenCalled();
   });
 });

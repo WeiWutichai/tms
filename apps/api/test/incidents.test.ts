@@ -383,6 +383,12 @@ describe('อุบัติเหตุและเคลม (incidents)', () =
     // ใบสั่งซ่อมเห็นเคสที่ผูก (incidentId) · ผูกซ้ำไม่ได้
     const w2 = (await as('viewer').get(`/v1/work-orders/${wo.id}`).expect(200)).body;
     expect(w2).toMatchObject({ incidentId: i.id, incidentNo: i.incidentNo, status: 'CLOSED' });
+    // ผูก = version ของใบเพิ่ม (ETag เปลี่ยน) + audit ที่ใบสั่งซ่อม
+    expect(w2.version).toBe(wo.version + 4 + 1);
+    const la = await db.auditLog.findFirstOrThrow({
+      where: { entityId: tryDecodeId('workOrder', wo.id)!, action: 'work_order.incident_linked' },
+    });
+    expect(la.after).toMatchObject({ incidentId: tryDecodeId('incident', i.id) });
     const unlinked = (
       await as('viewer').get(`/v1/work-orders?vehicleId=${v.id}&incidentId=none`).expect(200)
     ).body.data;
@@ -487,10 +493,22 @@ describe('อุบัติเหตุและเคลม (incidents)', () =
       openWorkOrder: true,
     }).expect(422);
     expect(bad.body.errors[0]).toMatchObject({ code: 'subcontract_vehicle' });
+    // ไม่มีเคลม + ไม่มีใบสั่งซ่อม → หมายเหตุบังคับ ≥ 5 ตัวอักษร
+    const nn = await act('dispatcher', i.id, 'close', {
+      atFault: 'THIRD_PARTY',
+      ownExpenseAmount: '500.00',
+    }).expect(422);
+    expect(nn.body.errors[0]).toMatchObject({ field: 'note', code: 'note_required' });
     await act('dispatcher', i.id, 'close', {
       atFault: 'THIRD_PARTY',
       ownExpenseAmount: '500.00',
+      note: 'คู่กรณีรับผิดชอบเอง',
     }).expect(200);
+    // ปิดซ้ำ → 409
+    await act('dispatcher', i.id, 'close', {
+      atFault: 'THIRD_PARTY',
+      note: 'ปิดซ้ำอีกครั้ง',
+    }).expect(409);
     expect(
       await db.vehicleCost.count({
         where: { sourceType: 'incident', sourceId: tryDecodeId('incident', i.id)! },
@@ -583,5 +601,140 @@ describe('อุบัติเหตุและเคลม (incidents)', () =
       reportedBy: { id: `driver:${tryDecodeId('driver', drv)}` },
       stage: 'REPORTED',
     });
+  });
+
+  it('สิทธิ์/ตรวจข้อมูลเพิ่ม: ผูก WO ต้องมีสิทธิ์ใบสั่งซ่อม · WO ไม่ใช่อุบัติเหตุ 422 · แจ้งความ · ยอดรับ ≤ อนุมัติ · viewer 403 · ETag · stage หลายค่า', async () => {
+    const v = await vehicle();
+    const wo = (
+      await as('dispatcher')
+        .post('/v1/work-orders')
+        .send({ vehicleId: v.id, workType: 'ACCIDENT', symptom: 'ประตูข้างบุบ' })
+        .expect(201)
+    ).body;
+    const pm = (
+      await as('dispatcher')
+        .post('/v1/work-orders')
+        .send({ vehicleId: v.id, workType: 'PM', symptom: 'เปลี่ยนน้ำมันเครื่อง' })
+        .expect(201)
+    ).body;
+    // accounting มี incidents:write แต่ไม่มี work-orders:write → ผูก/แจ้งจาก WO ไม่ได้
+    const base = {
+      vehicleId: v.id,
+      occurredAt: '2026-11-02T07:20:00Z',
+      locationText: 'ลานจอด',
+      incidentType: 'COLLISION',
+      description: 'ประตูข้างบุบจากรถคันข้างเคียง',
+    };
+    await as('accounting')
+      .post('/v1/incidents')
+      .send({ ...base, photoDocumentIds: [await upload()], workOrderId: wo.id })
+      .expect(403);
+    const i = await report(v.id, {}, 'accounting');
+    await act('accounting', i.id, 'summarize', { atFault: 'US', workOrderId: wo.id }).expect(403);
+    // WO ประเภทอื่น → 422 work_type_mismatch (ทั้งตอนสร้างและสรุปผล)
+    const wt = await as('dispatcher')
+      .post('/v1/incidents')
+      .send({ ...base, photoDocumentIds: [await upload()], workOrderId: pm.id })
+      .expect(422);
+    expect(wt.body.errors[0]).toMatchObject({ field: 'workOrderId', code: 'work_type_mismatch' });
+    const wt2 = await act('dispatcher', i.id, 'summarize', {
+      atFault: 'US',
+      workOrderId: pm.id,
+    }).expect(422);
+    expect(wt2.body.errors[0]).toMatchObject({ code: 'work_type_mismatch' });
+
+    // แจ้งความ (API-first): มีผู้บาดเจ็บต้องมีเลขแจ้งความ · มีเลขต้องมีสถานี + ไฟล์
+    const inj = await as('dispatcher')
+      .post('/v1/incidents')
+      .send({ ...base, severity: 'INJURY', photoDocumentIds: [await upload()] })
+      .expect(422);
+    expect(inj.body.errors[0]).toMatchObject({ field: 'policeReportNo', code: 'required' });
+    const noSt = await as('dispatcher')
+      .post('/v1/incidents')
+      .send({ ...base, policeReportNo: '2611/1', photoDocumentIds: [await upload()] })
+      .expect(422);
+    expect(noSt.body.errors[0]).toMatchObject({ field: 'policeStation' });
+    const noDoc = await as('dispatcher')
+      .post('/v1/incidents')
+      .send({
+        ...base,
+        policeReportNo: '2611/1',
+        policeStation: 'สภ.บางพลี',
+        photoDocumentIds: [await upload()],
+      })
+      .expect(422);
+    expect(noDoc.body.errors[0]).toMatchObject({ field: 'policeReportDocumentId' });
+
+    // ETag ของ POST = "version" (รวมเมื่อส่ง Idempotency-Key)
+    const created = await as('dispatcher')
+      .post('/v1/incidents')
+      .set('Idempotency-Key', randomUUID())
+      .send({ ...base, photoDocumentIds: [await upload()] })
+      .expect(201);
+    expect(created.headers.etag).toBe('"1"');
+
+    // ยอดรับเงิน ≤ ยอดอนุมัติ
+    await ok(fileClaim(i.id), 200);
+    await act('accounting', i.id, 'claim-approve', {
+      approvedAmount: '40000.00',
+      claimNo: 'CL-X',
+    }).expect(200);
+    const over = await act('accounting', i.id, 'claim-pay', {
+      paidAmount: '40000.01',
+      paidOn: '2026-11-20',
+    }).expect(422);
+    expect(over.body.errors[0]).toMatchObject({ field: 'paidAmount', code: 'too_large' });
+
+    // viewer ทำรายการไม่ได้
+    for (const [a, b] of [
+      ['file-claim', {}],
+      ['claim-pay', { paidAmount: '1.00', paidOn: '2026-11-20' }],
+      ['summarize', { atFault: 'US' }],
+      ['close', { atFault: 'US' }],
+    ] as const)
+      await act('viewer', i.id, a, b).expect(403);
+
+    // stage หลายค่า
+    const all = (await as('viewer').get('/v1/incidents?limit=200').expect(200)).body.data as {
+      id: string;
+      stage: string;
+    }[];
+    const two = (
+      await as('viewer').get('/v1/incidents?stage=REPORTED,INSURER_APPROVED&limit=200').expect(200)
+    ).body.data as { id: string }[];
+    expect(two.map((x) => x.id).sort()).toEqual(
+      all
+        .filter((x) => x.stage === 'REPORTED' || x.stage === 'INSURER_APPROVED')
+        .map((x) => x.id)
+        .sort(),
+    );
+    expect(two.some((x) => x.id === i.id)).toBe(true);
+  });
+
+  it('แอปคนขับ: clientEventId เดียวกันส่งพร้อมกัน → เคสเดียว', async () => {
+    const v = await vehicle();
+    const photo = tryDecodeId('document', await upload())!;
+    const key = `evt-${randomUUID()}`;
+    const run = () =>
+      app.get(DbService).withTenant(tenantId, (tx) =>
+        requestContext.run(
+          { requestId: randomUUID(), tenantId, actorId: 'driver:x', locale: 'th', tx },
+          () =>
+            app.get(IncidentsService).report({
+              vehicleId: tryDecodeId('vehicle', v.id)!,
+              source: 'DRIVER_APP',
+              occurredAt: new Date('2026-11-29T03:12:00Z'),
+              locationText: 'ถ.สุขุมวิท',
+              incidentType: 'COLLISION',
+              description: 'ชนท้ายขณะติดไฟแดง',
+              photoDocumentIds: [photo],
+              clientEventId: key,
+            }),
+        ),
+      );
+    const rs = await Promise.all([run(), run()]);
+    expect(rs.filter((r) => r.created)).toHaveLength(1);
+    expect(rs[0]!.row.id).toBe(rs[1]!.row.id);
+    expect(await db.incident.count({ where: { clientEventId: key } })).toBe(1);
   });
 });

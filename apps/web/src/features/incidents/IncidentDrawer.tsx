@@ -47,11 +47,36 @@ export function AccBadge({ i }: { i: Incident }) {
   return <Badge label={l} tone={b.tone} icon={b.icon} />;
 }
 
+const TONE_COLOR = {
+  ok: '#17733F',
+  warn: '#8F5500',
+  err: '#B3322A',
+  info: '#2257C4',
+  off: '#3B424C',
+};
+
+/** สถานะเคลมในการ์ด — ต้นแบบ: จุด + ข้อความสี (ไม่มีพื้น) */
 function ClaimBadge({ s }: { s: Incident['claim']['status'] }) {
   const { t } = useI18n();
   const l = t(claimStKey(s));
-  const b = statusOf(l);
-  return <Badge label={l} tone={b.tone} icon={b.icon} />;
+  const c = TONE_COLOR[statusOf(l).tone as keyof typeof TONE_COLOR] ?? TONE_COLOR.off;
+  return (
+    <span
+      data-testid="acc-claim-status"
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 6,
+        color: c,
+        fontSize: 13,
+        fontWeight: 500,
+        whiteSpace: 'nowrap',
+      }}
+    >
+      <span style={{ width: 6, height: 6, borderRadius: 999, background: c }} />
+      {l}
+    </span>
+  );
 }
 
 const pill = {
@@ -206,7 +231,8 @@ export function IncidentDrawer({
     if (has('summarize'))
       primary = { label: t('acc.act.sum'), icon: 'clipboard-check', onClick: onSummary };
   } else {
-    ftLabel = t('acc.ft.none');
+    // ต้นแบบ ft('ยังไม่ยื่นเคลม', '') — ไม่แสดงข้อความ/ยอดซ้ายของ footer เมื่อไม่มียอด
+    ftLabel = '';
     ftValue = '';
     secondary = has('summarize') ? [{ label: t('acc.act.sum'), onClick: onSummary }] : [];
     secondary = [...woBtn, ...secondary];
@@ -264,7 +290,9 @@ export function IncidentDrawer({
       footer={
         <>
           <div style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-            <span style={{ fontSize: 12.5, fontWeight: 500, color: '#59606B' }}>{ftLabel}</span>
+            {ftLabel && (
+              <span style={{ fontSize: 12.5, fontWeight: 500, color: '#59606B' }}>{ftLabel}</span>
+            )}
             {ftValue && (
               <span
                 className="tms-num"

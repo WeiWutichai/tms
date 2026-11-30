@@ -105,8 +105,9 @@ export const PERMISSIONS = [
    * P2D-ST5-T02 อุบัติเหตุ/เคลม (spec/06 FLT-K `accident.*`, `claim.*`; docs/04 A3 ไม่มีแถว fleet)
    * [DECISION — lead 30 พ.ย. 2569, ย้อนได้ spec/12 §3]
    * - `incidents:read` = ทุก role ที่ดูใบสั่งซ่อมได้
-   * - `incidents:write` (แจ้งเหตุ · ยื่นเคลม/บันทึกผลเคลม · สรุปผล · ปิดเคส) = owner, admin, manager, planner, dispatcher
-   *   (spec "manager, fleet" — ยังไม่มี role fleet; ผู้จ่ายงานรับแจ้งจากคนขับ) + accounting (spec "accounting (เคลม)")
+   * - `incidents:write` (แจ้งเหตุ · ยื่นเคลม/บันทึกผลเคลม · สรุปผล · ปิดเคส) = owner, admin, manager, planner, dispatcher,
+   *   accounting (spec "manager, fleet" — ยังไม่มี role fleet; ผู้จ่ายงานรับแจ้งจากคนขับ; spec "accounting (เคลม)")
+   * - ผูก/เปิดใบสั่งซ่อมจากเคส ต้องมี `work-orders:write` เพิ่ม (accounting จึงผูกใบสั่งซ่อมไม่ได้)
    */
   'incidents:read',
   'incidents:write',

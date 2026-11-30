@@ -111,6 +111,8 @@ export class IncidentsController {
     @Body() body: CreateIncidentDto,
     @Res({ passthrough: true }) res: Response,
   ): Promise<IncidentDto> {
+    // ผูกใบสั่งซ่อม = แก้ใบสั่งซ่อมด้วย → ต้องมีสิทธิ์ใบสั่งซ่อม
+    if (body.workOrderId) this.requireWoWrite();
     const docs = (field: string, ids: string[] | undefined) =>
       (ids ?? []).map((d) => ref('document', field, d)!);
     const { row } = await this.svc.report({
@@ -283,7 +285,7 @@ export class IncidentsController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<IncidentDto> {
-    if (body.openWorkOrder) this.requireWoWrite();
+    if (body.openWorkOrder || body.workOrderId) this.requireWoWrite();
     const i = await this.svc.summarize(decodeIdOr404('incident', id), body, expectedVersion(req));
     return this.send(res, i.id);
   }
@@ -307,12 +309,12 @@ export class IncidentsController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<IncidentDto> {
-    if (body.openWorkOrder) this.requireWoWrite();
+    if (body.openWorkOrder || body.workOrderId) this.requireWoWrite();
     const i = await this.svc.close(decodeIdOr404('incident', id), body, expectedVersion(req));
     return this.send(res, i.id);
   }
 
-  /** เปิดใบสั่งซ่อมจากเคส = สิทธิ์ใบสั่งซ่อมด้วย (403 permission_denied แบบเดียวกับ guard — spec/01 PLT-132) */
+  /** เปิด/ผูกใบสั่งซ่อมจากเคส = สิทธิ์ใบสั่งซ่อมด้วย (403 permission_denied แบบเดียวกับ guard — spec/01 PLT-132) */
   private requireWoWrite() {
     if (!scopeAllows(requestContext.require().scopes ?? [], 'work-orders:write'))
       throw new ProblemException('permission_denied', undefined, undefined, {

@@ -1140,7 +1140,6 @@ export const en: Partial<Record<MessageKey, string>> = {
   'acc.sum.appr': 'Approved',
   'acc.sum.got': 'Paid',
   'acc.ft.amt': 'Total claimed',
-  'acc.ft.none': 'No claim filed',
   'acc.act.claim': 'File claim',
   'acc.act.sum': 'Summary / close case',
   'acc.act.appr': 'Insurer approved',

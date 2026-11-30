@@ -123,7 +123,8 @@ BEGIN
 END $$;
 CREATE TRIGGER incident_guard BEFORE UPDATE ON "incident" FOR EACH ROW EXECUTE FUNCTION tms_incident_guard();
 
--- ใบสั่งซ่อมที่จบแล้วยังผูกกับเคสอุบัติเหตุได้ (ต้นแบบ "ผูกกับ WO-…" — เปลี่ยนได้เฉพาะ incident_id จากว่างเป็นค่า ช่องอื่นต้องเหมือนเดิม)
+-- ใบสั่งซ่อมที่จบแล้วยังผูกกับเคสอุบัติเหตุได้ (ต้นแบบ "ผูกกับ WO-…") — เปลี่ยนได้เฉพาะ incident_id จากว่างเป็นค่า + version+1 (ETag เปลี่ยน)
+-- ช่องอื่นต้องเหมือนเดิม (updated_at ระบบตั้งเอง)
 CREATE OR REPLACE FUNCTION tms_work_order_guard() RETURNS trigger LANGUAGE plpgsql AS $$
 DECLARE
   n work_order;
@@ -132,7 +133,9 @@ BEGIN
     n := NEW;
     n.incident_id := NULL;
     n.updated_at := OLD.updated_at;
-    IF NOT (OLD.incident_id IS NULL AND NEW.incident_id IS NOT NULL AND n IS NOT DISTINCT FROM OLD) THEN
+    n.version := OLD.version;
+    IF NOT (OLD.incident_id IS NULL AND NEW.incident_id IS NOT NULL AND NEW.version = OLD.version + 1
+            AND n IS NOT DISTINCT FROM OLD) THEN
       RAISE EXCEPTION 'work_order % is final (%)', OLD.wo_no, OLD.status USING ERRCODE = 'check_violation';
     END IF;
   END IF;

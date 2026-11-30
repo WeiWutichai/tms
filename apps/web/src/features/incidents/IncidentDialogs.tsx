@@ -5,6 +5,7 @@ import { api, unwrap } from '../../api';
 import { ProblemAlert } from '../../help/ProblemAlert';
 import { formatMoney, type T, useI18n } from '../../i18n';
 import { fieldErrors, problemText } from '../master/problems';
+import { DateBox } from '../orders/OrderFormDrawer';
 import { DOC_FILE_MIME } from '../vehicles/useVehicleDocs';
 import { vehPlate } from '../vehicles/useVehicles';
 import { useAccDate } from './IncidentDrawer';
@@ -25,7 +26,13 @@ import {
 const MONEY_RE = /^\d{1,12}(\.\d{1,2})?$/;
 /** "1,234.50" → "1234.50" */
 const moneyIn = (s: string) => s.replace(/,/g, '').trim();
-const positive = (s: string) => MONEY_RE.test(moneyIn(s)) && Number(moneyIn(s)) > 0;
+/** ตรวจยอดเงิน: รูปแบบ (ทศนิยม ≤ 2) ก่อน แล้วจึง > 0 */
+const moneyErr = (s: string, t: T): string | null =>
+  !MONEY_RE.test(moneyIn(s))
+    ? t(s.trim() ? 'acc.v.money' : 'acc.v.num')
+    : Number(moneyIn(s)) > 0
+      ? null
+      : t('acc.v.num');
 const TYPES = ['COLLISION', 'THEFT', 'CARGO_DAMAGE', 'BREAKDOWN', 'OTHER'] as const;
 const SEVS = ['MINOR', 'MODERATE', 'SEVERE', 'INJURY'] as const;
 const FAULTS = ['US', 'THIRD_PARTY', 'SHARED', 'UNKNOWN'] as const;
@@ -483,14 +490,14 @@ export function CreateIncidentDrawer({
       <Sec title={t('acc.f.secA')}>
         <FormField label={t('acc.f.date')} required error={errs.date ?? errs.occurredAt}>
           {(p) => (
-            <input
-              {...p}
+            <DateBox
+              id={p.id}
               name="date"
-              type="date"
-              className="tms-input"
-              max={today()}
               value={f.date}
-              onChange={(e) => set('date', e.target.value)}
+              max={today()}
+              invalid={p['aria-invalid']}
+              {...(p['aria-describedby'] ? { describedBy: p['aria-describedby'] } : {})}
+              onChange={(v) => set('date', v)}
             />
           )}
         </FormField>
@@ -821,8 +828,11 @@ export function FileClaimDrawer({
   if (!insurer.trim()) e.insurer = t('acc.v.req', { l: t('acc.cf.ins') });
   if (type !== 'THIRD_PARTY' && !pol.trim()) e.policyNo = t('acc.v.req', { l: t('acc.cf.pol') });
   if (!date) e.filedOn = t('acc.v.req', { l: t('acc.cf.date') });
-  if (!positive(amt)) e.claimAmount = t('acc.v.num');
+  const amtErr = moneyErr(amt, t);
+  if (amtErr) e.claimAmount = amtErr;
   if (ded && !MONEY_RE.test(moneyIn(ded))) e.deductibleAmount = t('acc.v.money');
+  else if (ded && !amtErr && Number(moneyIn(ded)) > Number(moneyIn(amt)))
+    e.deductibleAmount = t('acc.v.dedOver');
   if (!files.length) e.documentIds = t('acc.v.min', { n: 1 });
   const server = fieldErrors(error, t);
   const errs = { ...(tried ? e : {}), ...server };
@@ -848,10 +858,11 @@ export function FileClaimDrawer({
       t(claimTypeKey(type)),
     );
   };
+  // "ดึงจาก…" เฉพาะเมื่อดึงได้จริง
   const hint =
-    type === 'OWN_POLICY'
+    type === 'OWN_POLICY' && ins
       ? t('acc.cf.insOwn', { p: vehPlate(t, i.vehicle) })
-      : type === 'THIRD_PARTY'
+      : type === 'THIRD_PARTY' && i.thirdParty?.insurer
         ? t('acc.cf.insParty')
         : undefined;
   return (
@@ -926,14 +937,14 @@ export function FileClaimDrawer({
         </FormField>
         <FormField label={t('acc.cf.date')} required error={errs.filedOn}>
           {(p) => (
-            <input
-              {...p}
+            <DateBox
+              id={p.id}
               name="filedOn"
-              type="date"
-              className="tms-input"
-              max={today()}
               value={date}
-              onChange={(x) => setDate(x.target.value)}
+              max={today()}
+              invalid={p['aria-invalid']}
+              {...(p['aria-describedby'] ? { describedBy: p['aria-describedby'] } : {})}
+              onChange={(v) => setDate(v)}
             />
           )}
         </FormField>
@@ -1024,13 +1035,18 @@ export function ClaimActDrawer({
   const [tried, setTried] = useState(false);
   const e: Record<string, string> = {};
   if (act === 'appr') {
-    if (!positive(amt)) e.approvedAmount = t('acc.v.num');
+    const me = moneyErr(amt, t);
+    if (me) e.approvedAmount = me;
     else if (Number(moneyIn(amt)) > Number(claimAmt))
       e.approvedAmount = t('acc.v.over', { n: formatMoney(claimAmt) });
     if (!cno.trim()) e.claimNo = t('acc.v.req', { l: t('acc.ca.cno') });
   } else if (act === 'got') {
     if (!date) e.paidOn = t('acc.v.req', { l: t('acc.ca.d') });
-    if (!positive(amt)) e.paidAmount = t('acc.v.num');
+    const me = moneyErr(amt, t);
+    const appr = c.approvedAmount ?? '0';
+    if (me) e.paidAmount = me;
+    else if (Number(moneyIn(amt)) > Number(appr))
+      e.paidAmount = t('acc.v.overAppr', { n: formatMoney(appr) });
   } else if (why.trim().length < 5) e.reason = t('acc.v.why');
   const server = fieldErrors(error, t);
   const errs = { ...(tried ? e : {}), ...server };
@@ -1113,14 +1129,14 @@ export function ClaimActDrawer({
           <>
             <FormField label={t('acc.ca.d')} required error={errs.paidOn}>
               {(p) => (
-                <input
-                  {...p}
+                <DateBox
+                  id={p.id}
                   name="paidOn"
-                  type="date"
-                  className="tms-input"
-                  max={today()}
                   value={date}
-                  onChange={(x) => setDate(x.target.value)}
+                  max={today()}
+                  invalid={p['aria-invalid']}
+                  {...(p['aria-describedby'] ? { describedBy: p['aria-describedby'] } : {})}
+                  onChange={(v) => setDate(v)}
                 />
               )}
             </FormField>
@@ -1164,7 +1180,7 @@ export function ClaimActDrawer({
 /**
  * ต้นแบบ openAccSum(): ฝ่ายผิด · หักคนขับ + ส่งไปที่ · ใบสั่งซ่อม (ไม่ต้องซ่อม / เปิดใบสั่งซ่อมใหม่ / ผูกกับ WO-…) · บันทึกสรุป / บันทึกและปิดเคส
  * "หักคนขับ/ส่งไปที่" → "ส่วนที่เราจ่ายเอง" (docs/01 §3.8 own_expense_amount → vehicle_cost · หักเงินคนขับ = ไม่ทำ DR-17) [DECISION spec/12 §3]
- * เปิดใบสั่งซ่อมใหม่ = รถบริษัท + สิทธิ์ใบสั่งซ่อม · หมายเหตุปิดเคส (API `note`) ไม่มีช่องในต้นแบบ — ไม่แสดง
+ * เปิดใบสั่งซ่อมใหม่ = รถบริษัท + สิทธิ์ใบสั่งซ่อม · หมายเหตุปิดเคส (API `note` → เหตุผลใน audit) บังคับเมื่อไม่มีเคลมและไม่มีใบสั่งซ่อม
  */
 export function SummaryDrawer({
   i,
@@ -1187,23 +1203,31 @@ export function SummaryDrawer({
   const [fault, setFault] = useState<string>(i.atFault ?? '');
   const [own, setOwn] = useState(i.ownExpenseAmount ? formatMoney(i.ownExpenseAmount) : '');
   const [wo, setWo] = useState(linked ? `keep:${linked.id}` : '');
+  const [note, setNote] = useState('');
   const [tried, setTried] = useState(false);
+  const [closingTry, setClosingTry] = useState(false);
   const closing = useRef(false);
+  // ปิดเคสที่ไม่มีเคลมและไม่มีใบสั่งซ่อม (= แจ้งผิด/ไม่ดำเนินการต่อ) ต้องมีหมายเหตุ ≥ 5 ตัวอักษร (กฎเดียวกับ API)
+  const needNote = i.claim.status === 'NONE' && !linked && (wo === 'none' || wo === '');
   const e: Record<string, string> = {};
   if (!fault) e.atFault = t('acc.v.req', { l: t('acc.sf.fault') });
   if (own && !MONEY_RE.test(moneyIn(own))) e.ownExpenseAmount = t('acc.v.money');
   if (!wo) e.workOrderId = t('acc.v.req', { l: t('acc.sf.wo') });
+  if (closingTry && needNote && note.trim().length < 5) e.note = t('acc.v.note');
   const server = fieldErrors(error, t);
   const errs = { ...(tried ? e : {}), ...server };
   const top = error && !Object.keys(server).length ? problemText(error, t) : null;
   const n = Object.keys(e).length;
   const submit = () => {
     setTried(true);
-    if (n) return;
+    setClosingTry(closing.current);
+    const noteBad = closing.current && needNote && note.trim().length < 5;
+    if (Object.keys(e).filter((k) => k !== 'note').length || noteBad) return;
     onOk(closing.current, {
       atFault: fault as (typeof FAULTS)[number],
       ownExpenseAmount: own ? moneyIn(own) : null,
       ...(wo === 'new' ? { openWorkOrder: true } : wo.startsWith('wo_') ? { workOrderId: wo } : {}),
+      ...(closing.current && note.trim() ? { note: note.trim() } : {}),
     });
   };
   const ded =
@@ -1296,6 +1320,25 @@ export function SummaryDrawer({
                 </option>
               ))}
             </select>
+          )}
+        </FormField>
+        <FormField
+          label={t('acc.sf.note')}
+          required={needNote}
+          span={2}
+          error={errs.note}
+          hint={needNote ? t('acc.sf.noteHint') : undefined}
+        >
+          {(p) => (
+            <textarea
+              {...p}
+              name="note"
+              className="tms-textarea"
+              rows={2}
+              maxLength={500}
+              value={note}
+              onChange={(x) => setNote(x.target.value)}
+            />
           )}
         </FormField>
       </Sec>

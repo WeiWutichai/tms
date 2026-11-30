@@ -147,7 +147,7 @@ export interface ReportIncidentInput {
 }
 
 /** ค่าที่ลง audit */
-function auditView(i: Incident): Record<string, unknown> {
+function auditView(i: Incident & { workOrders?: { id: string }[] }): Record<string, unknown> {
   return {
     incidentNo: i.incidentNo,
     vehicleId: i.vehicleId,
@@ -172,6 +172,7 @@ function auditView(i: Incident): Record<string, unknown> {
     ownExpenseAmount: money(i.ownExpenseAmount),
     estimatedDamage: money(i.estimatedDamage),
     closeNote: i.closeNote,
+    workOrderIds: (i.workOrders ?? []).map((w) => w.id),
   };
 }
 
@@ -466,23 +467,35 @@ export class IncidentsService {
     return issueNumber(tx, tenantId, { docType: 'INC', at });
   }
 
-  /** ใบสั่งซ่อมที่ผูกกับเคสได้: รถคันเดียวกัน ยังไม่ผูกเคส */
+  /** ใบสั่งซ่อมที่ผูกกับเคสได้: รถคันเดียวกัน ประเภทอุบัติเหตุ ยังไม่ผูกเคส */
   private async linkableWorkOrder(field: string, woId: string, vehicleId: string) {
     const w = await this.db.tx.workOrder.findUnique({ where: { id: woId } });
     if (!w) throw field422(field, 'not_found', 'work order not found');
     if (w.vehicleId !== vehicleId)
       throw field422(field, 'vehicle_mismatch', 'work order is for another vehicle');
+    if (w.workType !== 'ACCIDENT')
+      throw field422(field, 'work_type_mismatch', 'only accident work orders can be linked');
     if (w.incidentId) throw field422(field, 'already_linked', 'work order is already linked');
     return w;
   }
 
+  /**
+   * ผูกใบสั่งซ่อมกับเคส — ช่องเดียวที่เปลี่ยนได้บนใบที่จบแล้ว (trigger tms_work_order_guard: incident_id ว่าง→ค่า + version+1)
+   * version ของใบเพิ่ม (ETag เปลี่ยน) + audit `work_order.incident_linked` ที่ใบสั่งซ่อม
+   */
   private async attachWorkOrder(woId: string, incidentId: string, field: string) {
-    // ช่องเดียวที่เปลี่ยนได้บนใบที่จบแล้ว (trigger tms_work_order_guard) — ไม่เพิ่ม version ของใบสั่งซ่อม
     const r = await this.db.tx.workOrder.updateMany({
       where: { id: woId, incidentId: null },
-      data: { incidentId },
+      data: { incidentId, version: { increment: 1 } },
     });
     if (r.count !== 1) throw field422(field, 'already_linked', 'work order is already linked');
+    await this.audit.changed(
+      'work_order.incident_linked',
+      'work_order',
+      woId,
+      { incidentId: null },
+      { incidentId },
+    );
   }
 
   /**
@@ -508,14 +521,28 @@ export class IncidentsService {
       const d = await tx.driver.findFirst({ where: { id: input.driverId, deletedAt: null } });
       if (!d) throw field422('driverId', 'not_found', 'driver not found');
     }
-    if (input.tripId) {
-      const t = await tx.trip.findUnique({ where: { id: input.tripId } });
-      if (!t) throw field422('tripId', 'not_found', 'trip not found');
-    }
+    // จุดแวะโดยไม่ส่งเที่ยว → ใช้เที่ยวของจุดนั้น · เที่ยวต้องเป็นของรถคันนี้
+    let tripId = input.tripId ?? null;
     if (input.tripStopId) {
       const s = await tx.tripStop.findUnique({ where: { id: input.tripStopId } });
-      if (!s || (input.tripId && s.tripId !== input.tripId))
+      if (!s || (tripId && s.tripId !== tripId))
         throw field422('tripStopId', 'not_found', 'trip stop not found');
+      tripId = s.tripId;
+    }
+    if (tripId) {
+      const t = await tx.trip.findUnique({ where: { id: tripId } });
+      if (!t) throw field422('tripId', 'not_found', 'trip not found');
+      if (t.vehicleId !== v.id)
+        throw field422('tripId', 'vehicle_mismatch', 'trip is for another vehicle');
+    }
+    // หลักฐานแจ้งความ (API-first — กฎเดียวกับฟอร์มเว็บ): มีเลขแจ้งความ → ต้องมีสถานีตำรวจ + ไฟล์ใบแจ้งความ · มีผู้บาดเจ็บ → ต้องมีเลขแจ้งความ
+    if (input.severity === 'INJURY' && !input.policeReportNo)
+      throw field422('policeReportNo', 'required', 'police report number is required when injured');
+    if (input.policeReportNo) {
+      if (!input.policeStation)
+        throw field422('policeStation', 'required', 'police station is required');
+      if (!input.policeReportDocumentId)
+        throw field422('policeReportDocumentId', 'required', 'police report file is required');
     }
     const now = this.clock.now();
     if (input.occurredAt.getTime() > now.getTime() + 5 * 60_000)
@@ -546,7 +573,7 @@ export class IncidentsService {
         incidentNo,
         vehicleId: v.id,
         driverId: input.driverId ?? null,
-        tripId: input.tripId ?? null,
+        tripId,
         tripStopId: input.tripStopId ?? null,
         source: wo && input.source === 'WEB' ? 'WORK_ORDER' : input.source,
         occurredAt: input.occurredAt,
@@ -776,11 +803,23 @@ export class IncidentsService {
   ): Promise<Row> {
     if (asDate(input.paidOn).getTime() > asDate(bangkokToday(this.clock.now())).getTime())
       throw field422('paidOn', 'future', 'paidOn must not be in the future');
-    return this.claimMove(id, 'pay', expected, async () => ({
-      insurerPaidAmount: new Prisma.Decimal(input.paidAmount),
-      claimPaidOn: asDate(input.paidOn),
-      claimPaidRef: input.ref ?? null,
-    }));
+    return this.claimMove(id, 'pay', expected, async (r) => {
+      // ยอดที่ได้รับ ≤ ยอดอนุมัติ [DECISION lead — spec/06 FLT-K ข้อ 8 "เตือน ไม่บล็อก" = OPEN PO spec/12 §3]
+      if (
+        r.insurerApprovedAmount &&
+        new Prisma.Decimal(input.paidAmount).gt(r.insurerApprovedAmount)
+      )
+        throw field422(
+          'paidAmount',
+          'too_large',
+          `paid amount exceeds the approved ${r.insurerApprovedAmount.toFixed(2)}`,
+        );
+      return {
+        insurerPaidAmount: new Prisma.Decimal(input.paidAmount),
+        claimPaidOn: asDate(input.paidOn),
+        claimPaidRef: input.ref ?? null,
+      };
+    });
   }
 
   /** ผล + ใบสั่งซ่อมของการสรุป (ใช้ร่วมกับปิดเคส) — คืนค่าที่จะเขียน */
@@ -876,6 +915,13 @@ export class IncidentsService {
         'workOrderId',
         'work_order_open',
         `work orders still open: ${open.map((w) => w.woNo).join(', ')}`,
+      );
+    // ปิดเคสที่ไม่มีเคลมและไม่มีใบสั่งซ่อม (= แจ้งผิด/ไม่ดำเนินการต่อ) ต้องมีหมายเหตุ ≥ 5 ตัวอักษร (ลงเป็นเหตุผลใน audit)
+    if (r.claimStatus === 'NONE' && !woIds.length && (input.note ?? '').length < 5)
+      throw field422(
+        'note',
+        'note_required',
+        'a note is required to close a case without claim or work order',
       );
     if (linkWo) await this.attachWorkOrder(linkWo, r.id, 'workOrderId');
     const ctx = requestContext.require();
