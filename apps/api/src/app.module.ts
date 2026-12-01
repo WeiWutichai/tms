@@ -230,6 +230,10 @@ import {
   TripFieldChargesController,
 } from './modules/field-charges/field-charges.controller';
 import { FieldChargesService } from './modules/field-charges/field-charges.service';
+import { CashAdvancesController } from './modules/cash-advances/cash-advances.controller';
+import { CashAdvancesService } from './modules/cash-advances/cash-advances.service';
+import { FuelLogsController } from './modules/fuel-logs/fuel-logs.controller';
+import { FuelLogsService } from './modules/fuel-logs/fuel-logs.service';
 import {
   DeliveryOrderRevenueLinesController,
   OrderRevenueLinesController,
@@ -443,6 +447,8 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     PodController,
     TripsController,
     TripFieldChargesController,
+    CashAdvancesController,
+    FuelLogsController,
     OrderRevenueLinesController,
     RevenueLinesController,
     SettlementsController,
@@ -565,6 +571,8 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     OrderStateService,
     TripService,
     FieldChargesService,
+    CashAdvancesService,
+    FuelLogsService,
     RevenueLinesService,
     SettlementQueueService,
     SettlementsService,
