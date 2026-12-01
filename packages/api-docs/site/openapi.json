@@ -79191,8 +79191,10 @@
             "type": "string",
             "enum": [
               "ACCEPTED",
-              "SUPERSEDED"
-            ]
+              "SUPERSEDED",
+              "PENDING_REVIEW"
+            ],
+            "description": "PENDING_REVIEW = จากแอปคนขับที่ค้างเกิน 72 ชม. รอผู้จัดรถยืนยัน"
           },
           "reasonType": {
             "type": "string",
@@ -87014,7 +87016,7 @@
               "API",
               "GPS"
             ],
-            "description": "WEB = ผู้ใช้บันทึกแทนผ่านเว็บ/ผู้ใช้ภายใน · LINK = ลิงก์รถร่วม · API = ระบบภายนอก"
+            "description": "APP = แอปคนขับ · WEB = ผู้ใช้บันทึกแทนผ่านเว็บ/ผู้ใช้ภายใน · LINK = ลิงก์รถร่วม · API = ระบบภายนอก"
           },
           "recordedBy": {
             "type": "string",
@@ -87055,10 +87057,12 @@
               "STOP_REMOVED",
               "TRIP_CANCELLED",
               "TRIP_COMPLETED",
-              "BILLING_LOCKED"
+              "BILLING_LOCKED",
+              "QUEUE_EXPIRED",
+              "DRIVER_UNASSIGNED"
             ],
             "nullable": true,
-            "description": "event มาหลังจุดถูกถอด / เที่ยวยกเลิก / เที่ยวจบ — รับเก็บเป็นประวัติ ไม่นับจนกว่าผู้จัดรถยอมรับ"
+            "description": "event มาหลังจุดถูกถอด / เที่ยวยกเลิก / เที่ยวจบ / DO ส่งบัญชีแล้ว · แอปคนขับ: ค้างในเครื่องเกิน 72 ชม. (QUEUE_EXPIRED) / เกิดหลังคนขับถูกเปลี่ยนออก (DRIVER_UNASSIGNED) — รับเก็บเป็นประวัติ ไม่นับจนกว่าผู้จัดรถยอมรับ"
           },
           "flags": {
             "type": "array",
@@ -87073,6 +87077,25 @@
                 "OUTCOME_MISMATCH"
               ]
             }
+          },
+          "geofenceWarning": {
+            "type": "boolean",
+            "description": "P2D- แอปคนขับ: กดนอกรัศมี geofence ของสถานที่ (เตือนไม่บล็อก — นับผลตามปกติ · `geofenceDistanceM` = ระยะ)"
+          },
+          "geofenceDistanceM": {
+            "type": "number",
+            "nullable": true,
+            "description": "ระยะจากพิกัดสถานที่ (เมตร)"
+          },
+          "podsState": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPLIED",
+              "FAILED"
+            ],
+            "nullable": true,
+            "description": "P2D- หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล (\"ใช้\" ในศูนย์ข้อยกเว้น = บันทึกให้ แม้เที่ยวจบแล้ว) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ หรือ \"ไม่ใช้\" event (เติมในเว็บ) · null = ไม่มี"
           },
           "seqStatus": {
             "type": "string",
@@ -89758,7 +89781,7 @@
               "API",
               "GPS"
             ],
-            "description": "WEB = ผู้ใช้บันทึกแทนผ่านเว็บ/ผู้ใช้ภายใน · LINK = ลิงก์รถร่วม · API = ระบบภายนอก"
+            "description": "APP = แอปคนขับ · WEB = ผู้ใช้บันทึกแทนผ่านเว็บ/ผู้ใช้ภายใน · LINK = ลิงก์รถร่วม · API = ระบบภายนอก"
           },
           "recordedBy": {
             "type": "string",
@@ -89799,10 +89822,12 @@
               "STOP_REMOVED",
               "TRIP_CANCELLED",
               "TRIP_COMPLETED",
-              "BILLING_LOCKED"
+              "BILLING_LOCKED",
+              "QUEUE_EXPIRED",
+              "DRIVER_UNASSIGNED"
             ],
             "nullable": true,
-            "description": "event มาหลังจุดถูกถอด / เที่ยวยกเลิก / เที่ยวจบ — รับเก็บเป็นประวัติ ไม่นับจนกว่าผู้จัดรถยอมรับ"
+            "description": "event มาหลังจุดถูกถอด / เที่ยวยกเลิก / เที่ยวจบ / DO ส่งบัญชีแล้ว · แอปคนขับ: ค้างในเครื่องเกิน 72 ชม. (QUEUE_EXPIRED) / เกิดหลังคนขับถูกเปลี่ยนออก (DRIVER_UNASSIGNED) — รับเก็บเป็นประวัติ ไม่นับจนกว่าผู้จัดรถยอมรับ"
           },
           "flags": {
             "type": "array",
@@ -89817,6 +89842,25 @@
                 "OUTCOME_MISMATCH"
               ]
             }
+          },
+          "geofenceWarning": {
+            "type": "boolean",
+            "description": "P2D- แอปคนขับ: กดนอกรัศมี geofence ของสถานที่ (เตือนไม่บล็อก — นับผลตามปกติ · `geofenceDistanceM` = ระยะ)"
+          },
+          "geofenceDistanceM": {
+            "type": "number",
+            "nullable": true,
+            "description": "ระยะจากพิกัดสถานที่ (เมตร)"
+          },
+          "podsState": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPLIED",
+              "FAILED"
+            ],
+            "nullable": true,
+            "description": "P2D- หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล (\"ใช้\" ในศูนย์ข้อยกเว้น = บันทึกให้ แม้เที่ยวจบแล้ว) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ หรือ \"ไม่ใช้\" event (เติมในเว็บ) · null = ไม่มี"
           }
         },
         "required": [
@@ -92422,7 +92466,7 @@
               "API",
               "GPS"
             ],
-            "description": "WEB = ผู้ใช้บันทึกแทนผ่านเว็บ/ผู้ใช้ภายใน · LINK = ลิงก์รถร่วม · API = ระบบภายนอก"
+            "description": "APP = แอปคนขับ · WEB = ผู้ใช้บันทึกแทนผ่านเว็บ/ผู้ใช้ภายใน · LINK = ลิงก์รถร่วม · API = ระบบภายนอก"
           },
           "recordedBy": {
             "type": "string",
@@ -92463,10 +92507,12 @@
               "STOP_REMOVED",
               "TRIP_CANCELLED",
               "TRIP_COMPLETED",
-              "BILLING_LOCKED"
+              "BILLING_LOCKED",
+              "QUEUE_EXPIRED",
+              "DRIVER_UNASSIGNED"
             ],
             "nullable": true,
-            "description": "event มาหลังจุดถูกถอด / เที่ยวยกเลิก / เที่ยวจบ — รับเก็บเป็นประวัติ ไม่นับจนกว่าผู้จัดรถยอมรับ"
+            "description": "event มาหลังจุดถูกถอด / เที่ยวยกเลิก / เที่ยวจบ / DO ส่งบัญชีแล้ว · แอปคนขับ: ค้างในเครื่องเกิน 72 ชม. (QUEUE_EXPIRED) / เกิดหลังคนขับถูกเปลี่ยนออก (DRIVER_UNASSIGNED) — รับเก็บเป็นประวัติ ไม่นับจนกว่าผู้จัดรถยอมรับ"
           },
           "flags": {
             "type": "array",
@@ -92481,6 +92527,25 @@
                 "OUTCOME_MISMATCH"
               ]
             }
+          },
+          "geofenceWarning": {
+            "type": "boolean",
+            "description": "P2D- แอปคนขับ: กดนอกรัศมี geofence ของสถานที่ (เตือนไม่บล็อก — นับผลตามปกติ · `geofenceDistanceM` = ระยะ)"
+          },
+          "geofenceDistanceM": {
+            "type": "number",
+            "nullable": true,
+            "description": "ระยะจากพิกัดสถานที่ (เมตร)"
+          },
+          "podsState": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPLIED",
+              "FAILED"
+            ],
+            "nullable": true,
+            "description": "P2D- หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล (\"ใช้\" ในศูนย์ข้อยกเว้น = บันทึกให้ แม้เที่ยวจบแล้ว) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ หรือ \"ไม่ใช้\" event (เติมในเว็บ) · null = ไม่มี"
           },
           "seqStatus": {
             "type": "string",
@@ -104072,6 +104137,11 @@
       "status": 409,
       "title": "เวอร์ชันนี้เผยแพร่แล้วแก้ไขไม่ได้ — สร้างเวอร์ชันใหม่แทน",
       "titleEn": "Published plan versions are immutable — create a new version"
+    },
+    "pod_event_ignored": {
+      "status": 409,
+      "title": "ฝ่ายจัดรถไม่ใช้การปิดงานนี้ หลักฐานส่งจึงไม่ถูกบันทึก",
+      "titleEn": "The dispatcher did not use this stop close — its proof of delivery was not recorded"
     },
     "pod_exists": {
       "status": 409,

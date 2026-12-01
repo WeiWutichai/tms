@@ -2,7 +2,7 @@ import { ValidationError, ValidationPipe } from '@nestjs/common';
 import { ValidateBy, buildMessage, type ValidationOptions } from 'class-validator';
 import { ProblemException, type FieldError } from './problem';
 
-function flatten(errors: ValidationError[], parent = ''): FieldError[] {
+export function flattenValidationErrors(errors: ValidationError[], parent = ''): FieldError[] {
   return errors.flatMap((e) => {
     const field = parent ? `${parent}.${e.property}` : e.property;
     const own = Object.entries(e.constraints ?? {}).map(([code, message]) => ({
@@ -10,7 +10,7 @@ function flatten(errors: ValidationError[], parent = ''): FieldError[] {
       code,
       message,
     }));
-    return [...own, ...flatten(e.children ?? [], field)];
+    return [...own, ...flattenValidationErrors(e.children ?? [], field)];
   });
 }
 
@@ -22,7 +22,7 @@ export function createValidationPipe(): ValidationPipe {
     transform: true,
     transformOptions: { enableImplicitConversion: false },
     exceptionFactory: (errors) =>
-      new ProblemException('validation_failed', undefined, flatten(errors)),
+      new ProblemException('validation_failed', undefined, flattenValidationErrors(errors)),
   });
 }
 

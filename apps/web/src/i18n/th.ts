@@ -5835,6 +5835,7 @@ export const th = {
   'problem.stop_already_closed': 'จุดนี้ถูกปิดแล้ว — ส่ง POD ของ DO นี้ได้',
   'pdl.pod.e.notAllowed': 'ยังส่ง POD ของ DO นี้ไม่ได้ — แจ้งฝ่ายจัดรถ',
   'problem.pod_exists': 'ส่ง POD ของใบส่งของนี้แล้ว',
+  'problem.pod_event_ignored': 'ฝ่ายจัดรถไม่ใช้การปิดงานนี้ หลักฐานส่งจึงไม่ถูกบันทึก',
   'problem.stop_not_arrived': 'ยังไม่ได้บันทึกถึงจุดนี้',
   'problem.stop_skipped':
     'จุดนี้ไม่มีใบส่งของแล้ว (นัดส่งใหม่ไปเที่ยวอื่น) — ไม่ต้องบันทึกที่จุดนี้',
@@ -5931,6 +5932,8 @@ export const th = {
   'exc.late.TRIP_CANCELLED': 'เที่ยวถูกยกเลิกแล้ว',
   'exc.late.TRIP_COMPLETED': 'เที่ยวจบแล้ว',
   'exc.late.BILLING_LOCKED': 'ใบส่งของส่งบัญชีแล้ว',
+  'exc.late.QUEUE_EXPIRED': 'ค้างในเครื่องคนขับเกิน 72 ชม.',
+  'exc.late.DRIVER_UNASSIGNED': 'เกิดหลังคนขับถูกเปลี่ยนออกจากเที่ยว',
   'exc.state.PENDING': 'ขณะยังไม่ออกเดินทางไปจุดนี้',
   'exc.state.EN_ROUTE': 'ขณะยังไม่ถึงจุด',
   'exc.state.ARRIVED': 'หลังถึงจุดแล้ว',

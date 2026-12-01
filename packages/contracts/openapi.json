@@ -82967,6 +82967,753 @@
         ]
       }
     },
+    "/v1/driver/events": {
+      "post": {
+        "description": "docs/01 §5.5: `events[]` (ถึง/ออก/ขึ้นของ/ปิดงาน/ไม่สำเร็จ/ล่าช้า/บันทึก + หลักฐานส่งต่อ DO) และ `odometerReadings[]` (เลขไมล์ปิดเที่ยว — DR-25) รวม ≤ 100 รายการ · ตอบ **207** `results[]` เรียงตามที่ส่ง (events ก่อน แล้ว odometerReadings): `applied` บันทึกและมีผล · `duplicate` clientEventId เดิม (ผลเดิม ไม่สร้างแถวใหม่) · `conflict` บันทึกแล้วแต่ติดธงรอผู้จัดรถ (ขัดลำดับ/เวลาเครื่องเพี้ยน/มาหลังปิด — ไม่แก้เวลา) · `rejected` ไม่บันทึก + `error` (รูปแบบผิด / ไม่ใช่งานของตน / ขัดกฎ) · **ไม่ใช่ transaction เดียว**: รายการที่ผ่านมีผลแม้รายการอื่นถูกปฏิเสธ · หลักฐานส่ง (`pods[]`) เก็บใน event และบันทึกลง DO เมื่อการปิดงานมีผล (`podsState`) — ไม่ครบ = PARTIAL · บันทึกไม่ได้ (มีแล้ว/ไฟล์ไม่พร้อม) = `FAILED` แต่การปิดงานยังมีผล · นอกรัศมี geofence = รับเก็บ + `geofenceWarning` (ไม่บังคับเหตุผล — เหตุการณ์เกิดไปแล้ว) · ค้างในเครื่องเกิน 72 ชม. (DR-22) / เกิดหลังถูกเปลี่ยนคนขับ = รับเก็บ + ธง LATE ไม่นับจนผู้จัดรถ \"ใช้\" · **webhook `stop.*`/`trip.*`/`delivery_order.*` ของ batch ยิงตอนไล่สถานะครั้งเดียวต่อเที่ยว** — ชนิดครบเท่าส่งทีละรายการ แต่ลำดับ/เวลา/snapshot เป็นสถานะท้ายชุด (ผู้รับห้ามพึ่งลำดับหรือ snapshot ระหว่างทาง — ใช้ `occurredAt` ของ event) · ไม่มีราคา/ต้นทุนในคำตอบ · `issues[]`/`expenses[]`/`dvirReports[]` เพิ่มภายหลัง (DR-24)",
+        "operationId": "DriverSync_batch",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-App-Version",
+            "in": "header",
+            "description": "เวอร์ชันแอป (snapshot ลง event)",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DriverSyncBatchDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "207": {
+            "description": "ผลต่อรายการ",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverSyncBatchResultDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "description": "token หมดอายุ / เครื่องถูกเพิกถอน / คนขับถูกปิดใช้งาน",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "unauthorized": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/unauthorized",
+                      "title": "ต้องเข้าสู่ระบบ",
+                      "status": 401,
+                      "code": "unauthorized",
+                      "instance": "/v1/driver/stops/stp_3f2a…/events",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ไม่ใช่ token แอปคนขับ · บริษัทไม่ได้เปิดแอปคนขับ / ระงับ / หมดวันใช้งาน · read_only: เฉพาะเที่ยวที่ออกวิ่งก่อนเปลี่ยนสถานะ",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "permission_denied": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/permission_denied",
+                      "title": "ไม่มีสิทธิ์ทำรายการนี้",
+                      "status": 403,
+                      "code": "permission_denied",
+                      "instance": "/v1/driver/stops/stp_3f2a…/events",
+                      "requestId": "b6a1c2d3-…",
+                      "module": "driver",
+                      "action": "app",
+                      "required": [
+                        "driver"
+                      ]
+                    }
+                  },
+                  "driver_app_not_enabled": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/driver_app_not_enabled",
+                      "title": "บริษัทยังไม่ได้เปิดใช้แอปคนขับ ติดต่อฝ่ายจัดรถของบริษัท",
+                      "status": 403,
+                      "code": "driver_app_not_enabled",
+                      "instance": "/v1/driver/stops/stp_3f2a…/events",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  },
+                  "driver_tenant_unavailable": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/driver_tenant_unavailable",
+                      "title": "ตอนนี้ใช้แอปคนขับกับบริษัทนี้ไม่ได้ ติดต่อฝ่ายจัดรถของบริษัท",
+                      "status": 403,
+                      "code": "driver_tenant_unavailable",
+                      "instance": "/v1/driver/stops/stp_3f2a…/events",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "body ผิดรูปแบบทั้งก้อน / เกิน 100 รายการ (`too_many_items`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "validation_failed": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/validation_failed",
+                      "title": "ข้อมูลไม่ถูกต้อง",
+                      "status": 422,
+                      "code": "validation_failed",
+                      "instance": "/v1/driver/events",
+                      "requestId": "b6a1c2d3-…",
+                      "errors": [
+                        {
+                          "field": "events",
+                          "code": "too_many_items",
+                          "message": "…"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "sync คิวออฟไลน์ของแอป (batch ≤ 100 รายการ) — ผลต่อรายการ",
+        "tags": [
+          "driver"
+        ],
+        "x-required-scopes": [
+          "driver"
+        ]
+      }
+    },
+    "/v1/driver/stops/{id}/events": {
+      "post": {
+        "description": "body = รายการหนึ่งของ `events[]` (จุดจาก path) · ผลรูปเดียวกับ `results[]` ของ batch: 201 `applied`/`conflict`, 200 `duplicate` · ถูกปฏิเสธ = problem ตามปกติ (404/409/422) · กดถึง/ปิดงานนอกรัศมี geofence ต้องมี `reasonCodeId` (ออนไลน์ — คนขับเลือกเหตุผลได้; จากคิวใช้ batch ที่ไม่บังคับ)",
+        "operationId": "DriverSync_event",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-App-Version",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DriverStopEventDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ส่งซ้ำ (clientEventId เดิม) — ผลเดิม",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverSyncResultDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "201": {
+            "description": "บันทึกใหม่",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverSyncResultDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "description": "token หมดอายุ / เครื่องถูกเพิกถอน / คนขับถูกปิดใช้งาน",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "unauthorized": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/unauthorized",
+                      "title": "ต้องเข้าสู่ระบบ",
+                      "status": 401,
+                      "code": "unauthorized",
+                      "instance": "/v1/driver/stops/stp_3f2a…/events",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ไม่ใช่ token แอปคนขับ · บริษัทไม่ได้เปิดแอปคนขับ / ระงับ / หมดวันใช้งาน · read_only: เฉพาะเที่ยวที่ออกวิ่งก่อนเปลี่ยนสถานะ",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "permission_denied": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/permission_denied",
+                      "title": "ไม่มีสิทธิ์ทำรายการนี้",
+                      "status": 403,
+                      "code": "permission_denied",
+                      "instance": "/v1/driver/stops/stp_3f2a…/events",
+                      "requestId": "b6a1c2d3-…",
+                      "module": "driver",
+                      "action": "app",
+                      "required": [
+                        "driver"
+                      ]
+                    }
+                  },
+                  "driver_app_not_enabled": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/driver_app_not_enabled",
+                      "title": "บริษัทยังไม่ได้เปิดใช้แอปคนขับ ติดต่อฝ่ายจัดรถของบริษัท",
+                      "status": 403,
+                      "code": "driver_app_not_enabled",
+                      "instance": "/v1/driver/stops/stp_3f2a…/events",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  },
+                  "driver_tenant_unavailable": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/driver_tenant_unavailable",
+                      "title": "ตอนนี้ใช้แอปคนขับกับบริษัทนี้ไม่ได้ ติดต่อฝ่ายจัดรถของบริษัท",
+                      "status": 403,
+                      "code": "driver_tenant_unavailable",
+                      "instance": "/v1/driver/stops/stp_3f2a…/events",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ไม่ใช่จุดแวะในเที่ยวที่คนขับนี้เป็น/เคยเป็นคนขับหลักหรือสำรอง / บริษัทอื่น",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/not_found",
+                      "title": "ไม่พบข้อมูล",
+                      "status": 404,
+                      "code": "not_found",
+                      "instance": "/v1/driver/stops/stp_3f2a…/events",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "เที่ยวยังไม่ปล่อยรถ · clientEventId ถูกใช้กับ event อื่น · DO มีหลักฐานแล้ว (แก้ในเว็บ) · ล็อกบิล (จากเว็บ)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "trip_not_in_progress": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/trip_not_in_progress",
+                      "title": "บันทึกสถานะหน้างานได้เฉพาะเที่ยวที่ปล่อยรถแล้วและยังไม่จบ",
+                      "status": 409,
+                      "code": "trip_not_in_progress",
+                      "instance": "/v1/driver/stops/stp_3f2a…/events",
+                      "requestId": "b6a1c2d3-…",
+                      "tripStatus": "ASSIGNED"
+                    }
+                  },
+                  "stop_event_duplicate": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/stop_event_duplicate",
+                      "title": "clientEventId นี้ถูกใช้กับ event อื่นแล้ว",
+                      "status": 409,
+                      "code": "stop_event_duplicate",
+                      "instance": "/v1/driver/stops/stp_3f2a…/events",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  },
+                  "pod_exists": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/pod_exists",
+                      "title": "ส่ง POD ของใบส่งของนี้แล้ว",
+                      "status": 409,
+                      "code": "pod_exists",
+                      "instance": "/v1/driver/stops/stp_3f2a…/events",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง · กดนอกรัศมี geofence โดยไม่มีเหตุผล → `reasonCodeId` `outside_geofence`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "validation_failed": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/validation_failed",
+                      "title": "ข้อมูลไม่ถูกต้อง",
+                      "status": 422,
+                      "code": "validation_failed",
+                      "instance": "/v1/driver/stops/stp_3f2a…/events",
+                      "requestId": "b6a1c2d3-…",
+                      "errors": [
+                        {
+                          "field": "reasonCodeId",
+                          "code": "outside_geofence",
+                          "message": "…"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ส่ง event เดียวทันที (ออนไลน์) — shortcut ของ batch 1 รายการ",
+        "tags": [
+          "driver"
+        ],
+        "x-required-scopes": [
+          "driver"
+        ]
+      }
+    },
+    "/v1/driver/stops/{id}/pod": {
+      "post": {
+        "description": "docs/01 §5.5: event `COMPLETE` (หรือ `FAIL`) + `pods[]` (หลักฐานต่อ DO ที่ส่งที่จุดนี้ — ชื่อช่องเดียวกับ `PUT /v1/delivery-orders/{id}/pod`) ในคำขอเดียว · ตรวจกับ checklist POD ของลูกค้า: ขาด → **422 `pod_incomplete`** + `missing[]` (ไม่บันทึกทั้ง event และหลักฐาน) ยกเว้น `attachmentsPending > 0` (ไฟล์ตามมาทีหลัง) → บันทึกเป็น PARTIAL · DO มีหลักฐานแล้ว → 409 `pod_exists` · การปิดงานไม่มีผล (ขัดลำดับ/มาหลังปิด) → `conflict` + `podsState = PENDING` (บันทึกให้อัตโนมัติเมื่อมีผล) · domain_event `pod.captured` / webhook `stop.*` จาก projection เดิม",
+        "operationId": "DriverSync_pod",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-App-Version",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DriverStopEventDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ส่งซ้ำ (clientEventId เดิม) — ผลเดิม",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverSyncResultDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "201": {
+            "description": "บันทึกใหม่",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverSyncResultDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "description": "token หมดอายุ / เครื่องถูกเพิกถอน / คนขับถูกปิดใช้งาน",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "unauthorized": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/unauthorized",
+                      "title": "ต้องเข้าสู่ระบบ",
+                      "status": 401,
+                      "code": "unauthorized",
+                      "instance": "/v1/driver/stops/stp_3f2a…/events",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ไม่ใช่ token แอปคนขับ · บริษัทไม่ได้เปิดแอปคนขับ / ระงับ / หมดวันใช้งาน · read_only: เฉพาะเที่ยวที่ออกวิ่งก่อนเปลี่ยนสถานะ",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "permission_denied": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/permission_denied",
+                      "title": "ไม่มีสิทธิ์ทำรายการนี้",
+                      "status": 403,
+                      "code": "permission_denied",
+                      "instance": "/v1/driver/stops/stp_3f2a…/events",
+                      "requestId": "b6a1c2d3-…",
+                      "module": "driver",
+                      "action": "app",
+                      "required": [
+                        "driver"
+                      ]
+                    }
+                  },
+                  "driver_app_not_enabled": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/driver_app_not_enabled",
+                      "title": "บริษัทยังไม่ได้เปิดใช้แอปคนขับ ติดต่อฝ่ายจัดรถของบริษัท",
+                      "status": 403,
+                      "code": "driver_app_not_enabled",
+                      "instance": "/v1/driver/stops/stp_3f2a…/events",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  },
+                  "driver_tenant_unavailable": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/driver_tenant_unavailable",
+                      "title": "ตอนนี้ใช้แอปคนขับกับบริษัทนี้ไม่ได้ ติดต่อฝ่ายจัดรถของบริษัท",
+                      "status": 403,
+                      "code": "driver_tenant_unavailable",
+                      "instance": "/v1/driver/stops/stp_3f2a…/events",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ไม่ใช่จุดแวะในเที่ยวที่คนขับนี้เป็น/เคยเป็นคนขับหลักหรือสำรอง / บริษัทอื่น",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/not_found",
+                      "title": "ไม่พบข้อมูล",
+                      "status": 404,
+                      "code": "not_found",
+                      "instance": "/v1/driver/stops/stp_3f2a…/events",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "เที่ยวยังไม่ปล่อยรถ · clientEventId ถูกใช้กับ event อื่น · DO มีหลักฐานแล้ว (แก้ในเว็บ) · ล็อกบิล (จากเว็บ)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "trip_not_in_progress": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/trip_not_in_progress",
+                      "title": "บันทึกสถานะหน้างานได้เฉพาะเที่ยวที่ปล่อยรถแล้วและยังไม่จบ",
+                      "status": 409,
+                      "code": "trip_not_in_progress",
+                      "instance": "/v1/driver/stops/stp_3f2a…/events",
+                      "requestId": "b6a1c2d3-…",
+                      "tripStatus": "ASSIGNED"
+                    }
+                  },
+                  "stop_event_duplicate": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/stop_event_duplicate",
+                      "title": "clientEventId นี้ถูกใช้กับ event อื่นแล้ว",
+                      "status": 409,
+                      "code": "stop_event_duplicate",
+                      "instance": "/v1/driver/stops/stp_3f2a…/events",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  },
+                  "pod_exists": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/pod_exists",
+                      "title": "ส่ง POD ของใบส่งของนี้แล้ว",
+                      "status": 409,
+                      "code": "pod_exists",
+                      "instance": "/v1/driver/stops/stp_3f2a…/events",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง · กดนอกรัศมี geofence โดยไม่มีเหตุผล → `reasonCodeId` `outside_geofence`",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "validation_failed": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/validation_failed",
+                      "title": "ข้อมูลไม่ถูกต้อง",
+                      "status": 422,
+                      "code": "validation_failed",
+                      "instance": "/v1/driver/stops/stp_3f2a…/events",
+                      "requestId": "b6a1c2d3-…",
+                      "errors": [
+                        {
+                          "field": "reasonCodeId",
+                          "code": "outside_geofence",
+                          "message": "…"
+                        }
+                      ]
+                    }
+                  },
+                  "pod_incomplete": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/pod_incomplete",
+                      "title": "หลักฐานการส่ง (POD) ยังไม่ครบตามที่ลูกค้ากำหนด",
+                      "status": 422,
+                      "code": "pod_incomplete",
+                      "instance": "/v1/driver/stops/stp_3f2a…/pod",
+                      "requestId": "b6a1c2d3-…",
+                      "errors": [
+                        {
+                          "field": "pods.0",
+                          "code": "required",
+                          "message": "SIGNATURE signature is required"
+                        }
+                      ],
+                      "missing": [
+                        {
+                          "key": "signature",
+                          "type": "SIGNATURE",
+                          "code": "required"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ปิดงานจุดส่งพร้อมหลักฐานส่ง (ePOD) ต่อ DO",
+        "tags": [
+          "driver"
+        ],
+        "x-required-scopes": [
+          "driver"
+        ]
+      }
+    },
     "/v1/vehicles/{id}/documents": {
       "get": {
         "operationId": "VehicleDocuments_listForVehicle",
@@ -101484,7 +102231,7 @@
               "API",
               "GPS"
             ],
-            "description": "WEB = ผู้ใช้บันทึกแทนผ่านเว็บ/ผู้ใช้ภายใน · LINK = ลิงก์รถร่วม · API = ระบบภายนอก"
+            "description": "APP = แอปคนขับ · WEB = ผู้ใช้บันทึกแทนผ่านเว็บ/ผู้ใช้ภายใน · LINK = ลิงก์รถร่วม · API = ระบบภายนอก"
           },
           "recordedBy": {
             "type": "string",
@@ -101525,10 +102272,12 @@
               "STOP_REMOVED",
               "TRIP_CANCELLED",
               "TRIP_COMPLETED",
-              "BILLING_LOCKED"
+              "BILLING_LOCKED",
+              "QUEUE_EXPIRED",
+              "DRIVER_UNASSIGNED"
             ],
             "nullable": true,
-            "description": "event มาหลังจุดถูกถอด / เที่ยวยกเลิก / เที่ยวจบ — รับเก็บเป็นประวัติ ไม่นับจนกว่าผู้จัดรถยอมรับ"
+            "description": "event มาหลังจุดถูกถอด / เที่ยวยกเลิก / เที่ยวจบ / DO ส่งบัญชีแล้ว · แอปคนขับ: ค้างในเครื่องเกิน 72 ชม. (QUEUE_EXPIRED) / เกิดหลังคนขับถูกเปลี่ยนออก (DRIVER_UNASSIGNED) — รับเก็บเป็นประวัติ ไม่นับจนกว่าผู้จัดรถยอมรับ"
           },
           "flags": {
             "type": "array",
@@ -101543,6 +102292,25 @@
                 "OUTCOME_MISMATCH"
               ]
             }
+          },
+          "geofenceWarning": {
+            "type": "boolean",
+            "description": "P2D-ST2-T03 แอปคนขับ: กดนอกรัศมี geofence ของสถานที่ (เตือนไม่บล็อก — นับผลตามปกติ · `geofenceDistanceM` = ระยะ)"
+          },
+          "geofenceDistanceM": {
+            "type": "number",
+            "nullable": true,
+            "description": "ระยะจากพิกัดสถานที่ (เมตร)"
+          },
+          "podsState": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPLIED",
+              "FAILED"
+            ],
+            "nullable": true,
+            "description": "P2D-ST2-T03 หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล (\"ใช้\" ในศูนย์ข้อยกเว้น = บันทึกให้ แม้เที่ยวจบแล้ว) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ หรือ \"ไม่ใช้\" event (เติมในเว็บ) · null = ไม่มี"
           }
         },
         "required": [
@@ -121976,7 +122744,7 @@
               "API",
               "GPS"
             ],
-            "description": "WEB = ผู้ใช้บันทึกแทนผ่านเว็บ/ผู้ใช้ภายใน · LINK = ลิงก์รถร่วม · API = ระบบภายนอก"
+            "description": "APP = แอปคนขับ · WEB = ผู้ใช้บันทึกแทนผ่านเว็บ/ผู้ใช้ภายใน · LINK = ลิงก์รถร่วม · API = ระบบภายนอก"
           },
           "recordedBy": {
             "type": "string",
@@ -122017,10 +122785,12 @@
               "STOP_REMOVED",
               "TRIP_CANCELLED",
               "TRIP_COMPLETED",
-              "BILLING_LOCKED"
+              "BILLING_LOCKED",
+              "QUEUE_EXPIRED",
+              "DRIVER_UNASSIGNED"
             ],
             "nullable": true,
-            "description": "event มาหลังจุดถูกถอด / เที่ยวยกเลิก / เที่ยวจบ — รับเก็บเป็นประวัติ ไม่นับจนกว่าผู้จัดรถยอมรับ"
+            "description": "event มาหลังจุดถูกถอด / เที่ยวยกเลิก / เที่ยวจบ / DO ส่งบัญชีแล้ว · แอปคนขับ: ค้างในเครื่องเกิน 72 ชม. (QUEUE_EXPIRED) / เกิดหลังคนขับถูกเปลี่ยนออก (DRIVER_UNASSIGNED) — รับเก็บเป็นประวัติ ไม่นับจนกว่าผู้จัดรถยอมรับ"
           },
           "flags": {
             "type": "array",
@@ -122035,6 +122805,25 @@
                 "OUTCOME_MISMATCH"
               ]
             }
+          },
+          "geofenceWarning": {
+            "type": "boolean",
+            "description": "P2D-ST2-T03 แอปคนขับ: กดนอกรัศมี geofence ของสถานที่ (เตือนไม่บล็อก — นับผลตามปกติ · `geofenceDistanceM` = ระยะ)"
+          },
+          "geofenceDistanceM": {
+            "type": "number",
+            "nullable": true,
+            "description": "ระยะจากพิกัดสถานที่ (เมตร)"
+          },
+          "podsState": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPLIED",
+              "FAILED"
+            ],
+            "nullable": true,
+            "description": "P2D-ST2-T03 หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล (\"ใช้\" ในศูนย์ข้อยกเว้น = บันทึกให้ แม้เที่ยวจบแล้ว) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ หรือ \"ไม่ใช้\" event (เติมในเว็บ) · null = ไม่มี"
           },
           "seqStatus": {
             "type": "string",
@@ -122485,7 +123274,7 @@
               "API",
               "GPS"
             ],
-            "description": "WEB = ผู้ใช้บันทึกแทนผ่านเว็บ/ผู้ใช้ภายใน · LINK = ลิงก์รถร่วม · API = ระบบภายนอก"
+            "description": "APP = แอปคนขับ · WEB = ผู้ใช้บันทึกแทนผ่านเว็บ/ผู้ใช้ภายใน · LINK = ลิงก์รถร่วม · API = ระบบภายนอก"
           },
           "recordedBy": {
             "type": "string",
@@ -122526,10 +123315,12 @@
               "STOP_REMOVED",
               "TRIP_CANCELLED",
               "TRIP_COMPLETED",
-              "BILLING_LOCKED"
+              "BILLING_LOCKED",
+              "QUEUE_EXPIRED",
+              "DRIVER_UNASSIGNED"
             ],
             "nullable": true,
-            "description": "event มาหลังจุดถูกถอด / เที่ยวยกเลิก / เที่ยวจบ — รับเก็บเป็นประวัติ ไม่นับจนกว่าผู้จัดรถยอมรับ"
+            "description": "event มาหลังจุดถูกถอด / เที่ยวยกเลิก / เที่ยวจบ / DO ส่งบัญชีแล้ว · แอปคนขับ: ค้างในเครื่องเกิน 72 ชม. (QUEUE_EXPIRED) / เกิดหลังคนขับถูกเปลี่ยนออก (DRIVER_UNASSIGNED) — รับเก็บเป็นประวัติ ไม่นับจนกว่าผู้จัดรถยอมรับ"
           },
           "flags": {
             "type": "array",
@@ -122544,6 +123335,25 @@
                 "OUTCOME_MISMATCH"
               ]
             }
+          },
+          "geofenceWarning": {
+            "type": "boolean",
+            "description": "P2D-ST2-T03 แอปคนขับ: กดนอกรัศมี geofence ของสถานที่ (เตือนไม่บล็อก — นับผลตามปกติ · `geofenceDistanceM` = ระยะ)"
+          },
+          "geofenceDistanceM": {
+            "type": "number",
+            "nullable": true,
+            "description": "ระยะจากพิกัดสถานที่ (เมตร)"
+          },
+          "podsState": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPLIED",
+              "FAILED"
+            ],
+            "nullable": true,
+            "description": "P2D-ST2-T03 หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล (\"ใช้\" ในศูนย์ข้อยกเว้น = บันทึกให้ แม้เที่ยวจบแล้ว) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ หรือ \"ไม่ใช้\" event (เติมในเว็บ) · null = ไม่มี"
           },
           "seqStatus": {
             "type": "string",
@@ -128690,8 +129500,10 @@
             "type": "string",
             "enum": [
               "ACCEPTED",
-              "SUPERSEDED"
-            ]
+              "SUPERSEDED",
+              "PENDING_REVIEW"
+            ],
+            "description": "PENDING_REVIEW = จากแอปคนขับที่ค้างเกิน 72 ชม. รอผู้จัดรถยืนยัน (ไม่ใช่ค่าปัจจุบัน — P2D-ST2-T03)"
           },
           "reasonType": {
             "type": "string",
@@ -131625,6 +132437,632 @@
         "required": [
           "vehicle",
           "trips"
+        ]
+      },
+      "DriverEventPayloadDto": {
+        "type": "object",
+        "properties": {
+          "etaMinutes": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 1440,
+            "description": "DELAY: คาดว่าจะช้ากี่นาที"
+          },
+          "marker": {
+            "type": "string",
+            "enum": [
+              "WORK_START",
+              "WORK_FINISH"
+            ],
+            "nullable": true,
+            "description": "NOTE: WORK_START = เริ่มลงของ · WORK_FINISH = ลงของเสร็จ (M14 — DR-15)"
+          }
+        }
+      },
+      "DriverPodDto": {
+        "type": "object",
+        "properties": {
+          "receiverName": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 100,
+            "example": "สมศรี ใจงาม",
+            "description": "ชื่อผู้รับ"
+          },
+          "receiverRelation": {
+            "type": "string",
+            "enum": [
+              "SELF",
+              "SECURITY",
+              "STAFF",
+              "OTHER"
+            ],
+            "nullable": true,
+            "description": "ความสัมพันธ์ของผู้รับ: SELF = ผู้รับเอง · SECURITY = รปภ. · STAFF = พนักงาน · OTHER = อื่น ๆ"
+          },
+          "signatureDocumentId": {
+            "type": "string",
+            "nullable": true,
+            "example": "doc_3f2a…",
+            "description": "ลายเซ็นผู้รับ — เอกสาร kind `POD_SIGNATURE` (PNG/JPEG/WebP) ที่อัปโหลดเสร็จแล้ว"
+          },
+          "photoDocumentIds": {
+            "maxItems": 20,
+            "description": "รูปหลักฐานส่ง — เอกสาร kind `POD_PHOTO` (รูป) ไม่เกิน 20 ใบ ไม่ซ้ำ · นับกับ \"รูปขั้นต่ำ\" ของ checklist",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fileDocumentIds": {
+            "maxItems": 10,
+            "description": "ไฟล์อื่น (เช่น ใบส่งของที่เซ็นแล้ว ใบชั่ง) — เอกสาร kind `POD_FILE` (PDF/รูป) ไม่เกิน 10 ไฟล์ · ไม่นับเป็นรูปของ checklist",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "weighedKg": {
+            "type": "string",
+            "nullable": true,
+            "example": "14940",
+            "description": "น้ำหนักชั่งปลายทาง (กก.) ทศนิยมไม่เกิน 3 ตำแหน่ง — สตริง (ห้าม float)"
+          },
+          "customerRef": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 50,
+            "example": "GR-2611-0042",
+            "description": "เลขอ้างอิงของลูกค้าตอนรับของ (เช่น เลขใบรับสินค้า) — เก็บในหลักฐานส่ง **ไม่แก้** `customerRef` (เลข PO) ของ DO"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500
+          },
+          "checks": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "boolean"
+            },
+            "example": {
+              "goods_ok": true
+            },
+            "description": "ข้อยืนยัน (BOOLEAN) ตาม key ใน checklist — key ที่ไม่มีใน checklist → 422"
+          },
+          "choices": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "string"
+            },
+            "example": {
+              "box_state": "ดี"
+            },
+            "description": "คำตอบคำถามเลือกตอบ (SINGLE_CHOICE) ตาม key — ต้องเป็นตัวเลือกในรายการ"
+          },
+          "barcodes": {
+            "maxItems": 50,
+            "description": "รหัสบาร์โค้ด/QR ที่สแกนได้ (BARCODE) ยาวไม่เกิน 200 — ชื่อตาม docs/01 §5.3",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "pin": {
+            "type": "string",
+            "nullable": true,
+            "example": "4821",
+            "description": "รหัส PIN ที่ผู้รับกรอก (ตัวเลขครบจำนวนหลักตาม checklist) — เก็บแบบเข้ารหัส response แสดงแบบปิดบังเท่านั้น · **ไม่ส่ง = คงค่าของฉบับก่อน** (อ่านค่าจริงคืนไม่ได้) · null = ล้าง"
+          },
+          "rating": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 1,
+            "maximum": 10,
+            "description": "คะแนนความพึงพอใจของผู้รับ (RATING) 1–คะแนนเต็มของ checklist"
+          },
+          "lines": {
+            "maxItems": 500,
+            "description": "ST4-T10 ยอดส่งจริงต่อรายการ (เฉพาะ DO ที่ส่งแล้ว — ชุดสำเร็จ; DO ส่งไม่สำเร็จ/ตีกลับ → 422 `not_applicable`) · **ไม่ส่ง = คงค่าของฉบับก่อน** · บรรทัดที่ไม่อยู่ในรายการ = คงค่าเดิม (ยังไม่เคยบันทึก = ตามแผน)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PodLineInputDto"
+            }
+          },
+          "deliveryOrderId": {
+            "type": "string",
+            "example": "do_0123456789abcdef0123456789abcdef",
+            "description": "DO ที่ส่งที่จุดนี้"
+          }
+        },
+        "required": [
+          "deliveryOrderId"
+        ]
+      },
+      "DriverBatchEventDto": {
+        "type": "object",
+        "properties": {
+          "clientEventId": {
+            "type": "string",
+            "format": "uuid",
+            "example": "6f1d3c1e-8a7b-4c2d-9e0f-1a2b3c4d5e6f",
+            "description": "UUID ที่ client สร้างตอนกดปุ่ม (UUIDv4) — unique ต่อบริษัท: ส่งซ้ำ (จุด + ชนิดเดิม) → **200 + event เดิม** ไม่สร้างแถวใหม่ · ใช้กับจุด/ชนิดอื่น → 409 `stop_event_duplicate`"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-11-17T09:42:00+07:00",
+            "description": "เวลาที่เกิดจริงบนเครื่อง (RFC 3339 `YYYY-MM-DDTHH:MM:SS[.fff]` + `Z`/`±HH:MM` — รับ `±HHMM`) — ใช้เรียงลำดับและเป็นเวลาถึง/ออก · บันทึกย้อนหลังได้"
+          },
+          "lat": {
+            "type": "number",
+            "nullable": true,
+            "minimum": -90,
+            "maximum": 90,
+            "example": 13.6447,
+            "description": "ละติจูด ณ เวลากด (ส่งคู่กับ lng; เก็บทศนิยม 6 ตำแหน่ง) — null/ไม่ส่ง = ไม่ได้ให้สิทธิ์ตำแหน่ง"
+          },
+          "lng": {
+            "type": "number",
+            "nullable": true,
+            "minimum": -180,
+            "maximum": 180,
+            "example": 100.6089
+          },
+          "accuracyM": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 9999999,
+            "example": 12.5,
+            "description": "ความแม่นของพิกัด (เมตร)"
+          },
+          "reasonCodeId": {
+            "type": "string",
+            "nullable": true,
+            "example": "rsn_3f2a…",
+            "description": "เหตุผลมาตรฐาน — ถึง/ออก: ล่าช้า (DELAY) หรือกดนอกรัศมี (OVERRIDE) ไม่บังคับ · ส่งไม่สำเร็จ: บังคับ (DELIVERY_FAILED / REJECTED_BY_RECEIVER)"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500,
+            "description": "หมายเหตุ (บังคับเมื่อเหตุผลที่เลือกตั้ง \"ต้องมีหมายเหตุ\")"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "ARRIVE",
+              "DEPART",
+              "LOADED",
+              "COMPLETE",
+              "FAIL",
+              "DELAY",
+              "NOTE"
+            ],
+            "description": "DEPART ออกเดินทางไปจุดนี้ · ARRIVE ถึงจุด · LOADED ขึ้นของเสร็จ (จุดรับ) · COMPLETE ปิดงาน (มี outcome) · FAIL ส่งไม่สำเร็จ · DELAY แจ้งล่าช้า · NOTE บันทึกประกอบ (DELAY/NOTE ไม่เปลี่ยนสถานะจุด)"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "DELIVERED",
+              "PARTIAL",
+              "FAILED",
+              "UNDELIVERED_RETAIN"
+            ],
+            "nullable": true,
+            "description": "COMPLETE ต้องมี · FAIL มีได้"
+          },
+          "attachmentsPending": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 50,
+            "default": 0,
+            "description": "จำนวนไฟล์ที่อ้างแต่ยังอัปโหลดไม่เสร็จ (แอปส่ง event ก่อน ไฟล์ตามมา) — `/pod`: > 0 = ยอมให้หลักฐานยังไม่ครบ (PARTIAL)"
+          },
+          "deviceClockOffsetMs": {
+            "type": "number",
+            "nullable": true,
+            "example": -1250,
+            "description": "เวลาเครื่อง − เวลา server (มิลลิวินาที) ตอน sync ล่าสุด (`serverTime` ของ `/driver/today`) — ข้อมูลประกอบ **ไม่ใช้แก้เวลา** (DR-13)"
+          },
+          "payload": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DriverEventPayloadDto"
+              }
+            ]
+          },
+          "pods": {
+            "maxItems": 20,
+            "description": "หลักฐานส่งต่อ DO ที่จุดนี้ — ใช้กับ COMPLETE / FAIL ของจุดส่ง · เก็บใน event และบันทึกลง DO เมื่อการปิดงานมีผล (ทันที หรือภายหลังเมื่อ event มาครบลำดับ/ผู้จัดรถ \"ใช้\")",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriverPodDto"
+            }
+          },
+          "tripStopId": {
+            "type": "string",
+            "example": "stp_0123456789abcdef0123456789abcdef"
+          }
+        },
+        "required": [
+          "clientEventId",
+          "occurredAt",
+          "type",
+          "tripStopId"
+        ]
+      },
+      "DriverOdometerReadingDto": {
+        "type": "object",
+        "properties": {
+          "clientEventId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "UUID ที่แอปสร้าง — ส่งซ้ำ = ผลเดิม"
+          },
+          "vehicleId": {
+            "type": "string",
+            "example": "veh_0123456789abcdef0123456789abcdef",
+            "description": "รถของเที่ยว"
+          },
+          "tripId": {
+            "type": "string",
+            "example": "trp_0123456789abcdef0123456789abcdef"
+          },
+          "readingKm": {
+            "type": "number",
+            "example": 150320.5,
+            "description": "เลขไมล์ (กม.) — ไม่น้อยกว่าเลขไมล์ก่อนหน้าของรถ"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-11-30T17:40:00+07:00"
+          },
+          "photoDocumentId": {
+            "type": "string",
+            "nullable": true,
+            "example": "doc_0123456789abcdef0123456789abcdef",
+            "description": "รูปหน้าปัด (ถ้าบริษัทตั้งให้ถ่าย)"
+          }
+        },
+        "required": [
+          "clientEventId",
+          "vehicleId",
+          "tripId",
+          "readingKm",
+          "occurredAt"
+        ]
+      },
+      "DriverSyncBatchDto": {
+        "type": "object",
+        "properties": {
+          "events": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriverBatchEventDto"
+            }
+          },
+          "odometerReadings": {
+            "maxItems": 100,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriverOdometerReadingDto"
+            }
+          }
+        }
+      },
+      "DriverPodResultDto": {
+        "type": "object",
+        "properties": {
+          "deliveryOrderId": {
+            "type": "string",
+            "example": "do_0123456789abcdef0123456789abcdef"
+          },
+          "doStatus": {
+            "type": "string",
+            "example": "UNBILLED"
+          },
+          "podStatus": {
+            "type": "string",
+            "enum": [
+              "NONE",
+              "PARTIAL",
+              "COMPLETE"
+            ],
+            "nullable": true
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PodMissingDto"
+            }
+          }
+        },
+        "required": [
+          "deliveryOrderId",
+          "doStatus",
+          "podStatus",
+          "missing"
+        ]
+      },
+      "DriverSyncErrorFieldDto": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string",
+            "example": "reasonCodeId"
+          },
+          "code": {
+            "type": "string",
+            "example": "outside_geofence"
+          },
+          "message": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "code",
+          "message"
+        ]
+      },
+      "DriverSyncErrorDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "validation_failed"
+          },
+          "status": {
+            "type": "number",
+            "example": 422
+          },
+          "title": {
+            "type": "string",
+            "example": "ข้อมูลไม่ถูกต้อง"
+          },
+          "errors": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriverSyncErrorFieldDto"
+            }
+          },
+          "missing": {
+            "description": "`pod_incomplete`: สิ่งที่ยังขาด",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PodMissingDto"
+            }
+          }
+        },
+        "required": [
+          "code",
+          "status",
+          "title"
+        ]
+      },
+      "DriverSyncResultDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "event",
+              "odometerReading"
+            ]
+          },
+          "clientEventId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "applied",
+              "duplicate",
+              "conflict",
+              "rejected"
+            ],
+            "description": "applied = บันทึกและมีผล · duplicate = เคยรับแล้ว (ผลเดิม) · conflict = บันทึกแล้วแต่ติดธงรอผู้จัดรถตัดสิน (ขัดลำดับ/เวลาเพี้ยน/มาหลังปิด) · rejected = ไม่บันทึก (ข้อมูลผิด / ไม่ใช่งานของตน / ขัดกฎ) — แอปเอาออกจากคิวและแจ้งคนขับ"
+          },
+          "serverId": {
+            "type": "string",
+            "nullable": true,
+            "example": "evt_0123456789abcdef0123456789abcdef"
+          },
+          "flags": {
+            "type": "array",
+            "description": "ธงของ event",
+            "items": {
+              "type": "string",
+              "enum": [
+                "LATE",
+                "SEQUENCE_CONFLICT",
+                "PICKUP_NOT_DONE",
+                "CLOCK_SKEW",
+                "OUTCOME_MISMATCH"
+              ]
+            }
+          },
+          "geofenceDistanceM": {
+            "type": "number",
+            "nullable": true,
+            "description": "ระยะจากสถานที่ (เมตร)"
+          },
+          "geofenceWarning": {
+            "type": "boolean",
+            "description": "เกินรัศมี geofence ของสถานที่ (เตือนไม่บล็อก — นับผลตามปกติ, docs/01 §3.9 `geofence_warning`)"
+          },
+          "podsState": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPLIED",
+              "FAILED"
+            ],
+            "description": "หลักฐานส่งที่แนบมา: PENDING = รอการปิดงานมีผล (บันทึกให้อัตโนมัติเมื่อมีผล หรือเมื่อผู้จัดรถ \"ใช้\" แม้เที่ยวจบแล้ว) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ (`podsError`) หรือผู้จัดรถ \"ไม่ใช้\" event — ผู้จัดรถเติมในเว็บ"
+          },
+          "pods": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriverPodResultDto"
+            }
+          },
+          "podsError": {
+            "description": "ทำไมบันทึกหลักฐานไม่ได้ (`podsState = FAILED`)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DriverSyncErrorDto"
+              }
+            ]
+          },
+          "error": {
+            "$ref": "#/components/schemas/DriverSyncErrorDto"
+          }
+        },
+        "required": [
+          "kind",
+          "clientEventId",
+          "status",
+          "serverId"
+        ]
+      },
+      "DriverSyncBatchResultDto": {
+        "type": "object",
+        "properties": {
+          "results": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriverSyncResultDto"
+            }
+          },
+          "serverTime": {
+            "type": "string",
+            "format": "date-time",
+            "description": "เวลาเซิร์ฟเวอร์ (แอปวัด clock offset)"
+          }
+        },
+        "required": [
+          "results",
+          "serverTime"
+        ]
+      },
+      "DriverStopEventDto": {
+        "type": "object",
+        "properties": {
+          "clientEventId": {
+            "type": "string",
+            "format": "uuid",
+            "example": "6f1d3c1e-8a7b-4c2d-9e0f-1a2b3c4d5e6f",
+            "description": "UUID ที่ client สร้างตอนกดปุ่ม (UUIDv4) — unique ต่อบริษัท: ส่งซ้ำ (จุด + ชนิดเดิม) → **200 + event เดิม** ไม่สร้างแถวใหม่ · ใช้กับจุด/ชนิดอื่น → 409 `stop_event_duplicate`"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-11-17T09:42:00+07:00",
+            "description": "เวลาที่เกิดจริงบนเครื่อง (RFC 3339 `YYYY-MM-DDTHH:MM:SS[.fff]` + `Z`/`±HH:MM` — รับ `±HHMM`) — ใช้เรียงลำดับและเป็นเวลาถึง/ออก · บันทึกย้อนหลังได้"
+          },
+          "lat": {
+            "type": "number",
+            "nullable": true,
+            "minimum": -90,
+            "maximum": 90,
+            "example": 13.6447,
+            "description": "ละติจูด ณ เวลากด (ส่งคู่กับ lng; เก็บทศนิยม 6 ตำแหน่ง) — null/ไม่ส่ง = ไม่ได้ให้สิทธิ์ตำแหน่ง"
+          },
+          "lng": {
+            "type": "number",
+            "nullable": true,
+            "minimum": -180,
+            "maximum": 180,
+            "example": 100.6089
+          },
+          "accuracyM": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 9999999,
+            "example": 12.5,
+            "description": "ความแม่นของพิกัด (เมตร)"
+          },
+          "reasonCodeId": {
+            "type": "string",
+            "nullable": true,
+            "example": "rsn_3f2a…",
+            "description": "เหตุผลมาตรฐาน — ถึง/ออก: ล่าช้า (DELAY) หรือกดนอกรัศมี (OVERRIDE) ไม่บังคับ · ส่งไม่สำเร็จ: บังคับ (DELIVERY_FAILED / REJECTED_BY_RECEIVER)"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500,
+            "description": "หมายเหตุ (บังคับเมื่อเหตุผลที่เลือกตั้ง \"ต้องมีหมายเหตุ\")"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "ARRIVE",
+              "DEPART",
+              "LOADED",
+              "COMPLETE",
+              "FAIL",
+              "DELAY",
+              "NOTE"
+            ],
+            "description": "DEPART ออกเดินทางไปจุดนี้ · ARRIVE ถึงจุด · LOADED ขึ้นของเสร็จ (จุดรับ) · COMPLETE ปิดงาน (มี outcome) · FAIL ส่งไม่สำเร็จ · DELAY แจ้งล่าช้า · NOTE บันทึกประกอบ (DELAY/NOTE ไม่เปลี่ยนสถานะจุด)"
+          },
+          "outcome": {
+            "type": "string",
+            "enum": [
+              "DELIVERED",
+              "PARTIAL",
+              "FAILED",
+              "UNDELIVERED_RETAIN"
+            ],
+            "nullable": true,
+            "description": "COMPLETE ต้องมี · FAIL มีได้"
+          },
+          "attachmentsPending": {
+            "type": "number",
+            "minimum": 0,
+            "maximum": 50,
+            "default": 0,
+            "description": "จำนวนไฟล์ที่อ้างแต่ยังอัปโหลดไม่เสร็จ (แอปส่ง event ก่อน ไฟล์ตามมา) — `/pod`: > 0 = ยอมให้หลักฐานยังไม่ครบ (PARTIAL)"
+          },
+          "deviceClockOffsetMs": {
+            "type": "number",
+            "nullable": true,
+            "example": -1250,
+            "description": "เวลาเครื่อง − เวลา server (มิลลิวินาที) ตอน sync ล่าสุด (`serverTime` ของ `/driver/today`) — ข้อมูลประกอบ **ไม่ใช้แก้เวลา** (DR-13)"
+          },
+          "payload": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DriverEventPayloadDto"
+              }
+            ]
+          },
+          "pods": {
+            "maxItems": 20,
+            "description": "หลักฐานส่งต่อ DO ที่จุดนี้ — ใช้กับ COMPLETE / FAIL ของจุดส่ง · เก็บใน event และบันทึกลง DO เมื่อการปิดงานมีผล (ทันที หรือภายหลังเมื่อ event มาครบลำดับ/ผู้จัดรถ \"ใช้\")",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriverPodDto"
+            }
+          }
+        },
+        "required": [
+          "clientEventId",
+          "occurredAt",
+          "type"
         ]
       },
       "VehicleDocumentVehicleDto": {
@@ -139369,6 +140807,11 @@
       "status": 409,
       "title": "เวอร์ชันนี้เผยแพร่แล้วแก้ไขไม่ได้ — สร้างเวอร์ชันใหม่แทน",
       "titleEn": "Published plan versions are immutable — create a new version"
+    },
+    "pod_event_ignored": {
+      "status": 409,
+      "title": "ฝ่ายจัดรถไม่ใช้การปิดงานนี้ หลักฐานส่งจึงไม่ถูกบันทึก",
+      "titleEn": "The dispatcher did not use this stop close — its proof of delivery was not recorded"
     },
     "pod_exists": {
       "status": 409,
