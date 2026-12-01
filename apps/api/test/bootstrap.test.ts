@@ -19,7 +19,7 @@ describe('tenant bootstrap', () => {
   beforeAll(() => truncateAll());
   afterAll(() => db.$disconnect());
 
-  it('tenant ใหม่: role ระบบครบ, ชุดเลข 13 ประเภท, ค่าภาษี/วางบิลเป็นแถวจริง', async () => {
+  it('tenant ใหม่: role ระบบครบ, ชุดเลข 14 ประเภท, ค่าภาษี/วางบิลเป็นแถวจริง', async () => {
     const t = await createTenantWithDefaults(db, { name: 'บริษัท ใหม่' });
     const roles = await db.role.findMany({ where: { tenantId: t.id } });
     expect(roles.map((r) => r.code).sort()).toEqual([...ROLE_CODES].sort());
@@ -31,6 +31,7 @@ describe('tenant bootstrap', () => {
         'CN',
         'DN',
         'DO',
+        'FX',
         'INV',
         'PAY',
         'RCP',

@@ -342,6 +342,13 @@ export class CashAdvanceDto extends CashAdvanceSummaryRowDto {
   @ApiProperty({ nullable: true, type: String }) decisionReason!: string | null;
   @ApiProperty({ nullable: true, type: String, format: 'date-time' }) cancelledAt!: string | null;
   @ApiProperty({ nullable: true, type: String }) cancelReason!: string | null;
+  @ApiProperty({
+    enum: ['possible_duplicate_fuel'],
+    isArray: true,
+    description:
+      'คำเตือน (ไม่บล็อก) — possible_duplicate_fuel = รายการเคลียร์ที่กรอกเองยอด/หมวดเดียวกับบันทึกน้ำมันที่ผูกอยู่ (อาจคีย์ซ้ำ P2D-ST5-T06)',
+  })
+  warnings!: 'possible_duplicate_fuel'[];
 }
 
 export class CashAdvancePageDto {

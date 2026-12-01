@@ -216,7 +216,10 @@ function Loaded({
   const submit = useSubmitCashAdvance();
   const decide = useCashAdvanceDecision();
 
-  const linked = a.expenses.filter((e) => e.source !== 'MANUAL' && e.status !== 'VOIDED');
+  // รายการที่ผูกจากแหล่งอื่น (บันทึกน้ำมัน/แอป) — ที่ถูกตีกลับแยกแสดง ไม่นับในยอด/คำเตือนใบเสร็จ (P2D-ST5-T06 QA)
+  const linkedAll = a.expenses.filter((e) => e.source !== 'MANUAL' && e.status !== 'VOIDED');
+  const linked = linkedAll.filter((e) => e.status !== 'REJECTED');
+  const rejected = a.expenses.filter((e) => e.status === 'REJECTED');
   const live = a.expenses.filter((e) => e.status !== 'VOIDED' && e.status !== 'REJECTED');
   // ยอดระหว่างแก้ = พรีวิวจากรายการที่กรอก · นอกนั้นใช้ยอดจาก API
   const pv = editable
@@ -224,7 +227,7 @@ function Loaded({
         a.amounts.received,
         a.amounts.refunded,
         draft.map((d) => d.amount),
-        linked.filter((e) => e.status !== 'REJECTED').map((e) => e.amount),
+        linked.map((e) => e.amount),
       )
     : { used: a.amounts.used, diff: a.amounts.diff };
   const diffLabel = t(isNeg(pv.diff) ? 'adv.sum.pay' : 'adv.sum.back');
@@ -589,6 +592,42 @@ function Loaded({
                   <RcPill on={!!e.receipt} />
                 </div>
               ))}
+              {rejected.map((e) => (
+                <div key={e.id} style={{ ...LINE, background: '#FFFFFF', color: '#59606B' }}>
+                  <span style={{ display: 'flex', flexDirection: 'column', minWidth: 0 }}>
+                    <span style={{ textDecoration: 'line-through' }}>
+                      {categoryLabel(t, e.category)}
+                    </span>
+                    {e.decisionReason && (
+                      <span style={{ fontSize: 12.5 }}>
+                        {t('adv.rejected.reason', { r: e.decisionReason })}
+                      </span>
+                    )}
+                  </span>
+                  <span
+                    className="tms-num"
+                    style={{ fontSize: 13, textAlign: 'right', textDecoration: 'line-through' }}
+                  >
+                    {money(e.amount)}
+                  </span>
+                  <span
+                    style={{
+                      height: 26,
+                      padding: '0 10px',
+                      borderRadius: 999,
+                      background: '#FBE9E7',
+                      color: '#B3322A',
+                      fontSize: 12,
+                      fontWeight: 600,
+                      display: 'inline-flex',
+                      alignItems: 'center',
+                      whiteSpace: 'nowrap',
+                    }}
+                  >
+                    {t('adv.rejected.pill')}
+                  </span>
+                </div>
+              ))}
               <input
                 ref={fileRef}
                 type="file"
@@ -618,6 +657,9 @@ function Loaded({
                   </div>
                 ))}
               </div>
+              {a.warnings.includes('possible_duplicate_fuel') && (
+                <span style={{ color: '#8F5500', fontWeight: 500 }}>{t('adv.warn.dupFuel')}</span>
+              )}
               {noRc > 0 && (
                 <span style={{ color: '#8F5500', fontWeight: 500 }}>
                   {t('adv.warn.noRc', { n: noRc })}

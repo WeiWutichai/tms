@@ -32,6 +32,8 @@ export const DEFAULT_SERIES: Array<{
   { docType: 'PAY', prefix: 'PAY-', resetPolicy: 'MONTHLY', perBranch: false },
   // P2D-ST5-T04 เลขเงินเบิกคนขับ (ต้นแบบ v4 `adv` ADV-2611-0021) — เลขภายใน ไม่ใช่เอกสารภาษี
   { docType: 'ADV', prefix: 'ADV-', resetPolicy: 'MONTHLY', perBranch: false },
+  // P2D-ST5-T06 เลขบันทึกน้ำมัน/ค่าใช้จ่ายเดินรถ (ต้นแบบ v4 `fuel` FX-…) — เลขภายใน ไม่ใช่เอกสารภาษี
+  { docType: 'FX', prefix: 'FX-', resetPolicy: 'MONTHLY', perBranch: false },
 ];
 const ORDER = DEFAULT_SERIES.map((s) => s.docType as string);
 
