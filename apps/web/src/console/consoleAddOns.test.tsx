@@ -113,6 +113,27 @@ vi.mock('./session', async (orig) => {
           reason: 'ลูกค้าใช้ PEAK เพิ่มอีกบริษัท',
           createdBy: { id: 'stf_s', name: 'วรวุฒิ' },
           endReason: null,
+          meteredUnits: null,
+        },
+        {
+          id: 'sadn_2',
+          addOnId: 'adn_2',
+          code: 'driver_app',
+          nameTh: 'Driver app (ePOD บนมือถือ)',
+          unit: 'ต่อคนขับ active / เดือน',
+          billing: 'metered',
+          quantity: 1,
+          priceSnapshot: '80.00',
+          amount: '560.00',
+          meteredUnits: 7,
+          startAt: '2026-11-02T00:00:00Z',
+          endAt: null,
+          active: true,
+          period: '2026-11',
+          endable: true,
+          reason: 'เปิดแอปคนขับ',
+          createdBy: { id: 'stf_s', name: 'วรวุฒิ' },
+          endReason: null,
         },
       ]);
     if (path === '/v1/platform/tenants/{id}/coupons' && method === 'GET') return ok(tenantCoupons);
@@ -245,6 +266,10 @@ describe('Add-on และคูปอง (P1-ST4-T04)', () => {
     );
     const row = (await screen.findByText('Connector บัญชีเพิ่ม')).parentElement!.parentElement!;
     expect(row.textContent).toContain('฿2,000.00');
+    // P2-ST2-T07 add-on นับตามการใช้จริง: ยอด = ราคา × คนขับ active เดือนนี้
+    const drv = screen.getByText('Driver app (ePOD บนมือถือ)').parentElement!.parentElement!;
+    expect(drv.textContent).toContain('ต่อคนขับ active / เดือน · เดือนนี้ 7 คน');
+    expect(drv.textContent).toContain('฿560.00');
     fireEvent.click(screen.getByRole('button', { name: 'ใช้คูปอง' }));
     const dlg = await screen.findByRole('dialog', { name: 'ใช้คูปอง · ขนส่งดี' });
     fireEvent.change(within(dlg).getByLabelText('รหัสคูปอง'), { target: { value: 'early25' } });

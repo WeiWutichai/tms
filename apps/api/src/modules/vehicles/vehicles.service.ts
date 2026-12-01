@@ -1273,6 +1273,64 @@ export class VehiclesService {
   }
 
   /**
+   * P2D-ST2-T03 เลขไมล์ปิดเที่ยวจากแอปคนขับ (DR-16/DR-25 · source `TRIP`) — กฎเดียวกับบันทึกมือ: ไม่ถอยหลังจากค่าก่อนหน้าตามเวลา
+   * (ครอบ "≥ เลขไมล์เริ่มของเที่ยว" เพราะค่าเริ่มอ่านก่อนเวลาปิดเสมอ) และไม่เกินค่าที่อ่านหลังจากนั้น · ห้ามเวลาอนาคต · รถปลดระวาง 409
+   * ผู้เรียกตรวจเที่ยว/รถ/ไฟล์และ idempotency (clientEventId) แล้ว
+   */
+  async recordTripReading(
+    id: string,
+    input: {
+      readingKm: number;
+      readAt: Date;
+      tripId: string;
+      clientEventId: string;
+      photoDocumentId: string | null;
+      /**
+       * DR-22 ค้างในคิวแอปเกิน 72 ชม. → เก็บเป็น `PENDING_REVIEW` (ไม่ใช่ค่าปัจจุบันของรถ ไม่ตรวจ/ไม่เป็นฐานลำดับเวลา)
+       * รอผู้จัดรถยืนยัน [DECISION — lead 1 ธ.ค. 2569, ย้อนได้]
+       */
+      pendingReview?: boolean;
+    },
+  ) {
+    const tx = this.db.tx;
+    const current = await this.lockOdometer(id);
+    if (input.readAt.getTime() > Date.now() + 5 * 60_000)
+      throw field422('occurredAt', 'future', 'occurredAt must not be in the future');
+    if (input.pendingReview) {
+      const r = await this.insertReading(id, input.readingKm, input.readAt, 'TRIP', {
+        tripId: input.tripId,
+        clientEventId: input.clientEventId,
+        photoDocumentId: input.photoDocumentId,
+        status: 'PENDING_REVIEW',
+      });
+      await this.audit.changed(
+        'vehicle.odometer_pending_review',
+        'vehicle',
+        id,
+        { odometerKm: num(current.odometerKm) },
+        { readingKm: input.readingKm, source: 'TRIP', tripId: encodeId('trip', input.tripId) },
+      );
+      return { reading: r, deltaKm: null };
+    }
+    const floor = await this.assertTimeline(id, input.readingKm, input.readAt, 'readingKm');
+    const r = await this.insertReading(id, input.readingKm, input.readAt, 'TRIP', {
+      tripId: input.tripId,
+      clientEventId: input.clientEventId,
+      photoDocumentId: input.photoDocumentId,
+    });
+    const v = await this.syncOdometer(current, 'TRIP');
+    await this.audit.changed(
+      'vehicle.odometer_recorded',
+      'vehicle',
+      id,
+      { odometerKm: num(current.odometerKm) },
+      { odometerKm: num(v.odometerKm), source: 'TRIP', tripId: encodeId('trip', input.tripId) },
+    );
+    await emitMasterEvent(tx, 'odometer.recorded', 'vehicle', id, toReadingDto(r, null));
+    return { reading: r, deltaKm: floor === null ? null : input.readingKm - floor };
+  }
+
+  /**
    * แก้เลขไมล์ที่ผิด (FLT-285): ไม่ทับค่าเดิม — แถวใหม่ (source MANUAL + `originalReadingId`) + แถวเดิม SUPERSEDED
    * แก้แถวไหน = `readingId` (ไม่ส่ง = ล่าสุด) · ค่าใหม่ต้องอยู่ระหว่างค่าก่อน/หลังตามเวลา ยกเว้น METER_REPLACED
    */

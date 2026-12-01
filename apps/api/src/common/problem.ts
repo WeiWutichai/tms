@@ -911,6 +911,12 @@ export const PROBLEMS = {
     th: 'บันทึกหลักฐานส่งของใบส่งของนี้ไม่ได้ในสถานะปัจจุบัน',
     en: 'Proof of delivery cannot be recorded for this delivery order in its current status',
   },
+  /** P2D-ST2-T03 ผู้จัดรถ "ไม่ใช้" การปิดงานจากแอปที่มีหลักฐานแนบ — หลักฐานไม่ถูกบันทึกลง DO (ยังอยู่ใน event — เติมในเว็บ) */
+  pod_event_ignored: {
+    status: 409,
+    th: 'ฝ่ายจัดรถไม่ใช้การปิดงานนี้ หลักฐานส่งจึงไม่ถูกบันทึก',
+    en: 'The dispatcher did not use this stop close — its proof of delivery was not recorded',
+  },
   /** ST4-T09 ลิงก์รถร่วม: DO นี้มีหลักฐานส่งแล้ว (ส่งผ่านลิงก์ครั้งเดียว — แก้ = ผู้จัดรถในเว็บ) */
   pod_exists: {
     status: 409,

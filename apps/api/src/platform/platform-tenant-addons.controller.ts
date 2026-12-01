@@ -20,6 +20,9 @@ import { ProblemException } from '../common/problem';
 import { requestContext } from '../common/request-context';
 import { PrismaService } from '../db/prisma.service';
 import { EntitlementService } from '../modules/entitlements/entitlement.service';
+import { meteredAddOnCharge } from '@tms/domain';
+import { meteredRowsOfMonth } from '../modules/entitlements/add-ons';
+import { billableDriversFor } from '../modules/usage/active-drivers';
 import { ACTIVE_VEHICLES_METRIC, bangkokPeriod } from '../modules/usage/active-vehicles';
 import { couponState, fieldError } from './platform-addons.controller';
 import { platformAudit } from './platform-audit';
@@ -41,11 +44,26 @@ export class SubscriptionAddOnDto {
   @ApiProperty({ example: 'accounting_connector' }) code!: string;
   @ApiProperty() nameTh!: string;
   @ApiProperty() unit!: string;
-  @ApiProperty({ enum: ['monthly', 'one_time'] }) billing!: string;
+  @ApiProperty({ enum: ['monthly', 'one_time', 'metered'] }) billing!: string;
   @ApiProperty() quantity!: number;
   @ApiProperty({ example: '2000.00', description: 'ราคาต่อหน่วย ณ ตอนซื้อ (PLT-111)' })
   priceSnapshot!: string;
-  @ApiProperty({ example: '2000.00', description: 'priceSnapshot × quantity' }) amount!: string;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: '2000.00',
+    description:
+      'priceSnapshot × quantity · นับตามการใช้จริง (metered) = priceSnapshot × `meteredUnits` ของเดือนปัจจุบัน (ประมาณการ) — ' +
+      'คิดครั้งเดียวต่อเดือนต่อบริษัท: แถว metered อื่นที่ไม่ใช่แถวที่ใช้คิดเงินของเดือนปัจจุบัน (ปิดแล้ว/ถูกแทนด้วยแถวที่เปิดใหม่) = null',
+  })
+  amount!: string | null;
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    description:
+      'P2-ST2-T07 metered: หน่วยที่ใช้จริงของเดือนปัจจุบัน (เวลาไทย) ที่คิดเงิน เช่น คนขับ active · แบบอื่น = null',
+  })
+  meteredUnits!: number | null;
   @ApiProperty({ format: 'date-time' }) startAt!: string;
   @ApiProperty({ type: String, nullable: true, format: 'date-time' }) endAt!: string | null;
   @ApiProperty({
@@ -148,6 +166,12 @@ export class PlatformTenantAddOnsController {
     const names = await this.names(rows.map((r) => r.createdBy));
     const now = this.clock.now();
     const open = await this.firstOpenPeriod(this.prisma.platform, t.id);
+    // P2-ST2-T07 (review B1) metered: ยอด/หน่วยเฉพาะแถวที่ใช้คิดเงินของเดือนปัจจุบัน (1 แถว/add-on — meteredRowsOfMonth) · แถวอื่น null
+    const cur = bangkokPeriod(now);
+    const billed = new Set(meteredRowsOfMonth(rows, cur).map((r) => r.id));
+    const drivers = billed.size
+      ? ((await billableDriversFor(this.prisma.platform, [t.id], cur)).get(t.id) ?? 0)
+      : 0;
     return rows.map((r) => {
       const period = r.period;
       const live =
@@ -161,7 +185,13 @@ export class PlatformTenantAddOnsController {
         billing: r.billing,
         quantity: r.quantity,
         priceSnapshot: r.priceSnapshot.toFixed(2),
-        amount: r.priceSnapshot.mul(r.quantity).toFixed(2),
+        amount:
+          r.billing !== 'metered'
+            ? r.priceSnapshot.mul(r.quantity).toFixed(2)
+            : billed.has(r.id)
+              ? meteredAddOnCharge(r.priceSnapshot.toFixed(2), drivers)
+              : null,
+        meteredUnits: billed.has(r.id) ? drivers : null,
         startAt: r.startAt.toISOString(),
         endAt: r.endAt?.toISOString() ?? null,
         active: live,
@@ -195,6 +225,9 @@ export class PlatformTenantAddOnsController {
     const sub = await db.subscription.findUnique({ where: { tenantId: t.id } });
     if (!sub) throw new ProblemException('invalid_state_transition');
     const quantity = body.quantity ?? 1;
+    // P2-ST2-T07 นับตามการใช้จริง: ยอดมาจากตัวนับ — จำนวน = 1 เสมอ
+    if (a.billing === 'metered' && quantity !== 1)
+      throw fieldError('quantity', 'max', 'metered add-on quantity must be 1');
     const staff = requestContext.require().platformUser!.id;
     const now = this.clock.now();
     let rowId: string;
@@ -204,6 +237,13 @@ export class PlatformTenantAddOnsController {
         // [DECISION — lead 29 พ.ย. 2569, ย้อนได้] ครั้งเดียว (เช่น setup): ซื้อซ้ำในเดือนเดียวกัน = 409 (ต้องการหลายครั้ง → ใส่จำนวน)
         // เดือนแรกที่คิดเงิน = เดือนแรกที่ยังไม่ปิดยอด (ซื้อหลังปิดยอด → เดือนถัดไป ไม่ตกในเดือนที่ปิดแล้ว)
         const period = await this.firstOpenPeriod(tx, t.id);
+        // metered: เปิดได้ครั้งละแถว (unique บางส่วน subscription_add_on_metered_open) — ซ้ำ = 409 duplicate
+        if (a.billing === 'metered') {
+          const dup = await tx.subscriptionAddOn.findFirst({
+            where: { tenantId: t.id, addOnId: a.id, endAt: null, billing: 'metered' },
+          });
+          if (dup) throw new ProblemException('duplicate');
+        }
         if (a.billing === 'one_time') {
           const dup = await tx.subscriptionAddOn.findFirst({
             where: { tenantId: t.id, addOnId: a.id, endAt: null, billing: 'one_time', period },

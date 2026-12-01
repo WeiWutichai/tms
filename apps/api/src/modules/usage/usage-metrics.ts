@@ -1,5 +1,6 @@
 import { Prisma } from '@prisma/client';
 import type { Month } from '../depreciation/depreciation-policy';
+import { readActiveDrivers } from './active-drivers';
 import { ACTIVE_VEHICLES_METRIC, periodRange } from './active-vehicles';
 
 /**
@@ -247,6 +248,10 @@ export async function readFinalizedMonth(
 }
 
 export interface UsageMetricsView extends MonthMetrics {
+  /** P2-ST2-T07 คนขับ active ที่คิดเงิน (add-on Driver app — DR-18) · ปิดยอดแล้ว = ค่าที่ปิด */
+  activeDrivers: number;
+  /** คนขับที่ใช้แอปเฉพาะช่วงทดลองใช้ (นับแต่ไม่คิด) */
+  activeDriversTrial: number;
   period: Month;
   status: 'open' | 'finalized' | 'invoiced';
   finalizedAt: string | null;
@@ -274,12 +279,14 @@ export async function readUsageMetrics(
         finalizedAt: bill.finalized_at?.toISOString() ?? null,
       }
     : { status: 'open' as const, finalizedAt: null };
+  const d = await readActiveDrivers(db, tenantId, period);
+  const drivers = { activeDrivers: d.count, activeDriversTrial: d.trial };
   const fin = bill ? await readFinalizedMonth(db, tenantId, period) : null;
-  if (fin) return { ...fin, period, ...head, metricsSource: 'usage_record' };
+  if (fin) return { ...fin, ...drivers, period, ...head, metricsSource: 'usage_record' };
   const m = await sumMonth(db, tenantId, period);
   if (period === currentPeriod) {
     const g = await liveGauges(db, tenantId);
     Object.assign(m, { podStorageGb: g.pod, connectors: g.conn, users: g.users, gaugeAsOf: null });
   }
-  return { ...m, period, ...head, metricsSource: 'usage_daily' };
+  return { ...m, ...drivers, period, ...head, metricsSource: 'usage_daily' };
 }
