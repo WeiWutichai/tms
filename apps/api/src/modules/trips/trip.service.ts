@@ -1579,7 +1579,9 @@ export class TripService {
     if (!dos.length) throw new ProblemException('trip_empty');
     const checked = await this.refreshWarnings(tx, locked.id);
     const trip = await this.enforceRules(tx, checked, rules, reason, 'dispatch');
-    await this.transition(tx, trip, 'dispatch', { dispatchedAt: new Date() });
+    // dispatched_at / completed_at กำหนดเดือนที่นับรถ active (trigger 0190) → อ่านจาก Clock เดียวกับคำเตือนโควตา
+    // (quotaWarnings — bangkokPeriod(clock.now())) ไม่ให้เดือนที่เตือนกับเดือนที่นับจริงมาจากนาฬิกาคนละตัว
+    await this.transition(tx, trip, 'dispatch', { dispatchedAt: this.clock.now() });
     for (const d of await this.reload(tx, dos)) {
       await this.dos.planForTrip(tx, d);
       await this.dos.dispatchForTrip(tx, (await this.reload(tx, [d]))[0]!);
@@ -1609,7 +1611,7 @@ export class TripService {
       throw new ProblemException('trip_stops_open', undefined, undefined, {
         stops: open.map((s) => s.sequence),
       });
-    await this.transition(tx, trip, 'complete', { completedAt: new Date() });
+    await this.transition(tx, trip, 'complete', { completedAt: this.clock.now() });
     const final = await this.get(trip.id, tx);
     await this.audit.record({
       action: `${ENTITY}.completed`,
