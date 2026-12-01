@@ -35,7 +35,8 @@ pnpm --filter @tms/driver start      # เปิด Metro (Expo dev server)
 - `App.tsx` — โหลดฟอนต์ (bundle ในแอป ใช้ offline ได้) + safe area + navigation
 - `src/theme` — design tokens จากต้นแบบ (สี/ฟอนต์/ขนาด/radius/ระยะ) ชื่อสีตรงกับ `packages/ui/src/tokens.ts`
 - `src/i18n` — ข้อความไทย (`th.ts`) + `t()`
-- `src/api` — client `/v1` จาก `@tms/contracts` (endpoint เดียวกับเว็บและลูกค้า — API-first)
+- `src/api` — ชั้น API (`createDriverApi`): `/v1` ชุดเดียวกับเว็บและลูกค้า (API-first) · `X-App-Version` + `Idempotency-Key` · 426 → บังคับอัปเดต · 401 → refresh → S5 · problem+json → `problem.<code>` · token ใน expo-secure-store (`platform.ts` ต่อของจริง)
+- `src/offline` — ฐานในเครื่อง (expo-sqlite + SQLCipher ต่อ tenant, กุญแจใน Keystore) + outbox engine (`sync.ts`) + cache งานวันนี้ (`todayCache.ts`) — โค้ด TS ล้วน test ใน node ด้วย node:sqlite (`testing.ts`) · `device.ts` ต่อของจริง
 - `src/navigation` — React Navigation (native stack)
 - `src/screens` — จอตามรหัสในต้นแบบ (M1…)
 - `src/components/Icon.tsx` — ไอคอน lucide 0.460.0 (รุ่นเดียวกับต้นแบบ) วาดด้วย react-native-svg · เฉพาะที่ใช้ใน `icons.gen.ts` — เพิ่มไอคอน: แก้รายการใน `scripts/gen-icons.mjs` แล้ว `pnpm --filter @tms/driver icons:gen`
