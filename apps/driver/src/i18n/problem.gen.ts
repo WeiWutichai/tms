@@ -109,6 +109,7 @@ export const PROBLEM_TH = {
   'problem.stop_not_ready': 'ปิดงานจุดก่อนหน้าก่อน',
   'problem.stop_already_closed': 'จุดนี้ถูกปิดแล้ว — ส่ง POD ของ DO นี้ได้',
   'problem.pod_exists': 'ส่ง POD ของใบส่งของนี้แล้ว',
+  'problem.pod_event_ignored': 'ฝ่ายจัดรถไม่ใช้การปิดงานนี้ หลักฐานส่งจึงไม่ถูกบันทึก',
   'problem.stop_not_arrived': 'ยังไม่ได้บันทึกถึงจุดนี้',
   'problem.stop_skipped':
     'จุดนี้ไม่มีใบส่งของแล้ว (นัดส่งใหม่ไปเที่ยวอื่น) — ไม่ต้องบันทึกที่จุดนี้',

@@ -5,10 +5,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { encodeId, tryDecodeId } from '../src/common/ids';
 import { store } from '../src/modules/documents/documents.controller';
 import { pkceChallenge, signStepUpToken } from '../src/auth/tokens';
+import { EntitlementService } from '../src/modules/entitlements/entitlement.service';
 import {
   api,
   bootApp,
   createTenant,
+  driverTokenFor,
   issuedTestFields,
   platform,
   platformInvoiceWithPdf,
@@ -1240,6 +1242,19 @@ const BODY_FOR_PATH: Record<string, object> = {
   // P2D-ST5-T01 ปิดงานใบสั่งซ่อม (body ผ่าน validation → ไปถึงการตรวจ tenant)
   '/v1/work-orders/:id/close': { totalAmount: '1.00' },
   '/v1/work-orders/:id/reject': { reasonCodeId: `rsn_${'0'.repeat(32)}` },
+  // P2D-ST2-T03 แอปคนขับ: event / ปิดงานพร้อมหลักฐาน (token คนขับของ tenant B — body ผ่าน validation → ไปถึงการตรวจขอบเขต)
+  '/v1/driver/stops/:id/events': {
+    clientEventId: '6f1d3c1e-8a7b-4c2d-9e0f-1a2b3c4d5e6f',
+    type: 'ARRIVE',
+    occurredAt: '2026-11-30T09:00:00+07:00',
+  },
+  '/v1/driver/stops/:id/pod': {
+    clientEventId: '6f1d3c1e-8a7b-4c2d-9e0f-1a2b3c4d5e70',
+    type: 'COMPLETE',
+    outcome: 'DELIVERED',
+    occurredAt: '2026-11-30T09:00:00+07:00',
+    pods: [{ deliveryOrderId: `do_${'0'.repeat(32)}`, photoDocumentIds: [] }],
+  },
   // P2-ST2-T01 เพิกถอนเครื่องของคนขับ (DELETE + เหตุผลใน body)
   'DELETE /v1/drivers/:id/devices/:deviceId': { reason: 'isolation test reason' },
   // P2D-ST2-T05 ส่งลิงก์ติดตั้งแอปคนขับ (body ผ่าน validation → ไปถึงการตรวจ tenant)
@@ -1345,6 +1360,8 @@ describe('tenant isolation harness', () => {
   const plat = platform();
   let tenantA: string;
   let tokenB: string;
+  /** P2D-ST2-T03 token แอปคนขับของ tenant B (route @DriverApp รับเฉพาะ token ชนิดนี้) */
+  let driverTokenB: string;
   let stepUpB: string;
   let tokenA: string;
   /** GET :id ของทุก resource ที่ (3) สร้างใน A */
@@ -1366,6 +1383,18 @@ describe('tenant isolation harness', () => {
     });
     tokenA = await tokenFor(tenantA, '*', OWNER_A);
     tokenB = await tokenFor(tenantB);
+    const dB = await plat.driver.create({
+      data: {
+        tenantId: tenantB,
+        code: 'ISO-DRV-B',
+        name: 'Driver B',
+        phone: '0899999999',
+        phoneNorm: '0899999999',
+        employmentType: 'EMPLOYEE_SALARIED',
+      },
+    });
+    driverTokenB = (await driverTokenFor(plat, tenantB, dB.id)).token;
+    app.get(EntitlementService).invalidate();
     stepUpB = await signStepUpToken('user-test', tenantB);
   });
   afterAll(async () => {
@@ -1463,7 +1492,7 @@ describe('tenant isolation harness', () => {
       if (r.method === 'GET') createdInA.push(url); // (4b) ใช้ซ้ำ
       const suffix = r.path.split('/').pop()!;
       // route ที่ต้อง step-up: ส่ง step-up ที่ถูกต้องของ tenant B ไปด้วย ให้ไปถึงการหา resource จริง
-      const call = api(app, tokenB)
+      const call = api(app, r.driverApp ? driverTokenB : tokenB)
         [r.method.toLowerCase() as 'get' | 'post' | 'patch' | 'put' | 'delete'](url)
         .set('X-Step-Up', stepUpB);
       const res = await (['POST', 'PATCH', 'PUT'].includes(r.method)

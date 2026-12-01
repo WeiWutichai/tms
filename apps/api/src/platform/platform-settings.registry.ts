@@ -137,6 +137,14 @@ export const PLATFORM_SETTINGS = {
     source: 'plan/13 R-05 · D-41 [DECISION — lead 27 พ.ย. 2569, ย้อนได้]',
     description: 'น้ำหนักรถร่วมในการนับรถ active (1.00 = เต็มราคา, 0.50 = ครึ่งราคา)',
   },
+  'usage.activeDriverRule': {
+    group: 'usage',
+    type: { kind: 'enum', values: ['app_sync', 'app_login'] },
+    default: 'app_sync',
+    source: 'plan/14 DR-18 [DECISION — lead 30 พ.ย. 2569, ย้อนได้] · [OPEN — PO]',
+    description:
+      'นับคนขับ active (add-on Driver app) เมื่อ sync จากแอปสำเร็จ / เมื่อเข้าสู่ระบบหรือต่ออายุ token — ≥ 1 ครั้งในเดือนปฏิทินเวลาไทย',
+  },
   'pricing.publicVisible': {
     group: 'billing',
     type: { kind: 'bool' },

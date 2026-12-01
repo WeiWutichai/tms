@@ -69241,6 +69241,15 @@
             "nullable": true,
             "example": 300,
             "description": "rate limit req/นาที"
+          },
+          "driverAppEnabled": {
+            "type": "boolean",
+            "description": "P2- มี add-on Driver app (entitlement `driver_app`) — แสดงแถวคนขับ active"
+          },
+          "activeDrivers": {
+            "type": "number",
+            "example": 12,
+            "description": "คนขับ active ที่คิดเงินเดือนนี้ (sync จากแอปสำเร็จ ≥ 1 ครั้ง — add-on Driver app คิดตามจำนวนนี้)"
           }
         },
         "required": [
@@ -69255,7 +69264,9 @@
           "connectorLimit",
           "apiCalls",
           "apiEnabled",
-          "apiRateLimit"
+          "apiRateLimit",
+          "driverAppEnabled",
+          "activeDrivers"
         ]
       },
       "BoardBlockDayDto": {
@@ -81577,8 +81588,10 @@
             "type": "string",
             "enum": [
               "ACCEPTED",
-              "SUPERSEDED"
-            ]
+              "SUPERSEDED",
+              "PENDING_REVIEW"
+            ],
+            "description": "PENDING_REVIEW = จากแอปคนขับที่ค้างเกิน 72 ชม. รอผู้จัดรถยืนยัน"
           },
           "reasonType": {
             "type": "string",
@@ -89420,7 +89433,7 @@
               "API",
               "GPS"
             ],
-            "description": "WEB = ผู้ใช้บันทึกแทนผ่านเว็บ/ผู้ใช้ภายใน · LINK = ลิงก์รถร่วม · API = ระบบภายนอก"
+            "description": "APP = แอปคนขับ · WEB = ผู้ใช้บันทึกแทนผ่านเว็บ/ผู้ใช้ภายใน · LINK = ลิงก์รถร่วม · API = ระบบภายนอก"
           },
           "recordedBy": {
             "type": "string",
@@ -89461,10 +89474,12 @@
               "STOP_REMOVED",
               "TRIP_CANCELLED",
               "TRIP_COMPLETED",
-              "BILLING_LOCKED"
+              "BILLING_LOCKED",
+              "QUEUE_EXPIRED",
+              "DRIVER_UNASSIGNED"
             ],
             "nullable": true,
-            "description": "event มาหลังจุดถูกถอด / เที่ยวยกเลิก / เที่ยวจบ — รับเก็บเป็นประวัติ ไม่นับจนกว่าผู้จัดรถยอมรับ"
+            "description": "event มาหลังจุดถูกถอด / เที่ยวยกเลิก / เที่ยวจบ / DO ส่งบัญชีแล้ว · แอปคนขับ: ค้างในเครื่องเกิน 72 ชม. (QUEUE_EXPIRED) / เกิดหลังคนขับถูกเปลี่ยนออก (DRIVER_UNASSIGNED) — รับเก็บเป็นประวัติ ไม่นับจนกว่าผู้จัดรถยอมรับ"
           },
           "flags": {
             "type": "array",
@@ -89479,6 +89494,25 @@
                 "OUTCOME_MISMATCH"
               ]
             }
+          },
+          "geofenceWarning": {
+            "type": "boolean",
+            "description": "P2D- แอปคนขับ: กดนอกรัศมี geofence ของสถานที่ (เตือนไม่บล็อก — นับผลตามปกติ · `geofenceDistanceM` = ระยะ)"
+          },
+          "geofenceDistanceM": {
+            "type": "number",
+            "nullable": true,
+            "description": "ระยะจากพิกัดสถานที่ (เมตร)"
+          },
+          "podsState": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPLIED",
+              "FAILED"
+            ],
+            "nullable": true,
+            "description": "P2D- หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล (\"ใช้\" ในศูนย์ข้อยกเว้น = บันทึกให้ แม้เที่ยวจบแล้ว) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ หรือ \"ไม่ใช้\" event (เติมในเว็บ) · null = ไม่มี"
           },
           "seqStatus": {
             "type": "string",
@@ -92164,7 +92198,7 @@
               "API",
               "GPS"
             ],
-            "description": "WEB = ผู้ใช้บันทึกแทนผ่านเว็บ/ผู้ใช้ภายใน · LINK = ลิงก์รถร่วม · API = ระบบภายนอก"
+            "description": "APP = แอปคนขับ · WEB = ผู้ใช้บันทึกแทนผ่านเว็บ/ผู้ใช้ภายใน · LINK = ลิงก์รถร่วม · API = ระบบภายนอก"
           },
           "recordedBy": {
             "type": "string",
@@ -92205,10 +92239,12 @@
               "STOP_REMOVED",
               "TRIP_CANCELLED",
               "TRIP_COMPLETED",
-              "BILLING_LOCKED"
+              "BILLING_LOCKED",
+              "QUEUE_EXPIRED",
+              "DRIVER_UNASSIGNED"
             ],
             "nullable": true,
-            "description": "event มาหลังจุดถูกถอด / เที่ยวยกเลิก / เที่ยวจบ — รับเก็บเป็นประวัติ ไม่นับจนกว่าผู้จัดรถยอมรับ"
+            "description": "event มาหลังจุดถูกถอด / เที่ยวยกเลิก / เที่ยวจบ / DO ส่งบัญชีแล้ว · แอปคนขับ: ค้างในเครื่องเกิน 72 ชม. (QUEUE_EXPIRED) / เกิดหลังคนขับถูกเปลี่ยนออก (DRIVER_UNASSIGNED) — รับเก็บเป็นประวัติ ไม่นับจนกว่าผู้จัดรถยอมรับ"
           },
           "flags": {
             "type": "array",
@@ -92223,6 +92259,25 @@
                 "OUTCOME_MISMATCH"
               ]
             }
+          },
+          "geofenceWarning": {
+            "type": "boolean",
+            "description": "P2D- แอปคนขับ: กดนอกรัศมี geofence ของสถานที่ (เตือนไม่บล็อก — นับผลตามปกติ · `geofenceDistanceM` = ระยะ)"
+          },
+          "geofenceDistanceM": {
+            "type": "number",
+            "nullable": true,
+            "description": "ระยะจากพิกัดสถานที่ (เมตร)"
+          },
+          "podsState": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPLIED",
+              "FAILED"
+            ],
+            "nullable": true,
+            "description": "P2D- หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล (\"ใช้\" ในศูนย์ข้อยกเว้น = บันทึกให้ แม้เที่ยวจบแล้ว) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ หรือ \"ไม่ใช้\" event (เติมในเว็บ) · null = ไม่มี"
           }
         },
         "required": [
@@ -94829,7 +94884,7 @@
               "API",
               "GPS"
             ],
-            "description": "WEB = ผู้ใช้บันทึกแทนผ่านเว็บ/ผู้ใช้ภายใน · LINK = ลิงก์รถร่วม · API = ระบบภายนอก"
+            "description": "APP = แอปคนขับ · WEB = ผู้ใช้บันทึกแทนผ่านเว็บ/ผู้ใช้ภายใน · LINK = ลิงก์รถร่วม · API = ระบบภายนอก"
           },
           "recordedBy": {
             "type": "string",
@@ -94870,10 +94925,12 @@
               "STOP_REMOVED",
               "TRIP_CANCELLED",
               "TRIP_COMPLETED",
-              "BILLING_LOCKED"
+              "BILLING_LOCKED",
+              "QUEUE_EXPIRED",
+              "DRIVER_UNASSIGNED"
             ],
             "nullable": true,
-            "description": "event มาหลังจุดถูกถอด / เที่ยวยกเลิก / เที่ยวจบ — รับเก็บเป็นประวัติ ไม่นับจนกว่าผู้จัดรถยอมรับ"
+            "description": "event มาหลังจุดถูกถอด / เที่ยวยกเลิก / เที่ยวจบ / DO ส่งบัญชีแล้ว · แอปคนขับ: ค้างในเครื่องเกิน 72 ชม. (QUEUE_EXPIRED) / เกิดหลังคนขับถูกเปลี่ยนออก (DRIVER_UNASSIGNED) — รับเก็บเป็นประวัติ ไม่นับจนกว่าผู้จัดรถยอมรับ"
           },
           "flags": {
             "type": "array",
@@ -94888,6 +94945,25 @@
                 "OUTCOME_MISMATCH"
               ]
             }
+          },
+          "geofenceWarning": {
+            "type": "boolean",
+            "description": "P2D- แอปคนขับ: กดนอกรัศมี geofence ของสถานที่ (เตือนไม่บล็อก — นับผลตามปกติ · `geofenceDistanceM` = ระยะ)"
+          },
+          "geofenceDistanceM": {
+            "type": "number",
+            "nullable": true,
+            "description": "ระยะจากพิกัดสถานที่ (เมตร)"
+          },
+          "podsState": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPLIED",
+              "FAILED"
+            ],
+            "nullable": true,
+            "description": "P2D- หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล (\"ใช้\" ในศูนย์ข้อยกเว้น = บันทึกให้ แม้เที่ยวจบแล้ว) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ หรือ \"ไม่ใช้\" event (เติมในเว็บ) · null = ไม่มี"
           },
           "seqStatus": {
             "type": "string",
@@ -98264,6 +98340,23 @@
             "type": "number",
             "description": "`users.active` — ผู้ใช้สถานะใช้งาน"
           },
+          "activeDrivers": {
+            "type": "number",
+            "description": "`drivers.active` — คนขับ active ของ add-on Driver app ที่คิดเงิน (sync จากแอปสำเร็จ ≥ 1 ครั้งในเดือนเวลาไทย — ค่าตั้ง `usage.activeDriverRule`) · คนขับเดียวกันหลายเครื่อง = 1 · ปิดยอดแล้ว = ค่าที่ปิด"
+          },
+          "activeDriversTrial": {
+            "type": "number",
+            "description": "คนขับที่ใช้แอปเฉพาะช่วงทดลองใช้ของเดือน (นับแต่ไม่คิดเงิน)"
+          },
+          "activeDriverRule": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "app_sync",
+              "app_login"
+            ],
+            "description": "กติกานับคนขับ active ที่ใช้กับเดือนนี้ (`usage.activeDriverRule` — ปิดยอดแล้ว = ค่า ณ ตอนปิดยอด) · มีเฉพาะ Console — API ลูกค้า = null"
+          },
           "eTaxDocuments": {
             "type": "number",
             "nullable": true,
@@ -98295,6 +98388,9 @@
           "connectors",
           "connectorLimit",
           "users",
+          "activeDrivers",
+          "activeDriversTrial",
+          "activeDriverRule",
           "eTaxDocuments",
           "gaugeAsOf",
           "metricsSource"
@@ -107194,6 +107290,11 @@
       "status": 409,
       "title": "เวอร์ชันนี้เผยแพร่แล้วแก้ไขไม่ได้ — สร้างเวอร์ชันใหม่แทน",
       "titleEn": "Published plan versions are immutable — create a new version"
+    },
+    "pod_event_ignored": {
+      "status": 409,
+      "title": "ฝ่ายจัดรถไม่ใช้การปิดงานนี้ หลักฐานส่งจึงไม่ถูกบันทึก",
+      "titleEn": "The dispatcher did not use this stop close — its proof of delivery was not recorded"
     },
     "pod_exists": {
       "status": 409,

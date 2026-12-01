@@ -71,5 +71,5 @@
 ## อ้างอิง
 
 - [Webhook events](webhook-events.md) — 32 event: connector.health_changed, credit_note.finalized, debit_note.finalized, delivery_order.status_changed, invoice.adjusted, invoice.finalized, invoice.paid, invoice.voided, …
-- [รหัส error](errors.md) — 176 code ของ problem+json
+- [รหัส error](errors.md) — 177 code ของ problem+json
 - [Changelog](changelog.md) — ประวัติเวอร์ชันของ API (added/changed/deprecated)

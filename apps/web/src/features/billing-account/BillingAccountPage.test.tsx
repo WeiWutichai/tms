@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../../i18n';
@@ -50,6 +50,8 @@ const SUMMARY = {
     apiCalls: 0,
     apiEnabled: false,
     apiRateLimit: null,
+    driverAppEnabled: false,
+    activeDrivers: 0,
   },
   estimate: {
     priced: true,
@@ -277,6 +279,18 @@ describe('หน้าแพ็กเกจและการเรียกเ�
       'แพ็กเกจนี้ส่งออกไฟล์ให้นักบัญชีได้',
     );
     expect(screen.getByTestId('bla-use-api')).toHaveTextContent('ไม่รวมในแพ็กเกจนี้');
+  });
+
+  it('P2-ST2-T07 แถวคนขับ active (แอปคนขับ) เฉพาะบริษัทที่มี add-on', async () => {
+    mount();
+    await screen.findByTestId('bla-use-veh');
+    expect(screen.queryByTestId('bla-use-drv')).toBeNull();
+    cleanup();
+    summary = { ...SUMMARY, usage: { ...SUMMARY.usage, driverAppEnabled: true, activeDrivers: 7 } };
+    mount();
+    const row = await screen.findByTestId('bla-use-drv');
+    expect(row).toHaveTextContent('คนขับ active (แอปคนขับ)7 คน');
+    expect(row).toHaveTextContent('ค่า add-on คิดตามจำนวนนี้');
   });
 
   it('สีแถบตาม spec/01 §8: < 80% สีหลัก · 80–99% รอ · ≥ 100% ผิดพลาด', () => {
