@@ -15,11 +15,13 @@ export interface Reason {
 
 /** หมายเหตุสั้นสุดที่นับว่ากรอกแล้ว (ต้นแบบ geo: `r.length >= 3`) */
 const MIN_NOTE = 3;
+/** server รับหมายเหตุ ≤ 500 ตัวอักษร (DriverBatchEventDto.note / DriverChangeVehicleDto.note) */
+export const NOTE_MAX = 500;
 
 /**
  * แผ่นเลือกเหตุผล (ต้นแบบ sheet kind 'geo' / 'decl': radio + ช่องข้อความ 3 บรรทัด) — เหตุผลจาก reason master หมวด OVERRIDE
  * docs/04 E2 Geofence "บังคับเลือกเหตุผลจาก reason master" → ต้องเลือก 1 ข้อ (+ หมายเหตุเมื่อเหตุผลนั้น `requiresNote`)
- * บริษัทไม่มีเหตุผลหมวดนี้เลย → พิมพ์หมายเหตุ ≥ 3 ตัวอักษรแทน (ไม่ให้คนขับติด — เตือนไม่บล็อก) [DECISION spec/12 §3 P2D-ST3-T03]
+ * บริษัทไม่มีเหตุผลหมวดนี้เลย → พิมพ์หมายเหตุ ≥ 3 ตัวอักษรแทน (ไม่ให้คนขับติด — เตือนไม่บล็อก) — **[OPEN — PO]** ขัด docs/04 "บังคับเลือกจาก reason master" (spec/12 §3 P2D-ST3-T03)
  */
 export function ReasonSheet({
   visible,
@@ -91,6 +93,7 @@ export function ReasonSheet({
         testID="reason-note"
         label={needNote ? t('common.note') : t('common.noteOptional')}
         value={note}
+        maxLength={NOTE_MAX}
         onChangeText={setNote}
       />
     </BottomSheet>

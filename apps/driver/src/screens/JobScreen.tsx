@@ -48,6 +48,15 @@ export function JobScreen() {
 
   const trip = jobs.data?.trips.find((x) => x.id === tripId) ?? null;
   const v = useMemo(() => (trip ? deriveTrip(trip, jobs.events) : null), [trip, jobs.events]);
+  // แผ่นเหตุผลเปิดค้างแต่งานเปลี่ยน (ยกเลิก/จบ/จุดปัจจุบันเปลี่ยน) → ปิดแผ่น (review P2D-ST3-T03)
+  const geoStop = actions.geo ? actions.geo.v.stops[actions.geo.v.cur]?.stop.id : null;
+  const curStop = v && (v.phase === 'active' || v.phase === 'waitStart') ? v.stops[v.cur] : null;
+  const geoStale =
+    !!geoStop && (!curStop || curStop.stop.id !== geoStop || curStop.phase !== 'enRoute');
+  const { closeGeo } = actions;
+  useEffect(() => {
+    if (geoStale) closeGeo();
+  }, [geoStale, closeGeo]);
   const back = () => nav.goBack();
   const sync = {
     pending: jobs.pending,
@@ -149,7 +158,12 @@ export function JobScreen() {
           </View>
           <Text style={s.meta}>{jobMeta(t, v)}</Text>
           {cur && open ? (
-            <GeoStatus site={cur.stop.site} gpsOn={jobs.gps === 'on'} position={store.position} />
+            <GeoStatus
+              site={cur.stop.site}
+              gpsOn={jobs.gps === 'on'}
+              position={store.position}
+              defaultM={jobs.data?.appSettings?.geofenceDefaultM}
+            />
           ) : null}
         </View>
         <View style={s.stops}>
@@ -159,7 +173,7 @@ export function JobScreen() {
               st={st}
               current={i === v.cur}
               last={i === v.stops.length - 1}
-              hidePhone={!!app.flags.hideContactPhone}
+              hidePhone={jobs.data?.appSettings?.hideContactPhone ?? !!app.flags.hideContactPhone}
               onNav={() => void app.openUrl(mapsUrl(st.stop.site))}
               onCall={() => {
                 const u = telUrl(st.stop.site.contact?.phone);
@@ -177,7 +191,7 @@ export function JobScreen() {
         bottom={toastBottom({ ...(primary ? { bar: 'pri' as const } : {}), inset })}
       />
       <ReasonSheet
-        visible={!!geo}
+        visible={!!geo && !geoStale}
         title={
           geo?.check.kind === 'outside'
             ? t('geo.title', { d: dist(t, geo.check.distanceM) })
@@ -202,20 +216,22 @@ function GeoStatus({
   site,
   gpsOn,
   position,
+  defaultM,
 }: {
   site: Parameters<typeof checkGeofence>[0];
   gpsOn: boolean;
   position: () => Promise<Gps | null>;
+  defaultM?: number;
 }) {
   const { t } = useT();
   const [c, setC] = useState<GeofenceCheck | null>(null);
   const read = useCallback(() => {
     if (!gpsOn) {
-      setC(checkGeofence(site, null));
+      setC(checkGeofence(site, null, defaultM));
       return;
     }
-    void position().then((gps) => setC(checkGeofence(site, gps)));
-  }, [site, gpsOn, position]);
+    void position().then((gps) => setC(checkGeofence(site, gps, defaultM)));
+  }, [site, gpsOn, position, defaultM]);
   useEffect(() => {
     read();
   }, [read]);
@@ -229,12 +245,21 @@ function GeoStatus({
           ? t('job.geoNoSite')
           : t('job.geoUnknown');
   return (
-    <Pressable accessibilityRole="button" onPress={read} style={s.geo} testID="job-geo">
+    <Pressable
+      accessibilityRole="button"
+      onPress={read}
+      style={s.geo}
+      hitSlop={GEO_HIT}
+      testID="job-geo"
+    >
       <Icon n={inside ? 'locate-fixed' : 'locate-off'} s={iconSize.xs} color={color.accent} />
       <Text style={s.geoText}>{label}</Text>
     </Pressable>
   );
 }
+
+// สูง 40 ตามต้นแบบ + ขอบกด 4 บน/ล่าง = เป้าสัมผัส 48 (docs/04 J)
+const GEO_HIT = { top: space[4], bottom: space[4] };
 
 const s = StyleSheet.create({
   root: { flex: 1, backgroundColor: color.screenBg },

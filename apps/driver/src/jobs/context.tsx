@@ -31,15 +31,18 @@ export function JobsProvider({ children }: { children: ReactNode }) {
         location: app.location,
         noteError: app.noteError,
         onError: app.onError,
+        newId: app.newId,
       }),
     [app, key],
   );
   useEffect(() => {
     void store.start();
     let active = AppState.currentState !== 'background' && AppState.currentState !== 'inactive';
+    store.setForeground(active);
     const sub = AppState.addEventListener('change', (st) => {
       const was = active;
       active = st === 'active';
+      store.setForeground(active);
       if (active && !was) {
         void store.checkGps();
         void store.refresh();

@@ -132,11 +132,13 @@ export function SheetTextArea({
   value,
   onChangeText,
   testID,
+  maxLength,
 }: {
   label: string;
   value: string;
   onChangeText: (v: string) => void;
   testID?: string;
+  maxLength?: number;
 }) {
   const [focus, setFocus] = useState(false);
   return (
@@ -149,6 +151,7 @@ export function SheetTextArea({
           accessibilityLabel={label}
           multiline
           numberOfLines={3}
+          maxLength={maxLength}
           value={value}
           onChangeText={onChangeText}
           onFocus={() => setFocus(true)}

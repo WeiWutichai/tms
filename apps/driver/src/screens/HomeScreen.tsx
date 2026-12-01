@@ -49,6 +49,8 @@ export function HomeScreen() {
   const actions = useJobActions(say);
   const [vehSheet, setVehSheet] = useState<{ pick: string } | null>(null);
   const [vehReason, setVehReason] = useState<DriverTodayVehicle | null>(null);
+  // Idempotency-Key ต่อการเปลี่ยนรถหนึ่งครั้ง (กดซ้ำ/ลองใหม่หลังเน็ตหลุด = คีย์เดิม)
+  const [vehKey, setVehKey] = useState('');
   const [vehBusy, setVehBusy] = useState(false);
   const [cancelled, setCancelled] = useState<TripView | null>(null);
   const [pulling, setPulling] = useState(false);
@@ -59,7 +61,10 @@ export function HomeScreen() {
     [data, jobs.events, jobs.ackedCancelled],
   );
   const counted = trips.filter((v) => v.phase !== 'cancelled');
-  const first = counted.find((v) => v.phase !== 'done');
+  // ปุ่มหลัก: งานแรกที่ทำต่อ/เริ่มได้ก่อน · งานที่ยังไม่ปล่อยรถ (ASSIGNED) เฉพาะเมื่อไม่มีงานอื่น
+  const first =
+    counted.find((v) => v.phase === 'active' || v.phase === 'waitStart') ??
+    counted.find((v) => v.phase === 'assigned');
   const vehicle = data ? todayVehicle(trips, data.defaultVehicle) : null;
   const canChange =
     !!data && data.vehicleOptions.length > 0 && data.trips.some((x) => x.vehicleChangeable);
@@ -111,11 +116,14 @@ export function HomeScreen() {
     if (!target || !reason) return;
     setVehBusy(true);
     try {
-      await store.changeVehicle({
-        vehicleId: target.id,
-        reasonCodeId: reason.id,
-        ...(note ? { note } : {}),
-      });
+      await store.changeVehicle(
+        {
+          vehicleId: target.id,
+          reasonCodeId: reason.id,
+          ...(note ? { note } : {}),
+        },
+        vehKey,
+      );
       setVehReason(null);
       say(t('veh.changed', { plate: target.plate }));
     } catch (e) {
@@ -220,7 +228,10 @@ export function HomeScreen() {
           onPress: () => {
             const v = data?.vehicleOptions.find((x) => x.id === pickPlate);
             setVehSheet(null);
-            if (v && v.id !== vehicle?.id) setVehReason(v);
+            if (v && v.id !== vehicle?.id) {
+              setVehKey(store.newKey());
+              setVehReason(v);
+            }
           },
         }}
       >

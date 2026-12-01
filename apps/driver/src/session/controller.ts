@@ -64,6 +64,8 @@ export interface AppDeps {
    * `hideContactPhone` = DRV-114 ซ่อนเบอร์ผู้ติดต่อ แสดงแค่ปุ่มโทร ([OPEN] spec/12 §3 P2D-ST3-T03)
    */
   flags?: { hideContactPhone?: boolean };
+  /** UUIDv4 (Idempotency-Key ของคำขอที่จอสร้างเอง เช่น เปลี่ยนรถ) */
+  newId?: () => string;
   /** error ที่กลืนไว้ไม่ให้แอปค้าง (log) */
   onError?: (e: unknown) => void;
 }
@@ -184,6 +186,7 @@ export function createAppController(deps: AppDeps) {
     openUrl: deps.openUrl ?? (async () => undefined),
     flags: deps.flags ?? {},
     onError: (e: unknown) => deps.onError?.(e),
+    newId: deps.newId,
     /** outbox ของคนขับปัจจุบัน — null = ไม่มีคิวให้ใช้ (ยังไม่ login / เปิดฐานไม่ได้ / คิวค้างของคนอื่น) */
     engine: (): SyncEngine | null => (cur?.usable ? cur.h.engine : null),
     /** outbox + cache งานวันนี้ + ฐาน ของคนขับปัจจุบัน (M2/M3) — null เมื่อ engine() เป็น null */

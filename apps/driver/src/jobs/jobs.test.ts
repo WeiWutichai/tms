@@ -32,8 +32,12 @@ describe('geofence (docs/04 E2 Geofence · DRV-110 / DRV-243 · spec/04 §9 ข�
     expect(out.kind === 'outside' && out.radiusM).toBe(300);
     expect(checkGeofence(site, null).kind).toBe('noGps');
     expect(checkGeofence({ ...site, lat: null, lng: null }, null).kind).toBe('noSite');
-    // รัศมี 0 / ไม่ตั้ง → ค่าเริ่ม 300 ม. (driverApp.geofenceDefaultM)
+    // รัศมี 0 / ไม่ตั้ง → ค่าเริ่ม 200 ม. (เท่า server) หรือ appSettings.geofenceDefaultM ของบริษัท
+    const at250 = { lat: SITE_A.lat + 0.00225, lng: SITE_A.lng, accuracyM: 5 };
     expect(checkGeofence({ ...site, geofenceRadiusM: 0 }, AT_A).kind).toBe('inside');
+    expect(checkGeofence({ ...site, geofenceRadiusM: 0 }, at250).kind).toBe('outside');
+    expect(checkGeofence({ ...site, geofenceRadiusM: 0 }, at250, 300).kind).toBe('inside');
+    expect(checkGeofence(site, at250, 100).kind).toBe('inside'); // สถานที่ตั้งรัศมีเอง (300) ชนะค่าเริ่ม
   });
 });
 

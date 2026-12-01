@@ -150,8 +150,25 @@ export interface DriverTodayTrip {
   stops: DriverTodayStop[];
 }
 
+/**
+ * ค่าตั้งแอปของบริษัท (P2D-ST2-T05 — branch p2/st2-t05-driver-backoffice, DriverAppSettingsDto) — optional จนกว่าจะ merge
+ * แอปใช้: hideContactPhone (DRV-114), geofenceDefaultM, allowArriveOutsideGeofence
+ */
+export interface DriverAppSettings {
+  offlineEnabled?: boolean;
+  offlineMaxHours?: number;
+  hideContactPhone?: boolean;
+  requireAcceptance?: boolean;
+  geofenceDefaultM?: number;
+  allowArriveOutsideGeofence?: boolean;
+  allowAdvanceRequest?: boolean;
+  allowGalleryPhotos?: boolean;
+  minAppVersion?: string | null;
+}
+
 export interface DriverToday {
   serverTime: string;
+  appSettings?: DriverAppSettings;
   today: string;
   dates: string[];
   dispatcherPhone: string | null;

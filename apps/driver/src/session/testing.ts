@@ -115,6 +115,7 @@ export function testApp(
     now: () => clock.now(),
     onError: (e) => errors.push(e),
     location,
+    newId: seqUuid,
     openUrl: async (u: string) => {
       urls.push(u);
     },
@@ -146,6 +147,7 @@ export function testApp(
               tenantId,
               sessionTenant: () => api.sessionTenant(),
               driverId,
+              location: { current: () => location.current() },
             });
             const today = createTodayCache({
               db,

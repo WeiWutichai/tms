@@ -130,6 +130,8 @@ export const th = {
   'job.end': 'จบเที่ยว',
   // เที่ยว ASSIGNED (ยังไม่ปล่อยรถ) บันทึกหน้างานไม่ได้ (server DRIVER_WRITABLE_TRIP_STATUSES) — ประกอบ
   'job.waitDispatch': 'รอฝ่ายจัดรถปล่อยรถ',
+  // บริษัทตั้ง allowArriveOutsideGeofence = false (P2D-ST2-T05) — ประกอบ
+  'job.mustBeInside': 'ต้องอยู่ในพื้นที่จุดหมายก่อนบันทึกถึงจุด',
   'job.recordFailed': 'บันทึกในเครื่องนี้ไม่ได้ ติดต่อฝ่ายจัดรถ',
   'job.cancelledDesc': 'งานนี้ไม่ต้องทำต่อ',
   // DRV-070 งานถูกแก้ (ต้นแบบแจ้งทาง M18 — ระหว่างรอ M18 แสดงที่ callout ของ M3)

@@ -29,7 +29,12 @@ export interface JobsDeps {
   /** error ที่ต้องให้ controller จัดการ (SessionExpired → S5) */
   noteError?: (e: unknown) => void;
   onError?: (e: unknown) => void;
+  /** UUIDv4 (Idempotency-Key ของการเปลี่ยนรถ) */
+  newId?: () => string;
 }
+
+/** DEPART: รอพิกัดไม่เกินนี้ (ไม่ได้ = null) — ปุ่มต้องบันทึกทันที (review P2D-ST3-T03) */
+export const QUICK_FIX_MS = 1_500;
 
 export interface JobsSnapshot {
   data: DriverToday | null;
@@ -83,6 +88,10 @@ export function createJobsStore(deps: JobsDeps) {
   let unsubEngine: (() => void) | null = null;
   let boundEngine: SyncEngine | null = null;
   let stopped = false;
+  /** แอปอยู่หน้าจอ (JobsProvider ตั้งจาก AppState) — เบื้องหลังไม่ดึง /today แม้เน็ตกลับมา */
+  let foreground = true;
+  /** เที่ยวที่คนขับเพิ่งเปลี่ยนรถเอง — แผนที่เปลี่ยนรอบถัดไปไม่นับเป็น "ฝ่ายจัดรถแก้" (DRV-070) */
+  const ownChange = new Set<string>();
 
   async function readSet(db: SqlDb | null, k: string): Promise<Set<string>> {
     if (!db) return new Set();
@@ -110,7 +119,7 @@ export function createJobsStore(deps: JobsDeps) {
       ]);
       const wasOffline = !snap.online;
       set({ events: localEvents(items), pending: st.pending + st.failed, online: st.online });
-      if (wasOffline && st.online) void refresh(); // เน็ตกลับมา → ดึงงานใหม่ด้วย
+      if (wasOffline && st.online && foreground) void refresh(); // เน็ตกลับมา (ตอนอยู่หน้าจอ) → ดึงงานใหม่ด้วย
     } catch (e) {
       deps.onError?.(e);
     }
@@ -139,7 +148,9 @@ export function createJobsStore(deps: JobsDeps) {
     for (const t of next.trips) {
       if (t.status === 'CANCELLED') continue;
       const b = before.get(t.id);
-      if (b !== undefined && b !== planSignature(t)) changed.add(t.id);
+      if (b === undefined || b === planSignature(t)) continue;
+      if (ownChange.has(t.id)) ownChange.delete(t.id);
+      else changed.add(t.id);
     }
     return changed;
   }
@@ -221,6 +232,24 @@ export function createJobsStore(deps: JobsDeps) {
     },
     refresh,
     checkGps,
+    setForeground(v: boolean): void {
+      foreground = v;
+    },
+    newKey: (): string =>
+      deps.newId?.() ?? `vc-${Date.now()}-${Math.random().toString(16).slice(2)}`,
+    /** พิกัดแบบเร็วสำหรับ DEPART (ไม่รอ GPS นาน) */
+    quickPosition(): Promise<Gps | null> {
+      return new Promise<Gps | null>((resolve) => {
+        const timer = setTimeout(() => resolve(null), QUICK_FIX_MS);
+        deps.location
+          .current()
+          .catch(() => null)
+          .then((g) => {
+            clearTimeout(timer);
+            resolve(g);
+          });
+      });
+    },
 
     /** พิกัดตอนนี้ (ใช้ทั้งตรวจ geofence และแนบกับ event เดียวกัน) */
     position(): Promise<Gps | null> {
@@ -263,8 +292,13 @@ export function createJobsStore(deps: JobsDeps) {
     },
 
     /** M2 เปลี่ยนรถวันนี้ — ต้องออนไลน์ (ไม่เข้าคิว: DECISION spec/12 §3) แล้วดึงงานใหม่ */
-    async changeVehicle(body: DriverChangeVehicle): Promise<DriverVehicleChangeResult> {
-      const r = await deps.api.changeVehicle(body);
+    async changeVehicle(
+      body: DriverChangeVehicle,
+      idempotencyKey?: string,
+    ): Promise<DriverVehicleChangeResult> {
+      const r = await deps.api.changeVehicle(body, idempotencyKey);
+      // คนขับเปลี่ยนเอง = ยอมรับแผนใหม่ของเที่ยวที่เปลี่ยน ไม่ขึ้น "มีการแก้ไข"
+      for (const x of r.trips) if (x.result === 'CHANGED') ownChange.add(x.id);
       await refresh();
       return r;
     },

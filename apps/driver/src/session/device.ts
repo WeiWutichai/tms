@@ -22,6 +22,7 @@ export function createDeviceApp() {
     prefs: createPrefs(secureKv),
     permissions: devicePermissions,
     location: deviceLocation,
+    newId: randomUUID,
     openUrl: (url) => Linking.openURL(url),
     async openEngine(tenantId, driverId) {
       // ยังไม่แจ้งคนขับเมื่อ open คืน recovery (ฐานเดิมเปิดไม่ได้) — OPEN ใน spec/12 §3 P2D-ST3-T02

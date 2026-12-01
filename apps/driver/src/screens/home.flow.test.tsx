@@ -266,6 +266,9 @@ describe('M3 รายละเอียดงาน — ทุกปุ่ม�
       ['pending', 'ARRIVE', 't1-p'],
       ['pending', 'DEPART', 't1-p'],
     ]);
+    // DEPART บันทึกทันทีพร้อมพิกัดแบบเร็ว
+    const dep = q[1]!.body;
+    expect([dep.lat, dep.lng]).toEqual([AT_A.lat, AT_A.lng]);
     const arrive = q[0]!.body;
     expect([arrive.lat, arrive.lng, arrive.accuracyM, arrive.reasonCodeId]).toEqual([
       AT_A.lat,
