@@ -14,6 +14,8 @@ export const MESSAGE_TEMPLATES = [
   'settlement_review_link',
   'settlement_payment_status_link',
   'carrier_pay_link',
+  // P2D-ST2-T05 ลิงก์ติดตั้งแอปคนขับ (ไม่ใช่ magic link — URL จาก env `DRIVER_APP_INSTALL_URL` ตอนส่ง ไม่มีวันหมดอายุ)
+  'driver_app_install',
 ] as const;
 export type MessageTemplate = (typeof MESSAGE_TEMPLATES)[number];
 
@@ -113,6 +115,19 @@ const T: Record<MessageTemplate, Record<'th' | 'en', Record<MessageChannel, Rend
       LINE: (v) =>
         `${v.name ? `Dear ${v.name}\n` : ''}${v.sender} shared a link to view your trip earnings (completed trips, amounts and payment status) — no login needed\n${v.url}\nValid until ${v.until}`,
       SMS: (v) => `TMS: your trip earnings and payment status ${v.url} (until ${v.until})`,
+    },
+  },
+  // ไม่มีวันหมดอายุในข้อความ (ลิงก์ร้านแอป) · เข้าสู่ระบบด้วยเบอร์ที่บริษัทบันทึกไว้ + OTP (docs/04 E2 M1)
+  driver_app_install: {
+    th: {
+      LINE: (v) =>
+        `${v.name ? `เรียน ${v.name}\n` : ''}${v.sender} เชิญใช้แอปคนขับสำหรับรับงานและส่งหลักฐานการส่งของ ติดตั้งได้ที่ลิงก์นี้ แล้วเข้าสู่ระบบด้วยเบอร์โทรของท่าน\n${v.url}`,
+      SMS: (v) => `TMS: ติดตั้งแอปคนขับ แล้วเข้าสู่ระบบด้วยเบอร์นี้ ${v.url}`,
+    },
+    en: {
+      LINE: (v) =>
+        `${v.name ? `Dear ${v.name}\n` : ''}${v.sender} invites you to the driver app for jobs and proof of delivery. Install it via this link, then sign in with your phone number\n${v.url}`,
+      SMS: (v) => `TMS: install the driver app and sign in with this number ${v.url}`,
     },
   },
 };

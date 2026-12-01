@@ -2,6 +2,7 @@ import type { Prisma, PrismaClient } from '@prisma/client';
 import type { AccessClaims } from '../../auth/tokens';
 import { encodeId } from '../../common/ids';
 import { ProblemException } from '../../common/problem';
+import { readSettings } from '../settings/settings.service';
 import { expiredRow, serviceRowOf } from '../tenants/service-until';
 import { ACCESS_TENANT_STATUSES } from '../tenants/tenant-status';
 
@@ -16,13 +17,23 @@ import { ACCESS_TENANT_STATUSES } from '../tenants/tenant-status';
  */
 export const DRIVER_APP_FEATURE = 'driver_app';
 
-/**
- * DR-19 (plan/14): คนขับรถร่วม (`CARRIER_DRIVER`) ใช้ลิงก์ M10 ไม่ใช้แอป — ค่าตั้ง `driverApp.allowCarrierDrivers` ค่าเริ่ม false
- * [OPEN] ค่าตั้งต่อบริษัทยังไม่มี (P2D-ST2-T05 ค่าตั้งแอป) — ใช้ค่าคงที่นี้ไปก่อน
- */
-export const ALLOW_CARRIER_DRIVERS = false;
-
 type Db = PrismaClient | Prisma.TransactionClient;
+
+/**
+ * DR-19 (plan/14): คนขับรถร่วม (`CARRIER_DRIVER`) ใช้ลิงก์ M10 ไม่ใช้แอป — เว้นแต่บริษัทเปิดค่าตั้ง `driverApp.allowCarrierDrivers`
+ * (ค่าเริ่ม false · P2D-ST2-T05) · อ่านเฉพาะเมื่อเป็นคนขับรถร่วม (คนขับบริษัทไม่เสีย query เพิ่ม)
+ */
+export async function carrierDriversAllowed(db: Db, tenantId: string): Promise<boolean> {
+  const s = await readSettings(db, tenantId, ['driverApp.allowCarrierDrivers']);
+  return s['driverApp.allowCarrierDrivers'] === true;
+}
+
+/** P2D-ST2-T05 "จำเครื่องนี้" กี่วัน (`driverApp.deviceTrustDays` — docs/01 §3.9 `driver_device_trust_days` ค่าเริ่ม 30) */
+export async function deviceTrustDays(db: Db, tenantId: string): Promise<number> {
+  const s = await readSettings(db, tenantId, ['driverApp.deviceTrustDays']);
+  const n = s['driverApp.deviceTrustDays'];
+  return typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : 30;
+}
 
 /** สถานะที่ไม่ให้เข้าแอป (ไม่ใช่ INACTIVE) */
 export const DRIVER_USABLE = { deletedAt: null, status: { not: 'INACTIVE' as const } };
@@ -80,7 +91,7 @@ export async function assertDriverSession(
     d.trustedUntil <= now ||
     d.driver.deletedAt ||
     d.driver.status === 'INACTIVE' ||
-    (d.driver.employmentType === 'CARRIER_DRIVER' && !ALLOW_CARRIER_DRIVERS)
+    (d.driver.employmentType === 'CARRIER_DRIVER' && !(await carrierDriversAllowed(db, claims.tid)))
   )
     throw new ProblemException('unauthorized');
   if (!d.lastSeenAt || now.getTime() - d.lastSeenAt.getTime() > 60_000)

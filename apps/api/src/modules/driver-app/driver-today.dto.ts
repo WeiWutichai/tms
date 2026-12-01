@@ -204,6 +204,68 @@ export class DriverTodayReasonDto {
   @ApiProperty({ description: 'ต้องพิมพ์หมายเหตุ (`note`) ด้วย' }) requiresNote!: boolean;
 }
 
+/** P2D-ST2-T05 ค่าตั้งแอปของบริษัท (ตั้งค่า → แอปคนขับ · plan/14 §4.1) — แอปใช้ตามที่ได้ในคำตอบล่าสุด */
+export class DriverAppSettingsDto {
+  @ApiProperty({
+    description:
+      'docs/04 E1 ทำงานออฟไลน์ได้ (`offline_enabled`) — แอปใช้ค่าใหม่เมื่อเริ่ม session ถัดไป (เปิดแอปครั้งถัดไป)',
+  })
+  offlineEnabled!: boolean;
+  @ApiProperty({
+    example: 72,
+    description: 'DR-22 ออฟไลน์เกินกี่ชั่วโมงแสดงแบนเนอร์เตือน (ไม่หยุดบันทึก)',
+  })
+  offlineMaxHours!: number;
+  @ApiProperty({
+    description:
+      'DRV-114 ซ่อนเบอร์ผู้ติดต่อของสถานที่ — true = แสดงเฉพาะปุ่ม "โทร" ไม่แสดงตัวเลข (`site.contact.phone` ยังส่งมาเพื่อโทรออก)',
+  })
+  hideContactPhone!: boolean;
+  @ApiProperty({ description: 'DR-03 ต้องกด "รับงาน" ก่อนเริ่มเที่ยว' })
+  requireAcceptance!: boolean;
+  @ApiProperty({
+    example: 300,
+    description: 'รัศมี "ถึงจุด" (เมตร) ของสถานที่ที่ไม่ได้ตั้งรัศมีเอง',
+  })
+  geofenceDefaultM!: number;
+  @ApiProperty({ description: 'กด "ถึงจุด" นอกรัศมีได้โดยเลือกเหตุผล (false = ต้องอยู่ในรัศมี)' })
+  allowArriveOutsideGeofence!: boolean;
+  @ApiProperty({ description: 'DR-21 แสดงปุ่ม "ขอเบิกเพิ่ม"' }) allowAdvanceRequest!: boolean;
+  @ApiProperty({ description: 'DRV-166 แนบรูปจากคลังภาพได้ (false = กล้องเท่านั้น)' })
+  allowGalleryPhotos!: boolean;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: '1.0.0',
+    description: 'รุ่นแอปต่ำสุด (x.y.z) — null = ไม่บังคับ · ทางบังคับอัปเดตมากับ P2D-ST8-T03',
+  })
+  minAppVersion!: string | null;
+}
+
+/** P2D-ST2-T05 ประกาศความเป็นส่วนตัว (DRV-241) — ข้อความหลักเป็นแม่แบบในแอป ช่องเหล่านี้บริษัทแก้ได้ */
+export class DriverPrivacyNoticeDto {
+  @ApiProperty({
+    example: '1.3',
+    description:
+      'เวอร์ชันประกาศ (`<แม่แบบ>.<จำนวนครั้งที่แก้>`) — ต่างจากที่คนขับรับทราบ = ต้องรับทราบใหม่ (M10)',
+  })
+  version!: string;
+  @ApiProperty({
+    example: 'บริษัท ขนส่งตัวอย่าง จำกัด',
+    description: 'ผู้ควบคุมข้อมูล (ไม่ตั้ง = ชื่อองค์กร)',
+  })
+  controllerName!: string;
+  @ApiProperty({ type: String, nullable: true, example: 'คุณสมศรี ใจดี' }) dpoName!: string | null;
+  @ApiProperty({ type: String, nullable: true, example: 'dpo@example.co.th' })
+  dpoContact!: string | null;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    description: 'ระยะเวลาเก็บข้อมูล (ข้อความ) — null = ใช้ข้อความแม่แบบ',
+  })
+  retention!: string | null;
+}
+
 export class DriverTodayDto {
   @ApiProperty({
     format: 'date-time',
@@ -227,9 +289,13 @@ export class DriverTodayDto {
     nullable: true,
     example: '02-118-4400',
     description:
-      'เบอร์ฝ่ายจัดรถ (ปุ่ม "โทรฝ่ายจัดรถ") — ตอนนี้ = ค่าตั้ง `tracking.contactPhone` (เบอร์บริษัท) · null = ไม่ตั้ง',
+      'เบอร์ฝ่ายจัดรถ (ปุ่ม "โทรฝ่ายจัดรถ") = ค่าตั้ง `driverApp.dispatcherPhone` → ไม่ตั้ง = `tracking.contactPhone` (เบอร์บริษัท) · null = ไม่ตั้งทั้งคู่',
   })
   dispatcherPhone!: string | null;
+  @ApiProperty({ type: DriverAppSettingsDto, description: 'ค่าตั้งแอปของบริษัท (P2D-ST2-T05)' })
+  appSettings!: DriverAppSettingsDto;
+  @ApiProperty({ type: DriverPrivacyNoticeDto, description: 'ประกาศความเป็นส่วนตัว (DRV-241)' })
+  privacyNotice!: DriverPrivacyNoticeDto;
   @ApiProperty({
     type: DriverTodayVehicleDto,
     nullable: true,

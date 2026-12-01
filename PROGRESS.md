@@ -529,6 +529,13 @@
 
 ## บันทึกรายวัน
 
+### 1 ธ.ค. 2569 (เฟส 2 lane p2b6: P2D-ST2-T05 หลังบ้าน (เว็บ) ของแอปคนขับ — `p2/st2-t05-driver-backoffice` ซ้อนบน `p2/st2-t02-driver-today` · ไม่มี migration (เลข 0228 ที่จองไว้ไม่ได้ใช้))
+
+- **ทำอะไร:** (1) ค่าตั้ง 16 key `driverApp.*` ใน registry (`apps/api/src/modules/settings/registry.ts` — type ใหม่ `semver`, string nullable) ตาม plan/14 §4.1 + DRV-114 `hideContactPhone` + DRV-241 ประกาศความเป็นส่วนตัว 4 ช่อง · แก้ผ่าน `PATCH /v1/settings` = 422 เมื่อผิด type + audit `tenant_setting.updated` (ค่าเดิม/ใหม่/ผู้แก้) (2) `GET /v1/driver/today` เพิ่ม `appSettings` + `privacyNotice {version…}` (additive · `driver-app-settings.ts`) · `dispatcherPhone` = `driverApp.dispatcherPhone` → ไม่ตั้ง = `tracking.contactPhone` (3) `ALLOW_CARRIER_DRIVERS` / `DRIVER_TRUST_MS` ค่าคงที่ → อ่านค่าตั้งต่อบริษัท (`carrierDriversAllowed`, `deviceTrustDays` ใน `driver-session.ts`) (4) `POST /v1/drivers/{id}/app-install-link {channel}` (master:write) ผ่าน outbox ของ messaging เดิม (refactor `MessagingService.enqueue`) · template `driver_app_install` · URL จาก env `DRIVER_APP_INSTALL_URL` อ่านตอน worker ส่ง (5) เว็บ: ตั้งค่า → "แอปคนขับ" (`DriverAppSection` ใน `OrgSections.tsx`) + drawer คนขับ ส่วน "แอปคนขับ" (`features/drivers/DriverAppSection.tsx`, `useDriverApp.ts`) — รายการเครื่อง/เวอร์ชัน/ใช้ล่าสุด/เพิกถอน + เหตุผล ≥ 10/ส่งลิงก์ติดตั้ง SMS
+- **ทดสอบ:** `apps/api/test/driver-backoffice.test.ts` (7) · `driver-auth.test.ts` +2 (รถร่วมตามค่าตั้ง, จำเครื่องตามค่าตั้ง) · isolation (+ body route ใหม่) · settings-checklist (regex รับ key กลุ่ม camelCase) · web `DriverAppSection.test.tsx` (7) + `OrgSections.test.tsx` +2 · ภาพเทียบ `design/compare/p2-driver-app-*-1440.png` (`apps/web/scripts/compare-driver-app.mjs`)
+- **DECISION:** spec/12 §3 แถว "แอปคนขับ หลังบ้าน (เว็บ)" (ชื่อ key camelCase แทน snake_case ของ docs/01 §3.9, ช่วงค่า, เวอร์ชันประกาศ, LINE ไม่มีผู้รับ, หน้าตั้งค่าเห็นก่อนเปิด add-on) · plan/12-settings-checklist แถว 37–52
+- **ค้าง / OPEN:** DRV-104 "ส่งคิวค้างก่อนออกจากระบบ" — server ตอนนี้ตอบ 401 ทันทีหลังเพิกถอน (คิวค้างส่งไม่ได้) ต้องต่อกับ `@DriverQueueFlush` ของ P2D-ST2-T07 หลัง merge T03/T07 + ถาม PO เรื่องเครื่องหาย (spec/12 §3) · `DRIVER_QUEUE_GRACE_MS` (T07) ควรอ่าน `driverApp.offlineMaxHours` · ลิงก์ติดตั้งจริงรอ X-14 · `minAppVersion` บังคับใช้ใน P2D-ST8-T03 · บังคับตั้ง dispatcher_phone ก่อนเปิด add-on (Console — T07) ยังไม่ทำ · แถวงานใน plan/14 (อยู่ worktree p2d0) ยังไม่ได้ติ๊ก
+
 ### 30 พ.ย. 2569 (เฟส 2 lane p2b2: P2D-ST2-T02 scope guard + งานวันนี้ (API) — `p2/st2-t02-driver-today` ซ้อนบน `p2/st1-t01-driver-otp-login` · ไม่มี migration)
 
 - **ทำแล้ว:** `GET /v1/driver/today?date=` + `PATCH /v1/driver/today/vehicle` (`@DriverApp`, scope `driver`)
