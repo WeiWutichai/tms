@@ -1,5 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { ScrollView, StyleSheet, Text, TextInput, View, Pressable } from 'react-native';
+import {
+  BackHandler,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+  Pressable,
+} from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { ApiProblemError, NetworkError, UpgradeRequiredError } from '../api/errors';
 import type { DriverOtpRequestResult, DriverTenantChoice } from '../api/types';
@@ -25,9 +33,15 @@ export function phoneComplete(phone: string): boolean {
 /** error ที่เกี่ยวกับตัวรหัส — ในขั้นเลือกบริษัทให้กลับไปกรอกรหัสใหม่ */
 const OTP_CODES = new Set(['otp_invalid', 'otp_expired', 'otp_locked', 'invalid_otp']);
 
-/** ต้นแบบรับเฉพาะตัวเลขกับช่องว่าง ยาวไม่เกิน 12 ตัว (onPhone) */
+/**
+ * ต้นแบบรับเฉพาะตัวเลขกับช่องว่าง ยาวไม่เกิน 12 ตัว (onPhone) · วางเบอร์ที่มีรหัสประเทศ ("+66 81 234 5678",
+ * "+66812345678", "66812345678") → ตัด 66 ออกก่อน เพราะ +66 อยู่หน้าช่องแล้ว (กันส่ง +6666…)
+ */
 export function sanitizePhone(v: string): string {
-  return v.replace(/[^\d ]/g, '').slice(0, 12);
+  let x = v.trim();
+  if (/^\+\s*66/.test(x)) x = x.replace(/^\+\s*66[\s-]*/, '');
+  else if (/^66/.test(x) && x.replace(/\D/g, '').length >= 11) x = x.replace(/^66[\s-]*/, '');
+  return x.replace(/[^\d ]/g, '').slice(0, 12);
 }
 
 /** +66 คงที่ (spec/04 §8): ตัด 0 นำหน้าอัตโนมัติ → E.164 ที่ส่งให้ `/v1/oauth/otp` และ `/v1/oauth/token` */
@@ -41,8 +55,13 @@ export function nationalDisplay(e164: string): string {
   return d.length === 9 ? `${d.slice(0, 2)} ${d.slice(2, 5)} ${d.slice(5)}` : d;
 }
 
-/** OTP รับเฉพาะตัวเลข 6 หลัก (ต้นแบบ onOtp) */
+/**
+ * OTP รับเฉพาะตัวเลข 6 หลัก (ต้นแบบ onOtp) · วางข้อความ SMS ทั้งก้อน → ใช้ตัวเลข 6 หลักที่อยู่ติดกัน
+ * · วาง "123 456" / "123-456" → ตัดตัวคั่นออก
+ */
 export function sanitizeOtp(v: string): string {
+  const m = /(?:^|\D)(\d{6})(?!\d)/.exec(v);
+  if (m) return m[1]!;
   return v.replace(/\D/g, '').slice(0, 6);
 }
 
@@ -58,9 +77,13 @@ type Step = 'phone' | 'otp' | 'tenant';
 type Err = { title: string; desc?: string } | null;
 
 /** error ของ M1 → ข้อความ (problem.* ของเว็บ / err.* ของแอป) */
-export function loginError(e: unknown, t: T): Err {
+export function loginError(e: unknown, t: T, o: { firstLogin?: boolean } = {}): Err {
   if (e instanceof UpgradeRequiredError) return null; // dialog บังคับอัปเดตแสดงแทน
-  if (e instanceof NetworkError) return { title: t('login.offline') };
+  // "ครั้งแรก" (spec/04 §8) เฉพาะเครื่องที่ยังไม่เคยเข้าสู่ระบบ — เคยแล้วใช้ข้อความทั่วไป
+  if (e instanceof NetworkError)
+    return { title: t(o.firstLogin === false ? 'login.offlineAgain' : 'login.offline') };
+  if (e instanceof ApiProblemError && e.code === 'otp_resend_too_soon' && e.retryAfterSec)
+    return { title: t('login.resendIn', { s: e.retryAfterSec }) };
   if (e instanceof ApiProblemError) {
     const left = e.problem.attemptsLeft;
     let desc: string | undefined;
@@ -134,7 +157,7 @@ export function LoginScreen() {
             setResendAt(Date.now() + (e.retryAfterSec ?? 60) * 1000);
             setStep('otp');
           }
-          setErr(loginError(e, t));
+          setErr(loginError(e, t, { firstLogin: !snap.knownDevice }));
         }
       }),
     [app, phone, run, say, t],
@@ -163,7 +186,7 @@ export function LoginScreen() {
             setOtp('');
             setStep('otp');
           }
-          setErr(loginError(e, t));
+          setErr(loginError(e, t, { firstLogin: !snap.knownDevice }));
         }
       }),
     [app, phone, remember, run, step, t],
@@ -177,6 +200,18 @@ export function LoginScreen() {
       void send(false);
     }
   }, [relogin, send]);
+
+  // ปุ่มย้อนกลับของ Android ในขั้น OTP / เลือกบริษัท = "เปลี่ยนเบอร์" (กลับขั้นเบอร์ ไม่ออกจากแอป)
+  useEffect(() => {
+    if (step === 'phone') return;
+    const h = BackHandler.addEventListener('hardwareBackPress', () => {
+      setStep('phone');
+      setOtp('');
+      setErr(null);
+      return true;
+    });
+    return () => h.remove();
+  }, [step]);
 
   const onOtp = (v: string) => {
     const c = sanitizeOtp(v);
@@ -220,7 +255,7 @@ export function LoginScreen() {
         }}
         secondary={{
           label: t('login.resend'),
-          onPress: () => (left > 0 ? say(t('problem.otp_resend_too_soon')) : void send(true)),
+          onPress: () => (left > 0 ? say(t('login.resendIn', { s: left })) : void send(true)),
         }}
         onBlocked={say}
       />
@@ -306,7 +341,6 @@ export function LoginScreen() {
                   keyboardType="number-pad"
                   autoComplete="sms-otp"
                   textContentType="oneTimeCode"
-                  maxLength={6}
                   autoFocus
                   accessibilityLabel={t('login.otpLabel')}
                   caretHidden

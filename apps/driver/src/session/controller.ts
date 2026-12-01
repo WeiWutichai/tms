@@ -25,6 +25,8 @@ export interface AppSnapshot {
   /** M1 เปิดที่ขั้น OTP ด้วยเบอร์เดิม (หลังกด "เข้าสู่ระบบ" ใน S5) */
   relogin: { phone: string } | null;
   session: DriverSession | null;
+  /** เครื่องนี้เคยเข้าสู่ระบบสำเร็จ (M1 ไม่มีเน็ต: "ครั้งแรก" เฉพาะยังไม่เคย) */
+  knownDevice: boolean;
   /** DRV-254: ฐานของ tenant นี้มีคิวค้างของคนขับคนอื่น — ไม่ส่ง และไม่มีคิวให้คนขับปัจจุบันใช้ (จำนวนรายการ) */
   foreignQueue: number;
 }
@@ -62,6 +64,7 @@ export function createAppController(deps: AppDeps) {
     overlay: null,
     relogin: null,
     session: null,
+    knownDevice: false,
     foreignQueue: 0,
   };
   const listeners = new Set<() => void>();
@@ -165,7 +168,9 @@ export function createAppController(deps: AppDeps) {
     /** เปิดแอป: มี token ในเครื่อง = เข้าใช้ต่อได้ทันที (ไม่ต้องต่อเน็ต — offline-first) · ล้มผิดคาด = M1 */
     async boot(): Promise<void> {
       try {
+        const known = await deps.prefs.knownDevice().catch(() => false);
         const s = await deps.api.restore();
+        set({ knownDevice: known || !!s });
         if (!s) {
           set({ phase: 'signedOut', session: null, relogin: null });
           return;
@@ -205,6 +210,8 @@ export function createAppController(deps: AppDeps) {
       const r = await deps.api.login(input);
       if (r.kind === 'signedIn') {
         await deps.prefs.setLastPhone(input.phone).catch((e: unknown) => deps.onError?.(e));
+        await deps.prefs.setKnownDevice().catch((e: unknown) => deps.onError?.(e));
+        set({ knownDevice: true });
         set({ session: r.session, overlay: null, relogin: null });
         await attachEngine(r.session); // ล้มภายใน = ไม่มีคิว แต่ยังเข้าแอป (ได้ token แล้ว)
         let phase: Phase = 'perm';

@@ -26,10 +26,14 @@ export interface Prefs {
   perm(): Promise<PermRecord | null>;
   setPerm(r: PermRecord): Promise<void>;
   clearLastPhone(): Promise<void>;
+  /** เครื่องนี้เคยเข้าสู่ระบบสำเร็จ (ไม่ลบตอนออกจากระบบ — ใช้เลือกข้อความไม่มีเน็ต "ครั้งแรก") */
+  knownDevice(): Promise<boolean>;
+  setKnownDevice(): Promise<void>;
 }
 
 export const LAST_PHONE_KEY = 'tms.driver.lastPhone';
 export const PERM_KEY = 'tms.driver.perm';
+export const KNOWN_DEVICE_KEY = 'tms.driver.knownDevice';
 
 export function createPrefs(kv: SecureKv): Prefs {
   return {
@@ -45,6 +49,8 @@ export function createPrefs(kv: SecureKv): Prefs {
     },
     setPerm: (r) => kv.setItemAsync(PERM_KEY, JSON.stringify(r)),
     clearLastPhone: () => kv.deleteItemAsync(LAST_PHONE_KEY),
+    knownDevice: async () => (await kv.getItemAsync(KNOWN_DEVICE_KEY)) === '1',
+    setKnownDevice: () => kv.setItemAsync(KNOWN_DEVICE_KEY, '1'),
   };
 }
 

@@ -1,5 +1,13 @@
 import { useEffect } from 'react';
-import { BackHandler, Pressable, StyleSheet, Text, View } from 'react-native';
+import {
+  BackHandler,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { color, radius, size, space, text } from '../theme';
 
 /** ปุ่มใน dialog (`BTN(l, fn, { red, bold })` ของต้นแบบ) */
@@ -15,7 +23,8 @@ export type DialogButton = {
  * dialog กลางจอ (`f.al` ของต้นแบบ — S5 เซสชันหมดอายุ / ออกจากระบบ / บังคับอัปเดต)
  * scrim เต็มจอ · กล่องขาว มุม 20 ห่างขอบจอ 36 · หัว 17/600 + เนื้อ 15 text2 กึ่งกลาง (padding 20 18 16)
  * ปุ่มเต็มกว้าง สูง ≥ 48 เส้นบน lineSoft · 16 สี accent (หรือ err) น้ำหนัก 600 (bold) / 500
- * กดพื้นหลังไม่ปิด (ต้นแบบไม่มี) · ปุ่มย้อนกลับของ Android ไม่ปิด — ต้องเลือกปุ่ม (S5 / บังคับอัปเดต ต้องไม่ถูกปัดทิ้ง)
+ * กดพื้นหลังไม่ปิด (ต้นแบบไม่มี) · ปุ่มย้อนกลับของ Android: ค่าเริ่ม = กลืน ไม่ปิด (S5 / บังคับอัปเดต ต้องไม่ถูกปัดทิ้ง)
+ * `onDismiss` = ปิดได้ด้วยปุ่มย้อนกลับ (dialog อ่านอย่างเดียว เช่น นโยบายความเป็นส่วนตัว) · `scroll` = เนื้อหายาวเลื่อนได้ (สูงไม่เกินครึ่งจอ)
  */
 export function AlertDialog({
   visible,
@@ -23,18 +32,26 @@ export function AlertDialog({
   body,
   buttons,
   testID = 'dialog',
+  onDismiss,
+  scroll,
 }: {
   visible: boolean;
   title: string;
   body: string;
   buttons: DialogButton[];
   testID?: string;
+  onDismiss?: () => void;
+  scroll?: boolean;
 }) {
+  const { height } = useWindowDimensions();
   useEffect(() => {
     if (!visible) return;
-    const h = BackHandler.addEventListener('hardwareBackPress', () => true);
+    const h = BackHandler.addEventListener('hardwareBackPress', () => {
+      onDismiss?.();
+      return true;
+    });
     return () => h.remove();
-  }, [visible]);
+  }, [visible, onDismiss]);
   if (!visible) return null;
   return (
     <View style={s.scrim} testID={testID} accessibilityViewIsModal>
@@ -43,7 +60,13 @@ export function AlertDialog({
           <Text style={s.title} accessibilityRole="header">
             {title}
           </Text>
-          <Text style={s.body}>{body}</Text>
+          {scroll ? (
+            <ScrollView style={{ maxHeight: height / 2 }} testID={`${testID}-scroll`}>
+              <Text style={s.body}>{body}</Text>
+            </ScrollView>
+          ) : (
+            <Text style={s.body}>{body}</Text>
+          )}
         </View>
         {buttons.map((b) => (
           <Pressable

@@ -193,7 +193,7 @@ describe('M1 เข้าสู่ระบบ (flow)', () => {
     const base = Date.now();
     await toOtp();
     await fireEvent.press(screen.getByTestId('bottom-bar-secondary'));
-    expect(screen.getByTestId('toast')).toHaveTextContent('ขอรหัสใหม่ได้หลังครบ 60 วินาที');
+    expect(screen.getByTestId('toast')).toHaveTextContent(/ขอรหัสใหม่ได้ใน (59|60) วินาที/);
     expect(t.seen.filter((r) => r.path === '/v1/oauth/otp')).toHaveLength(1);
     const spy = jest.spyOn(Date, 'now').mockReturnValue(base + 61_000);
     try {
@@ -221,9 +221,7 @@ describe('M1 เข้าสู่ระบบ (flow)', () => {
     await fireEvent.press(screen.getByTestId('login-request-otp'));
     expect(await screen.findByText('กรอกรหัส OTP')).toBeOnTheScreen();
     expect(screen.getByTestId('login-resend-note')).toHaveTextContent('ขอรหัสใหม่ได้ใน 42 วินาที');
-    expect(screen.getByTestId('callout-err')).toHaveTextContent('ขอรหัสใหม่ได้หลังครบ 60 วินาที', {
-      exact: false,
-    });
+    expect(screen.getByTestId('callout-err')).toHaveTextContent('ขอรหัสใหม่ได้ใน 42 วินาที');
   });
 
   it('เปิดแอปที่มี token + ผ่าน M10 แล้ว → M2 ทันที ไม่ต้องต่อเน็ต', async () => {

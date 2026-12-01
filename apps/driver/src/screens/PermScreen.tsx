@@ -80,6 +80,7 @@ export function PermScreen() {
     setA((p) => ({ ...p, [k]: v }));
   };
 
+  const closePolicy = useCallback(() => setPolicy(false), []);
   const blocker = permBlocker(a, pdpa);
   const start = () => {
     const answers: Partial<Record<PermKind, PermAnswer>> = {};
@@ -171,6 +172,8 @@ export function PermScreen() {
         title={t('policy.title')}
         body={t('policy.body', { company: snap.session?.tenantName ?? t('policy.company') })}
         buttons={[{ label: t('policy.close'), bold: true, onPress: () => setPolicy(false) }]}
+        onDismiss={closePolicy}
+        scroll
       />
     </View>
   );
