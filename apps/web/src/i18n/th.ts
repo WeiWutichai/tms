@@ -7880,6 +7880,7 @@ export const th = {
   'con.add.f.billing': 'รอบคิดเงิน',
   'con.add.billing.monthly': 'รายเดือน',
   'con.add.billing.one_time': 'ครั้งเดียว',
+  'con.add.billing.metered': 'ตามการใช้จริง',
   'con.add.f.feature': 'สิทธิ์ที่เพิ่ม',
   'con.add.f.featureNone': 'ไม่เพิ่มสิทธิ์ (เช่น ค่า setup)',
   'con.add.f.featureConn': 'การเชื่อมต่อระบบภายนอก (ERP) +1 ต่อหน่วย',
