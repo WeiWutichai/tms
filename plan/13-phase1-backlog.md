@@ -60,7 +60,7 @@
 
 | เรื่อง | ไปเฟส | ที่มา |
 |---|---|---|
-| แอปคนขับ M1–M9 (Flutter/React Native — D-47) | 2 | 02§6, 02§7, D-03 |
+| แอปคนขับ M1–M9 (Flutter/React Native — D-47) | 2 — backlog `plan/14` (เริ่ม 30 พ.ย. 2569) | 02§6, 02§7, D-03 |
 | Marketplace ให้ลูกค้าเปิด connector FlowAccount/PEAK เอง (mapping + sandbox + เปิดใช้ไม่ต้องเปิด ticket) | 2 | 02§5 แถว Marketplace, 02§7 เฟส 2, 04 G3 Integration marketplace (P2) · R-09 |
 | e-Tax Invoice ผ่าน Service Provider (D-46) | 2 (เงื่อนไขลูกค้าถาม ≥ 3 ราย) | 02§3.2, 02§7 · R-13 |
 | SAP B1 / Xero / ERP ตัวที่สอง | 2 (เมื่อมีลูกค้า Business จ่ายจริง) | 02§3.1, 02§7, 04 G4 (P2) |
