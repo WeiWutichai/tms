@@ -1,0 +1,220 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>cash-advances · TMS API</title>
+<link rel="alternate" type="text/markdown" href="ref-cash-advances.md">
+<style>:root{--ink:#101418;--muted:#59606B;--line:#E4E6E0;--bg:#FFFFFF;--side:#F4F5F2;--accent:#2257C4;--code:#EEF0EC}
+*{box-sizing:border-box}
+body{margin:0;font-family:'IBM Plex Sans Thai Looped','IBM Plex Sans',system-ui,sans-serif;color:var(--ink);background:var(--bg);font-size:14px;line-height:1.6}
+a{color:var(--accent)}
+.layout{display:flex;min-height:100vh}
+nav{width:272px;flex:none;background:var(--side);border-right:1px solid var(--line);padding:20px 16px;position:sticky;top:0;height:100vh;overflow:auto}
+nav .brand{font-weight:600;font-size:15px;margin-bottom:12px;display:block;color:var(--ink);text-decoration:none}
+nav h4{font-size:12px;color:var(--muted);margin:16px 0 4px;font-weight:600}
+nav a{display:block;padding:3px 8px;border-radius:6px;text-decoration:none;color:var(--ink);font-size:13px}
+nav a.on{background:#FFFFFF;color:var(--accent);font-weight:600}
+main{flex:1;min-width:0;padding:28px 40px;max-width:1100px}
+main h1{font-size:24px;margin:0 0 8px}main h2{font-size:18px;margin:32px 0 8px;padding-top:12px;border-top:1px solid var(--line)}main h3{font-size:15px;margin:20px 0 6px}
+code{font-family:'IBM Plex Mono',monospace;font-size:12.5px;background:var(--code);padding:1px 4px;border-radius:4px}
+pre{background:var(--code);border:1px solid var(--line);border-radius:8px;padding:12px;overflow:auto}pre code{background:none;padding:0}
+.table{overflow-x:auto}table{border-collapse:collapse;width:100%;margin:8px 0;font-size:13px}th,td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}th{background:var(--side);font-weight:600}
+blockquote{margin:8px 0;padding:6px 12px;border-left:3px solid var(--accent);background:var(--side)}
+.md-link{float:right;font-size:12px}
+@media (max-width:800px){.layout{display:block}nav{position:static;width:auto;height:auto}main{padding:16px}}</style>
+</head>
+<body>
+<div class="layout">
+<nav><a class="brand" href="index.html">TMS API v1</a><h4>เริ่มต้นใช้งาน</h4><a href="quickstart.html">เริ่มต้นใช้งาน (Quickstart)</a><a href="authentication.html">ยืนยันตัวตน</a><h4>แนวทาง</h4><a href="conventions.html">แนวทางการใช้ API</a><a href="rate-limits.html">Rate limit</a><a href="versioning.html">เวอร์ชันของ API</a><a href="sandbox.html">Sandbox</a><a href="webhooks.html">Webhook และการตรวจลายเซ็น</a><a href="bulk-async.html">ทำทีละหลายรายการและงานเบื้องหลัง</a><a href="sdk.html">TypeScript SDK</a><a href="postman.html">Postman</a><h4>Resource</h4><a href="ref-orders.html">ใบสั่งขนส่ง (orders)</a><a href="ref-delivery-orders.html">ใบส่งของ (delivery-orders)</a><a href="ref-trips.html">เที่ยววิ่ง (trips)</a><a href="ref-stops.html">จุดส่ง (stops)</a><a href="ref-settlements.html">จ่ายรถร่วม (settlements)</a><a href="ref-documents.html">ไฟล์และเอกสาร (documents)</a><a href="ref-webhooks.html">Webhooks และ events</a><a href="ref-sandbox.html">Sandbox</a><a href="ref-jobs.html">งานเบื้องหลัง (jobs)</a><a href="ref-search.html">ค้นหา (search)</a><a href="ref-customers.html">ลูกค้า (customers)</a><a href="ref-customer-sites.html">สถานที่ (customer-sites)</a><a href="ref-products.html">สินค้า (products)</a><a href="ref-units.html">หน่วย (units)</a><a href="ref-vehicle-types.html">ประเภทรถ (vehicle-types)</a><a href="ref-service-items.html">รายการค่าบริการ (service-items)</a><a href="ref-reason-codes.html">รหัสเหตุผล (reason-codes)</a><a href="ref-routes.html">เส้นทาง (routes)</a><a href="ref-rate-cards.html">ตารางราคา (rate-cards)</a><a href="ref-carriers.html">รถร่วม (carriers)</a><a href="ref-vehicles.html">รถ (vehicles)</a><a href="ref-drivers.html">คนขับ (drivers)</a><a href="ref-vehicle-documents.html">เอกสารรถ (vehicle-documents)</a><a href="ref-carrier-docs.html">เอกสารรถร่วม (carrier-docs)</a><a href="ref-order-templates.html">แม่แบบใบสั่ง (order-templates)</a><a href="ref-planning.html">วางแผน (planning)</a><a href="ref-schedule.html">ตารางงาน (schedule)</a><a href="ref-exports.html">ส่งออกไฟล์ (exports)</a><a href="ref-connectors.html">Connector ERP (connectors)</a><a href="ref-messaging.html">ส่งข้อความ (messaging)</a><a href="ref-companies.html">นิติบุคคล (companies)</a><a href="ref-branches.html">สาขา (branches)</a><a href="ref-document-sequences.html">เลขที่เอกสาร (document-sequences)</a><a href="ref-settings.html">ตั้งค่า (settings)</a><a href="ref-audit.html">ประวัติการทำรายการ (audit)</a><a href="ref-auth.html">OAuth และระบบ (auth)</a><a href="ref-billing-account.html">billing-account</a><a href="ref-billing-notes.html">billing-notes</a><a href="ref-cash-advances.html" class="on">cash-advances</a><a href="ref-fuel-logs.html">fuel-logs</a><a href="ref-invoices.html">invoices</a><a href="ref-payments.html">payments</a><a href="ref-reports.html">reports</a><a href="ref-usage.html">usage</a><h4>อ้างอิง</h4><a href="webhook-events.html">Webhook events</a><a href="errors.html">รหัส error</a><a href="changelog.html">Changelog</a></nav>
+<main>
+<a class="md-link" href="ref-cash-advances.md">Markdown</a>
+<h1 id="cash-advances">cash-advances</h1>
+<p>9 endpoint · ทุกคำขอส่ง <code>Authorization: Bearer &lt;API key&gt;</code> — ดู <a href="authentication.html">ยืนยันตัวตน</a> และ <a href="conventions.html">แนวทางการใช้ API</a></p>
+<div class="table"><table><thead><tr><th>Endpoint</th><th>scope</th></tr></thead><tbody><tr><td>[<code>GET /v1/cash-advances</code>](#get-cash-advances)</td><td><code>cash-advances:read</code></td></tr><tr><td>[<code>POST /v1/cash-advances</code>](#post-cash-advances)</td><td><code>cash-advances:write</code></td></tr><tr><td>[<code>GET /v1/cash-advances/summary</code>](#get-cash-advances-summary)</td><td><code>cash-advances:read</code></td></tr><tr><td>[<code>GET /v1/cash-advances/{id}</code>](#get-cash-advances-id)</td><td><code>cash-advances:read</code></td></tr><tr><td>[<code>POST /v1/cash-advances/{id}/submit</code>](#post-cash-advances-id-submit)</td><td><code>cash-advances:write</code></td></tr><tr><td>[<code>POST /v1/cash-advances/{id}/approve</code>](#post-cash-advances-id-approve)</td><td><code>cash-advances:approve</code></td></tr><tr><td>[<code>POST /v1/cash-advances/{id}/return</code>](#post-cash-advances-id-return)</td><td><code>cash-advances:approve</code></td></tr><tr><td>[<code>POST /v1/cash-advances/{id}/movements</code>](#post-cash-advances-id-movements)</td><td><code>cash-advances:write</code></td></tr><tr><td>[<code>POST /v1/cash-advances/{id}/cancel</code>](#post-cash-advances-id-cancel)</td><td><code>cash-advances:write</code></td></tr></tbody></table></div>
+<h2 id="get-cash-advances">รายการเงินเบิกคนขับ (ใหม่สุดก่อน) — กรองสถานะ/คนขับ/เที่ยว</h2>
+<p><code>GET /v1/cash-advances</code></p>
+<p>scope: <code>cash-advances:read</code> · operationId: <code>CashAdvances_list</code></p>
+<p><strong>Parameters</strong></p>
+<div class="table"><table><thead><tr><th>ชื่อ</th><th>อยู่ที่</th><th>บังคับ</th><th>ชนิด</th><th>คำอธิบาย</th></tr></thead><tbody><tr><td><code>limit</code></td><td>query</td><td></td><td><code>number</code></td><td></td></tr><tr><td><code>cursor</code></td><td>query</td><td></td><td><code>string</code></td><td>ค่า nextCursor จากหน้าก่อน</td></tr><tr><td><code>sort</code></td><td>query</td><td></td><td><code>string</code> ค่า: <code>-createdAt</code></td><td>ใหม่สุดก่อน (ค่าเดียว)</td></tr><tr><td><code>status</code></td><td>query</td><td></td><td><code>string</code></td><td>คั่นด้วย, (PAID, CLEARING, SUBMITTED, CLEARED, CANCELLED) — ไม่ส่ง = ทั้งหมด</td></tr><tr><td><code>driverId</code></td><td>query</td><td></td><td><code>string</code></td><td>เฉพาะคนขับคนนี้</td></tr><tr><td><code>tripId</code></td><td>query</td><td></td><td><code>string</code></td><td>เฉพาะเที่ยวนี้</td></tr></tbody></table></div>
+<p><strong>Responses</strong></p>
+<div class="table"><table><thead><tr><th>สถานะ</th><th>ความหมาย</th><th>body</th></tr></thead><tbody><tr><td><code>200</code></td><td></td><td><code>CashAdvancePageDto</code></td></tr><tr><td><code>401</code></td><td>ไม่มี/ผิด credential (Bearer JWT, <code>tk_live_…</code> / <code>tk_test_…</code>) — key ถูกเพิกถอน = <code>key_revoked</code>, หมดอายุ = <code>key_expired</code> — <a href="errors.html#unauthorized">unauthorized</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>403</code></td><td>ไม่มีสิทธิ์ (<code>cash-advances:read</code>) — <a href="errors.html#permission_denied">permission_denied</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>422</code></td><td>ข้อมูลไม่ถูกต้อง — <code>errors[]</code> รายช่อง — <a href="errors.html#validation_failed">validation_failed</a>, <a href="errors.html#idempotency_mismatch">idempotency_mismatch</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>429</code></td><td>rate_limited — เรียกถี่เกินเพดาน (problem+json มี <code>scope</code>: tenant | key | user | endpoint | ip | link และ <code>retryAfter</code>) รอตาม Retry-After</td><td><code>ProblemDto</code></td></tr></tbody></table></div>
+<p><strong>ตัวอย่าง</strong></p>
+<pre><code class="language-bash">curl -sS -X GET &quot;$TMS_BASE_URL/v1/cash-advances&quot; \
+  -H &quot;Authorization: Bearer $TMS_API_KEY&quot;</code></pre>
+<pre><code class="language-ts">const { data, error } = await tms.GET('/v1/cash-advances');</code></pre>
+<h2 id="post-cash-advances">บันทึกเบิกเงิน = สร้างเงินเบิก + บันทึกจ่ายให้คนขับ → &quot;เบิกแล้ว&quot; (เลข ADV)</h2>
+<p><code>POST /v1/cash-advances</code></p>
+<p>scope: <code>cash-advances:write</code> · operationId: <code>CashAdvances_create</code></p>
+<p>คนขับของบริษัทเท่านั้น (คนขับรถร่วม → 422 <code>driver_not_employee</code>) · ไม่หักค่าเที่ยว (DR-17)</p>
+<p><strong>Parameters</strong></p>
+<div class="table"><table><thead><tr><th>ชื่อ</th><th>อยู่ที่</th><th>บังคับ</th><th>ชนิด</th><th>คำอธิบาย</th></tr></thead><tbody><tr><td><code>Idempotency-Key</code></td><td>header</td><td></td><td><code>string</code></td><td></td></tr></tbody></table></div>
+<p><strong>Request body</strong> <code>CreateCashAdvanceDto</code></p>
+<div class="table"><table><thead><tr><th>ฟิลด์</th><th>บังคับ</th><th>ชนิด</th><th>กฎ</th><th>คำอธิบาย</th><th>ตัวอย่าง</th></tr></thead><tbody><tr><td><code>driverId</code></td><td>ใช่</td><td><code>string</code></td><td></td><td>คนขับของบริษัท (ไม่ใช่คนขับรถร่วม) ที่ใช้งานอยู่</td><td><code>drv_…</code></td></tr><tr><td><code>tripId</code></td><td></td><td><code>string</code></td><td></td><td>เบิกต่อเที่ยว — ไม่ส่ง = เบิกต่อวัน · เที่ยวต้องยังไม่ยกเลิก</td><td><code>trp_…</code></td></tr><tr><td><code>advanceDate</code></td><td>ใช่</td><td><code>string</code></td><td></td><td>วันที่เบิก (YYYY-MM-DD เวลาไทย)</td><td><code>2026-11-30</code></td></tr><tr><td><code>amount</code></td><td>ใช่</td><td><code>string</code></td><td></td><td>ยอดเบิก (บาท ทศนิยม ≤ 2 ตำแหน่ง, &gt; 0)</td><td><code>3000.00</code></td></tr><tr><td><code>method</code></td><td>ใช่</td><td><code>string</code></td><td>ค่า: <code>CASH</code>, <code>TRANSFER</code></td><td>วิธีจ่าย (เงินสด / โอน)</td><td></td></tr><tr><td><code>reference</code></td><td></td><td><code>string</code></td><td>ยาว ≤ 100</td><td>เลขอ้างอิงการโอน</td><td></td></tr><tr><td><code>purpose</code></td><td></td><td><code>string</code></td><td>ยาว ≤ 200</td><td></td><td><code>ค่าน้ำมัน + ทางด่วน เที่ยวชลบุรี</code></td></tr></tbody></table></div>
+<p><strong>Responses</strong></p>
+<div class="table"><table><thead><tr><th>สถานะ</th><th>ความหมาย</th><th>body</th></tr></thead><tbody><tr><td><code>201</code></td><td></td><td><code>CashAdvanceDto</code></td></tr><tr><td><code>401</code></td><td>ไม่มี/ผิด credential (Bearer JWT, <code>tk_live_…</code> / <code>tk_test_…</code>) — key ถูกเพิกถอน = <code>key_revoked</code>, หมดอายุ = <code>key_expired</code> — <a href="errors.html#unauthorized">unauthorized</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>403</code></td><td>ไม่มีสิทธิ์ (<code>cash-advances:write</code>) — <a href="errors.html#permission_denied">permission_denied</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>422</code></td><td>ข้อมูลไม่ถูกต้อง — <code>errors[]</code> รายช่อง — <a href="errors.html#validation_failed">validation_failed</a>, <a href="errors.html#idempotency_mismatch">idempotency_mismatch</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>429</code></td><td>rate_limited — เรียกถี่เกินเพดาน (problem+json มี <code>scope</code>: tenant | key | user | endpoint | ip | link และ <code>retryAfter</code>) รอตาม Retry-After</td><td><code>ProblemDto</code></td></tr></tbody></table></div>
+<p><strong>ตัวอย่าง</strong></p>
+<pre><code class="language-bash">curl -sS -X POST &quot;$TMS_BASE_URL/v1/cash-advances&quot; \
+  -H &quot;Authorization: Bearer $TMS_API_KEY&quot; \
+  -H &quot;Idempotency-Key: $(uuidgen)&quot; \
+  -H &quot;Content-Type: application/json&quot; \
+  -d '{&quot;driverId&quot;:&quot;drv_…&quot;,&quot;tripId&quot;:&quot;trp_…&quot;,&quot;advanceDate&quot;:&quot;2026-11-30&quot;,&quot;amount&quot;:&quot;3000.00&quot;,&quot;method&quot;:&quot;CASH&quot;,&quot;purpose&quot;:&quot;ค่าน้ำมัน + ทางด่วน เที่ยวชลบุรี&quot;}'</code></pre>
+<pre><code class="language-ts">const { data, error } = await tms.POST('/v1/cash-advances', {
+  body: {
+    &quot;driverId&quot;: &quot;drv_…&quot;,
+    &quot;tripId&quot;: &quot;trp_…&quot;,
+    &quot;advanceDate&quot;: &quot;2026-11-30&quot;,
+    &quot;amount&quot;: &quot;3000.00&quot;,
+    &quot;method&quot;: &quot;CASH&quot;,
+    &quot;purpose&quot;: &quot;ค่าน้ำมัน + ทางด่วน เที่ยวชลบุรี&quot;
+  },
+});</code></pre>
+<h2 id="get-cash-advances-summary">จำนวนต่อสถานะ + ยอดเบิกค้าง (การ์ดสรุปหน้าเงินเบิกคนขับ)</h2>
+<p><code>GET /v1/cash-advances/summary</code></p>
+<p>scope: <code>cash-advances:read</code> · operationId: <code>CashAdvances_summary</code></p>
+<p><strong>Responses</strong></p>
+<div class="table"><table><thead><tr><th>สถานะ</th><th>ความหมาย</th><th>body</th></tr></thead><tbody><tr><td><code>200</code></td><td></td><td><code>CashAdvanceSummaryDto</code></td></tr><tr><td><code>401</code></td><td>ไม่มี/ผิด credential (Bearer JWT, <code>tk_live_…</code> / <code>tk_test_…</code>) — key ถูกเพิกถอน = <code>key_revoked</code>, หมดอายุ = <code>key_expired</code> — <a href="errors.html#unauthorized">unauthorized</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>403</code></td><td>ไม่มีสิทธิ์ (<code>cash-advances:read</code>) — <a href="errors.html#permission_denied">permission_denied</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>429</code></td><td>rate_limited — เรียกถี่เกินเพดาน (problem+json มี <code>scope</code>: tenant | key | user | endpoint | ip | link และ <code>retryAfter</code>) รอตาม Retry-After</td><td><code>ProblemDto</code></td></tr></tbody></table></div>
+<p><strong>ตัวอย่าง</strong></p>
+<pre><code class="language-bash">curl -sS -X GET &quot;$TMS_BASE_URL/v1/cash-advances/summary&quot; \
+  -H &quot;Authorization: Bearer $TMS_API_KEY&quot;</code></pre>
+<pre><code class="language-ts">const { data, error } = await tms.GET('/v1/cash-advances/summary');</code></pre>
+<h2 id="get-cash-advances-id">GET /v1/cash-advances/{id}</h2>
+<p><code>GET /v1/cash-advances/{id}</code></p>
+<p>scope: <code>cash-advances:read</code> · operationId: <code>CashAdvances_get</code></p>
+<p><strong>Parameters</strong></p>
+<div class="table"><table><thead><tr><th>ชื่อ</th><th>อยู่ที่</th><th>บังคับ</th><th>ชนิด</th><th>คำอธิบาย</th></tr></thead><tbody><tr><td><code>id</code></td><td>path</td><td>ใช่</td><td><code>string</code></td><td></td></tr></tbody></table></div>
+<p><strong>Responses</strong></p>
+<div class="table"><table><thead><tr><th>สถานะ</th><th>ความหมาย</th><th>body</th></tr></thead><tbody><tr><td><code>200</code></td><td></td><td><code>CashAdvanceDto</code></td></tr><tr><td><code>401</code></td><td>ไม่มี/ผิด credential (Bearer JWT, <code>tk_live_…</code> / <code>tk_test_…</code>) — key ถูกเพิกถอน = <code>key_revoked</code>, หมดอายุ = <code>key_expired</code> — <a href="errors.html#unauthorized">unauthorized</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>403</code></td><td>ไม่มีสิทธิ์ (<code>cash-advances:read</code>) — <a href="errors.html#permission_denied">permission_denied</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>404</code></td><td>ไม่พบเที่ยว (รวมของบริษัทอื่น) — <a href="errors.html#not_found">not_found</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>429</code></td><td>rate_limited — เรียกถี่เกินเพดาน (problem+json มี <code>scope</code>: tenant | key | user | endpoint | ip | link และ <code>retryAfter</code>) รอตาม Retry-After</td><td><code>ProblemDto</code></td></tr></tbody></table></div>
+<p><strong>ตัวอย่าง</strong></p>
+<pre><code class="language-bash">curl -sS -X GET &quot;$TMS_BASE_URL/v1/cash-advances/&lt;id&gt;&quot; \
+  -H &quot;Authorization: Bearer $TMS_API_KEY&quot;</code></pre>
+<pre><code class="language-ts">const { data, error } = await tms.GET('/v1/cash-advances/{id}', {
+  params: { path: { id: &quot;…&quot; } },
+});</code></pre>
+<h2 id="post-cash-advances-id-submit">ส่งเคลียร์ค่าใช้จ่าย (เบิกแล้ว/รอเคลียร์ → รออนุมัติ)</h2>
+<p><code>POST /v1/cash-advances/{id}/submit</code></p>
+<p>scope: <code>cash-advances:write</code> · operationId: <code>CashAdvances_submit</code></p>
+<p>ส่งรายการค่าใช้จ่ายที่กรอกในเว็บทั้งชุด (มี id = แก้ · ไม่มี = เพิ่ม · รายการเดิมที่ไม่ส่งมา = ยกเลิกเก็บประวัติ) · ใบเสร็จไม่บังคับ (ไม่มี = ผู้อนุมัติยืนยันด้วยเหตุผล) · ต้องมีค่าใช้จ่ายอย่างน้อย 1 รายการ</p>
+<p><strong>Parameters</strong></p>
+<div class="table"><table><thead><tr><th>ชื่อ</th><th>อยู่ที่</th><th>บังคับ</th><th>ชนิด</th><th>คำอธิบาย</th></tr></thead><tbody><tr><td><code>id</code></td><td>path</td><td>ใช่</td><td><code>string</code></td><td></td></tr><tr><td><code>If-Match</code></td><td>header</td><td></td><td><code>string</code></td><td>ETag (version) — ไม่ตรง → 412</td></tr></tbody></table></div>
+<p><strong>Request body</strong> <code>SubmitCashAdvanceDto</code></p>
+<div class="table"><table><thead><tr><th>ฟิลด์</th><th>บังคับ</th><th>ชนิด</th><th>กฎ</th><th>คำอธิบาย</th><th>ตัวอย่าง</th></tr></thead><tbody><tr><td><code>expenses</code></td><td>ใช่</td><td><code>array&lt;CashAdvanceExpenseInput&gt;</code></td><td>≤ 50 รายการ</td><td></td><td></td></tr><tr><td><code>expenses[].id</code></td><td></td><td><code>string</code></td><td></td><td>รายการเดิม (แก้ยอด/ใบเสร็จ) — ไม่ส่ง = รายการใหม่</td><td><code>cadx_…</code></td></tr><tr><td><code>expenses[].category</code></td><td>ใช่</td><td><code>string</code></td><td>ค่า: <code>FUEL</code>, <code>TOLL</code>, <code>PARKING</code>, <code>FINE</code>, <code>ALLOWANCE</code>, <code>OTHER</code></td><td></td><td></td></tr><tr><td><code>expenses[].amount</code></td><td>ใช่</td><td><code>string</code></td><td></td><td>ยอดตามใบเสร็จ (&gt; 0)</td><td><code>420.00</code></td></tr><tr><td><code>expenses[].receiptDocumentId</code></td><td></td><td><code>string</code></td><td></td><td>รูป/ไฟล์ใบเสร็จจาก POST /v1/documents (kind RECEIPT, อัปโหลดเสร็จแล้ว, ยังไม่ผูกกับรายการอื่น) — ไม่มี = &quot;ไม่มีใบเสร็จ&quot; (ผู้อนุมัติยืนยันด้วยเหตุผล)</td><td><code>doc_…</code></td></tr><tr><td><code>expenses[].note</code></td><td></td><td><code>string</code></td><td>ยาว ≤ 200</td><td></td><td></td></tr></tbody></table></div>
+<p><strong>Responses</strong></p>
+<div class="table"><table><thead><tr><th>สถานะ</th><th>ความหมาย</th><th>body</th></tr></thead><tbody><tr><td><code>200</code></td><td></td><td><code>CashAdvanceDto</code></td></tr><tr><td><code>401</code></td><td>ไม่มี/ผิด credential (Bearer JWT, <code>tk_live_…</code> / <code>tk_test_…</code>) — key ถูกเพิกถอน = <code>key_revoked</code>, หมดอายุ = <code>key_expired</code> — <a href="errors.html#unauthorized">unauthorized</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>403</code></td><td>ไม่มีสิทธิ์ (<code>cash-advances:write</code>) — <a href="errors.html#permission_denied">permission_denied</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>404</code></td><td>ไม่พบเที่ยว (รวมของบริษัทอื่น) — <a href="errors.html#not_found">not_found</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>409</code></td><td>สถานะไม่ให้ทำรายการนี้ / ชนกับการแก้ไขพร้อมกัน — <a href="errors.html#invalid_state_transition">invalid_state_transition</a>, <a href="errors.html#concurrent_update">concurrent_update</a>, <a href="errors.html#idempotency_in_progress">idempotency_in_progress</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>412</code></td><td>If-Match ไม่ตรง version — <a href="errors.html#precondition_failed">precondition_failed</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>422</code></td><td>ข้อมูลไม่ถูกต้อง — <code>errors[]</code> รายช่อง — <a href="errors.html#validation_failed">validation_failed</a>, <a href="errors.html#idempotency_mismatch">idempotency_mismatch</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>429</code></td><td>rate_limited — เรียกถี่เกินเพดาน (problem+json มี <code>scope</code>: tenant | key | user | endpoint | ip | link และ <code>retryAfter</code>) รอตาม Retry-After</td><td><code>ProblemDto</code></td></tr></tbody></table></div>
+<p><strong>ตัวอย่าง</strong></p>
+<pre><code class="language-bash">curl -sS -X POST &quot;$TMS_BASE_URL/v1/cash-advances/&lt;id&gt;/submit&quot; \
+  -H &quot;Authorization: Bearer $TMS_API_KEY&quot; \
+  -H &quot;Idempotency-Key: $(uuidgen)&quot; \
+  -H &quot;Content-Type: application/json&quot; \
+  -d '{&quot;expenses&quot;:[{&quot;id&quot;:&quot;cadx_…&quot;,&quot;category&quot;:&quot;FUEL&quot;,&quot;amount&quot;:&quot;420.00&quot;,&quot;receiptDocumentId&quot;:&quot;doc_…&quot;}]}'</code></pre>
+<pre><code class="language-ts">const { data, error } = await tms.POST('/v1/cash-advances/{id}/submit', {
+  params: { path: { id: &quot;…&quot; } },
+  body: {
+    &quot;expenses&quot;: [
+      {
+        &quot;id&quot;: &quot;cadx_…&quot;,
+        &quot;category&quot;: &quot;FUEL&quot;,
+        &quot;amount&quot;: &quot;420.00&quot;,
+        &quot;receiptDocumentId&quot;: &quot;doc_…&quot;
+      }
+    ]
+  },
+});</code></pre>
+<h2 id="post-cash-advances-id-approve">อนุมัติการเคลียร์ (รออนุมัติ → เคลียร์แล้ว) — เหตุผล ≥ 10 ตัวอักษร · ผู้ส่งเคลียร์อนุมัติเองไม่ได้</h2>
+<p><code>POST /v1/cash-advances/{id}/approve</code></p>
+<p>scope: <code>cash-advances:approve</code> · operationId: <code>CashAdvances_approve</code></p>
+<p><strong>Parameters</strong></p>
+<div class="table"><table><thead><tr><th>ชื่อ</th><th>อยู่ที่</th><th>บังคับ</th><th>ชนิด</th><th>คำอธิบาย</th></tr></thead><tbody><tr><td><code>id</code></td><td>path</td><td>ใช่</td><td><code>string</code></td><td></td></tr><tr><td><code>If-Match</code></td><td>header</td><td></td><td><code>string</code></td><td>ETag (version) — ไม่ตรง → 412</td></tr></tbody></table></div>
+<p><strong>Request body</strong> <code>CashAdvanceReasonDto</code></p>
+<div class="table"><table><thead><tr><th>ฟิลด์</th><th>บังคับ</th><th>ชนิด</th><th>กฎ</th><th>คำอธิบาย</th><th>ตัวอย่าง</th></tr></thead><tbody><tr><td><code>reason</code></td><td>ใช่</td><td><code>string</code></td><td>ยาว ≤ 500 · ยาว ≥ 10</td><td></td><td><code>ตรวจใบเสร็จครบ ยอดตรงกับที่เบิก</code></td></tr></tbody></table></div>
+<p><strong>Responses</strong></p>
+<div class="table"><table><thead><tr><th>สถานะ</th><th>ความหมาย</th><th>body</th></tr></thead><tbody><tr><td><code>200</code></td><td></td><td><code>CashAdvanceDto</code></td></tr><tr><td><code>401</code></td><td>ไม่มี/ผิด credential (Bearer JWT, <code>tk_live_…</code> / <code>tk_test_…</code>) — key ถูกเพิกถอน = <code>key_revoked</code>, หมดอายุ = <code>key_expired</code> — <a href="errors.html#unauthorized">unauthorized</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>403</code></td><td>ไม่มีสิทธิ์ (<code>cash-advances:approve</code>) — <a href="errors.html#permission_denied">permission_denied</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>404</code></td><td>ไม่พบเที่ยว (รวมของบริษัทอื่น) — <a href="errors.html#not_found">not_found</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>409</code></td><td>สถานะไม่ให้ทำรายการนี้ / ชนกับการแก้ไขพร้อมกัน — <a href="errors.html#invalid_state_transition">invalid_state_transition</a>, <a href="errors.html#concurrent_update">concurrent_update</a>, <a href="errors.html#idempotency_in_progress">idempotency_in_progress</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>412</code></td><td>If-Match ไม่ตรง version — <a href="errors.html#precondition_failed">precondition_failed</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>422</code></td><td>ข้อมูลไม่ถูกต้อง — <code>errors[]</code> รายช่อง — <a href="errors.html#validation_failed">validation_failed</a>, <a href="errors.html#idempotency_mismatch">idempotency_mismatch</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>429</code></td><td>rate_limited — เรียกถี่เกินเพดาน (problem+json มี <code>scope</code>: tenant | key | user | endpoint | ip | link และ <code>retryAfter</code>) รอตาม Retry-After</td><td><code>ProblemDto</code></td></tr></tbody></table></div>
+<p><strong>ตัวอย่าง</strong></p>
+<pre><code class="language-bash">curl -sS -X POST &quot;$TMS_BASE_URL/v1/cash-advances/&lt;id&gt;/approve&quot; \
+  -H &quot;Authorization: Bearer $TMS_API_KEY&quot; \
+  -H &quot;Idempotency-Key: $(uuidgen)&quot; \
+  -H &quot;Content-Type: application/json&quot; \
+  -d '{&quot;reason&quot;:&quot;ตรวจใบเสร็จครบ ยอดตรงกับที่เบิก&quot;}'</code></pre>
+<pre><code class="language-ts">const { data, error } = await tms.POST('/v1/cash-advances/{id}/approve', {
+  params: { path: { id: &quot;…&quot; } },
+  body: {
+    &quot;reason&quot;: &quot;ตรวจใบเสร็จครบ ยอดตรงกับที่เบิก&quot;
+  },
+});</code></pre>
+<h2 id="post-cash-advances-id-return">ตีกลับให้แก้ (รออนุมัติ → รอเคลียร์) — เหตุผล ≥ 10 ตัวอักษร · ผู้ส่งเคลียร์ตีกลับเองไม่ได้</h2>
+<p><code>POST /v1/cash-advances/{id}/return</code></p>
+<p>scope: <code>cash-advances:approve</code> · operationId: <code>CashAdvances_returnBack</code></p>
+<p><strong>Parameters</strong></p>
+<div class="table"><table><thead><tr><th>ชื่อ</th><th>อยู่ที่</th><th>บังคับ</th><th>ชนิด</th><th>คำอธิบาย</th></tr></thead><tbody><tr><td><code>id</code></td><td>path</td><td>ใช่</td><td><code>string</code></td><td></td></tr><tr><td><code>If-Match</code></td><td>header</td><td></td><td><code>string</code></td><td>ETag (version) — ไม่ตรง → 412</td></tr></tbody></table></div>
+<p><strong>Request body</strong> <code>CashAdvanceReasonDto</code></p>
+<div class="table"><table><thead><tr><th>ฟิลด์</th><th>บังคับ</th><th>ชนิด</th><th>กฎ</th><th>คำอธิบาย</th><th>ตัวอย่าง</th></tr></thead><tbody><tr><td><code>reason</code></td><td>ใช่</td><td><code>string</code></td><td>ยาว ≤ 500 · ยาว ≥ 10</td><td></td><td><code>ตรวจใบเสร็จครบ ยอดตรงกับที่เบิก</code></td></tr></tbody></table></div>
+<p><strong>Responses</strong></p>
+<div class="table"><table><thead><tr><th>สถานะ</th><th>ความหมาย</th><th>body</th></tr></thead><tbody><tr><td><code>200</code></td><td></td><td><code>CashAdvanceDto</code></td></tr><tr><td><code>401</code></td><td>ไม่มี/ผิด credential (Bearer JWT, <code>tk_live_…</code> / <code>tk_test_…</code>) — key ถูกเพิกถอน = <code>key_revoked</code>, หมดอายุ = <code>key_expired</code> — <a href="errors.html#unauthorized">unauthorized</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>403</code></td><td>ไม่มีสิทธิ์ (<code>cash-advances:approve</code>) — <a href="errors.html#permission_denied">permission_denied</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>404</code></td><td>ไม่พบเที่ยว (รวมของบริษัทอื่น) — <a href="errors.html#not_found">not_found</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>409</code></td><td>สถานะไม่ให้ทำรายการนี้ / ชนกับการแก้ไขพร้อมกัน — <a href="errors.html#invalid_state_transition">invalid_state_transition</a>, <a href="errors.html#concurrent_update">concurrent_update</a>, <a href="errors.html#idempotency_in_progress">idempotency_in_progress</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>412</code></td><td>If-Match ไม่ตรง version — <a href="errors.html#precondition_failed">precondition_failed</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>422</code></td><td>ข้อมูลไม่ถูกต้อง — <code>errors[]</code> รายช่อง — <a href="errors.html#validation_failed">validation_failed</a>, <a href="errors.html#idempotency_mismatch">idempotency_mismatch</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>429</code></td><td>rate_limited — เรียกถี่เกินเพดาน (problem+json มี <code>scope</code>: tenant | key | user | endpoint | ip | link และ <code>retryAfter</code>) รอตาม Retry-After</td><td><code>ProblemDto</code></td></tr></tbody></table></div>
+<p><strong>ตัวอย่าง</strong></p>
+<pre><code class="language-bash">curl -sS -X POST &quot;$TMS_BASE_URL/v1/cash-advances/&lt;id&gt;/return&quot; \
+  -H &quot;Authorization: Bearer $TMS_API_KEY&quot; \
+  -H &quot;Idempotency-Key: $(uuidgen)&quot; \
+  -H &quot;Content-Type: application/json&quot; \
+  -d '{&quot;reason&quot;:&quot;ตรวจใบเสร็จครบ ยอดตรงกับที่เบิก&quot;}'</code></pre>
+<pre><code class="language-ts">const { data, error } = await tms.POST('/v1/cash-advances/{id}/return', {
+  params: { path: { id: &quot;…&quot; } },
+  body: {
+    &quot;reason&quot;: &quot;ตรวจใบเสร็จครบ ยอดตรงกับที่เบิก&quot;
+  },
+});</code></pre>
+<h2 id="post-cash-advances-id-movements">บันทึกรับคืนจากคนขับ (REFUND — คืนบางส่วนได้) / จ่ายเพิ่มให้คนขับ (PAYOUT)</h2>
+<p><code>POST /v1/cash-advances/{id}/movements</code></p>
+<p>scope: <code>cash-advances:write</code> · operationId: <code>CashAdvances_movement</code></p>
+<p>รับคืน ≤ ยอดที่คนขับต้องคืน (<code>amounts.refundDue</code>) · จ่ายเพิ่มหลังเคลียร์แล้ว ≤ <code>amounts.topUpDue</code> · เกิน → 422 พร้อม <code>due</code></p>
+<p><strong>Parameters</strong></p>
+<div class="table"><table><thead><tr><th>ชื่อ</th><th>อยู่ที่</th><th>บังคับ</th><th>ชนิด</th><th>คำอธิบาย</th></tr></thead><tbody><tr><td><code>id</code></td><td>path</td><td>ใช่</td><td><code>string</code></td><td></td></tr><tr><td><code>If-Match</code></td><td>header</td><td></td><td><code>string</code></td><td>ETag (version) — ไม่ตรง → 412</td></tr></tbody></table></div>
+<p><strong>Request body</strong> <code>CreateCashAdvanceMovementDto</code></p>
+<div class="table"><table><thead><tr><th>ฟิลด์</th><th>บังคับ</th><th>ชนิด</th><th>กฎ</th><th>คำอธิบาย</th><th>ตัวอย่าง</th></tr></thead><tbody><tr><td><code>kind</code></td><td>ใช่</td><td><code>string</code></td><td>ค่า: <code>PAYOUT</code>, <code>REFUND</code></td><td>REFUND = คนขับคืนเงิน (คืนบางส่วนได้ ≤ ยอดที่ต้องคืน) · PAYOUT = จ่ายเพิ่มให้คนขับ (หลังเคลียร์แล้ว ≤ ยอดที่ต้องจ่ายเพิ่ม)</td><td></td></tr><tr><td><code>amount</code></td><td>ใช่</td><td><code>string</code></td><td></td><td></td><td><code>140.00</code></td></tr><tr><td><code>method</code></td><td>ใช่</td><td><code>string</code></td><td>ค่า: <code>CASH</code>, <code>TRANSFER</code></td><td></td><td></td></tr><tr><td><code>paidAt</code></td><td></td><td><code>string (date-time)</code></td><td></td><td>เวลาที่จ่าย/รับเงินจริง — ไม่ส่ง = ตอนนี้ · อนาคตไม่ได้</td><td></td></tr><tr><td><code>reference</code></td><td></td><td><code>string</code></td><td>ยาว ≤ 100</td><td></td><td></td></tr><tr><td><code>note</code></td><td></td><td><code>string</code></td><td>ยาว ≤ 200</td><td></td><td></td></tr></tbody></table></div>
+<p><strong>Responses</strong></p>
+<div class="table"><table><thead><tr><th>สถานะ</th><th>ความหมาย</th><th>body</th></tr></thead><tbody><tr><td><code>200</code></td><td></td><td><code>CashAdvanceDto</code></td></tr><tr><td><code>401</code></td><td>ไม่มี/ผิด credential (Bearer JWT, <code>tk_live_…</code> / <code>tk_test_…</code>) — key ถูกเพิกถอน = <code>key_revoked</code>, หมดอายุ = <code>key_expired</code> — <a href="errors.html#unauthorized">unauthorized</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>403</code></td><td>ไม่มีสิทธิ์ (<code>cash-advances:write</code>) — <a href="errors.html#permission_denied">permission_denied</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>404</code></td><td>ไม่พบเที่ยว (รวมของบริษัทอื่น) — <a href="errors.html#not_found">not_found</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>409</code></td><td>สถานะไม่ให้ทำรายการนี้ / ชนกับการแก้ไขพร้อมกัน — <a href="errors.html#invalid_state_transition">invalid_state_transition</a>, <a href="errors.html#concurrent_update">concurrent_update</a>, <a href="errors.html#idempotency_in_progress">idempotency_in_progress</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>412</code></td><td>If-Match ไม่ตรง version — <a href="errors.html#precondition_failed">precondition_failed</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>422</code></td><td>ข้อมูลไม่ถูกต้อง — <code>errors[]</code> รายช่อง — <a href="errors.html#validation_failed">validation_failed</a>, <a href="errors.html#idempotency_mismatch">idempotency_mismatch</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>429</code></td><td>rate_limited — เรียกถี่เกินเพดาน (problem+json มี <code>scope</code>: tenant | key | user | endpoint | ip | link และ <code>retryAfter</code>) รอตาม Retry-After</td><td><code>ProblemDto</code></td></tr></tbody></table></div>
+<p><strong>ตัวอย่าง</strong></p>
+<pre><code class="language-bash">curl -sS -X POST &quot;$TMS_BASE_URL/v1/cash-advances/&lt;id&gt;/movements&quot; \
+  -H &quot;Authorization: Bearer $TMS_API_KEY&quot; \
+  -H &quot;Idempotency-Key: $(uuidgen)&quot; \
+  -H &quot;Content-Type: application/json&quot; \
+  -d '{&quot;kind&quot;:&quot;PAYOUT&quot;,&quot;amount&quot;:&quot;140.00&quot;,&quot;method&quot;:&quot;CASH&quot;}'</code></pre>
+<pre><code class="language-ts">const { data, error } = await tms.POST('/v1/cash-advances/{id}/movements', {
+  params: { path: { id: &quot;…&quot; } },
+  body: {
+    &quot;kind&quot;: &quot;PAYOUT&quot;,
+    &quot;amount&quot;: &quot;140.00&quot;,
+    &quot;method&quot;: &quot;CASH&quot;
+  },
+});</code></pre>
+<h2 id="post-cash-advances-id-cancel">ยกเลิกเงินเบิกที่บันทึกผิด (เบิกแล้ว/รอเคลียร์ ที่ยังไม่มีค่าใช้จ่าย/การคืน/จ่ายเพิ่ม) — เหตุผล ≥ 10 ตัวอักษร</h2>
+<p><code>POST /v1/cash-advances/{id}/cancel</code></p>
+<p>scope: <code>cash-advances:write</code> · operationId: <code>CashAdvances_cancel</code></p>
+<p><strong>Parameters</strong></p>
+<div class="table"><table><thead><tr><th>ชื่อ</th><th>อยู่ที่</th><th>บังคับ</th><th>ชนิด</th><th>คำอธิบาย</th></tr></thead><tbody><tr><td><code>id</code></td><td>path</td><td>ใช่</td><td><code>string</code></td><td></td></tr><tr><td><code>If-Match</code></td><td>header</td><td></td><td><code>string</code></td><td>ETag (version) — ไม่ตรง → 412</td></tr></tbody></table></div>
+<p><strong>Request body</strong> <code>CashAdvanceReasonDto</code></p>
+<div class="table"><table><thead><tr><th>ฟิลด์</th><th>บังคับ</th><th>ชนิด</th><th>กฎ</th><th>คำอธิบาย</th><th>ตัวอย่าง</th></tr></thead><tbody><tr><td><code>reason</code></td><td>ใช่</td><td><code>string</code></td><td>ยาว ≤ 500 · ยาว ≥ 10</td><td></td><td><code>ตรวจใบเสร็จครบ ยอดตรงกับที่เบิก</code></td></tr></tbody></table></div>
+<p><strong>Responses</strong></p>
+<div class="table"><table><thead><tr><th>สถานะ</th><th>ความหมาย</th><th>body</th></tr></thead><tbody><tr><td><code>200</code></td><td></td><td><code>CashAdvanceDto</code></td></tr><tr><td><code>401</code></td><td>ไม่มี/ผิด credential (Bearer JWT, <code>tk_live_…</code> / <code>tk_test_…</code>) — key ถูกเพิกถอน = <code>key_revoked</code>, หมดอายุ = <code>key_expired</code> — <a href="errors.html#unauthorized">unauthorized</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>403</code></td><td>ไม่มีสิทธิ์ (<code>cash-advances:write</code>) — <a href="errors.html#permission_denied">permission_denied</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>404</code></td><td>ไม่พบเที่ยว (รวมของบริษัทอื่น) — <a href="errors.html#not_found">not_found</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>409</code></td><td>สถานะไม่ให้ทำรายการนี้ / ชนกับการแก้ไขพร้อมกัน — <a href="errors.html#invalid_state_transition">invalid_state_transition</a>, <a href="errors.html#concurrent_update">concurrent_update</a>, <a href="errors.html#idempotency_in_progress">idempotency_in_progress</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>412</code></td><td>If-Match ไม่ตรง version — <a href="errors.html#precondition_failed">precondition_failed</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>422</code></td><td>ข้อมูลไม่ถูกต้อง — <code>errors[]</code> รายช่อง — <a href="errors.html#validation_failed">validation_failed</a>, <a href="errors.html#idempotency_mismatch">idempotency_mismatch</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>429</code></td><td>rate_limited — เรียกถี่เกินเพดาน (problem+json มี <code>scope</code>: tenant | key | user | endpoint | ip | link และ <code>retryAfter</code>) รอตาม Retry-After</td><td><code>ProblemDto</code></td></tr></tbody></table></div>
+<p><strong>ตัวอย่าง</strong></p>
+<pre><code class="language-bash">curl -sS -X POST &quot;$TMS_BASE_URL/v1/cash-advances/&lt;id&gt;/cancel&quot; \
+  -H &quot;Authorization: Bearer $TMS_API_KEY&quot; \
+  -H &quot;Idempotency-Key: $(uuidgen)&quot; \
+  -H &quot;Content-Type: application/json&quot; \
+  -d '{&quot;reason&quot;:&quot;ตรวจใบเสร็จครบ ยอดตรงกับที่เบิก&quot;}'</code></pre>
+<pre><code class="language-ts">const { data, error } = await tms.POST('/v1/cash-advances/{id}/cancel', {
+  params: { path: { id: &quot;…&quot; } },
+  body: {
+    &quot;reason&quot;: &quot;ตรวจใบเสร็จครบ ยอดตรงกับที่เบิก&quot;
+  },
+});</code></pre>
+<h2 id="schemas">Schema ของ response</h2>
+<h3 id="schema-CashAdvanceDto">CashAdvanceDto</h3>
+<div class="table"><table><thead><tr><th>ฟิลด์</th><th>บังคับ</th><th>ชนิด</th><th>กฎ</th><th>คำอธิบาย</th><th>ตัวอย่าง</th></tr></thead><tbody><tr><td><code>id</code></td><td>ใช่</td><td><code>string</code></td><td></td><td></td><td><code>cadv_…</code></td></tr><tr><td><code>advanceNo</code></td><td>ใช่</td><td><code>string</code></td><td></td><td></td><td><code>ADV-2611-0021</code></td></tr><tr><td><code>status</code></td><td>ใช่</td><td><code>string</code></td><td>ค่า: <code>PAID</code>, <code>CLEARING</code>, <code>SUBMITTED</code>, <code>CLEARED</code>, <code>CANCELLED</code></td><td></td><td></td></tr><tr><td><code>driverId</code></td><td>ใช่</td><td><code>string</code></td><td></td><td></td><td><code>drv_…</code></td></tr><tr><td><code>driverName</code></td><td>ใช่</td><td><code>string</code></td><td></td><td>ชื่อคนขับ ณ วันเบิก</td><td><code>สมชาย ใจดี</code></td></tr><tr><td><code>tripId</code></td><td>ใช่</td><td><code>string</code></td><td>null ได้</td><td></td><td><code>trp_…</code></td></tr><tr><td><code>tripNo</code></td><td>ใช่</td><td><code>string</code></td><td>null ได้</td><td></td><td><code>TRP-2611-0041</code></td></tr><tr><td><code>advanceDate</code></td><td>ใช่</td><td><code>string</code></td><td></td><td></td><td><code>2026-11-30</code></td></tr><tr><td><code>purpose</code></td><td>ใช่</td><td><code>string</code></td><td>null ได้</td><td></td><td></td></tr><tr><td><code>amounts</code></td><td>ใช่</td><td><code>CashAdvanceAmountsDto</code></td><td></td><td></td><td></td></tr><tr><td><code>missingReceipts</code></td><td>ใช่</td><td><code>number</code></td><td></td><td>จำนวนค่าใช้จ่ายที่ยังใช้อยู่ซึ่งไม่มีใบเสร็จ</td><td></td></tr><tr><td><code>createdAt</code></td><td>ใช่</td><td><code>string (date-time)</code></td><td></td><td></td><td></td></tr><tr><td><code>version</code></td><td>ใช่</td><td><code>number</code></td><td></td><td></td><td></td></tr><tr><td><code>expenses</code></td><td>ใช่</td><td><code>array&lt;CashAdvanceExpenseDto&gt;</code></td><td></td><td>ค่าใช้จ่ายทั้งหมด (รวมที่ถูกแทนที่ VOIDED — เรียงตามเวลาสร้าง)</td><td></td></tr><tr><td><code>movements</code></td><td>ใช่</td><td><code>array&lt;CashAdvanceMovementDto&gt;</code></td><td></td><td></td><td></td></tr><tr><td><code>reviews</code></td><td>ใช่</td><td><code>array&lt;CashAdvanceReviewDto&gt;</code></td><td></td><td></td><td></td></tr><tr><td><code>createdByName</code></td><td>ใช่</td><td><code>string</code></td><td>null ได้</td><td></td><td></td></tr><tr><td><code>submittedAt</code></td><td>ใช่</td><td><code>string (date-time)</code></td><td>null ได้</td><td></td><td></td></tr><tr><td><code>submittedByName</code></td><td>ใช่</td><td><code>string</code></td><td>null ได้</td><td></td><td></td></tr><tr><td><code>submittedBySelf</code></td><td>ใช่</td><td><code>boolean</code></td><td></td><td>ผู้เรียกคือผู้ส่งเคลียร์รอบล่าสุด (รวม API key ของผู้นั้น) — อนุมัติ/ตีกลับไม่ได้ (maker-checker) · ใช้ซ่อนปุ่มในหน้าเว็บ</td><td></td></tr><tr><td><code>decidedAt</code></td><td>ใช่</td><td><code>string (date-time)</code></td><td>null ได้</td><td></td><td></td></tr><tr><td><code>decisionReason</code></td><td>ใช่</td><td><code>string</code></td><td>null ได้</td><td></td><td></td></tr><tr><td><code>cancelledAt</code></td><td>ใช่</td><td><code>string (date-time)</code></td><td>null ได้</td><td></td><td></td></tr><tr><td><code>cancelReason</code></td><td>ใช่</td><td><code>string</code></td><td>null ได้</td><td></td><td></td></tr><tr><td><code>warnings</code></td><td>ใช่</td><td><code>array&lt;string&gt;</code></td><td></td><td>คำเตือน (ไม่บล็อก) — possible_duplicate_fuel = รายการเคลียร์ที่กรอกเองยอด/หมวดเดียวกับบันทึกน้ำมันที่ผูกอยู่</td><td></td></tr></tbody></table></div>
+<h3 id="schema-CashAdvancePageDto">CashAdvancePageDto</h3>
+<div class="table"><table><thead><tr><th>ฟิลด์</th><th>บังคับ</th><th>ชนิด</th><th>กฎ</th><th>คำอธิบาย</th><th>ตัวอย่าง</th></tr></thead><tbody><tr><td><code>data</code></td><td>ใช่</td><td><code>array&lt;CashAdvanceSummaryRowDto&gt;</code></td><td></td><td></td><td></td></tr><tr><td><code>nextCursor</code></td><td>ใช่</td><td><code>string</code></td><td>null ได้</td><td></td><td></td></tr><tr><td><code>hasMore</code></td><td>ใช่</td><td><code>boolean</code></td><td></td><td></td><td></td></tr></tbody></table></div>
+<h3 id="schema-CashAdvanceSummaryDto">CashAdvanceSummaryDto</h3>
+<div class="table"><table><thead><tr><th>ฟิลด์</th><th>บังคับ</th><th>ชนิด</th><th>กฎ</th><th>คำอธิบาย</th><th>ตัวอย่าง</th></tr></thead><tbody><tr><td><code>counts</code></td><td>ใช่</td><td><code>CashAdvanceCountsDto</code></td><td></td><td>จำนวนต่อสถานะ (0 เมื่อไม่มี)</td><td></td></tr><tr><td><code>outstandingAmount</code></td><td>ใช่</td><td><code>string</code></td><td></td><td>ยอดเบิกค้าง (฿) = Σ ยอดรับของเงินเบิกที่ยังไม่เคลียร์ (เบิกแล้ว + รอเคลียร์ + รออนุมัติ)</td><td><code>17500.00</code></td></tr></tbody></table></div>
+</main>
+</div>
+</body>
+</html>

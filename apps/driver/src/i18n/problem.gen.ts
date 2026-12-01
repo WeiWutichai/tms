@@ -38,6 +38,15 @@ export const PROBLEM_TH = {
   'problem.otp_expired': 'รหัสหมดอายุแล้ว กดขอรหัสใหม่',
   'problem.otp_locked': 'ใส่รหัสผิดครบ 5 ครั้ง ลองใหม่ภายหลัง',
   'problem.otp_resend_too_soon': 'ขอรหัสใหม่ได้หลังครบ 60 วินาที',
+  'problem.driver_not_registered': 'เบอร์นี้ยังไม่ได้ลงทะเบียน ติดต่อฝ่ายจัดรถของบริษัท',
+  'problem.driver_app_not_enabled': 'บริษัทยังไม่ได้เปิดใช้แอปคนขับ ติดต่อฝ่ายจัดรถของบริษัท',
+  'problem.driver_tenant_unavailable':
+    'ตอนนี้ใช้แอปคนขับกับบริษัทนี้ไม่ได้ ติดต่อฝ่ายจัดรถของบริษัท',
+  'problem.driver_carrier_use_link':
+    'คนขับรถร่วมใช้ลิงก์งานที่ฝ่ายจัดรถส่งให้ ติดต่อฝ่ายจัดรถของบริษัท',
+  'problem.driver_reauth_required': 'ต้องยืนยันเบอร์โทรด้วย OTP อีกครั้ง',
+  'problem.driver_vehicle_change_unavailable':
+    'ไม่มีงานวันนี้ที่เปลี่ยนรถได้ งานที่ปล่อยรถแล้วให้ฝ่ายจัดรถเปลี่ยนให้',
   'problem.company_exists': 'บริษัทนี้ใช้ TMS อยู่แล้ว ส่งคำขอเข้าร่วมบริษัทหรือติดต่อเรา',
   'problem.signup_lookup_limit': 'ค้นหาเลขผู้เสียภาษีครบจำนวนครั้งแล้ว กรอกข้อมูลบริษัทเองได้',
   'problem.seat_limit_reached': 'จำนวนผู้ใช้ครบตามแพ็กเกจแล้ว',

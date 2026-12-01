@@ -869,7 +869,12 @@ export class TripService {
      * `viaOffer` (ST3-T23 ลิงก์ข้อเสนองาน): รับงานของการจ้างนี้เท่านั้น — เที่ยวไม่รอตอบแล้ว/การจ้างที่รอตอบไม่ใช่รายนี้
      * (ตอบไปแล้ว ถูกถอน จ้างใหม่) → 409 `offer_closed` (ตรวจหลังล็อก — สองเครื่องกดพร้อมกัน การกระทำแรกชนะ)
      */
-    opts: { dispatch?: boolean; viaOffer?: string } = {},
+    opts: {
+      dispatch?: boolean;
+      viaOffer?: string;
+      /** P2-ST2-T02 เหตุผลของการจัดรถใหม่ (เช่น คนขับเปลี่ยนรถของวันจากแอป) → `audit_log.reason` ของ trip.assigned/reassigned */
+      auditReason?: string;
+    } = {},
   ): Promise<TripRecord> {
     const reason = this.ruleReason(input.rules);
     const { trip, dos } = await this.lock(tx, id, expectedVersion);
@@ -892,6 +897,7 @@ export class TripService {
       reason,
       opts.dispatch ? 'dispatch' : 'entry',
       opts.viaOffer ? 'LINK' : 'USER',
+      opts.auditReason,
     );
     const done = opts.dispatch
       ? await this.dispatchLocked(tx, assigned, dos, undefined, null)
@@ -909,6 +915,7 @@ export class TripService {
     gate: 'entry' | 'dispatch',
     /** ช่องทางที่รถร่วมรับงาน (ST3-T23): LINK = ผ่านลิงก์ · USER = ผู้จัดรถบันทึกแทน */
     via: 'LINK' | 'USER' = 'USER',
+    auditReason?: string,
   ): Promise<TripRecord> {
     const event: TripEvent =
       trip.status === 'OFFERED' ? 'accept' : trip.status === 'ASSIGNED' ? 'reassign' : 'assign';
@@ -987,6 +994,7 @@ export class TripService {
       entityId: trip.id,
       before,
       after: view(final),
+      ...(auditReason ? { reason: auditReason } : {}),
     });
     return final;
   }

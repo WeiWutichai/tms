@@ -1008,3 +1008,205 @@ export function DocAlertSection({ canWrite }: { canWrite: boolean }) {
     </Card>
   );
 }
+
+/** ช่องข้อความหนึ่งบรรทัดของหน้าตั้งค่า (ช่องแบบ inputStyle ของต้นแบบ) — ว่าง = null (ใช้ค่าเริ่ม) */
+function TextField({
+  label,
+  hint,
+  value,
+  width = 420,
+  maxLength,
+  placeholder,
+  disabled,
+  bad,
+  inputMode,
+  onChange,
+}: {
+  label: string;
+  hint: string;
+  value: unknown;
+  width?: number;
+  maxLength: number;
+  placeholder?: string;
+  disabled?: boolean;
+  bad?: string | null;
+  inputMode?: 'tel' | 'text' | 'decimal';
+  onChange: (v: string | null) => void;
+}) {
+  return (
+    <label style={{ display: 'flex', flexDirection: 'column', gap: 6, maxWidth: 420 }}>
+      <span style={lbl}>{label}</span>
+      <input
+        type={inputMode === 'tel' ? 'tel' : 'text'}
+        inputMode={inputMode}
+        maxLength={maxLength}
+        aria-label={label}
+        placeholder={placeholder}
+        style={{ ...inputStyle, width: '100%', maxWidth: width }}
+        value={typeof value === 'string' ? value : ''}
+        disabled={disabled}
+        aria-invalid={!!bad || undefined}
+        onChange={(e) => onChange(e.target.value === '' ? null : e.target.value)}
+      />
+      <span style={{ fontSize: 12.5, color: bad ? '#B3322A' : '#59606B' }}>{bad ?? hint}</span>
+    </label>
+  );
+}
+
+const DRIVER_APP_KEYS = [
+  'driverApp.offlineEnabled',
+  'driverApp.offlineMaxHours',
+  'driverApp.requireAcceptance',
+  'driverApp.geofenceDefaultM',
+  'driverApp.allowArriveOutsideGeofence',
+  'driverApp.allowGalleryPhotos',
+  'driverApp.allowAdvanceRequest',
+  'driverApp.dispatcherPhone',
+  'driverApp.hideContactPhone',
+  'driverApp.deviceTrustDays',
+  'driverApp.allowCarrierDrivers',
+  'driverApp.minAppVersion',
+  'driverApp.privacyControllerName',
+  'driverApp.privacyDpoName',
+  'driverApp.privacyDpoContact',
+  'driverApp.privacyRetention',
+];
+const TEXT_KEYS = [
+  'driverApp.dispatcherPhone',
+  'driverApp.minAppVersion',
+  'driverApp.privacyControllerName',
+  'driverApp.privacyDpoName',
+  'driverApp.privacyDpoContact',
+  'driverApp.privacyRetention',
+];
+
+/**
+ * ตั้งค่า → แอปคนขับ (P2D-ST2-T05 · DR-20 · plan/14 §4.1 · docs/04 E1 "Offline เป็น setting ระดับ tenant" · spec/04 DRV-114/241)
+ * ต้นแบบ TMS v4 ไม่มีหัวข้อนี้ — ประกอบจากโครงสร้างหัวข้อ "การจ่ายงานและติดตาม" (การ์ด/หัวข้อย่อย/ช่อง/สวิตช์/ปุ่มบันทึกลอย) ตาม D-83
+ * [DECISION — lead 1 ธ.ค. 2569, ย้อนได้] · ทุกการแก้ลง audit `tenant_setting.updated` (ค่าเดิม/ใหม่/ผู้แก้ — PATCH /v1/settings)
+ * ประกาศความเป็นส่วนตัว: ข้อความหลักเป็นแม่แบบในแอป ("ร่าง รอทนาย" X-17) — บริษัทแก้ชื่อผู้ควบคุมข้อมูล/DPO/ระยะเวลาเก็บ (DRV-241)
+ */
+export function DriverAppSection({ canWrite }: { canWrite: boolean }) {
+  const { t } = useI18n();
+  const d = useDraft(DRIVER_APP_KEYS);
+  const orgName = String(d.q.data?.data.find((s) => s.key === 'org.name')?.value ?? '');
+  // ตัดช่องว่างหัวท้ายตอนบันทึก · ว่างล้วน = null (ใช้ค่าเริ่ม)
+  const flow = useSaveFlow('set.menu.drvapp', d, (v) =>
+    Object.fromEntries(
+      Object.entries(v).map(([k, x]) =>
+        TEXT_KEYS.includes(k) && typeof x === 'string' ? [k, x.trim() || null] : [k, x],
+      ),
+    ),
+  );
+  const off = !canWrite || d.save.isPending;
+  const s = (k: string) => (typeof d.draft[k] === 'string' ? (d.draft[k] as string).trim() : '');
+  const phone = s('driverApp.dispatcherPhone');
+  const ver = s('driverApp.minAppVersion');
+  const bad = {
+    hours: intBad(d.draft['driverApp.offlineMaxHours'], 12, 168) ? t('dapp.e.hours') : null,
+    geo: intBad(d.draft['driverApp.geofenceDefaultM'], 50, 5000) ? t('dapp.e.geo') : null,
+    trust: intBad(d.draft['driverApp.deviceTrustDays'], 1, 90) ? t('dapp.e.trust') : null,
+    phone: phone && !/^\+?[0-9][0-9 -]{5,24}$/.test(phone) ? t('ops.e.phone') : null,
+    ver: ver && !/^\d{1,4}\.\d{1,4}\.\d{1,6}$/.test(ver) ? t('dapp.e.ver') : null,
+  };
+  const invalid = !!d.q.data && Object.values(bad).some(Boolean);
+  const toggle = (k: string, label: MessageKey, def = false) => (
+    <ToggleRow
+      label={t(label)}
+      on={d.draft[k] === undefined ? def : d.draft[k] === true}
+      disabled={off}
+      onChange={() => d.set(k, !(d.draft[k] === true))}
+    />
+  );
+  const text = (k: string, label: MessageKey, hint: MessageKey, extra = {}) => (
+    <TextField
+      label={t(label)}
+      hint={t(hint)}
+      value={d.draft[k]}
+      maxLength={200}
+      disabled={off}
+      onChange={(v) => d.set(k, v)}
+      {...extra}
+    />
+  );
+  return (
+    <Card title={t('set.menu.drvapp')} load={d.q}>
+      <span style={{ color: '#3B424C' }}>{t('dapp.set.note')}</span>
+      <span style={{ fontWeight: 600 }}>{t('dapp.set.work')}</span>
+      {toggle('driverApp.offlineEnabled', 'dapp.set.offline', true)}
+      <IntField
+        label={t('dapp.set.offlineHours')}
+        hint={t('dapp.set.offlineHoursHint')}
+        value={d.draft['driverApp.offlineMaxHours']}
+        min={12}
+        max={168}
+        disabled={off}
+        bad={d.q.data ? bad.hours : null}
+        onChange={(v) => d.set('driverApp.offlineMaxHours', v)}
+      />
+      {toggle('driverApp.requireAcceptance', 'dapp.set.accept')}
+      {toggle('driverApp.allowArriveOutsideGeofence', 'dapp.set.outside', true)}
+      <IntField
+        label={t('dapp.set.geo')}
+        hint={t('dapp.set.geoHint')}
+        value={d.draft['driverApp.geofenceDefaultM']}
+        min={50}
+        max={5000}
+        disabled={off}
+        bad={d.q.data ? bad.geo : null}
+        onChange={(v) => d.set('driverApp.geofenceDefaultM', v)}
+      />
+      {toggle('driverApp.allowGalleryPhotos', 'dapp.set.gallery')}
+      {toggle('driverApp.allowAdvanceRequest', 'dapp.set.advance')}
+
+      <span style={{ fontWeight: 600 }}>{t('dapp.set.contact')}</span>
+      {text('driverApp.dispatcherPhone', 'dapp.set.phone', 'dapp.set.phoneHint', {
+        inputMode: 'tel',
+        maxLength: 20,
+        width: 220,
+        bad: d.q.data ? bad.phone : null,
+      })}
+      {toggle('driverApp.hideContactPhone', 'dapp.set.hidePhone')}
+
+      <span style={{ fontWeight: 600 }}>{t('dapp.set.login')}</span>
+      <IntField
+        label={t('dapp.set.trust')}
+        hint={t('dapp.set.trustHint')}
+        value={d.draft['driverApp.deviceTrustDays']}
+        min={1}
+        max={90}
+        disabled={off}
+        bad={d.q.data ? bad.trust : null}
+        onChange={(v) => d.set('driverApp.deviceTrustDays', v)}
+      />
+      {toggle('driverApp.allowCarrierDrivers', 'dapp.set.carrier')}
+      {text('driverApp.minAppVersion', 'dapp.set.minVer', 'dapp.set.minVerHint', {
+        maxLength: 20,
+        width: 140,
+        inputMode: 'decimal',
+        placeholder: '1.0.0',
+        bad: d.q.data ? bad.ver : null,
+      })}
+
+      <span style={{ fontWeight: 600 }}>{t('dapp.set.privacy')}</span>
+      <span style={{ color: '#3B424C' }}>{t('dapp.set.privacyNote')}</span>
+      {text('driverApp.privacyControllerName', 'dapp.set.controller', 'dapp.set.controllerHint', {
+        placeholder: orgName,
+      })}
+      {text('driverApp.privacyDpoName', 'dapp.set.dpo', 'dapp.set.dpoHint')}
+      {text('driverApp.privacyDpoContact', 'dapp.set.dpoContact', 'dapp.set.dpoContactHint')}
+      {text('driverApp.privacyRetention', 'dapp.set.retention', 'dapp.set.retentionHint')}
+      {canWrite && (
+        <SaveBar
+          dirty={Object.keys(d.dirty).length > 0}
+          busy={d.busy}
+          invalid={invalid}
+          onSave={flow.onSave}
+          saved={flow.saved}
+          error={flow.error}
+          onDismiss={flow.dismiss}
+        />
+      )}
+    </Card>
+  );
+}

@@ -3,7 +3,6 @@ import { join } from 'node:path';
 import { API_VERSION } from '@tms/contracts';
 import { ConfigError, DEV_API_BASE_URL, resolveApiBaseUrl, resolveAppVersion } from '../config';
 import { __catalogs } from '../i18n';
-const th = __catalogs.th;
 import { assertV1Path, createDriverApi, parseRetryAfter, type ApiState } from './client';
 import {
   ApiProblemError,
@@ -20,6 +19,8 @@ import {
   type DriverSession,
 } from './session';
 import { fakeFetch, json, problem, seqUuid, type Route } from './testing';
+
+const th = __catalogs.th;
 
 const BASE = 'https://api.example.com';
 const T0 = Date.parse('2026-11-30T08:00:00+07:00');
@@ -254,7 +255,7 @@ describe('426 upgrade_required → จอบังคับอัปเดต', 
     );
     const e = await api.today().catch((x: unknown) => x);
     expect(e).toBeInstanceOf(UpgradeRequiredError);
-    expect((e as UpgradeRequiredError).messageKey).toBe('err.upgrade_required');
+    expect((e as UpgradeRequiredError).messageKey).toBe('apiErr.upgrade_required');
     expect(api.state()).toEqual({
       kind: 'upgradeRequired',
       storeUrl: 'https://play.google.com/store/apps/details?id=x',
@@ -519,26 +520,26 @@ describe('refresh token หมุน / ช่วงผ่อนผัน / timeo
 });
 
 describe('problem+json → ข้อความไทย', () => {
-  it('code ที่รู้จัก → problem.<code> ใน th.ts', async () => {
+  it('code ที่รู้จัก → problem.<code> (key เดียวกับเว็บ)', async () => {
     const { api } = setup(() => problem(403, 'driver_app_not_enabled'));
     const e = (await api.today().catch((x: unknown) => x)) as ApiProblemError;
     expect(e).toBeInstanceOf(ApiProblemError);
     expect(e.code).toBe('driver_app_not_enabled');
-    expect(e.messageKey).toBe('err.driver_app_not_enabled');
+    expect(e.messageKey).toBe('problem.driver_app_not_enabled');
     expect(th[e.messageKey]).toContain('ติดต่อฝ่ายจัดรถ');
     expect(e.permanent).toBe(true);
   });
 
   it('code ที่ไม่รู้จัก → ข้อความกลางตามช่วง status', () => {
-    expect(problemMessageKey({ code: 'something_new', status: 409 })).toBe('err.generic');
-    expect(problemMessageKey({ code: 'something_new', status: 502 })).toBe('err.server');
+    expect(problemMessageKey({ code: 'something_new', status: 409 })).toBe('apiErr.generic');
+    expect(problemMessageKey({ code: 'something_new', status: 502 })).toBe('apiErr.server');
   });
 
   it('body ไม่ใช่ JSON (HTML ของ proxy) → code ตาม status', async () => {
     const { api } = setup(() => new Response('<html>Bad gateway</html>', { status: 502 }));
     const e = (await api.today().catch((x: unknown) => x)) as ApiProblemError;
     expect(e.code).toBe('server_error');
-    expect(e.messageKey).toBe('err.server');
+    expect(e.messageKey).toBe('apiErr.server');
   });
 
   it('429 / 408 ไม่ถาวร (ลองใหม่ได้) · Retry-After อ่านจาก header', async () => {
@@ -562,17 +563,22 @@ describe('problem+json → ข้อความไทย', () => {
     ).toBe(true);
   });
 
-  it('ไม่มีสัญญาณ → NetworkError (err.network)', async () => {
+  it('ไม่มีสัญญาณ → NetworkError (apiErr.network)', async () => {
     const { api } = setup(() => {
       throw new TypeError('Network request failed');
     });
     const e = (await api.today().catch((x: unknown) => x)) as NetworkError;
     expect(e).toBeInstanceOf(NetworkError);
-    expect(e.messageKey).toBe('err.network');
+    expect(e.messageKey).toBe('apiErr.network');
   });
 
-  it('ทุก key problem.* ที่ชั้น API อาจคืนมีข้อความไทย', () => {
-    for (const k of ['err.generic', 'err.network', 'err.server', 'err.upgrade_required'] as const) {
+  it('ทุก key apiErr.* ที่ชั้น API อาจคืนมีข้อความไทย', () => {
+    for (const k of [
+      'apiErr.generic',
+      'apiErr.network',
+      'apiErr.server',
+      'apiErr.upgrade_required',
+    ] as const) {
       expect(th[k]).toMatch(/[฀-๿]/);
     }
   });

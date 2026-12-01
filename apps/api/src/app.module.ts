@@ -230,6 +230,10 @@ import {
   TripFieldChargesController,
 } from './modules/field-charges/field-charges.controller';
 import { FieldChargesService } from './modules/field-charges/field-charges.service';
+import { CashAdvancesController } from './modules/cash-advances/cash-advances.controller';
+import { CashAdvancesService } from './modules/cash-advances/cash-advances.service';
+import { FuelLogsController } from './modules/fuel-logs/fuel-logs.controller';
+import { FuelLogsService } from './modules/fuel-logs/fuel-logs.service';
 import {
   DeliveryOrderRevenueLinesController,
   OrderRevenueLinesController,
@@ -317,6 +321,9 @@ import {
 } from './modules/driver-app/driver-auth.controller';
 import { DriverAuthService } from './modules/driver-app/driver-auth.service';
 import { DriverDevicesController } from './modules/driver-app/driver-devices.controller';
+import { DriverScope } from './modules/driver-app/driver-scope';
+import { DriverTodayController } from './modules/driver-app/driver-today.controller';
+import { DriverTodayService } from './modules/driver-app/driver-today.service';
 import { VehiclesController } from './modules/vehicles/vehicles.controller';
 import { VehiclesService } from './modules/vehicles/vehicles.service';
 import { GeoService } from './modules/geo/geo.service';
@@ -440,6 +447,8 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     PodController,
     TripsController,
     TripFieldChargesController,
+    CashAdvancesController,
+    FuelLogsController,
     OrderRevenueLinesController,
     RevenueLinesController,
     SettlementsController,
@@ -480,6 +489,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     DriverDevicesController,
     DriverOtpController,
     DriverMeController,
+    DriverTodayController,
     VehicleDocumentsController,
     CarrierDocsController,
     CarrierDocsPublicController,
@@ -561,6 +571,8 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     OrderStateService,
     TripService,
     FieldChargesService,
+    CashAdvancesService,
+    FuelLogsService,
     RevenueLinesService,
     SettlementQueueService,
     SettlementsService,
@@ -614,6 +626,8 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     VehiclesService,
     DriversService,
     DriverAuthService,
+    DriverScope,
+    DriverTodayService,
     CarrierDocsService,
     MessagingProviders,
     MessagingService,
