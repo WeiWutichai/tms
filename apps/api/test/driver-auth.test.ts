@@ -728,6 +728,53 @@ describe('P2-ST2-T01 login คนขับ OTP + driver_device', () => {
     }
   });
 
+  it('P2D-ST2-T05 ค่าตั้ง driverApp.allowCarrierDrivers เปิด → คนขับรถร่วมเข้าแอปได้ · ปิดกลับ → token/refresh ใช้ไม่ได้', async () => {
+    const t = await company('บริษัท รถร่วมเปิด');
+    const carrier = await db.carrier.create({
+      data: {
+        tenantId: t.id,
+        code: `SUB-${++seq}`,
+        legalName: 'ผู้รับเหมา เปิดแอป',
+        entityType: 'INDIVIDUAL',
+      },
+    });
+    const admin = api(app, await tokenFor(t.id));
+    await admin
+      .patch('/v1/settings')
+      .send({ values: { 'driverApp.allowCarrierDrivers': true } })
+      .expect(200);
+    const phone = newPhone();
+    const d = await driver(t.id, phone, {
+      employmentType: 'CARRIER_DRIVER',
+      carrierId: carrier.id,
+    });
+    const b = await login(phone);
+    expect((await api(app, b.accessToken).get('/v1/driver/me')).status).toBe(200);
+    await admin
+      .patch('/v1/settings')
+      .send({ values: { 'driverApp.allowCarrierDrivers': false } })
+      .expect(200);
+    expect((await api(app, b.accessToken).get('/v1/driver/me')).status).toBe(401);
+    const dev = await db.driverDevice.findFirstOrThrow({ where: { driverId: d.id } });
+    expect((await refreshCall(b.refreshToken, dev.deviceId)).body.code).toBe(
+      'driver_carrier_use_link',
+    );
+  });
+
+  it('P2D-ST2-T05 ค่าตั้ง driverApp.deviceTrustDays → "จำเครื่องนี้" ตามจำนวนวันของบริษัท (ไม่ติ๊ก = สิ้นกะเหมือนเดิม)', async () => {
+    const t = await company('บริษัท จำ 7 วัน');
+    await api(app, await tokenFor(t.id))
+      .patch('/v1/settings')
+      .send({ values: { 'driverApp.deviceTrustDays': 7 } })
+      .expect(200);
+    const phone = newPhone();
+    await driver(t.id, phone);
+    const body = await login(phone);
+    const ms = Date.parse(body.device.trustedUntil) - Date.now();
+    expect(ms).toBeLessThanOrEqual(7 * 86_400_000);
+    expect(ms).toBeGreaterThan(7 * 86_400_000 - 60_000);
+  });
+
   it('API key / token ของ client credentials เรียก /v1/driver/me ไม่ได้ (403)', async () => {
     const t = await createTenantWithDefaults(db, { name: `บริษัท คีย์ ${++seq}` });
     const u = await db.appUser.create({

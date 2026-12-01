@@ -72,3 +72,19 @@ export function linkUrl(kind: LinkKind, link: { id: string; expiresAt: Date }): 
   const token = encodeLinkToken(link.id, Math.floor(link.expiresAt.getTime() / 1000));
   return `${webBaseUrl()}/link/${LINK_KINDS[kind].path}/${token}`;
 }
+
+/**
+ * P2D-ST2-T05 URL ติดตั้งแอปคนขับ (Play Store / หน้าแจก APK — X-14) จาก env ของระบบ `DRIVER_APP_INSTALL_URL`
+ * ต้องเป็น https (http ได้เฉพาะ localhost ใน dev) · ไม่ตั้ง/ผิดรูป = null (ส่งลิงก์ติดตั้งไม่ได้)
+ */
+export function driverAppInstallUrl(): string | null {
+  const v = (process.env.DRIVER_APP_INSTALL_URL ?? '').trim();
+  if (!v) return null;
+  try {
+    const u = new URL(v);
+    if (u.protocol === 'https:' || (u.protocol === 'http:' && u.hostname === 'localhost')) return v;
+  } catch {
+    return null;
+  }
+  return null;
+}

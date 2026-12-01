@@ -1,6 +1,8 @@
 /**
- * ข้อความภาษาไทยของแอปคนขับ — ข้อความที่ผู้ใช้เห็นต้องอยู่ที่นี่เท่านั้น (scripts/lint-i18n.mjs ตรวจ)
- * คำตามต้นแบบ design/prototype/TMS Driver App.dc.html · ภาษาอื่นไม่บังคับ (D-11)
+ * ข้อความภาษาไทยของแอปคนขับ (ภาษาหลัก — ทุก key ต้องมี) — ข้อความที่ผู้ใช้เห็นต้องอยู่ที่นี่เท่านั้น (scripts/lint-i18n.mjs ตรวจ)
+ * คำตามต้นแบบ design/prototype/TMS Driver App.dc.html · EN/中文 สร้างด้วย scripts/build-i18n.mjs (ไม่บังคับครบ — D-11, DR-07)
+ * ข้อความ error ของ API (`problem.*`) ไม่อยู่ที่นี่ — ใช้ key เดียวกับเว็บผ่าน problem.gen.ts
+ * รูปแบบ: หนึ่งบรรทัดต่อ key `'key': 'ข้อความ',` (สคริปต์อ่านด้วย regex)
  */
 export const th = {
   // M1 เข้าสู่ระบบ (is.login — ขั้นกรอกเบอร์)
@@ -14,6 +16,46 @@ export const th = {
   'login.requestOtp': 'ขอรหัส OTP',
   'login.phoneIncomplete': 'กรอกเบอร์โทรให้ครบ 9 หลัก',
 
+  // ส่วนกลาง: แถบหัว (AB — title ของปุ่ม) / P() เหตุผลเริ่มต้น / bottom sheet
+  'common.back': 'ย้อนกลับ',
+  'common.notifications': 'ข้อความ',
+  'common.syncQueue': 'คิวส่งข้อมูล',
+  'common.fillRequired': 'กรอกข้อมูลให้ครบ',
+  'common.cancel': 'ยกเลิก',
+  'sync.savedOffline': 'บันทึกแล้ว จะส่งเมื่อมีสัญญาณ',
+
+  // แท็บล่าง (TABS)
+  'tab.home': 'งาน',
+  'tab.issue': 'แจ้งปัญหา',
+  'tab.adv': 'เบิกเงิน',
+  'tab.me': 'ของฉัน',
+
+  // ภาษา (จอ M9 ของฉัน → ตั้งค่า)
+  'me.lang': 'ภาษา',
+  'lang.th': 'TH',
+  'lang.en': 'EN',
+  'lang.zh': '中文',
+
+  // ป้ายสถานะ (BM)
+  'badge.waitStart': 'รอเริ่ม',
+  'badge.enRoute': 'กำลังไป',
+  'badge.arrived': 'ถึงแล้ว',
+  'badge.sent': 'ส่งแล้ว',
+  'badge.failed': 'ส่งไม่สำเร็จ',
+  'badge.partial': 'ส่งบางส่วน',
+  'badge.waiting': 'รอ',
+  'badge.loaded': 'ขึ้นของแล้ว',
+  'badge.review': 'รอตรวจ',
+  'badge.approved': 'อนุมัติ',
+  'badge.rejected': 'ปฏิเสธ',
+  'badge.paid': 'จ่ายแล้ว',
+  'badge.awaitAccept': 'รอตอบรับ',
+  'badge.queued': 'รอส่ง',
+  'badge.sendFailed': 'ส่งไม่ได้',
+  'badge.expiresIn': 'หมดใน {n} วัน',
+  'badge.accepted': 'รับงานแล้ว',
+  'badge.awaitReply': 'รอตอบ',
+
   // S5 เซสชันหมดอายุ (ต้นแบบ is.s_sess — alert kind 'sess')
   'sess.title': 'เซสชันหมดอายุ',
   'sess.body': 'เข้าสู่ระบบอีกครั้งเพื่อทำงานต่อ ข้อมูลที่บันทึกไว้ยังอยู่ในเครื่อง',
@@ -24,43 +66,13 @@ export const th = {
     'แอปเวอร์ชันนี้ใช้ต่อไม่ได้แล้ว อัปเดตแอปเพื่อทำงานต่อ ข้อมูลที่บันทึกไว้ยังอยู่ในเครื่อง',
   'upgrade.open': 'อัปเดตแอป',
 
-  // problem+json → ข้อความไทย (code เดียวกับ apps/api/src/common/problem.ts — ข้อความเดียวกับเว็บ)
-  'problem.generic': 'ทำรายการไม่สำเร็จ ลองใหม่อีกครั้ง',
-  'problem.network': 'ยังไม่มีสัญญาณ จะส่งอัตโนมัติเมื่อกลับมาออนไลน์',
-  'problem.server': 'เซิร์ฟเวอร์ไม่ตอบสนอง ลองใหม่อีกครั้ง',
-  'problem.upgrade_required': 'แอปเวอร์ชันนี้ใช้ต่อไม่ได้แล้ว อัปเดตแอปเพื่อทำงานต่อ',
-  'problem.unauthorized': 'ต้องเข้าสู่ระบบ',
-  'problem.invalid_grant': 'การเข้าสู่ระบบหมดเวลา ลองใหม่อีกครั้ง',
-  'problem.driver_reauth_required': 'ต้องยืนยันเบอร์โทรด้วย OTP อีกครั้ง',
-  'problem.forbidden': 'ไม่มีสิทธิ์ทำรายการนี้',
-  'problem.permission_denied': 'ไม่มีสิทธิ์ทำรายการนี้',
-  'problem.not_found': 'ไม่พบข้อมูล',
-  'problem.validation_failed': 'ข้อมูลไม่ถูกต้อง',
-  'problem.rate_limited': 'เรียกถี่เกินไป',
-  'problem.service_busy': 'ระบบกำลังมีผู้ใช้งานมาก กรุณาลองใหม่อีกครั้ง',
-  'problem.otp_invalid': 'รหัสไม่ถูกต้อง',
-  'problem.otp_expired': 'รหัสหมดอายุแล้ว กดขอรหัสใหม่',
-  'problem.otp_locked': 'ใส่รหัสผิดครบ 5 ครั้ง ลองใหม่ภายหลัง',
-  'problem.otp_resend_too_soon': 'ขอรหัสใหม่ได้หลังครบ 60 วินาที',
-  'problem.invalid_otp': 'รหัสยืนยันไม่ถูกต้องหรือหมดอายุ',
-  'problem.driver_not_registered': 'เบอร์นี้ยังไม่ได้ลงทะเบียน ติดต่อฝ่ายจัดรถของบริษัท',
-  'problem.driver_app_not_enabled': 'บริษัทยังไม่ได้เปิดใช้แอปคนขับ ติดต่อฝ่ายจัดรถของบริษัท',
-  'problem.driver_tenant_unavailable':
-    'ตอนนี้ใช้แอปคนขับกับบริษัทนี้ไม่ได้ ติดต่อฝ่ายจัดรถของบริษัท',
-  'problem.driver_carrier_use_link':
-    'คนขับรถร่วมใช้ลิงก์งานที่ฝ่ายจัดรถส่งให้ ติดต่อฝ่ายจัดรถของบริษัท',
-  'problem.feature_not_in_plan': 'แพ็กเกจปัจจุบันยังไม่มีฟีเจอร์นี้',
-  'problem.tenant_read_only': 'บัญชีเป็นอ่านอย่างเดียว สร้างงานใหม่ไม่ได้ ดูและ export ได้',
-  'problem.tenant_service_expired':
-    'การใช้งานระบบของบริษัทนี้สิ้นสุดแล้ว (เลยวันใช้งานได้ถึง) กรุณาติดต่อผู้ให้บริการ TMS เพื่อต่ออายุการใช้งาน',
-  'problem.driver_vehicle_change_unavailable':
-    'ไม่มีงานวันนี้ที่เปลี่ยนรถได้ งานที่ปล่อยรถแล้วให้ฝ่ายจัดรถเปลี่ยนให้',
-  'problem.driver_event_expired':
+  // ข้อความกลางของชั้น API ที่ไม่มี code ตรงในเว็บ (problem.<code> อื่นมาจาก problem.gen.ts — key เดียวกับเว็บ)
+  'apiErr.generic': 'ทำรายการไม่สำเร็จ ลองใหม่อีกครั้ง',
+  'apiErr.network': 'ยังไม่มีสัญญาณ จะส่งอัตโนมัติเมื่อกลับมาออนไลน์',
+  'apiErr.server': 'เซิร์ฟเวอร์ไม่ตอบสนอง ลองใหม่อีกครั้ง',
+  'apiErr.upgrade_required': 'แอปเวอร์ชันนี้ใช้ต่อไม่ได้แล้ว อัปเดตแอปเพื่อทำงานต่อ',
+  'apiErr.driver_event_expired':
     'รายการนี้ค้างในเครื่องนานเกินกว่าที่ระบบรับได้ — แจ้งฝ่ายจัดรถให้บันทึกแทน',
-  'problem.trip_not_in_progress': 'บันทึกสถานะหน้างานได้เฉพาะเที่ยวที่ปล่อยรถแล้วและยังไม่จบ',
-  'problem.stop_event_duplicate': 'clientEventId นี้ถูกใช้กับ event อื่นแล้ว',
-  'problem.pod_exists': 'ส่ง POD ของใบส่งของนี้แล้ว',
-  'problem.invalid_state_transition': 'ทำรายการนี้ไม่ได้ในสถานะปัจจุบัน',
 } as const;
 
 export type MessageKey = keyof typeof th;

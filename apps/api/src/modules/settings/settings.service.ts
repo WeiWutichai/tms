@@ -5,6 +5,7 @@ import { tryDecodeId } from '../../common/ids';
 import { ProblemException } from '../../common/problem';
 import { requestContext } from '../../common/request-context';
 import { DbService, type Tx } from '../../db/db.service';
+import { invalidateCarrierDrivers } from '../driver-app/carrier-setting-cache';
 import { LOGO_MIME } from '../documents/mime';
 import { stableStringify } from '../master/master-kit';
 import {
@@ -232,6 +233,7 @@ export class SettingsService {
           },
         });
       }
+      if (key === 'driverApp.allowCarrierDrivers') invalidateCarrierDriversAfterCommit(tenantId);
       await this.audit.record({
         action: 'tenant_setting.updated',
         entityType: 'tenant_setting',
@@ -311,4 +313,13 @@ export function weakensSecurity(before: Record<string, unknown>, after: Record<s
   for (const k of Object.keys(after))
     if (k.startsWith('retention.') && Number(after[k]) < Number(before[k])) return true;
   return false;
+}
+
+/**
+ * ล้าง cache ค่าตั้งรถร่วมของ AuthGuard (driver-session) — ล้างทันทีและอีกครั้งหลังจบคำขอ
+ * (คำขออื่นที่อ่านค่าเดิมระหว่าง transaction ยังไม่ commit จะไม่ค้างใน cache ถึง 60 วิ)
+ */
+function invalidateCarrierDriversAfterCommit(tenantId: string) {
+  invalidateCarrierDrivers(tenantId);
+  setTimeout(() => invalidateCarrierDrivers(tenantId), 1_000).unref?.();
 }

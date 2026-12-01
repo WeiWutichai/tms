@@ -5,7 +5,40 @@ import { writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { format, resolveConfig } from 'prettier';
 
-export const ICONS = ['truck', 'message-square'];
+export const ICONS = [
+  // M1
+  'truck',
+  'message-square',
+  // แถบหัว (AB) / แท็บล่าง (TABS)
+  'arrow-left',
+  'bell',
+  'cloud-upload',
+  'cloud', // ต้นแบบเขียน cloud-check ซึ่งไม่มีใน lucide 0.460.0 (จอต้นแบบเป็นช่องว่าง) — DECISION spec/12 §3 P2D-ST1-T02
+  'cloud-off',
+  'clipboard-list',
+  'triangle-alert',
+  'wallet',
+  'user-round',
+  // callout (CO) / ป้ายสถานะ (BM) / แถวรายการ
+  'info',
+  'circle-alert',
+  'clock',
+  'navigation',
+  'map-pin',
+  'circle-check',
+  'circle-x',
+  'check',
+  'hourglass',
+  'x',
+  'banknote',
+  'timer',
+  'alarm-clock',
+  'chevron-right',
+  'id-card',
+  'locate-off',
+  'clipboard-check',
+  'shield-check',
+];
 
 const require = createRequire(import.meta.url);
 const { icons } = require('lucide');

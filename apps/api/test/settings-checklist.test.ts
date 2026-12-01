@@ -12,7 +12,7 @@ const repo = join(__dirname, '../../..');
 const doc = readFileSync(join(repo, 'plan/12-settings-checklist.md'), 'utf8');
 const rows = new Map<string, string>();
 for (const m of doc.matchAll(
-  /^\|[^|\n]*\|[^|\n]*\| `([a-z]+\.[A-Za-z0-9]+)` \|[^|\n]*\| (UI|API-only) \|/gm,
+  /^\|[^|\n]*\|[^|\n]*\| `([a-zA-Z]+\.[A-Za-z0-9]+)` \|[^|\n]*\| (UI|API-only) \|/gm,
 ))
   rows.set(m[1]!, m[2]!);
 

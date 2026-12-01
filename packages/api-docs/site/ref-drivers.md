@@ -1,6 +1,6 @@
 # คนขับ (drivers)
 
-17 endpoint · ทุกคำขอส่ง `Authorization: Bearer <API key>` — ดู [ยืนยันตัวตน](authentication.md) และ [แนวทางการใช้ API](conventions.md)
+18 endpoint · ทุกคำขอส่ง `Authorization: Bearer <API key>` — ดู [ยืนยันตัวตน](authentication.md) และ [แนวทางการใช้ API](conventions.md)
 
 | Endpoint | scope |
 |---|---|
@@ -21,6 +21,7 @@
 | [`POST /v1/drivers/{id}/delete`](#post-drivers-id-delete) | `master:write` |
 | [`GET /v1/drivers/{id}/devices`](#get-drivers-id-devices) | `master:read` |
 | [`DELETE /v1/drivers/{id}/devices/{deviceId}`](#delete-drivers-id-devices-deviceId) | `master:write` |
+| [`POST /v1/drivers/{id}/app-install-link`](#post-drivers-id-app-install-link) | `master:write` |
 
 ## GET /v1/drivers/{id}/attachments {#get-drivers-id-attachments}
 
@@ -816,6 +817,57 @@ const { data, error } = await tms.DELETE('/v1/drivers/{id}/devices/{deviceId}', 
 });
 ```
 
+## ส่งลิงก์ติดตั้งแอปคนขับทาง SMS/LINE {#post-drivers-id-app-install-link}
+
+`POST /v1/drivers/{id}/app-install-link`
+
+scope: `master:write` · operationId: `DriverDevices_sendInstallLink`
+
+ผู้รับ = เบอร์มือถือที่บันทึกของคนขับ (SMS) · LINE: คนขับยังไม่มี LINE userId → 422 `recipient_missing` · URL ติดตั้ง = ค่าระบบ `DRIVER_APP_INSTALL_URL` (ไม่ตั้ง → 409 `channel_unavailable` code `install_url_missing`) · คนขับปิดใช้งาน → 409 `invalid_state_transition` · ติดตามผลที่ GET /v1/messages/{id}
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `id` | path | ใช่ | `string` | id ของ resource หรือ `ext:{externalId}` (เลขของระบบต้นทาง — ASCII ที่พิมพ์ได้ 1–100 ตัว; ไม่พบ/ผิดรูปแบบ = 404) |
+
+**Request body** `SendDriverAppInstallDto`
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `channel` | ใช่ | `string` | ค่า: `line`, `sms` | ช่องทาง |   |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `202` | เข้าคิวส่งแล้ว (status `queued`) | `MessageDeliveryDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`master:write`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `404` | ไม่พบ (รวมข้อมูลของบริษัทอื่น — ไม่บอกว่ามีอยู่) — [not_found](errors.md#not_found) | `ProblemDto` |
+| `409` | `channel_unavailable` — ช่องทางปิด/ยังไม่ตั้งค่า หรือยังไม่ตั้ง URL ติดตั้ง |   |
+| `422` | ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง (query/body) — [validation_failed](errors.md#validation_failed) | `ProblemDto` |
+| `429` | เกินเพดานต่อบริษัท/ชั่วโมง หรือต่อผู้รับ/ชั่วโมง | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X POST "$TMS_BASE_URL/v1/drivers/<id>/app-install-link" \
+  -H "Authorization: Bearer $TMS_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"channel":"line"}'
+```
+
+```ts
+const { data, error } = await tms.POST('/v1/drivers/{id}/app-install-link', {
+  params: { path: { id: "…" } },
+  body: {
+    "channel": "line"
+  },
+});
+```
+
 ## Schema ของ response {#schemas}
 
 ### AttachmentListDto {#schema-AttachmentListDto}
@@ -893,6 +945,30 @@ const { data, error } = await tms.DELETE('/v1/drivers/{id}/devices/{deviceId}', 
 | `inactive` | ใช่ | `number` |   | ปิดใช้ |   |
 | `licenceAlert` | ใช่ | `number` |   | คนขับ (ไม่ปิดใช้งาน) ที่ใบขับขี่หมดภายใน 30 วันหรือหมดแล้ว |   |
 | `carrierDrivers` | ใช่ | `number` |   | คนขับรถร่วม (ไม่ปิดใช้งาน) |   |
+
+### MessageDeliveryDto {#schema-MessageDeliveryDto}
+
+
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `id` | ใช่ | `string` |   |   | `msg_…` |
+| `channel` | ใช่ | `string` | ค่า: `line`, `sms` |   |   |
+| `template` | ใช่ | `string` |   |   | `carrier_docs_link` |
+| `status` | ใช่ | `string` | ค่า: `queued`, `sending`, `sent`, `failed` |   |   |
+| `recipient` | ใช่ | `string` |   | ผู้รับแบบปิดบัง (ไม่คืนค่าเต็มเสมอ) | `081•••5678` |
+| `carrierId` | ใช่ | `string` | null ได้ |   | `car_…` |
+| `linkId` | ใช่ | `string` | null ได้ |   | `mlk_…` |
+| `entityType` | ใช่ | `string` | null ได้ |   |   |
+| `entityId` | ใช่ | `string` | null ได้ | id แบบ opaque ของ entity |   |
+| `attempts` | ใช่ | `number` |   |   |   |
+| `provider` | ใช่ | `string` | null ได้ |   | `mock` |
+| `providerMessageId` | ใช่ | `string` | null ได้ |   |   |
+| `errorCode` | ใช่ | `string` | null ได้ | สาเหตุที่ส่งไม่สำเร็จ: provider_unavailable · provider_auth_failed · provider_rejected · not_configured · channel_disabled · lease_expired · link_inactive · entity_state_changed (สถานะเอกสารเปลี่ยนระหว่างรอส่ง เช่น ใบสำคัญจ่ายอนุมัติแล้ว) |   |
+| `createdAt` | ใช่ | `string (date-time)` |   |   |   |
+| `sentAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
+| `failedAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
+| `nextAttemptAt` | ใช่ | `string (date-time)` | null ได้ | รอบส่งถัดไป (ยังไม่จบ) |   |
 
 ### NextCodeDto {#schema-NextCodeDto}
 

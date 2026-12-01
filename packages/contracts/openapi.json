@@ -82382,6 +82382,113 @@
         ]
       }
     },
+    "/v1/drivers/{id}/app-install-link": {
+      "post": {
+        "description": "ผู้รับ = เบอร์มือถือที่บันทึกของคนขับ (SMS) · LINE: คนขับยังไม่มี LINE userId → 422 `recipient_missing` · URL ติดตั้ง = ค่าระบบ `DRIVER_APP_INSTALL_URL` (ไม่ตั้ง → 409 `channel_unavailable` code `install_url_missing`) · คนขับปิดใช้งาน → 409 `invalid_state_transition` · ติดตามผลที่ GET /v1/messages/{id}",
+        "operationId": "DriverDevices_sendInstallLink",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "description": "id ของ resource หรือ `ext:{externalId}` (เลขของระบบต้นทาง — ASCII ที่พิมพ์ได้ 1–100 ตัว; ไม่พบ/ผิดรูปแบบ = 404)"
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendDriverAppInstallDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "เข้าคิวส่งแล้ว (status `queued`)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MessageDeliveryDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_master.write"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "`channel_unavailable` — ช่องทางปิด/ยังไม่ตั้งค่า หรือยังไม่ตั้ง URL ติดตั้ง"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "description": "เกินเพดานต่อบริษัท/ชั่วโมง หรือต่อผู้รับ/ชั่วโมง",
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                }
+              }
+            }
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ส่งลิงก์ติดตั้งแอปคนขับทาง SMS/LINE (P2D-ST2-T05)",
+        "tags": [
+          "drivers"
+        ],
+        "x-required-scopes": [
+          "master:write"
+        ]
+      }
+    },
     "/v1/oauth/otp": {
       "post": {
         "description": "ตอบ 202 เหมือนกันทุกเบอร์ (ไม่บอกว่าเบอร์ลงทะเบียนหรือไม่ — SMS ส่งเฉพาะคนขับที่เข้าแอปได้) · ขอใหม่ได้หลัง 60 วินาที (429 `otp_resend_too_soon`) · ล็อกอยู่ = 429 `otp_locked` · เพดาน 3 ครั้ง/10 นาที และ 5 ครั้ง/ชม. ต่อเบอร์ + ต่อ IP (429 `rate_limited`) — มี Retry-After · ขั้นต่อไป `POST /v1/oauth/token` `grant_type=otp`",
@@ -130583,6 +130690,131 @@
           "reason"
         ]
       },
+      "SendDriverAppInstallDto": {
+        "type": "object",
+        "properties": {
+          "channel": {
+            "type": "string",
+            "enum": [
+              "line",
+              "sms"
+            ],
+            "description": "ช่องทาง"
+          }
+        },
+        "required": [
+          "channel"
+        ]
+      },
+      "MessageDeliveryDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "msg_…"
+          },
+          "channel": {
+            "type": "string",
+            "enum": [
+              "line",
+              "sms"
+            ]
+          },
+          "template": {
+            "type": "string",
+            "example": "carrier_docs_link"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "queued",
+              "sending",
+              "sent",
+              "failed"
+            ]
+          },
+          "recipient": {
+            "type": "string",
+            "example": "081•••5678",
+            "description": "ผู้รับแบบปิดบัง (ไม่คืนค่าเต็มเสมอ)"
+          },
+          "carrierId": {
+            "type": "string",
+            "nullable": true,
+            "example": "car_…"
+          },
+          "linkId": {
+            "type": "string",
+            "nullable": true,
+            "example": "mlk_…"
+          },
+          "entityType": {
+            "type": "string",
+            "nullable": true
+          },
+          "entityId": {
+            "type": "string",
+            "nullable": true,
+            "description": "id แบบ opaque ของ entity"
+          },
+          "attempts": {
+            "type": "number"
+          },
+          "provider": {
+            "type": "string",
+            "nullable": true,
+            "example": "mock"
+          },
+          "providerMessageId": {
+            "type": "string",
+            "nullable": true
+          },
+          "errorCode": {
+            "type": "string",
+            "nullable": true,
+            "description": "สาเหตุที่ส่งไม่สำเร็จ: provider_unavailable · provider_auth_failed · provider_rejected · not_configured · channel_disabled · lease_expired · link_inactive · entity_state_changed (สถานะเอกสารเปลี่ยนระหว่างรอส่ง เช่น ใบสำคัญจ่ายอนุมัติแล้ว)"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "sentAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "failedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "nextAttemptAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "description": "รอบส่งถัดไป (ยังไม่จบ)"
+          }
+        },
+        "required": [
+          "id",
+          "channel",
+          "template",
+          "status",
+          "recipient",
+          "carrierId",
+          "linkId",
+          "entityType",
+          "entityId",
+          "attempts",
+          "provider",
+          "providerMessageId",
+          "errorCode",
+          "createdAt",
+          "sentAt",
+          "failedAt",
+          "nextAttemptAt"
+        ]
+      },
       "DriverOtpRequestDto": {
         "type": "object",
         "properties": {
@@ -130638,6 +130870,99 @@
           "driver",
           "tenant",
           "device"
+        ]
+      },
+      "DriverAppSettingsDto": {
+        "type": "object",
+        "properties": {
+          "offlineEnabled": {
+            "type": "boolean",
+            "description": "docs/04 E1 ทำงานออฟไลน์ได้ (`offline_enabled`) — แอปใช้ค่าใหม่เมื่อเริ่ม session ถัดไป (เปิดแอปครั้งถัดไป)"
+          },
+          "offlineMaxHours": {
+            "type": "number",
+            "example": 72,
+            "description": "DR-22 ออฟไลน์เกินกี่ชั่วโมงแสดงแบนเนอร์เตือน (ไม่หยุดบันทึก)"
+          },
+          "hideContactPhone": {
+            "type": "boolean",
+            "description": "DRV-114 ซ่อนเบอร์ผู้ติดต่อของสถานที่ — true = แสดงเฉพาะปุ่ม \"โทร\" ไม่แสดงตัวเลข (`site.contact.phone` ยังส่งมาเพื่อโทรออก)"
+          },
+          "requireAcceptance": {
+            "type": "boolean",
+            "description": "DR-03 ต้องกด \"รับงาน\" ก่อนเริ่มเที่ยว"
+          },
+          "geofenceDefaultM": {
+            "type": "number",
+            "example": 300,
+            "description": "รัศมี \"ถึงจุด\" (เมตร) ของสถานที่ที่ไม่ได้ตั้งรัศมีเอง"
+          },
+          "allowArriveOutsideGeofence": {
+            "type": "boolean",
+            "description": "กด \"ถึงจุด\" นอกรัศมีได้โดยเลือกเหตุผล (false = ต้องอยู่ในรัศมี)"
+          },
+          "allowAdvanceRequest": {
+            "type": "boolean",
+            "description": "DR-21 แสดงปุ่ม \"ขอเบิกเพิ่ม\""
+          },
+          "allowGalleryPhotos": {
+            "type": "boolean",
+            "description": "DRV-166 แนบรูปจากคลังภาพได้ (false = กล้องเท่านั้น)"
+          },
+          "minAppVersion": {
+            "type": "string",
+            "nullable": true,
+            "example": "1.0.0",
+            "description": "รุ่นแอปต่ำสุด (x.y.z) — null = ไม่บังคับ · ทางบังคับอัปเดตมากับ P2D-ST8-T03"
+          }
+        },
+        "required": [
+          "offlineEnabled",
+          "offlineMaxHours",
+          "hideContactPhone",
+          "requireAcceptance",
+          "geofenceDefaultM",
+          "allowArriveOutsideGeofence",
+          "allowAdvanceRequest",
+          "allowGalleryPhotos",
+          "minAppVersion"
+        ]
+      },
+      "DriverPrivacyNoticeDto": {
+        "type": "object",
+        "properties": {
+          "version": {
+            "type": "string",
+            "example": "1.3f9a0c2b7d41",
+            "description": "เวอร์ชันประกาศ (`<แม่แบบ>.<hash ของข้อความที่แสดง>`) — ต่างจากที่คนขับรับทราบ = ต้องรับทราบใหม่ (M10) · เทียบเท่ากันเท่านั้น (ไม่เรียงลำดับ)"
+          },
+          "controllerName": {
+            "type": "string",
+            "example": "บริษัท ขนส่งตัวอย่าง จำกัด",
+            "description": "ผู้ควบคุมข้อมูล (ไม่ตั้ง = ชื่อองค์กร)"
+          },
+          "dpoName": {
+            "type": "string",
+            "nullable": true,
+            "example": "คุณสมศรี ใจดี"
+          },
+          "dpoContact": {
+            "type": "string",
+            "nullable": true,
+            "example": "dpo@example.co.th"
+          },
+          "retention": {
+            "type": "string",
+            "nullable": true,
+            "description": "ระยะเวลาเก็บข้อมูล (ข้อความ) — null = ใช้ข้อความแม่แบบ"
+          }
+        },
+        "required": [
+          "version",
+          "controllerName",
+          "dpoName",
+          "dpoContact",
+          "retention"
         ]
       },
       "DriverTodayVehicleDto": {
@@ -131168,7 +131493,23 @@
             "type": "string",
             "nullable": true,
             "example": "02-118-4400",
-            "description": "เบอร์ฝ่ายจัดรถ (ปุ่ม \"โทรฝ่ายจัดรถ\") — ตอนนี้ = ค่าตั้ง `tracking.contactPhone` (เบอร์บริษัท) · null = ไม่ตั้ง"
+            "description": "เบอร์ฝ่ายจัดรถ (ปุ่ม \"โทรฝ่ายจัดรถ\") = ค่าตั้ง `driverApp.dispatcherPhone` → ไม่ตั้ง = `tracking.contactPhone` (เบอร์บริษัท) · null = ไม่ตั้งทั้งคู่"
+          },
+          "appSettings": {
+            "description": "ค่าตั้งแอปของบริษัท (P2D-ST2-T05)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DriverAppSettingsDto"
+              }
+            ]
+          },
+          "privacyNotice": {
+            "description": "ประกาศความเป็นส่วนตัว (DRV-241)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DriverPrivacyNoticeDto"
+              }
+            ]
           },
           "defaultVehicle": {
             "nullable": true,
@@ -131207,6 +131548,8 @@
           "today",
           "dates",
           "dispatcherPhone",
+          "appSettings",
+          "privacyNotice",
           "defaultVehicle",
           "vehicleOptions",
           "vehicleChangeReasons",
@@ -132474,115 +132817,6 @@
         "required": [
           "channel",
           "url"
-        ]
-      },
-      "MessageDeliveryDto": {
-        "type": "object",
-        "properties": {
-          "id": {
-            "type": "string",
-            "example": "msg_…"
-          },
-          "channel": {
-            "type": "string",
-            "enum": [
-              "line",
-              "sms"
-            ]
-          },
-          "template": {
-            "type": "string",
-            "example": "carrier_docs_link"
-          },
-          "status": {
-            "type": "string",
-            "enum": [
-              "queued",
-              "sending",
-              "sent",
-              "failed"
-            ]
-          },
-          "recipient": {
-            "type": "string",
-            "example": "081•••5678",
-            "description": "ผู้รับแบบปิดบัง (ไม่คืนค่าเต็มเสมอ)"
-          },
-          "carrierId": {
-            "type": "string",
-            "nullable": true,
-            "example": "car_…"
-          },
-          "linkId": {
-            "type": "string",
-            "nullable": true,
-            "example": "mlk_…"
-          },
-          "entityType": {
-            "type": "string",
-            "nullable": true
-          },
-          "entityId": {
-            "type": "string",
-            "nullable": true,
-            "description": "id แบบ opaque ของ entity"
-          },
-          "attempts": {
-            "type": "number"
-          },
-          "provider": {
-            "type": "string",
-            "nullable": true,
-            "example": "mock"
-          },
-          "providerMessageId": {
-            "type": "string",
-            "nullable": true
-          },
-          "errorCode": {
-            "type": "string",
-            "nullable": true,
-            "description": "สาเหตุที่ส่งไม่สำเร็จ: provider_unavailable · provider_auth_failed · provider_rejected · not_configured · channel_disabled · lease_expired · link_inactive · entity_state_changed (สถานะเอกสารเปลี่ยนระหว่างรอส่ง เช่น ใบสำคัญจ่ายอนุมัติแล้ว)"
-          },
-          "createdAt": {
-            "type": "string",
-            "format": "date-time"
-          },
-          "sentAt": {
-            "type": "string",
-            "nullable": true,
-            "format": "date-time"
-          },
-          "failedAt": {
-            "type": "string",
-            "nullable": true,
-            "format": "date-time"
-          },
-          "nextAttemptAt": {
-            "type": "string",
-            "nullable": true,
-            "format": "date-time",
-            "description": "รอบส่งถัดไป (ยังไม่จบ)"
-          }
-        },
-        "required": [
-          "id",
-          "channel",
-          "template",
-          "status",
-          "recipient",
-          "carrierId",
-          "linkId",
-          "entityType",
-          "entityId",
-          "attempts",
-          "provider",
-          "providerMessageId",
-          "errorCode",
-          "createdAt",
-          "sentAt",
-          "failedAt",
-          "nextAttemptAt"
         ]
       },
       "MessageDeliveryPageDto": {

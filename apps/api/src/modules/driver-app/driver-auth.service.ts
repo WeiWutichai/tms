@@ -34,7 +34,8 @@ import {
   thaiMobileE164,
 } from '../signup/signup.service';
 import {
-  ALLOW_CARRIER_DRIVERS,
+  carrierDriversAllowed,
+  deviceTrustDays,
   DRIVER_APP_FEATURE,
   DRIVER_USABLE,
   driverTenantProblem,
@@ -68,6 +69,7 @@ import type {
  *   เบอร์ที่ไม่อยู่ในบริษัทใดไม่มี audit เพราะไม่รู้บริษัท [DECISION — lead 30 พ.ย. 2569, ย้อนได้])
  * - ทุกขั้นก่อนรู้บริษัท → client platform (BYPASSRLS) เหมือน AuthService
  */
+/** ค่าเริ่ม "จำเครื่อง 30 วัน" — ค่าจริงต่อบริษัท = `driverApp.deviceTrustDays` (P2D-ST2-T05 · `deviceTrustDays()`) */
 export const DRIVER_TRUST_MS = 30 * 86_400_000;
 /** "จำเครื่องนี้ 30 วัน" ไม่ติ๊ก → จำถึงสิ้นกะ [DECISION — lead 30 พ.ย. 2569, ย้อนได้] */
 export const DRIVER_SHIFT_TRUST_MS = 12 * 3_600_000;
@@ -304,7 +306,10 @@ export class DriverAuthService {
   /** ปัญหาของคนขับ/บริษัทนี้สำหรับแอปคนขับ — null = เข้าได้ */
   private async blocked(c: Candidate): Promise<ProblemException | null> {
     // DR-19: คนขับรถร่วมใช้ลิงก์ M10 (ค่าเริ่ม `driverApp.allowCarrierDrivers = false`)
-    if (c.employmentType === 'CARRIER_DRIVER' && !ALLOW_CARRIER_DRIVERS)
+    if (
+      c.employmentType === 'CARRIER_DRIVER' &&
+      !(await carrierDriversAllowed(this.db, c.tenantId))
+    )
       return new ProblemException('driver_carrier_use_link');
     const p = await driverTenantProblem(this.db, c.tenantId, this.clock.now());
     if (p) return p;
@@ -498,9 +503,10 @@ export class DriverAuthService {
     const remember = opts.remember !== false;
     const now = this.clock.now();
     const { token, hash } = newOpaqueToken();
-    const trustedUntil = new Date(
-      now.getTime() + (remember ? DRIVER_TRUST_MS : DRIVER_SHIFT_TRUST_MS),
-    );
+    const trustMs = remember
+      ? (await deviceTrustDays(this.db, c.tenantId)) * 86_400_000
+      : DRIVER_SHIFT_TRUST_MS;
+    const trustedUntil = new Date(now.getTime() + trustMs);
     const fields = {
       platform: PLATFORM[device.platform],
       osVersion: device.osVersion ?? null,
