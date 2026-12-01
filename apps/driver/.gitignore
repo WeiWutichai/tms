@@ -1,0 +1,15 @@
+# Expo (สร้างตอนรัน — ไม่ commit)
+.expo/
+dist/
+web-build/
+expo-env.d.ts
+.metro-health-check*
+*.tsbuildinfo
+# โฟลเดอร์ native สร้างจาก app.json (Continuous Native Generation — ห้ามแก้มือ)
+/ios
+/android
+*.jks
+*.keystore
+*.p8
+*.p12
+*.mobileprovision

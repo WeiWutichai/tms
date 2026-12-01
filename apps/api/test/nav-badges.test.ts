@@ -72,6 +72,7 @@ describe('nav badges (D68-89)', () => {
       bill: 0,
       pay: 0,
       settle: 0,
+      adv: 0,
       sub: 0,
       erp: 0,
       fdoc: 0,
@@ -279,6 +280,10 @@ describe('nav badges (D68-89)', () => {
     expect(
       Object.keys(await badges(await tokenFor(tA, 'invoices:read settlements:read', 'u-i'))),
     ).toEqual(['bill', 'pay', 'settle']);
+    // P2D-ST5-T04 เงินเบิกคนขับ = cash-advances:read (ฟีเจอร์ settle เดียวกับ Settlement)
+    expect(Object.keys(await badges(await tokenFor(tA, 'cash-advances:read', 'u-a')))).toEqual([
+      'adv',
+    ]);
     expect(Object.keys(await badges(await tokenFor(tA, 'integrations:read', 'u-n')))).toEqual([
       'erp',
     ]);
@@ -297,6 +302,7 @@ describe('nav badges (D68-89)', () => {
     const keys = Object.keys(await badges(adminB));
     expect(keys).not.toContain('fdoc');
     expect(keys).toContain('settle');
+    expect(keys).toContain('adv');
     expect(keys).toContain('sub');
     expect(keys).toContain('so');
     await api(app).get('/v1/me/badges').expect(401);

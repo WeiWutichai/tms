@@ -25,6 +25,7 @@ TMS แบบ SaaS หลายบริษัทในระบบเดีย�
 | `design/` | ต้นแบบ UI ที่ export จาก Claude Design 10 พ.ย. (เปิดด้วย http server ตาม `design/README.md`) — **ทำ UI ตามนี้อย่างเคร่งครัด** ยกเว้นกฎธุรกิจ/ภาษี/สถานะ/สิทธิ์ที่ยึด docs/spec · ต้นฉบับบน Claude Design ปิดบริการ 14 ธ.ค. 2569 | PO |
 | `apps/api` | NestJS 11 + Prisma 6 — `/v1`, RLS, idempotency, cursor, ETag, state machine, job queue (+ `src/worker.ts`), PDF engine (`src/pdf`), test ใน `test/` | ทีม |
 | `apps/web` | React 18 + Vite 6 — shell ตามต้นแบบ, i18n (`src/i18n`), หน้า "ระบบดีไซน์" + ตัวอย่างนิติบุคคล | ทีม |
+| `apps/driver` | แอปคนขับ (เฟส 2) — React Native + Expo SDK 58 (TypeScript), Android ก่อน · tokens จาก `TMS Driver App.dc.html` (`src/theme`), ข้อความ `src/i18n/th.ts`, เรียก `/v1` ผ่าน `@tms/contracts` · วิธีรันใน `apps/driver/README.md` | ทีม |
 | `packages/domain` | เงิน (สตางค์ bigint), ภาษีต่อบรรทัด, state machine — ไม่มี I/O | ทีม (TL review) |
 | `packages/ui` | design system ที่พอร์ตจากต้นแบบ (ค่าตรงต้นแบบ) | ทีม |
 | `packages/contracts` | `openapi.json` + client ที่ generate | generate อัตโนมัติ |

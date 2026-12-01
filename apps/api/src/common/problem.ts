@@ -328,6 +328,15 @@ export const PROBLEMS = {
     th: 'ต้องยืนยันเบอร์โทรด้วย OTP อีกครั้ง',
     en: 'Please verify your phone number with a new code',
   },
+  /**
+   * P2-ST2-T02 แอปคนขับเปลี่ยนรถของวันนี้ไม่ได้: ไม่มีเที่ยววันนี้ที่ตนเป็นคนขับหลักและยังไม่ปล่อยรถ
+   * (ปล่อยรถแล้วห้ามแก้ snapshot รถ — docs/01 §4.2) · `lockedTrips` = เที่ยวที่ปล่อยรถแล้ว
+   */
+  driver_vehicle_change_unavailable: {
+    status: 409,
+    th: 'ไม่มีงานวันนี้ที่เปลี่ยนรถได้ งานที่ปล่อยรถแล้วให้ฝ่ายจัดรถเปลี่ยนให้',
+    en: 'No trip today can change vehicle — ask your dispatcher for dispatched trips',
+  },
   /** P1-ST2-T04 สมัคร: (เลขผู้เสียภาษี, สาขา) ใช้ TMS อยู่แล้ว — ไม่สร้างบริษัทใหม่ ส่งคำขอเข้าร่วม/ติดต่อเรา (PLT-022) */
   company_exists: {
     status: 409,
@@ -907,6 +916,12 @@ export const PROBLEMS = {
     status: 409,
     th: 'บันทึกหลักฐานส่งของใบส่งของนี้ไม่ได้ในสถานะปัจจุบัน',
     en: 'Proof of delivery cannot be recorded for this delivery order in its current status',
+  },
+  /** P2D-ST2-T03 ผู้จัดรถ "ไม่ใช้" การปิดงานจากแอปที่มีหลักฐานแนบ — หลักฐานไม่ถูกบันทึกลง DO (ยังอยู่ใน event — เติมในเว็บ) */
+  pod_event_ignored: {
+    status: 409,
+    th: 'ฝ่ายจัดรถไม่ใช้การปิดงานนี้ หลักฐานส่งจึงไม่ถูกบันทึก',
+    en: 'The dispatcher did not use this stop close — its proof of delivery was not recorded',
   },
   /** ST4-T09 ลิงก์รถร่วม: DO นี้มีหลักฐานส่งแล้ว (ส่งผ่านลิงก์ครั้งเดียว — แก้ = ผู้จัดรถในเว็บ) */
   pod_exists: {

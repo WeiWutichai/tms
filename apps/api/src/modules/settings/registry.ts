@@ -36,11 +36,31 @@ export const SETTLEMENT_STEP_UP_MAX = 999_999_999_999;
  */
 export const ERP_REPLACE_APPROVAL_DAYS_DEFAULT = 0;
 
+/**
+ * P2D-ST2-T05 ค่าตั้งแอปคนขับ (plan/14 §4.1 · docs/01 §3.9 `tenant_settings`) — ชื่อในตารางของ docs ↔ key ที่นี่:
+ * `offline_enabled` ↔ `driverApp.offlineEnabled` · `dispatcher_phone` ↔ `driverApp.dispatcherPhone` ·
+ * `driver_device_trust_days` ↔ `driverApp.deviceTrustDays` ([DECISION — lead 1 ธ.ค. 2569, ย้อนได้] ใช้รูปแบบ key เดียวกับ registry
+ * `กลุ่ม.camelCase` แทน snake_case) · `dvir_required`/`dvir_template` มากับ P2D-ST7 · `messageRetentionDays` มากับงานข้อความ (DR-26)
+ */
+export const DRIVER_DEVICE_TRUST_DAYS_DEFAULT = 30;
+export const DRIVER_OFFLINE_MAX_HOURS_DEFAULT = 72;
+/** เวอร์ชันแม่แบบประกาศความเป็นส่วนตัว (ข้อความหลักอยู่ในแอป — "ร่าง รอทนาย" X-17) · แม่แบบเปลี่ยน = เพิ่มเลขนี้ */
+export const DRIVER_PRIVACY_TEMPLATE_VERSION = 1;
+/** ค่าตั้งที่ประกอบเป็นประกาศความเป็นส่วนตัว (DRV-241) — แก้ key ใด = เวอร์ชันประกาศเปลี่ยน (แอปขอรับทราบใหม่ — M10) */
+export const DRIVER_PRIVACY_KEYS = [
+  'driverApp.privacyControllerName',
+  'driverApp.privacyDpoName',
+  'driverApp.privacyDpoContact',
+  'driverApp.privacyRetention',
+] as const;
+
 /** ST9-T06 DO ส่งถึงแล้วเกินกี่วันจึงขึ้นรายงาน/แจ้งเตือน "ยังไม่วางบิล" — ค่าเริ่ม [DECISION spec/12 §3] */
 export const UNBILLED_ALERT_DAYS_DEFAULT = 7;
 
 export type SettingType =
-  | { kind: 'string'; max: number }
+  | { kind: 'string'; max: number; nullable?: boolean }
+  /** เลขรุ่นแอป `x.y.z` (P2D-ST2-T05 `driverApp.minAppVersion`) — null = ไม่บังคับ */
+  | { kind: 'semver'; nullable: true }
   | { kind: 'enum'; values: readonly (string | number)[] }
   | { kind: 'bool' }
   | { kind: 'int'; min: number; max: number; nullable?: boolean }
@@ -70,7 +90,8 @@ export interface SettingDef {
     | 'tracking'
     | 'retention'
     | 'settlement'
-    | 'reminders';
+    | 'reminders'
+    | 'driverApp';
   store?: { table: 'tenant'; column: 'name' | 'yearStyle' };
   description: string;
 }
@@ -270,6 +291,115 @@ export const SETTINGS = {
     description:
       'ST4-T14 ลิงก์ติดตามใช้ได้ถึงกี่วันหลังงานจบ (ส่งแล้ว/ส่งไม่สำเร็จ/ยกเลิก — spec/04 §4 expiresAt 7–90 วัน ค่าเริ่ม 30)',
   },
+  // P2D-ST2-T05 แอปคนขับ (plan/14 §4.1 · DR-20 หน้า "ตั้งค่า → แอปคนขับ") — แอปอ่านผ่าน GET /v1/driver/today `appSettings`
+  'driverApp.offlineEnabled': {
+    group: 'driverApp',
+    type: { kind: 'bool' },
+    default: true,
+    description:
+      'docs/01 §3.9 `offline_enabled` (docs/04 E1): แอปคนขับบันทึกงานขณะไม่มีเน็ตแล้วส่งภายหลังได้ · มีผลเมื่อคนขับเปิดแอปครั้งถัดไป (session ถัดไป) · ค่าเริ่ม เปิด',
+  },
+  'driverApp.offlineMaxHours': {
+    group: 'driverApp',
+    type: { kind: 'int', min: 12, max: 168 },
+    default: DRIVER_OFFLINE_MAX_HOURS_DEFAULT,
+    description:
+      'DR-22: ออฟไลน์นานเกินกี่ชั่วโมงแอปแสดงแบนเนอร์เตือน (ไม่หยุดบันทึก) · ค่าเริ่ม 72 · ช่วง 12–168 [DECISION — lead 1 ธ.ค. 2569, ย้อนได้]',
+  },
+  'driverApp.dispatcherPhone': {
+    group: 'driverApp',
+    type: { kind: 'phone', nullable: true },
+    default: null,
+    description:
+      'docs/01 §3.9 `dispatcher_phone`: เบอร์ปุ่ม "โทรฝ่ายจัดรถ" ในแอป · null = ใช้เบอร์บริษัทบนหน้าติดตาม (`tracking.contactPhone`)',
+  },
+  'driverApp.hideContactPhone': {
+    group: 'driverApp',
+    type: { kind: 'bool' },
+    default: false,
+    description:
+      'spec/04 DRV-114: ซ่อนเบอร์ผู้ติดต่อของสถานที่ในแอป (แสดงเฉพาะปุ่มโทร) · ค่าเริ่ม ไม่ซ่อน [DECISION — lead 1 ธ.ค. 2569, ย้อนได้]',
+  },
+  'driverApp.deviceTrustDays': {
+    group: 'driverApp',
+    type: { kind: 'int', min: 1, max: 90 },
+    default: DRIVER_DEVICE_TRUST_DAYS_DEFAULT,
+    description:
+      'docs/01 §3.9 `driver_device_trust_days`: "จำเครื่องนี้" ไม่ขอ OTP ซ้ำกี่วัน (docs/04 E2 M1 ค่าเริ่ม 30) · มีผลกับการเข้าสู่ระบบครั้งถัดไป (เครื่องที่จำไว้แล้วคงวันเดิม) · ช่วง 1–90',
+  },
+  'driverApp.allowCarrierDrivers': {
+    group: 'driverApp',
+    type: { kind: 'bool' },
+    default: false,
+    description:
+      'DR-19: คนขับรถร่วมเข้าแอปได้ (ปิด = ใช้ลิงก์ M10 แทน) · ปิดจากที่เปิดอยู่ = คนขับรถร่วมออกจากระบบในคำขอถัดไป · ค่าเริ่ม ปิด',
+  },
+  'driverApp.requireAcceptance': {
+    group: 'driverApp',
+    type: { kind: 'bool' },
+    default: false,
+    description: 'DR-03: คนขับต้องกด "รับงาน" ก่อนเริ่มเที่ยว · ค่าเริ่ม ปิด',
+  },
+  'driverApp.geofenceDefaultM': {
+    group: 'driverApp',
+    type: { kind: 'int', min: 50, max: 5000 },
+    default: 300,
+    description:
+      'spec/04 §6 `geofenceDefaultM`: รัศมี "ถึงจุด" (เมตร) ของสถานที่ที่ไม่ได้ตั้งรัศมีเอง · ค่าเริ่ม 300 · ช่วง 50–5,000',
+  },
+  'driverApp.allowArriveOutsideGeofence': {
+    group: 'driverApp',
+    type: { kind: 'bool' },
+    default: true,
+    description:
+      'docs/04 E2 geofence: กด "ถึงจุด" นอกรัศมีได้โดยเลือกเหตุผล (ปิด = ต้องอยู่ในรัศมี) · ค่าเริ่ม เปิด',
+  },
+  'driverApp.allowAdvanceRequest': {
+    group: 'driverApp',
+    type: { kind: 'bool' },
+    default: false,
+    description: 'DR-21: คนขับขอเบิกเงินเพิ่มจากแอปได้ · ค่าเริ่ม ปิด',
+  },
+  'driverApp.allowGalleryPhotos': {
+    group: 'driverApp',
+    type: { kind: 'bool' },
+    default: false,
+    description: 'spec/04 DRV-166: แนบรูปจากคลังภาพได้ (ปิด = ถ่ายจากกล้องเท่านั้น) · ค่าเริ่ม ปิด',
+  },
+  'driverApp.minAppVersion': {
+    group: 'driverApp',
+    type: { kind: 'semver', nullable: true },
+    default: null,
+    description:
+      'รุ่นแอปต่ำสุดที่ใช้ได้ (x.y.z) — ทางบังคับอัปเดตมากับ P2D-ST8-T03 · null = ไม่บังคับ (รุ่นแรกที่ปล่อย)',
+  },
+  'driverApp.privacyControllerName': {
+    group: 'driverApp',
+    type: { kind: 'string', max: 200, nullable: true },
+    default: null,
+    description:
+      'DRV-241 ประกาศความเป็นส่วนตัว: ชื่อผู้ควบคุมข้อมูล (บริษัทขนส่ง) · null = ชื่อองค์กร',
+  },
+  'driverApp.privacyDpoName': {
+    group: 'driverApp',
+    type: { kind: 'string', max: 200, nullable: true },
+    default: null,
+    description:
+      'DRV-241: ชื่อเจ้าหน้าที่คุ้มครองข้อมูลส่วนบุคคล (DPO) หรือผู้รับเรื่อง · null = ไม่ระบุ',
+  },
+  'driverApp.privacyDpoContact': {
+    group: 'driverApp',
+    type: { kind: 'string', max: 200, nullable: true },
+    default: null,
+    description: 'DRV-241: ช่องทางติดต่อ DPO (อีเมล/เบอร์) · null = ไม่ระบุ',
+  },
+  'driverApp.privacyRetention': {
+    group: 'driverApp',
+    type: { kind: 'string', max: 200, nullable: true },
+    default: null,
+    description:
+      'DRV-241: ระยะเวลาเก็บข้อมูลที่แจ้งคนขับ (ข้อความ เช่น "ตลอดสัญญาจ้างและ 2 ปีหลังสิ้นสุด") · null = ใช้ข้อความแม่แบบ',
+  },
   'security.require2faAll': {
     group: 'sec',
     type: { kind: 'bool' },
@@ -374,9 +504,15 @@ export function validateSetting(key: SettingKey, value: unknown): string | null 
   const t: SettingType = SETTINGS[key].type;
   switch (t.kind) {
     case 'string':
+      if (value === null && t.nullable) return null;
       return typeof value === 'string' && value.trim().length > 0 && value.length <= t.max
         ? null
-        : `must be a non-empty string up to ${t.max} chars`;
+        : `must be a non-empty string up to ${t.max} chars${t.nullable ? ' or null' : ''}`;
+    case 'semver':
+      if (value === null) return null;
+      return typeof value === 'string' && /^\d{1,4}\.\d{1,4}\.\d{1,6}$/.test(value.trim())
+        ? null
+        : 'must be a version x.y.z or null';
     case 'enum':
       return t.values.includes(value as never) ? null : `must be one of ${t.values.join(', ')}`;
     case 'bool':

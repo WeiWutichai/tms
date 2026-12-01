@@ -3,6 +3,7 @@ import { Prisma, PrismaClient } from '@prisma/client';
 import { createHmac, randomUUID } from 'node:crypto';
 import request from 'supertest';
 import { signDevToken } from '../src/auth/auth.guard';
+import { signAccessToken } from '../src/auth/tokens';
 import { createApp } from '../src/bootstrap';
 import { INVOICE_TEMPLATE_VERSION } from '../src/modules/invoices/invoice.template';
 import { ensureSubscription } from '../src/modules/entitlements/subscription';
@@ -337,4 +338,45 @@ export async function platformInvoiceWithPdf(
     await tx.platformInvoice.update({ where: { id: inv.id }, data: { pdfDocumentId: doc.id } });
     return inv.id;
   });
+}
+
+/**
+ * P2-ST2-T02 token แอปคนขับ (pt=driver, scope `driver`) สำหรับ test ที่ไม่ได้ทดสอบขั้น login — ไม่ผ่าน endpoint OTP
+ * (เส้นทาง auth ของ P2-ST2-T01 เปลี่ยนได้โดยไม่กระทบ test เหล่านี้): สร้าง `driver_device` ที่ยังใช้ได้ + เปิด add-on `driver_app`
+ * ให้บริษัท (ครั้งเดียว) แล้วเซ็น access token แบบเดียวกับที่ login ออก · ผู้เรียกต้อง invalidate cache ของ EntitlementService เอง
+ */
+export async function driverTokenFor(
+  db: PrismaClient,
+  tenantId: string,
+  driverId: string,
+  opts: { grantApp?: boolean } = {},
+): Promise<{ token: string; deviceId: string }> {
+  if (opts.grantApp !== false) {
+    const has = await db.tenantEntitlementOverride.findFirst({
+      where: { tenantId, featureKey: 'driver_app' },
+    });
+    if (!has)
+      await db.tenantEntitlementOverride.create({
+        data: { tenantId, featureKey: 'driver_app', mode: 'grant', reason: 'test add-on' },
+      });
+  }
+  const dev = await db.driverDevice.create({
+    data: {
+      tenantId,
+      driverId,
+      deviceId: `inst-${randomUUID()}`,
+      platform: 'ANDROID',
+      appVersion: '1.0.0',
+      refreshTokenHash: createHmac('sha256', 'test').update(randomUUID()).digest('base64url'),
+      trustedUntil: new Date(Date.now() + 30 * 86_400_000),
+    },
+  });
+  const token = await signAccessToken({
+    sub: driverId,
+    tid: tenantId,
+    scope: 'driver',
+    pt: 'driver',
+    dev: dev.id,
+  });
+  return { token, deviceId: dev.id };
 }

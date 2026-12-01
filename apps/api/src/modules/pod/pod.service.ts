@@ -47,6 +47,11 @@ interface SubmitOptions {
   source: PodSource;
   /** If-Match = เลขฉบับปัจจุบัน (ยังไม่มี = 0) · undefined = ไม่ตรวจ */
   expectedVersion?: number;
+  /**
+   * P2D-ST2-T03 ผู้บันทึกหลักฐาน (`created_by`) เมื่อไม่ใช่ผู้เรียก — หลักฐานจากแอปที่บันทึกตอนการปิดงานมีผลภายหลัง
+   * (เช่น ผู้จัดรถกด "ใช้") ยังเป็นของคนขับ (`driver:{id}`) · audit ยังเป็นผู้เรียก
+   */
+  recordedBy?: string | null;
 }
 
 /**
@@ -469,7 +474,7 @@ export class PodService {
         missing: check.missing as unknown as Prisma.InputJsonValue,
         reason: latest ? reason : null,
         lines: lines as unknown as Prisma.InputJsonValue,
-        createdBy: ctx.actorId ?? null,
+        createdBy: opts.recordedBy !== undefined ? opts.recordedBy : (ctx.actorId ?? null),
       },
     });
     // ฉายยอดส่งจริงลงบรรทัด DO (ค่าปัจจุบันสำหรับวางบิล/ตีกลับ — ST5-T01, ST4-T11)
@@ -492,6 +497,8 @@ export class PodService {
       podDoEvent(status, check.ok),
       latest ? reason : null,
     );
+    // P2D-ST2-T03 (perf): อ่านมุมมองครั้งเดียว — snapshot ของ event และค่าที่คืนเป็นข้อมูลเดียวกัน (audit ไม่เปลี่ยนหลักฐาน)
+    const view = await this.view(deliveryOrderId, tx);
     await tx.domainEvent.create({
       data: {
         tenantId: ctx.tenantId!,
@@ -499,9 +506,7 @@ export class PodService {
         entityType: 'delivery_order',
         localId: deliveryOrderId,
         // ST7-T06 (QA): data.object = รูปเดียวกับ `GET /v1/delivery-orders/{id}/pod` (ไม่มี URL ไฟล์/ราคา; PIN แบบปิดบัง)
-        snapshot: JSON.parse(
-          JSON.stringify(await this.view(deliveryOrderId, tx)),
-        ) as Prisma.InputJsonValue,
+        snapshot: JSON.parse(JSON.stringify(view)) as Prisma.InputJsonValue,
         requestId: ctx.requestId ?? null,
         actorId: ctx.actorId ?? null,
       },
@@ -516,7 +521,7 @@ export class PodService {
       after: { version: row.version, podStatus, doStatus: status, ...this.auditView(row) },
       ...(latest && reason ? { reason } : {}),
     });
-    return this.view(deliveryOrderId, tx);
+    return view;
   }
 
   /**

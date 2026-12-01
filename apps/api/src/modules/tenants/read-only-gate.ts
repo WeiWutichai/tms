@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import { ProblemException } from '../../common/problem';
 import { requestContext } from '../../common/request-context';
 import { PrismaService } from '../../db/prisma.service';
+import { SEQ_EVENT_TYPES } from '../stops/stop-event-seq';
 
 /** ไฟล์ที่แอปคนขับจองได้ระหว่าง read_only (review S1 — หลักฐานส่ง: รูป/ลายเซ็น) */
 export const READ_ONLY_DOCUMENT_KINDS = ['POD_PHOTO', 'POD_SIGNATURE'] as const;
@@ -35,6 +36,11 @@ export class ReadOnlyTripGate {
     return s?.status === 'READ_ONLY' ? (s.statusChangedAt ?? new Date(0)) : null;
   }
 
+  /** P2D-ST2-T03 บริษัทของคำขอนี้อยู่ในสถานะ read_only หรือไม่ (batch ตรวจครั้งเดียวแล้วข้าม `forStop` เมื่อไม่ใช่) */
+  async isReadOnly(): Promise<boolean> {
+    return (await this.readOnlySince(this.tenantId())) !== null;
+  }
+
   private tenantId(): string {
     return requestContext.require().tenantId!;
   }
@@ -51,7 +57,7 @@ export class ReadOnlyTripGate {
     const started =
       trip.status === 'IN_PROGRESS' &&
       (await this.db.stopEvent.count({
-        where: { tenantId, tripId, receivedAt: { lt: since } },
+        where: { tenantId, tripId, receivedAt: { lt: since }, type: SEQ_EVENT_TYPES }, // ไม่นับ DELAY/NOTE (P2D-ST2-T03)
       })) > 0;
     if (!started)
       throw new ProblemException('tenant_read_only', undefined, undefined, {

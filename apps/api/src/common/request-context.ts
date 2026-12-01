@@ -22,6 +22,8 @@ export interface RequestContext {
   platformUser?: { id: string; role: string };
   /** P2-ST2-T01 คนขับ + เครื่องของ token แอปคนขับ (`pt=driver`) — route `/v1/driver/*` ใช้จำกัดข้อมูลเป็นของคนขับคนนี้ */
   driver?: { id: string; deviceId: string };
+  /** P2-ST2-T07 คำขอของแอปคนขับที่ผ่านด้วยช่วงผ่อนผันคิวค้าง (add-on สิ้นสุดแล้ว) — ไม่นับคนขับ active */
+  driverQueueGrace?: boolean;
   /** magic link ที่ยืนยันแล้ว (route ที่ติด @LinkAction) — โมดูลใช้ entityId จำกัดข้อมูลที่ส่งกลับ */
   link?: { id: string; purpose: string; entityType: string; entityId: string; actions: string[] };
   /** ST7-T07: เวอร์ชันที่ pin ไว้บน API key ที่ใช้เรียก (null/ไม่มี = ตามวันสร้างบริษัท) */
@@ -55,6 +57,11 @@ export interface RequestContext {
    * ล้มเหลว = log ไว้ ไม่ทำให้คำขอล้ม (ข้อมูลหลัก commit แล้ว) — ห้ามใช้กับงานที่ต้องสำเร็จเพื่อความถูกต้อง
    */
   afterCommit?: (() => Promise<void>)[];
+  /**
+   * P2D-ST2-T03 ค่าที่อ่านซ้ำได้ภายในคำขอเดียวโดยไม่เปลี่ยน (เปิดเฉพาะคำขอที่ไม่แก้ค่าเหล่านั้น — sync ของแอปคนขับ)
+   * เช่น checklist POD ของลูกค้า · ไม่ตั้ง = อ่านจากฐานทุกครั้งตามเดิม
+   */
+  readMemo?: Map<string, Promise<unknown>>;
   /** ขั้นตรวจของการนำเข้า (ST2-T23): ทุกการเขียนถูกย้อนทิ้ง — งานนอก transaction (audit แยก) ไม่ต้องทำ */
   importDryRun?: boolean;
   /**

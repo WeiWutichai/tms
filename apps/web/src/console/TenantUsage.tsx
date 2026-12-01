@@ -207,6 +207,20 @@ export function TenantUsage({ x, onToast }: { x: TenantDetail; onToast: (m: stri
               })}
             />
             <MetricRow
+              a={t('con.use.drv')}
+              s={
+                // P2-ST2-T07 ข้อความตามกติกานับที่ใช้กับเดือนนี้ (usage.activeDriverRule)
+                mt.activeDriverRule === 'app_login'
+                  ? t('con.use.drvS.app_login')
+                  : t('con.use.drvS')
+              }
+              b={
+                mt.activeDriversTrial
+                  ? t('con.use.drvTrialV', { n: mt.activeDrivers, t: mt.activeDriversTrial })
+                  : t('con.use.drvV', { n: mt.activeDrivers })
+              }
+            />
+            <MetricRow
               a={t('con.use.etax')}
               s={t('con.use.etaxS')}
               b={mt.eTaxDocuments == null ? '—' : String(mt.eTaxDocuments)}

@@ -41,6 +41,18 @@ export class PodChecklistService {
     customerId: string,
     outcome: PodOutcome = 'SUCCESS',
   ): Promise<EffectivePodChecklist> {
+    const memo = requestContext.get()?.readMemo;
+    if (!memo) return this.load(customerId, outcome);
+    const key = `pod.checklist:${customerId}:${outcome}`;
+    let p = memo.get(key) as Promise<EffectivePodChecklist> | undefined;
+    if (!p) {
+      p = this.load(customerId, outcome);
+      memo.set(key, p);
+    }
+    return p;
+  }
+
+  private async load(customerId: string, outcome: PodOutcome): Promise<EffectivePodChecklist> {
     const tx = this.db.tx;
     const c = await tx.customer.findFirst({
       where: { id: customerId },

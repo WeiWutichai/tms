@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
-import { Prisma, type DoStatus as DbDoStatus, type TripStop } from '@prisma/client';
+import { Prisma, type DoStatus as DbDoStatus, type StopEvent, type TripStop } from '@prisma/client';
 import {
+  DO_TRANSITIONS,
+  transition as domainTransition,
   deliveryOrderStopEvent,
   effectiveStopSequence,
   isDeliveringClose,
@@ -22,18 +24,21 @@ import {
 } from '@tms/domain';
 import { AuditService } from '../../audit/audit.service';
 import { Clock } from '../../common/clock';
-import { encodeId } from '../../common/ids';
+import { FieldCipher } from '../../common/crypto';
+import { encodeId, tryDecodeId } from '../../common/ids';
 import { ProblemException } from '../../common/problem';
 import { requestContext } from '../../common/request-context';
 import type { Tx } from '../../db/db.service';
 import { DeliveryOrderService } from '../delivery-orders/delivery-order.service';
 import { OrderStateService } from '../orders/order-state.service';
+import type { DeliveryOrderPodDto, SubmitPodDto } from '../pod/pod.dto';
 import { PodService } from '../pod/pod.service';
+import type { PodApplySink } from './stop-events.service';
 import { TripService } from '../trips/trip.service';
 import { VehiclesService } from '../vehicles/vehicles.service';
 import { readSettings } from '../settings/settings.service';
 import { bangkokToday } from '../vehicle-documents/expiry';
-import { toSeqEvent, type StopEventWithResolution } from './stop-event-seq';
+import { SEQ_EVENT_TYPES, toSeqEvent, type StopEventWithResolution } from './stop-event-seq';
 
 /** ช่อง projection ของ trip_stop ที่ติดตาม (เทียบก่อนเขียน — ไม่เปลี่ยน = ไม่เขียน ไม่ออก event) */
 const FIELDS = [
@@ -146,7 +151,7 @@ export class StopProjectionService {
   }
 
   /** คำนวณและเขียน projection ทั้งเที่ยว — ผู้เรียกต้องถือ `lockTrip` แล้ว */
-  async project(tx: Tx, tripId: string, pass = 0): Promise<void> {
+  async project(tx: Tx, tripId: string, pass = 0, pods?: PodApplySink): Promise<void> {
     const trip = await tx.trip.findUniqueOrThrow({
       where: { id: tripId },
       select: {
@@ -164,7 +169,7 @@ export class StopProjectionService {
       orderBy: { sequence: 'asc' },
     });
     const rows = await tx.stopEvent.findMany({
-      where: { tripId, tripStopId: { in: stops.map((s) => s.id) } },
+      where: { tripId, tripStopId: { in: stops.map((s) => s.id) }, type: SEQ_EVENT_TYPES },
       include: { resolutions: { orderBy: { createdAt: 'asc' } } },
     });
     const byStop = new Map<string, StopEventWithResolution[]>();
@@ -231,8 +236,10 @@ export class StopProjectionService {
     // 2. trip_stop + stop.*
     const stopById = new Map(stops.map((s) => [s.id, s]));
     let stopsChanged = false;
+    const stopEvents: PendingStopEvent[] = [];
     for (const p of projections)
-      if (await this.writeStop(tx, stopById.get(p.id)!, p)) stopsChanged = true;
+      if (await this.writeStop(tx, stopById.get(p.id)!, p, stopEvents)) stopsChanged = true;
+    await this.emitStopEvents(tx, tripId, stopEvents);
     // ST4-T04: จุดเปลี่ยน = ตัวแทนของเที่ยว (TripDto stops[]) เปลี่ยน → version +1 ให้ ETag เปลี่ยน
     // (ไม่งั้น GET แบบมีเงื่อนไข/cache ของเบราว์เซอร์ได้ 304 + จุดเก่า) · ถือล็อกเที่ยวอยู่แล้ว
     if (stopsChanged)
@@ -272,13 +279,16 @@ export class StopProjectionService {
         );
         if (!ev) break;
         const failed = ev === 'fail' ? (drop?.status === 'FAILED' ? drop : pickup) : undefined;
-        await this.dos.applyStopResult(tx, d, ev, failed?.failReasonCodeId ?? null, null);
-        moved.add(d.salesOrderId);
-        const r = await tx.deliveryOrder.findUniqueOrThrow({
-          where: { id: d.id },
-          select: { status: true, version: true },
+        await this.dos.applyStopResult(tx, d, ev, failed?.failReasonCodeId ?? null, null, {
+          salesOrderId: d.salesOrderId,
         });
-        d = { ...d, ...r };
+        moved.add(d.salesOrderId);
+        // P2D-ST2-T03 (perf): สถานะ/version ใหม่รู้จาก state machine เดียวกับ `move` (+1 ต่อการเปลี่ยน) — ไม่อ่านแถวซ้ำ
+        d = {
+          ...d,
+          status: domainTransition('delivery_order', DO_TRANSITIONS, d.status as DoStatus, ev),
+          version: d.version + 1,
+        };
       }
       // ST4-T07: ส่งถึงแล้ว → เทียบหลักฐานกับ checklist ของลูกค้า → UNBILLED / POD_PENDING (docs/01 §4.3)
       if (d.status === 'DELIVERED') {
@@ -286,6 +296,8 @@ export class StopProjectionService {
         moved.add(d.salesOrderId);
       }
     }
+    // 3a'. P2D-ST2-T03 หลักฐานส่งที่แอปแนบกับการปิดงาน (payload.pods) — บันทึกเมื่อการปิดงานนั้นมีผล (มาครบลำดับ/ผู้จัดรถ "ใช้")
+    await this.applyAppPods(tx, rows, counted, dos, moved, pods);
     if (moved.size) dos = await this.loadDos(tx, tripId);
 
     // 3b. ST4-T12 นัดส่งใหม่อัตโนมัติ: DO ส่งไม่สำเร็จด้วยเหตุผลที่ติ๊ก auto-reschedule → DO ใหม่วันถัดไป (นอกเที่ยวนี้)
@@ -364,7 +376,132 @@ export class StopProjectionService {
 
     // ส่งใหม่/คืนใบในรอบนี้ → คำนวณอีกรอบ (จุดที่ไม่เหลือ DO = ข้าม, เที่ยวจบ, ใบที่คืนไล่ตามจุด) — ผลเดิมไม่ออก event ซ้ำ
     if (pass === 0 && (restored || (exhausted?.moved.length ?? 0) > 0))
-      await this.project(tx, tripId, 1);
+      await this.project(tx, tripId, 1, pods);
+  }
+
+  /**
+   * P2D-ST2-T03 หลักฐานส่งจากแอป (`stop_event.payload.pods`, `pods_state = PENDING`) ของการปิดงานที่**นับแล้ว** → `PodService.submit`
+   * (source APP, ผู้บันทึก = คนขับของ event, ฉบับแรกเท่านั้น) ต่อ DO ที่ส่งที่จุดนั้น · ทำใน SAVEPOINT: บันทึกไม่ได้ (มีหลักฐานแล้ว/ไฟล์ไม่พร้อม ฯลฯ)
+   * = `pods_state = FAILED` + audit `pod.app_failed` (การปิดงานยังมีผล — ผู้จัดรถเติมหลักฐานในเว็บ; DO ยังรอ POD) · สำเร็จ = APPLIED
+   * ผลต่อ event ส่งกลับทาง `sink` (แอป: ผลต่อรายการ / `/pod` ตรวจ checklist)
+   */
+  private async applyAppPods(
+    tx: Tx,
+    rows: StopEventWithResolution[],
+    counted: Set<string>,
+    dos: TripDo[],
+    moved: Set<string>,
+    sink?: PodApplySink,
+  ): Promise<void> {
+    for (const r of rows) {
+      if (r.podsState !== 'PENDING' || !counted.has(r.id)) continue;
+      await this.applyOnePods(tx, r, dos, moved, sink);
+    }
+  }
+
+  /** หลักฐานจาก payload.pods ของ event เดียว → DO (SAVEPOINT) · ตั้ง `pods_state` APPLIED / FAILED */
+  private async applyOnePods(
+    tx: Tx,
+    r: Pick<StopEvent, 'id' | 'payload' | 'tripStopId' | 'actor'>,
+    dos: TripDo[],
+    moved: Set<string>,
+    sink?: PodApplySink,
+  ): Promise<void> {
+    const list = ((r.payload as { pods?: Record<string, unknown>[] } | null)?.pods ?? []).map(
+      podFromEvidence,
+    );
+    await tx.$executeRawUnsafe('SAVEPOINT tms_app_pod');
+    let state: 'APPLIED' | 'FAILED';
+    try {
+      const results: { deliveryOrderId: string; pod: DeliveryOrderPodDto }[] = [];
+      for (const [i, p] of list.entries()) {
+        const id = tryDecodeId('deliveryOrder', p.deliveryOrderId);
+        const d = id ? dos.find((x) => x.id === id && x.tripStopId === r.tripStopId) : undefined;
+        if (!d)
+          throw new ProblemException('validation_failed', undefined, [
+            {
+              field: `pods.${i}.deliveryOrderId`,
+              code: 'not_found',
+              message: 'delivery order is not delivered at this stop',
+            },
+          ]);
+        const { deliveryOrderId, ...input } = p;
+        try {
+          results.push({
+            deliveryOrderId,
+            pod: await this.pods.submit(d.id, input, {
+              source: 'APP',
+              expectedVersion: 0,
+              recordedBy: r.actor,
+            }),
+          });
+        } catch (e) {
+          if (e instanceof ProblemException && e.code === 'precondition_failed')
+            throw new ProblemException('pod_exists');
+          if (e instanceof ProblemException && e.errors?.length)
+            throw new ProblemException(
+              e.code,
+              e.detail,
+              e.errors.map((x) => ({ ...x, field: `pods.${i}.${x.field}` })),
+              e.extra,
+            );
+          throw e;
+        }
+        moved.add(d.salesOrderId);
+      }
+      await tx.$executeRawUnsafe('RELEASE SAVEPOINT tms_app_pod');
+      state = 'APPLIED';
+      sink?.set(r.id, { ok: true, results });
+    } catch (e) {
+      await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT tms_app_pod');
+      await tx.$executeRawUnsafe('RELEASE SAVEPOINT tms_app_pod');
+      if (!(e instanceof ProblemException)) throw e;
+      state = 'FAILED';
+      sink?.set(r.id, { ok: false, error: e });
+      await this.audit.record({
+        action: 'pod.app_failed',
+        entityType: 'stop_event',
+        entityId: r.id,
+        after: { code: e.code, errors: e.errors ?? [] },
+      });
+    }
+    await tx.stopEvent.update({ where: { id: r.id }, data: { podsState: state } });
+  }
+
+  /**
+   * P2D-ST2-T03 ผู้จัดรถตัดสินธงของ event ที่มีหลักฐานรออยู่ (`pods_state = PENDING`) บนเที่ยวที่ไม่ไล่ projection แล้ว (จบ/ยกเลิก — DRV-072):
+   * "ใช้" = บันทึกหลักฐานลง DO ตามกฎเดิมของ `PodService` (บันทึกไม่ได้ = FAILED) · "ไม่ใช้" = FAILED (หลักฐานยังอยู่ใน event — เติมในเว็บ)
+   * เที่ยวที่ยังวิ่งอยู่ไม่ต้องเรียก (projection บันทึกเองเมื่อ event มีผล)
+   */
+  async settleEventPods(tx: Tx, eventId: string, decision: 'ACCEPT' | 'IGNORE'): Promise<void> {
+    const r = await tx.stopEvent.findUniqueOrThrow({ where: { id: eventId } });
+    if (r.podsState !== 'PENDING') return;
+    if (decision === 'IGNORE') {
+      await tx.stopEvent.update({ where: { id: r.id }, data: { podsState: 'FAILED' } });
+      await this.audit.record({
+        action: 'pod.app_failed',
+        entityType: 'stop_event',
+        entityId: r.id,
+        after: { code: 'pod_event_ignored', errors: [] },
+      });
+      return;
+    }
+    const moved = new Set<string>();
+    const dos = await tx.deliveryOrder.findMany({
+      where: { tripId: r.tripId },
+      select: {
+        id: true,
+        status: true,
+        version: true,
+        salesOrderId: true,
+        tripStopId: true,
+        pickupTripStopId: true,
+        rescheduleCount: true,
+      },
+      orderBy: { id: 'asc' },
+    });
+    await this.applyOnePods(tx, r, dos, moved);
+    if (moved.size) await this.orderState.syncFromDeliveryOrders(tx, [...moved]);
   }
 
   /** ใบของเที่ยวที่ยกเลิกด้วย redeliver (ยังไม่ถูกคืน) */
@@ -485,6 +622,12 @@ export class StopProjectionService {
     counted: Set<string>,
   ): Promise<void> {
     const now = this.clock.now();
+    // P2D-ST2-T03 (perf): แถวที่ค่าเปลี่ยนเหมือนกันเขียนด้วยคำสั่งเดียว (ผลเท่าเขียนทีละแถว) · audit ตามลำดับเดิมหลังเขียน
+    const groups = new Map<
+      string,
+      { data: Prisma.StopEventUncheckedUpdateManyInput; ids: string[] }
+    >();
+    const audits: { id: string; stopStatus: string; outcome: string | null }[] = [];
     for (const s of stops) {
       const evs = (byStop.get(s.id) ?? []).map((e) => ({
         ...e,
@@ -493,11 +636,10 @@ export class StopProjectionService {
       }));
       const seq = effectiveStopSequence(evs.map(toSeqEvent));
       for (const e of seq.events) {
-        const data: Prisma.StopEventUpdateInput = {};
+        const data: Prisma.StopEventUncheckedUpdateManyInput = {};
         const resolutionId = e.resolution?.id ?? null;
         if (e.conflict !== e.sequenceConflict) data.sequenceConflict = e.conflict;
-        if (resolutionId !== e.resolutionId)
-          data.resolution = resolutionId ? { connect: { id: resolutionId } } : { disconnect: true };
+        if (resolutionId !== e.resolutionId) data.resolutionId = resolutionId;
         const before = byStop.get(s.id)!.find((x) => x.id === e.id)!;
         if (before.pickupPending !== e.pickupPending) data.pickupPending = !!e.pickupPending;
         if (before.outcomeMismatch !== e.outcomeMismatch)
@@ -506,21 +648,33 @@ export class StopProjectionService {
         if (isCounted && !e.appliedAt) data.appliedAt = now;
         if (!isCounted && e.appliedAt) data.appliedAt = null;
         if (!Object.keys(data).length) continue;
-        await tx.stopEvent.update({ where: { id: e.id }, data });
+        const key = JSON.stringify(data);
+        const g = groups.get(key);
+        if (g) g.ids.push(e.id);
+        else groups.set(key, { data, ids: [e.id] });
         if (!before.outcomeMismatch && e.outcomeMismatch)
-          await this.audit.record({
-            action: 'stop_event.outcome_mismatch',
-            entityType: 'stop_event',
-            entityId: e.id,
-            before: { stopStatus: s.status },
-            after: { flag: 'OUTCOME_MISMATCH', outcome: e.outcome },
-          });
+          audits.push({ id: e.id, stopStatus: s.status, outcome: e.outcome });
       }
     }
+    for (const g of groups.values())
+      await tx.stopEvent.updateMany({ where: { id: { in: g.ids } }, data: g.data });
+    for (const a of audits)
+      await this.audit.record({
+        action: 'stop_event.outcome_mismatch',
+        entityType: 'stop_event',
+        entityId: a.id,
+        before: { stopStatus: a.stopStatus },
+        after: { flag: 'OUTCOME_MISMATCH', outcome: a.outcome },
+      });
   }
 
   /** เขียน trip_stop เมื่อค่าเปลี่ยน + domain_event `stop.*` ตาม milestone ที่เพิ่งเกิด */
-  private async writeStop(tx: Tx, row: TripStop, p: StopProjection): Promise<boolean> {
+  private async writeStop(
+    tx: Tx,
+    row: TripStop,
+    p: StopProjection,
+    out: PendingStopEvent[],
+  ): Promise<boolean> {
     const changed = FIELDS.filter((f) => !same(row[f], p[f]));
     if (!changed.length) return false;
     await tx.tripStop.update({
@@ -540,28 +694,44 @@ export class StopProjectionService {
     if (row.status !== p.status && p.status === 'COMPLETED') types.push('stop.completed');
     if (row.status !== p.status && p.status === 'FAILED') types.push('stop.failed');
     if (!row.departedAt && p.departedAt) types.push('stop.departed');
-    const ctx = requestContext.require();
-    if (!types.length) return true;
-    // ST7-T06 (QA): data.object = จุดเดียวกับ `GET /v1/trips/{id}` → `stops[]` (+ `tripId`) — ไม่มีราคา
-    const trip = await this.trips.eventObject(row.tripId, tx);
-    const stopId = encodeId('tripStop', row.id);
-    const stop = (trip.stops as { id: string }[]).find((x) => x.id === stopId);
-    const object = { ...stop, tripId: trip.id };
-    for (const type of types)
-      await tx.domainEvent.create({
-        data: {
-          tenantId: ctx.tenantId!,
-          type,
-          entityType: 'trip_stop',
-          localId: row.id,
-          snapshot: JSON.parse(JSON.stringify(object)) as Prisma.InputJsonValue,
-          previousAttributes: JSON.parse(JSON.stringify(previous)) as Prisma.InputJsonValue,
-          requestId: ctx.requestId ?? null,
-          actorId: ctx.actorId ?? null,
-        },
-      });
+    if (types.length) out.push({ stopId: row.id, types, previous });
     return true;
   }
+
+  /**
+   * domain_event `stop.*` ของจุดที่เปลี่ยนในรอบนี้ — data.object = จุดเดียวกับ `GET /v1/trips/{id}` → `stops[]` (+ `tripId`, ไม่มีราคา)
+   * P2D-ST2-T03: โหลดตัวแทนเที่ยว**ครั้งเดียว**หลังเขียนทุกจุด (เดิมโหลดต่อจุด) — ข้อมูลของแต่ละจุดเท่าเดิม (ใช้เฉพาะรายการของจุดนั้น)
+   */
+  private async emitStopEvents(tx: Tx, tripId: string, pending: PendingStopEvent[]) {
+    if (!pending.length) return;
+    const ctx = requestContext.require();
+    // ST7-T06 (QA): data.object = จุดเดียวกับ `GET /v1/trips/{id}` → `stops[]` (+ `tripId`) — ไม่มีราคา
+    const trip = await this.trips.eventObject(tripId, tx);
+    for (const e of pending) {
+      const stopId = encodeId('tripStop', e.stopId);
+      const stop = (trip.stops as { id: string }[]).find((x) => x.id === stopId);
+      const object = { ...stop, tripId: trip.id };
+      for (const type of e.types)
+        await tx.domainEvent.create({
+          data: {
+            tenantId: ctx.tenantId!,
+            type,
+            entityType: 'trip_stop',
+            localId: e.stopId,
+            snapshot: JSON.parse(JSON.stringify(object)) as Prisma.InputJsonValue,
+            previousAttributes: JSON.parse(JSON.stringify(e.previous)) as Prisma.InputJsonValue,
+            requestId: ctx.requestId ?? null,
+            actorId: ctx.actorId ?? null,
+          },
+        });
+    }
+  }
+}
+
+interface PendingStopEvent {
+  stopId: string;
+  types: string[];
+  previous: Record<string, unknown>;
 }
 
 /**
@@ -595,4 +765,22 @@ function stopWithoutActiveDo(
   const on = (d: { tripStopId: string | null; pickupTripStopId: string | null }) =>
     d.tripStopId === stopId || d.pickupTripStopId === stopId;
   return redelivered.some(on) && !active.some(on);
+}
+
+/**
+ * หลักฐานใน `payload.pods` (รูปเดียวกับ body ของแอป ไม่มี PIN ดิบ — `pinEnc` เข้ารหัสด้วย FieldCipher) → อินพุตของ `PodService.submit`
+ */
+function podFromEvidence(e: Record<string, unknown>): SubmitPodDto & { deliveryOrderId: string } {
+  const {
+    pinEnc,
+    pinProvided: _p,
+    ...rest
+  } = e as Record<string, unknown> & {
+    pinEnc?: string;
+    pinProvided?: boolean;
+  };
+  return {
+    ...(rest as unknown as SubmitPodDto & { deliveryOrderId: string }),
+    ...(typeof pinEnc === 'string' ? { pin: new FieldCipher().decrypt(pinEnc) } : {}),
+  };
 }

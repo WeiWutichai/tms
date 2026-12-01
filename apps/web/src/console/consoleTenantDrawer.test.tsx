@@ -1,7 +1,7 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { queryClient } from '../api';
 import { I18nProvider } from '../i18n';
 
@@ -211,6 +211,14 @@ async function reasonAndOk(dlg: HTMLElement, ok: string) {
 }
 
 describe('Console drawer ลูกค้า 8 แท็บ (P1-ST4-T02)', () => {
+  // fixture ตั้งรอบบิลสิ้นสุด 1 ธ.ค. 2569 และวันทดลอง/วันใช้งานได้ถึงรอบ พ.ย.–ธ.ค. 2569 — ตรึงวันที่ให้อยู่กลางรอบ
+  // (คอมโพเนนต์เทียบกับ Date.now() ถูกต้องแล้ว · test เดิมล้มเมื่อเวลาจริงข้าม 1 ธ.ค.) · ตรึงเฉพาะ Date ให้ waitFor ยังเดินได้
+  beforeEach(() => {
+    vi.useFakeTimers({ toFake: ['Date'], now: new Date('2026-11-15T03:00:00Z') });
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
   beforeEach(() => {
     calls.length = 0;
     role = 'SUPER_ADMIN';

@@ -8,6 +8,7 @@
 //   ตรวจเพิ่มใน src/i18n/completeness.test.tsx) · ข้อความอังกฤษ hard-code ไม่ถูกจับ (D-11 ไทยเท่านั้น) · ไฟล์ .test.* ไม่ตรวจ
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
+import { selfTest, stripComments } from '../../../scripts/i18n/strip-comments.mjs';
 
 const root = new URL('../src', import.meta.url).pathname;
 const thSrc = readFileSync(join(root, 'i18n/th.ts'), 'utf8');
@@ -22,7 +23,7 @@ const files = [];
   }
 })(root);
 
-const errors = [];
+const errors = [...selfTest()]; // fixture ของตัวตัดคอมเมนต์ (ข้อความไทยหลัง // ในสตริงต้องถูกจับ)
 const THAI = /[฀-๿]/;
 const keyList = [...keys];
 const hasPattern = (pre, suf) =>
@@ -45,11 +46,13 @@ for (const f of files) {
   }
   for (const m of src.matchAll(/\benumLabel\(\s*t\s*,\s*'([^']+)'/g))
     if (!hasPattern(m[1], '')) errors.push(`${at}: enumLabel ไม่มี key ขึ้นต้น '${m[1]}' ใน th.ts`);
-  src.split('\n').forEach((line, i) => {
-    const code = line.replace(/\/\/.*$/, '').replace(/\/\*.*?\*\//g, '');
-    if (THAI.test(code) && !/^\s*\*/.test(line))
-      errors.push(`${relative(root, f)}:${i + 1}: ข้อความไทย hard-code — ย้ายไป src/i18n/th.ts`);
-  });
+  // ตัดคอมเมนต์แบบรู้จักสตริง (scripts/i18n/strip-comments.mjs) — ข้อความไทยหลัง // ในสตริงยังถูกจับ
+  stripComments(src)
+    .split('\n')
+    .forEach((code, i) => {
+      if (THAI.test(code))
+        errors.push(`${relative(root, f)}:${i + 1}: ข้อความไทย hard-code — ย้ายไป src/i18n/th.ts`);
+    });
 }
 // (6) error code ของ API — catalog คงที่ (ห้ามเปลี่ยนชื่อ) แสดงในหน้าจอผ่าน problem.<code>
 const problemSrc = readFileSync(join(root, '../../api/src/common/problem.ts'), 'utf8');

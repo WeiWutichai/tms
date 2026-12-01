@@ -3,12 +3,17 @@ import { Prisma, type StopEvent, type StopEventResolution } from '@prisma/client
 import {
   effectiveStopSequence,
   isClockSkewed,
+  isTripExecutable,
   stopEventAdmission,
   stopEventFlagsOf,
   stopEventReasonRule,
+  stopInfoReasonRule,
+  isStopInfoType,
   stopOutcomeError,
   type StopEventDecision,
   type StopEventFlag,
+  type StopEventInfoType,
+  type StopEventKind,
   type StopEventLateReason,
   type StopEventSource,
   type StopEventType,
@@ -28,8 +33,9 @@ import { actorNames } from './actor-names';
 import { AuditService } from '../../audit/audit.service';
 import { ReasonCodesService } from '../reason-codes/reason-codes.service';
 import type { ReasonSnapshot } from '../reason-codes/snapshot';
-import { toSeqEvent } from './stop-event-seq';
+import { SEQ_EVENT_TYPES, toSeqEvent } from './stop-event-seq';
 import { StopProjectionService } from './stop-projection.service';
+import type { DeliveryOrderPodDto } from '../pod/pod.dto';
 
 export { toSeqEvent, type StopEventWithResolution } from './stop-event-seq';
 
@@ -45,6 +51,77 @@ export interface StopEventInput {
   note?: string | null;
   /** Q-LINK: รูปประกอบ (uuid ของ stored_document — ผู้เรียกตรวจความเป็นเจ้าของแล้ว) เช่น รับบางส่วนที่จุดรับผ่านลิงก์ */
   photoDocumentIds?: string[];
+  /** P2D-ST2-T03 แอปคนขับ (source APP): ใครกดจากเครื่องไหน + ข้อมูลประกอบของเครื่อง (docs/01 §3.9) */
+  app?: DriverEventMeta;
+  /**
+   * P2D-ST2-T03 มาช้าที่ผู้เรียกรู้ (แอปคนขับ: ค้างในคิวเกิน 72 ชม. / เกิดหลังถูกเปลี่ยนคนขับ) — ใช้เมื่อกฎเดิมรับเป็นปกติ
+   * (กฎเดิมที่ปฏิเสธ/ติด LATE ด้วยเหตุอื่นมาก่อน)
+   */
+  lateReason?: StopEventLateReason;
+  /** P2D-ST2-T03 เวลาเครื่องเชื่อไม่ได้ (offset ที่แอปส่งเกินช่วง) → ธง CLOCK_SKEW */
+  forceClockSkew?: boolean;
+  /** P2D-ST2-T03 ข้อมูลเฉพาะชนิดที่ผู้เรียกตรวจแล้ว (เช่น หลักฐานส่งที่แนบมากับการปิดงาน) — ลง `payload` */
+  extra?: Omit<StopEventPayload, 'note' | 'reason' | 'photoDocumentIds'>;
+}
+
+/**
+ * P2D-ST2-T03 batch ของแอปคนขับ: ไล่ projection ครั้งเดียวต่อเที่ยว (แทนทุกรายการ) — `record`/`recordInfo` ที่ได้ batch
+ * เรียงลำดับ + ติดธงของจุดทันที แต่**ไม่ไล่** trip_stop → DO → trip → SO จนผู้เรียก `flush` (projection คำนวณใหม่ทั้งเที่ยวจาก event
+ * ทั้งหมด จึงได้สถานะ/ธง/domain_event ชุดเดียวกับไล่ทีละรายการ — ผู้เรียกต้อง flush ก่อนรายการที่ผลขึ้นกับสถานะที่ไล่แล้ว)
+ */
+export interface StopEventBatch {
+  /** ล็อกเที่ยวที่ถืออยู่แล้วใน transaction นี้ + สถานะ ณ projection ล่าสุด (ล้างเมื่อ flush / ย้อน savepoint) */
+  locks: Map<string, { status: TripStatus; dispatched: boolean }>;
+  /** เที่ยวที่มี event ใหม่ยังไม่ได้ไล่ projection */
+  dirty: Set<string>;
+  /** DO ที่ส่งบัญชีแล้ว/อยู่ในใบแจ้งหนี้ต่อจุด (ไม่เปลี่ยนใน batch) */
+  billed: Map<string, Awaited<ReturnType<StopEventsService['billedDoAt']>>>;
+  /** ผลการบันทึกหลักฐานส่งจาก payload.pods (projection เติม) */
+  pods: PodApplySink;
+}
+
+export interface RecordOptions {
+  /** P2D-ST2-T03 batch: เลื่อนการไล่ projection (ดู `StopEventBatch`) */
+  batch?: StopEventBatch;
+  /** ผู้เรียกตรวจ clientEventId ซ้ำแล้ว (batch) — race ยังกันด้วย skipDuplicates */
+  replayChecked?: boolean;
+  /** รับผลการบันทึกหลักฐานส่งจาก payload.pods (ไล่ทันที — `/driver/stops/{id}/pod`) */
+  pods?: PodApplySink;
+}
+
+/** P2D-ST2-T03 ผลการบันทึกหลักฐานส่งจาก `stop_event.payload.pods` ต่อ event (projection เติม) */
+export type PodApplySink = Map<
+  string,
+  | { ok: true; results: { deliveryOrderId: string; pod: DeliveryOrderPodDto }[] }
+  | { ok: false; error: unknown }
+>;
+
+/** การไล่ projection แบบรวมของ batch ล้ม — ผู้เรียกย้อนแล้วไล่ทีละรายการแทน */
+export class BatchFlushError extends Error {
+  constructor(readonly cause: unknown) {
+    super('stop event batch flush failed');
+  }
+}
+
+/** P2D-ST2-T03 ช่องของแอปคนขับใน `stop_event` (docs/01 §3.9 + DR-26) — server เป็นผู้คำนวณระยะ geofence */
+export interface DriverEventMeta {
+  driverId: string;
+  deviceId: string;
+  appVersion: string | null;
+  deviceClockOffsetMs: number | null;
+  /** ระยะจากพิกัดสถานที่ (เมตร) — null = ไม่มีพิกัดเครื่อง/สถานที่ */
+  geofenceDistanceM: number | null;
+  /** เกินรัศมี geofence ของสถานที่ → `geofence_warning` (docs/04 E2 Geofence "เตือนไม่บล็อก") */
+  outsideGeofence: boolean;
+  /**
+   * นอกรัศมีต้องมีเหตุผลไหม — ส่งทันที (ออนไลน์ คนขับเลือกเหตุผลได้) = บังคับ · จากคิว (batch) = ไม่บังคับ
+   * (เหตุการณ์เกิดไปแล้ว ไม่ทิ้งหลักฐาน — เตือนไม่บล็อก)
+   */
+  requireGeofenceReason: boolean;
+  /** ไฟล์ที่อ้างแต่ยังไม่อัปโหลด (docs/01 §3.9 `attachments_pending`) */
+  attachmentsPending: number;
+  /** มีหลักฐานส่งใน payload.pods → `pods_state` PENDING (projection บันทึกเมื่อการปิดงานมีผล) */
+  withPods: boolean;
 }
 
 /** payload ของแถว (docs/01 §3.9 "snapshot ข้อความลง payload") — ช่องเฉพาะชนิดของ POD = ST4-T07/T09 */
@@ -52,6 +129,12 @@ export interface StopEventPayload {
   note?: string;
   reason?: ReasonSnapshot;
   photoDocumentIds?: string[];
+  /** P2D-ST2-T03 DELAY: เวลาที่คาดว่าจะช้า (นาที) */
+  etaMinutes?: number;
+  /** P2D-ST2-T03 NOTE: เครื่องหมาย (DR-15 WORK_START / WORK_FINISH) */
+  marker?: string;
+  /** P2D-ST2-T03 หลักฐานส่งที่แนบมากับการปิดงานจากแอป (ต่อ DO — เก็บเป็นหลักฐานแม้ event ไม่ถูกนับ) */
+  pods?: Record<string, unknown>[];
 }
 
 const field422 = (field: string, code: string, message: string) =>
@@ -64,6 +147,7 @@ const field422 = (field: string, code: string, message: string) =>
 export function stopEventSourceOf(principalType: string | undefined): StopEventSource {
   if (principalType === 'link') return 'LINK';
   if (principalType === 'user' || principalType === 'imp' || principalType === 'dev') return 'WEB';
+  if (principalType === 'driver') return 'APP'; // P2D-ST2-T03 แอปคนขับ
   return 'API';
 }
 
@@ -107,8 +191,46 @@ export class StopEventsService {
   private async lockTrip(
     tx: Tx,
     tripId: string,
-  ): Promise<{ status: TripStatus; dispatched: boolean }> {
-    return this.projection.lockTrip(tx, tripId);
+    batch?: StopEventBatch,
+  ): Promise<{ status: TripStatus; dispatched: boolean; held?: boolean }> {
+    const held = batch?.locks.get(tripId);
+    if (held) return { ...held, held: true };
+    const l = await this.projection.lockTrip(tx, tripId);
+    batch?.locks.set(tripId, l);
+    return l;
+  }
+
+  /**
+   * P2D-ST2-T03 ไล่ projection ของเที่ยวที่ค้างใน batch (ทั้งหมด หรือเฉพาะ `tripId`) — ล็อกแล้วคำนวณใหม่ทั้งเที่ยวครั้งเดียว
+   * สถานะเที่ยวอาจเปลี่ยน (เริ่ม/จบ) → จำสถานะใหม่ไว้ให้รายการถัดไป
+   */
+  async flush(batch: StopEventBatch, tripId?: string, tx: Tx = this.db.tx): Promise<void> {
+    // ไล่ใน SAVEPOINT — ล้ม = ย้อนเฉพาะการไล่ (event ยังอยู่) แล้วโยนต่อให้ผู้เรียกเลือกไล่ทีละรายการแทน
+    await tx.$executeRawUnsafe('SAVEPOINT tms_stop_flush');
+    try {
+      await this.flushTrips(batch, tripId, tx);
+      await tx.$executeRawUnsafe('RELEASE SAVEPOINT tms_stop_flush');
+    } catch (e) {
+      await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT tms_stop_flush');
+      await tx.$executeRawUnsafe('RELEASE SAVEPOINT tms_stop_flush');
+      batch.locks.clear();
+      throw new BatchFlushError(e);
+    }
+  }
+
+  private async flushTrips(batch: StopEventBatch, tripId: string | undefined, tx: Tx) {
+    for (const id of tripId ? [tripId] : [...batch.dirty]) {
+      if (!batch.dirty.has(id)) continue;
+      if (!batch.locks.has(id)) await this.projection.lockTrip(tx, id);
+      await this.projection.project(tx, id, 0, batch.pods);
+      batch.dirty.delete(id);
+      // ยังถือล็อกอยู่ (transaction เดียวกัน) — อ่านสถานะเที่ยวหลังไล่ (เริ่ม/จบ) ให้รายการถัดไปใช้
+      const t = await tx.trip.findUniqueOrThrow({
+        where: { id },
+        select: { status: true, dispatchedAt: true },
+      });
+      batch.locks.set(id, { status: t.status as TripStatus, dispatched: t.dispatchedAt !== null });
+    }
   }
 
   /**
@@ -119,28 +241,32 @@ export class StopEventsService {
     type: StopEventType,
     input: StopEventInput,
     tx: Tx = this.db.tx,
+    opts: RecordOptions = {},
   ): Promise<{ event: StopEvent; replayed: boolean }> {
     const ctx = requestContext.require();
     const tenantId = ctx.tenantId!;
+    const batch = opts.batch;
     const stop = await tx.tripStop.findFirst({
       where: { id: stopId },
-      select: { id: true, tripId: true, removedAt: true, type: true },
+      select: { id: true, tripId: true, removedAt: true, type: true, status: true },
     });
     if (!stop) throw new ProblemException('not_found');
     // D-81 · D68-39: LOADED (ขึ้นของเสร็จ) ปิดได้เฉพาะจุดรับ (docs/01 §3.9)
     if (type === 'LOADED' && stop.type !== 'PICKUP')
       throw field422('type', 'not_applicable', 'LOADED is only for pickup stops');
-    const { status: tripStatus, dispatched } = await this.lockTrip(tx, stop.tripId);
+    const { status: tripStatus, dispatched, held } = await this.lockTrip(tx, stop.tripId, batch);
 
-    // ส่งซ้ำ (หลังล็อก — คำขอพร้อมกันของเที่ยวเดียวกันเห็นแถวที่ commit แล้ว)
-    const replay = await this.replayOf(tx, tenantId, input.clientEventId, stop.id, type);
-    if (replay) return { event: replay, replayed: true };
+    // ส่งซ้ำ (หลังล็อก — คำขอพร้อมกันของเที่ยวเดียวกันเห็นแถวที่ commit แล้ว) · batch ตรวจแล้วก่อนเรียก (race = skipDuplicates ข้างล่าง)
+    if (!opts.replayChecked) {
+      const replay = await this.replayOf(tx, tenantId, input.clientEventId, stop.id, type);
+      if (replay) return { event: replay, replayed: true };
+    }
 
     // ST4-T12: จุดที่ DO ทุกใบถูกนัดส่งใหม่ไปแล้ว (ข้าม) — ไม่มีของให้ส่ง/รับที่จุดนี้
-    const now = await tx.tripStop.findUniqueOrThrow({
-      where: { id: stop.id },
-      select: { status: true },
-    });
+    // (ถือล็อกเที่ยวอยู่ก่อนอ่านจุด = ค่าที่อ่านแล้วใช้ได้ · เพิ่งล็อก = อ่านใหม่หลังล็อก)
+    const now = held
+      ? stop
+      : await tx.tripStop.findUniqueOrThrow({ where: { id: stop.id }, select: { status: true } });
     if (now.status === 'SKIPPED' && stop.removedAt === null)
       throw new ProblemException('stop_skipped');
 
@@ -148,14 +274,20 @@ export class StopEventsService {
     // ST5-T06 จุดของ DO ที่ส่งบัญชีแล้ว/อยู่ในใบแจ้งหนี้: ผู้ใช้เว็บ → 409 · เครื่อง/ลิงก์/API (เช่น offline บันทึกก่อนส่งบัญชีแล้ว sync ทีหลัง)
     // → รับเก็บแบบมาช้า (`late_reason` BILLING_LOCKED) ไม่นับ/ไม่ไล่สถานะ-ยอด + ธง LATE ให้ผู้จัดรถ (ใช้ได้หลังย้อนการส่งบัญชี)
     const source = stopEventSourceOf(ctx.principalType);
-    const billed = await this.billedDoAt(tx, stop.id);
+    let billed = batch?.billed.get(stop.id);
+    if (billed === undefined) {
+      billed = await this.billedDoAt(tx, stop.id);
+      batch?.billed.set(stop.id, billed);
+    }
     if (billed && source === 'WEB') assertDeliveryUnlocked(billed);
 
     const base = stopEventAdmission(tripStatus, stop.removedAt !== null, dispatched);
     const admission =
       billed && base.kind === 'ok'
         ? { kind: 'late' as const, reason: 'BILLING_LOCKED' as const }
-        : base;
+        : base.kind === 'ok' && input.lateReason
+          ? { kind: 'late' as const, reason: input.lateReason }
+          : base;
     if (admission.kind === 'reject')
       throw new ProblemException('trip_not_in_progress', undefined, undefined, { tripStatus });
 
@@ -169,8 +301,14 @@ export class StopEventsService {
       throw field422(hasLat ? 'lng' : 'lat', 'required', 'lat and lng must be sent together');
 
     const note = input.note ?? null;
-    const reason = await this.reason(type, outcome, input.reasonCodeId ?? null, note);
-    const payload: StopEventPayload = {};
+    const reason = await this.reason(
+      type,
+      outcome,
+      input.reasonCodeId ?? null,
+      note,
+      (input.app?.outsideGeofence ?? false) && (input.app?.requireGeofenceReason ?? true),
+    );
+    const payload: StopEventPayload = { ...(input.extra ?? {}) };
     if (note) payload.note = note;
     if (reason) payload.reason = reason;
     if (input.photoDocumentIds?.length) payload.photoDocumentIds = input.photoDocumentIds;
@@ -196,9 +334,10 @@ export class StopEventsService {
         accuracyM: input.accuracyM ?? null,
         occurredAt,
         receivedAt,
-        clockSkew: isClockSkewed(occurredAt, receivedAt),
+        clockSkew: isClockSkewed(occurredAt, receivedAt) || !!input.forceClockSkew,
         lateReason: admission.kind === 'late' ? admission.reason : null,
         payload: payload as Prisma.InputJsonValue,
+        ...this.appColumns(source, input.app),
       },
     });
     if (!created) {
@@ -206,12 +345,114 @@ export class StopEventsService {
       if (again) return { event: again, replayed: true };
       throw new ProblemException('concurrent_update'); // ชนกับ id อื่น (ไม่ควรเกิด) — ลองใหม่ได้
     }
-    await this.resequence(tx, stop.id);
-    await this.projection.project(tx, stop.tripId);
+    // batch + เที่ยวยังวิ่ง: ไม่เรียงลำดับตอนนี้ — flush ไล่ projection ซึ่งเขียนช่องลำดับ/ธงของทุก event ใหม่ทั้งเที่ยว
+    // (ผลเดียวกับ resequence แล้ว project) · เที่ยวจบ/ยกเลิก (projection ไม่ไล่) = เรียงลำดับทันทีตามเดิม
+    if (!batch || !isTripExecutable(tripStatus)) await this.resequence(tx, stop.id);
+    // batch: ไม่อ่านแถวซ้ำ (ผู้เรียกอ่านธงล่าสุดทั้งชุดหลัง flush)
+    if (batch) {
+      batch.dirty.add(stop.tripId);
+      return { event: created, replayed: false };
+    }
+    await this.projection.project(tx, stop.tripId, 0, opts.pods);
     return {
       event: await tx.stopEvent.findFirstOrThrow({ where: { id: created.id } }),
       replayed: false,
     };
+  }
+
+  /** ช่องของแอปคนขับ — เฉพาะ source APP (CHECK `stop_event_app_driver`) */
+  private appColumns(source: StopEventSource, app: DriverEventMeta | undefined) {
+    if (source !== 'APP') return {};
+    if (!app) throw new Error('driver event without app meta');
+    return {
+      driverId: app.driverId,
+      driverDeviceId: app.deviceId,
+      appVersion: app.appVersion,
+      geofenceDistanceM: app.geofenceDistanceM,
+      deviceClockOffsetMs:
+        app.deviceClockOffsetMs === null ? null : BigInt(app.deviceClockOffsetMs),
+      attachmentsPending: app.attachmentsPending,
+      geofenceWarning: app.outsideGeofence,
+      podsState: app.withPods ? 'PENDING' : null,
+    };
+  }
+
+  /**
+   * P2D-ST2-T03 event ข้อมูลประกอบ `DELAY` / `NOTE` (docs/01 §3.9) — append-only + idempotent ด้วย clientEventId เหมือน `record`
+   * แต่**ไม่อยู่ในลำดับสถานะของจุด** (ไม่เรียงใหม่/ไม่ไล่สถานะ/ไม่ติดธง — [DECISION — lead 30 พ.ย. 2569, ย้อนได้])
+   * · เที่ยวที่ยังไม่ปล่อยรถ = 409 `trip_not_in_progress` เหมือน event อื่น · มาหลังเที่ยวจบ/ยกเลิก/จุดถูกถอด = รับเก็บ (ไม่ติดธง)
+   */
+  async recordInfo(
+    stopId: string,
+    type: StopEventInfoType,
+    input: StopEventInput,
+    tx: Tx = this.db.tx,
+    opts: RecordOptions = {},
+  ): Promise<{ event: StopEvent; replayed: boolean }> {
+    const batch = opts.batch;
+    const ctx = requestContext.require();
+    const tenantId = ctx.tenantId!;
+    const stop = await tx.tripStop.findFirst({
+      where: { id: stopId },
+      select: { id: true, tripId: true, removedAt: true },
+    });
+    if (!stop) throw new ProblemException('not_found');
+    const { status: tripStatus, dispatched } = await this.lockTrip(tx, stop.tripId, batch);
+    if (!opts.replayChecked) {
+      const replay = await this.replayOf(tx, tenantId, input.clientEventId, stop.id, type);
+      if (replay) return { event: replay, replayed: true };
+    }
+    if (stopEventAdmission(tripStatus, stop.removedAt !== null, dispatched).kind === 'reject')
+      throw new ProblemException('trip_not_in_progress', undefined, undefined, { tripStatus });
+    if (input.outcome)
+      throw field422('outcome', 'not_applicable', `outcome not applicable for ${type}`);
+    const hasLat = input.lat !== undefined && input.lat !== null;
+    const hasLng = input.lng !== undefined && input.lng !== null;
+    if (hasLat !== hasLng)
+      throw field422(hasLat ? 'lng' : 'lat', 'required', 'lat and lng must be sent together');
+    const note = input.note ?? null;
+    const rule = stopInfoReasonRule(type);
+    let reason: Readonly<ReasonSnapshot> | null = null;
+    if (input.reasonCodeId) {
+      if (!rule.categories.length)
+        throw field422('reasonCodeId', 'not_applicable', `no reason for ${type}`);
+      reason = await this.reasonCodes.snapshotFor(input.reasonCodeId, rule.categories);
+      if (reason.flags.requiresNote && !note)
+        throw field422('note', 'required', `reason ${reason.code} requires a note`);
+    }
+    const payload: StopEventPayload = { ...(input.extra ?? {}) };
+    if (note) payload.note = note;
+    if (reason) payload.reason = reason;
+    const source = stopEventSourceOf(ctx.principalType);
+    const [created] = await tx.stopEvent.createManyAndReturn({
+      skipDuplicates: true,
+      data: {
+        tenantId,
+        tripStopId: stop.id,
+        tripId: stop.tripId,
+        type,
+        outcome: null,
+        reasonCodeId: reason?.sourceId ?? null,
+        clientEventId: input.clientEventId,
+        source,
+        actor: ctx.actorId ?? null,
+        lat: hasLat ? input.lat : null,
+        lng: hasLng ? input.lng : null,
+        accuracyM: input.accuracyM ?? null,
+        occurredAt: new Date(input.occurredAt),
+        receivedAt: this.clock.now(),
+        // P2D-ST2-T03: ค้างคิวเกิน 72 ชม. / เกิดหลังคนขับถูกเปลี่ยน — ติด LATE ให้ประวัติไม่หลอก (ยังไม่ขับสถานะ · ไม่เข้าศูนย์ข้อยกเว้น)
+        lateReason: input.lateReason ?? null,
+        payload: payload as Prisma.InputJsonValue,
+        ...this.appColumns(source, input.app),
+      },
+    });
+    if (!created) {
+      const again = await this.replayOf(tx, tenantId, input.clientEventId, stop.id, type);
+      if (again) return { event: again, replayed: true };
+      throw new ProblemException('concurrent_update');
+    }
+    return { event: created, replayed: false };
   }
 
   /** แถวเดิมของ clientEventId: จุด + ชนิดเดียวกัน = คืนแถวเดิม · คนละจุด/ชนิด = 409 stop_event_duplicate */
@@ -220,7 +461,7 @@ export class StopEventsService {
     tenantId: string,
     clientEventId: string,
     stopId: string,
-    type: StopEventType,
+    type: StopEventKind,
   ): Promise<StopEvent | null> {
     const dup = await tx.stopEvent.findUnique({
       where: { tenantId_clientEventId: { tenantId, clientEventId } },
@@ -258,7 +499,7 @@ export class StopEventsService {
   /** event ทั้งหมดของจุด + การตัดสิน → ลำดับที่มีผล (domain) */
   async sequence(stopId: string, tx: Tx = this.db.tx) {
     const rows = await tx.stopEvent.findMany({
-      where: { tripStopId: stopId },
+      where: { tripStopId: stopId, type: SEQ_EVENT_TYPES },
       include: { resolutions: { orderBy: { createdAt: 'asc' } } },
     });
     return effectiveStopSequence(rows.map(toSeqEvent));
@@ -297,12 +538,14 @@ export class StopEventsService {
       select: { tripId: true },
     });
     if (!found) throw new ProblemException('not_found');
-    await this.lockTrip(tx, found.tripId);
+    const { status: tripStatus } = await this.lockTrip(tx, found.tripId);
     const e = await tx.stopEvent.findFirstOrThrow({ where: { id: eventId } });
     // การตัดสินที่มีผลอยู่ (ธงยังตรง) → ตัดสินซ้ำไม่ได้ · ธงเปลี่ยนแล้ว (resolution_id ว่าง) → ตัดสินใหม่ได้ = แถวใหม่
     if (e.resolutionId) throw new ProblemException('stop_event_already_resolved');
     const flags = flagsOf(e);
-    if (!flags.length) throw new ProblemException('stop_event_not_flagged');
+    // DELAY/NOTE (P2D-ST2-T03) ติด LATE เพื่อประวัติเท่านั้น — ไม่มีผลให้ตัดสิน
+    if (!flags.length || isStopInfoType(e.type))
+      throw new ProblemException('stop_event_not_flagged');
     // ธงแจ้งเท่านั้น (ผลจุดขัด DO) = รับทราบได้อย่างเดียว — "ไม่ใช้" ไม่มีผลกับการนับ (แก้ DO ด้วยงานส่งใหม่/คืนคลัง ST4-T11)
     if (decision === 'IGNORE' && flags.every((f) => f === 'OUTCOME_MISMATCH'))
       throw field422(
@@ -351,6 +594,10 @@ export class StopEventsService {
     });
     await this.resequence(tx, e.tripStopId);
     await this.projection.project(tx, e.tripId);
+    // P2D-ST2-T03 หลักฐานจากแอปที่รออยู่ บนเที่ยวที่ไม่ไล่ projection แล้ว (จบ/ยกเลิก) — ใช้ = บันทึกตามกฎ · ไม่ใช้ = FAILED
+    // (เที่ยวที่ยังวิ่ง: "ใช้" = projection บันทึกให้แล้วเมื่อ event มีผล · "ไม่ใช้" = FAILED เช่นกัน)
+    if (decision === 'IGNORE' || !isTripExecutable(tripStatus))
+      await this.projection.settleEventPods(tx, e.id, decision);
     return tx.stopEvent.findFirstOrThrow({ where: { id: e.id } });
   }
 
@@ -406,7 +653,7 @@ export class StopEventsService {
   }) {
     const limit = q.limit ?? 25;
     const flagged = Prisma.sql`(e.sequence_conflict OR e.clock_skew OR e.late_reason IS NOT NULL
-      OR e.pickup_pending OR e.outcome_mismatch)`;
+      OR e.pickup_pending OR e.outcome_mismatch) AND e.type::text NOT IN ('DELAY', 'NOTE')`;
     const conds: Prisma.Sql[] = [
       q.status === 'open'
         ? Prisma.sql`${flagged} AND e.resolution_id IS NULL`
@@ -490,7 +737,7 @@ export class StopEventsService {
    */
   async tripTimeline(tripId: string, tx: Tx = this.db.tx) {
     const rows = await tx.stopEvent.findMany({
-      where: { tripId },
+      where: { tripId, type: SEQ_EVENT_TYPES },
       include: {
         resolutions: { orderBy: { createdAt: 'asc' } },
         tripStop: { select: { sequence: true, removedAt: true } },
@@ -532,14 +779,16 @@ export class StopEventsService {
     outcome: StopOutcome | null,
     reasonCodeId: string | null,
     note: string | null,
+    outsideGeofence = false,
   ): Promise<Readonly<ReasonSnapshot> | null> {
-    const rule = stopEventReasonRule(type, outcome);
+    const rule = stopEventReasonRule(type, outcome, { outsideGeofence });
     if (!reasonCodeId) {
       if (rule.required)
         throw field422(
           'reasonCodeId',
-          'required',
-          `reason is required for ${type} ${outcome ?? ''}`,
+          // P2D-ST2-T03 เหตุผลบังคับเพราะกดนอกรัศมี geofence (ไม่ใช่เพราะชนิด/ผล) — แอปแสดงตัวเลือกเหตุผล
+          stopEventReasonRule(type, outcome).required ? 'required' : 'outside_geofence',
+          `reason is required for ${[type, outcome].filter(Boolean).join(' ')}${outsideGeofence ? ' outside the geofence' : ''}`,
         );
       return null;
     }
@@ -553,7 +802,9 @@ export class StopEventsService {
   }
 }
 
+/** ธงที่รอผู้จัดรถ — เฉพาะ event สถานะ (DELAY/NOTE ติด LATE เพื่อประวัติเท่านั้น ไม่มีอะไรให้ตัดสิน — P2D-ST2-T03) */
 const FLAGGED: Prisma.StopEventWhereInput = {
+  type: SEQ_EVENT_TYPES,
   OR: [
     { sequenceConflict: true },
     { clockSkew: true },

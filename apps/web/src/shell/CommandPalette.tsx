@@ -28,6 +28,8 @@ const PAGE_ICON: [string, string][] = [
   ['settle', 'wallet'],
   ['pay', 'banknote'],
   ['trips', 'route'],
+  ['adv', 'hand-coins'],
+  ['fuel', 'fuel'],
   ['report', 'chart-column'],
   ['do', 'package'],
   ['sub', 'handshake'],

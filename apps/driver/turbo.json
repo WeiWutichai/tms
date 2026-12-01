@@ -1,0 +1,24 @@
+{
+  "$schema": "https://turbo.build/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "lint": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/apps/web/src/i18n/th.ts",
+        "$TURBO_ROOT$/apps/web/src/i18n/en.ts",
+        "$TURBO_ROOT$/apps/web/src/i18n/zh.ts",
+        "$TURBO_ROOT$/design/prototype/i18n.js",
+        "$TURBO_ROOT$/scripts/i18n/**"
+      ]
+    },
+    "test": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/apps/web/src/i18n/th.ts",
+        "$TURBO_ROOT$/design/prototype/TMS Driver App.dc.html",
+        "$TURBO_ROOT$/scripts/i18n/**"
+      ]
+    }
+  }
+}

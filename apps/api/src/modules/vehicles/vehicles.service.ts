@@ -1238,6 +1238,63 @@ export class VehiclesService {
     });
   }
 
+  /** P2D-ST5-T06 เลขไมล์จริง (ACCEPTED) ล่าสุด ณ เวลา `at` — ใช้ตรวจ "เลขไมล์ถอยหลัง" ของบันทึกน้ำมัน (ไม่ lock) */
+  async odometerFloor(vehicleId: string, at: Date): Promise<number | null> {
+    const prev = await this.db.tx.vehicleOdometerReading.findFirst({
+      where: { vehicleId, status: 'ACCEPTED', readAt: { lte: at } },
+      orderBy: [{ readAt: 'desc' }, { createdAt: 'desc' }],
+    });
+    return prev ? Number(prev.readingKm) : null;
+  }
+
+  /**
+   * P2D-ST5-T06 บันทึกน้ำมันที่อนุมัติแล้ว → ประวัติเลขไมล์ source FUEL_LOG (docs/01 §3.8 `fuel_log.odometer_km` → `vehicle.odometer_km`)
+   * กฎลำดับเวลาเดียวกับบันทึกมือ — ผิดลำดับ/รถปลดระวาง = ไม่ลงประวัติ (คืน false · บันทึกน้ำมันมี flag ผิดปกติแทน ไม่บล็อกการอนุมัติ)
+   */
+  async recordFromFuelLog(id: string, km: number, readAt: Date, logNo: string): Promise<boolean> {
+    const tx = this.db.tx;
+    await lockKey(tx, `vehicle.odometer:${id}`);
+    const found = await tx.vehicle.findFirst({
+      where: { id, deletedAt: null },
+      select: { id: true },
+    });
+    if (!found) return false;
+    const current = await this.get(id);
+    if (current.status === 'RETIRED') return false;
+    let floor: number | null;
+    try {
+      floor = await this.assertTimeline(id, km, readAt, 'odometerKm');
+    } catch (e) {
+      if (e instanceof ProblemException) return false;
+      throw e;
+    }
+    const r = await this.insertReading(id, km, readAt, 'FUEL_LOG', { note: logNo });
+    // ที่มาของเลขไมล์รถเปลี่ยนเป็น FUEL_LOG เฉพาะเมื่อ reading นี้เป็นค่าล่าสุด (บันทึกย้อนหลัง = คงที่มาเดิม)
+    const last = await tx.vehicleOdometerReading.findFirst({
+      where: { vehicleId: id, status: 'ACCEPTED' },
+      orderBy: [{ readAt: 'desc' }, { createdAt: 'desc' }],
+    });
+    const v = await this.syncOdometer(
+      current,
+      last?.id === r.id ? 'FUEL_LOG' : (current.odometerSource ?? 'MANUAL'),
+    );
+    await this.audit.changed(
+      'vehicle.odometer_recorded',
+      'vehicle',
+      id,
+      { odometerKm: num(current.odometerKm) },
+      { odometerKm: num(v.odometerKm) },
+    );
+    await emitMasterEvent(
+      tx,
+      'odometer.recorded',
+      'vehicle',
+      id,
+      toReadingDto(r, floor === null ? null : km - floor),
+    );
+    return true;
+  }
+
   /**
    * lock `vehicle.odometer:{id}` ก่อนแล้วอ่านแถวใหม่ — คำขอพร้อมกันเข้าคิว ไม่เกิด 412 ปลอม
    * 412 เฉพาะเมื่อส่ง If-Match มาแล้วไม่ตรง · รถปลดระวาง → 409
@@ -1340,6 +1397,64 @@ export class VehiclesService {
       toReadingDto(r, floor === null ? null : km - floor),
     );
     return null;
+  }
+
+  /**
+   * P2D-ST2-T03 เลขไมล์ปิดเที่ยวจากแอปคนขับ (DR-16/DR-25 · source `TRIP`) — กฎเดียวกับบันทึกมือ: ไม่ถอยหลังจากค่าก่อนหน้าตามเวลา
+   * (ครอบ "≥ เลขไมล์เริ่มของเที่ยว" เพราะค่าเริ่มอ่านก่อนเวลาปิดเสมอ) และไม่เกินค่าที่อ่านหลังจากนั้น · ห้ามเวลาอนาคต · รถปลดระวาง 409
+   * ผู้เรียกตรวจเที่ยว/รถ/ไฟล์และ idempotency (clientEventId) แล้ว
+   */
+  async recordTripReading(
+    id: string,
+    input: {
+      readingKm: number;
+      readAt: Date;
+      tripId: string;
+      clientEventId: string;
+      photoDocumentId: string | null;
+      /**
+       * DR-22 ค้างในคิวแอปเกิน 72 ชม. → เก็บเป็น `PENDING_REVIEW` (ไม่ใช่ค่าปัจจุบันของรถ ไม่ตรวจ/ไม่เป็นฐานลำดับเวลา)
+       * รอผู้จัดรถยืนยัน [DECISION — lead 1 ธ.ค. 2569, ย้อนได้]
+       */
+      pendingReview?: boolean;
+    },
+  ) {
+    const tx = this.db.tx;
+    const current = await this.lockOdometer(id);
+    if (input.readAt.getTime() > Date.now() + 5 * 60_000)
+      throw field422('occurredAt', 'future', 'occurredAt must not be in the future');
+    if (input.pendingReview) {
+      const r = await this.insertReading(id, input.readingKm, input.readAt, 'TRIP', {
+        tripId: input.tripId,
+        clientEventId: input.clientEventId,
+        photoDocumentId: input.photoDocumentId,
+        status: 'PENDING_REVIEW',
+      });
+      await this.audit.changed(
+        'vehicle.odometer_pending_review',
+        'vehicle',
+        id,
+        { odometerKm: num(current.odometerKm) },
+        { readingKm: input.readingKm, source: 'TRIP', tripId: encodeId('trip', input.tripId) },
+      );
+      return { reading: r, deltaKm: null };
+    }
+    const floor = await this.assertTimeline(id, input.readingKm, input.readAt, 'readingKm');
+    const r = await this.insertReading(id, input.readingKm, input.readAt, 'TRIP', {
+      tripId: input.tripId,
+      clientEventId: input.clientEventId,
+      photoDocumentId: input.photoDocumentId,
+    });
+    const v = await this.syncOdometer(current, 'TRIP');
+    await this.audit.changed(
+      'vehicle.odometer_recorded',
+      'vehicle',
+      id,
+      { odometerKm: num(current.odometerKm) },
+      { odometerKm: num(v.odometerKm), source: 'TRIP', tripId: encodeId('trip', input.tripId) },
+    );
+    await emitMasterEvent(tx, 'odometer.recorded', 'vehicle', id, toReadingDto(r, null));
+    return { reading: r, deltaKm: floor === null ? null : input.readingKm - floor };
   }
 
   /**

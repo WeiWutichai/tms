@@ -12,6 +12,7 @@ import {
   REQUIRED_FEATURE,
   REQUIRED_SCOPE,
   DRIVER_APP,
+  DRIVER_QUEUE_FLUSH,
   SANDBOX_AWARE,
   LIVE_ONLY,
 } from '../common/decorators';
@@ -29,6 +30,7 @@ import { isRs256, verifyClientToken } from './signing-keys';
 import { canWrite, tenantStatusOut } from '../modules/tenants/tenant-status';
 import { expiredRow, serviceRowOf } from '../modules/tenants/service-until';
 import { Clock } from '../common/clock';
+import { inDriverQueueGrace } from '../modules/driver-app/active-driver-meter';
 import {
   assertDriverSession,
   DRIVER_APP_FEATURE,
@@ -250,11 +252,22 @@ export class AuthGuard implements CanActivate {
     });
     // P2-ST2-T01 ตาราง 1.6 แถว "แอปคนขับ": suspended/cancelled/หมดวันใช้งาน ✗ — `/v1/driver/*` ไม่อยู่ในเส้นทางยกเว้น (ตรวจข้างบนแล้ว)
     // · บริษัทต้องมี add-on Driver app (docs/02 §3.3) — ถอด add-on = token เดิมใช้ไม่ได้ในรอบ cache ถัดไป (≤ 60 วิ)
+    // P2-ST2-T07 ถอด add-on แล้ว: route ส่งคิวค้าง (`@DriverQueueFlush`) ยังรับจากเครื่องที่จำไว้ก่อนสิ้นสุดภายใน 72 ชม.
+    // คำขอที่ผ่านด้วยช่วงผ่อนผัน → ติดธง `driverQueueGrace` (ActiveDriverMeter ไม่นับ — ไม่มี add-on แล้ว)
     if (
       claims.pt === 'driver' &&
       !(await this.entitlements.enabled(claims.tid, DRIVER_APP_FEATURE))
-    )
-      throw new ProblemException('driver_app_not_enabled');
+    ) {
+      const grace =
+        this.reflector.getAllAndOverride<boolean>(DRIVER_QUEUE_FLUSH, targets) === true &&
+        (await inDriverQueueGrace(
+          this.prisma.platform,
+          { tenantId: claims.tid, deviceRowId: claims.dev! },
+          this.clock.now(),
+        ));
+      if (!grace) throw new ProblemException('driver_app_not_enabled');
+      requestContext.require().driverQueueGrace = true;
+    }
     const feature = this.reflector.getAllAndOverride<string>(REQUIRED_FEATURE, targets);
     if (feature && !(await this.entitlements.enabled(claims.tid, feature))) {
       const e = new ProblemException('feature_not_in_plan', undefined, undefined, {
