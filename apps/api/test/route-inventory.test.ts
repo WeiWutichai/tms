@@ -27,8 +27,9 @@ const PUBLIC_ROUTES: Record<string, string> = {
   'POST /v1/auth/login':
     'รหัสผ่าน · ล็อก 5 ครั้ง/15 นาที ต่อบัญชีและ IP (auth.test.ts, password-policy.test.ts)',
   'POST /v1/oauth/token':
-    'PKCE code / refresh cookie httpOnly SameSite=Strict / client credentials · rate limit ต่อ IP + client (auth.test.ts, api-keys.test.ts)',
-  'POST /v1/oauth/revoke': 'ออกจากระบบด้วย refresh cookie ของตัวเอง (auth.test.ts)',
+    'PKCE code / refresh cookie httpOnly SameSite=Strict / client credentials · rate limit ต่อ IP + client (auth.test.ts, api-keys.test.ts) · grant otp ของแอปคนขับ: OTP HMAC 5 นาที ผิด 5 ครั้งล็อก + refresh ผูกเครื่อง (driver-auth.test.ts)',
+  'POST /v1/oauth/revoke':
+    'ออกจากระบบด้วย refresh cookie ของตัวเอง (auth.test.ts) · แอปคนขับ: refresh token + deviceId ของเครื่องตัวเอง (driver-auth.test.ts)',
   'GET /v1/.well-known/jwks.json': 'กุญแจสาธารณะ — ไม่มีข้อมูล tenant',
   'POST /v1/auth/2fa/verify': 'ต้องมี mfaToken จากขั้นรหัสผ่าน · ล็อกเมื่อผิด (mfa.test.ts)',
   'POST /v1/auth/2fa/enroll': 'ต้องมี mfaToken จากขั้นรหัสผ่าน (mfa.test.ts)',
@@ -76,6 +77,9 @@ const PUBLIC_ROUTES: Record<string, string> = {
     'X-Signup-Token · แคตตาล็อกแพ็กเกจของแพลตฟอร์ม (ราคาเฉพาะเมื่อ pricing.publicVisible) (signup-complete.test.ts)',
   'POST /v1/public/signup/session/complete':
     'X-Signup-Token (ส่งขั้น 2 แล้ว) · สร้างบริษัทในธุรกรรมเดียว + ตรวจเลขซ้ำใต้ advisory lock (signup-complete.test.ts)',
+  // P2-ST2-T01 แอปคนขับ (driver-auth.test.ts) — grant otp / refresh ของแอปอยู่ที่ POST /v1/oauth/token
+  'POST /v1/oauth/otp':
+    'ตอบ 202 เหมือนกันทุกเบอร์ · SMS หลัง commit · resend 60 วิ · ต่อเบอร์ 3/10 นาที + 5/ชม. · ต่อ IP 30/ชม. (driver-auth.test.ts)',
   'GET /v1/public/plans':
     'ราคาแพ็กเกจของแพลตฟอร์มเอง (ไม่มีข้อมูล tenant) · ปิดด้วย pricing.publicVisible → 404 · rate limit ต่อ IP (public-plans.test.ts)',
   'GET /v1/public/tracking/pod-image/:doc':
