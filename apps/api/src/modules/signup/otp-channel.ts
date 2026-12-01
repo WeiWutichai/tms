@@ -18,6 +18,8 @@ export interface OtpMessage {
   code: string;
   locale: string;
   ttlMinutes: number;
+  /** P2-ST2-T01 ข้อความตามจุดประสงค์ (ค่าเริ่ม = การสมัคร) — `driver_login` = เข้าสู่ระบบแอปคนขับ */
+  purpose?: 'signup' | 'driver_login';
 }
 
 export type OtpWriter = Pick<Prisma.TransactionClient, 'emailOutbox'>;
@@ -63,10 +65,11 @@ export class SmsOtpChannel implements OtpChannel {
     return a.mobile;
   }
   async send(_tx: OtpWriter, msg: OtpMessage) {
+    const driver = msg.purpose === 'driver_login';
     const text =
       msg.locale === 'en'
-        ? `TMS sign-up code: ${msg.code} (valid ${msg.ttlMinutes} min). Do not share.`
-        : `รหัสยืนยันการสมัคร TMS: ${msg.code} (ใช้ได้ ${msg.ttlMinutes} นาที) ห้ามบอกผู้อื่น`;
+        ? `${driver ? 'TMS driver app sign-in code' : 'TMS sign-up code'}: ${msg.code} (valid ${msg.ttlMinutes} min). Do not share.`
+        : `${driver ? 'รหัสเข้าสู่ระบบแอปคนขับ TMS' : 'รหัสยืนยันการสมัคร TMS'}: ${msg.code} (ใช้ได้ ${msg.ttlMinutes} นาที) ห้ามบอกผู้อื่น`;
     await this.sender.send(msg.to, text);
   }
 }
