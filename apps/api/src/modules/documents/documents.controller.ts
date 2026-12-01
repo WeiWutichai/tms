@@ -42,6 +42,7 @@ import type { Request, Response } from 'express';
 import { scopeAllows } from '@tms/domain';
 import {
   AllowDriverApp,
+  DriverQueueFlush,
   AllowReadOnlyTenant,
   Public,
   RequireScope,
@@ -76,6 +77,7 @@ import {
   verifyDocumentUrl,
 } from './signed-url';
 import { ReadOnlyTripGate } from '../tenants/read-only-gate';
+import { ActiveDriverMeter, inDriverQueueGrace } from '../driver-app/active-driver-meter';
 import { DriverScope } from '../driver-app/driver-scope';
 import {
   CLIENT_DOC_REF,
@@ -351,6 +353,7 @@ export class DocumentsController {
     @Optional() private readonly driverScope?: DriverScope,
     @Optional() private readonly driverFiles?: DriverFilesService,
     @Optional() private readonly prisma?: PrismaService,
+    @Optional() private readonly driverMeter?: ActiveDriverMeter,
   ) {}
 
   /**
@@ -416,6 +419,7 @@ export class DocumentsController {
 
   /**
    * review MINOR 4: อัปโหลดไฟล์ที่คนขับจอง — เครื่องยังไม่ถูกเพิกถอน/คนขับยังใช้งาน + บริษัทยังใช้แอปคนขับได้ (เหมือนทุกคำขอของแอป)
+   * (หรืออยู่ในช่วงผ่อนผันคิวค้างหลัง add-on สิ้นสุด — P2-ST2-T07)
    * ไม่ผ่าน = 404 (เหมือนลิงก์ที่ถูกเพิกถอน — ไม่บอกเหตุผล)
    */
   private async assertDriverUpload(tenantId: string, driverId: string, metadata: unknown) {
@@ -432,9 +436,13 @@ export class DocumentsController {
     } catch {
       throw new ProblemException('not_found');
     }
+    if (await driverTenantProblem(this.prisma.platform, tenantId, now))
+      throw new ProblemException('not_found');
+    // P2-ST2-T07 add-on สิ้นสุด: ไฟล์ในคิวค้างจากเครื่องที่จำไว้ก่อนสิ้นสุดยังอัปโหลดได้ในช่วงผ่อนผัน (เหมือน `@DriverQueueFlush` ตอนจอง)
     if (
-      (await driverTenantProblem(this.prisma.platform, tenantId, now)) ||
-      (this.entitlements && !(await this.entitlements.enabled(tenantId, DRIVER_APP_FEATURE)))
+      this.entitlements &&
+      !(await this.entitlements.enabled(tenantId, DRIVER_APP_FEATURE)) &&
+      !(await inDriverQueueGrace(this.prisma.platform, { tenantId, deviceRowId: deviceId }, now))
     )
       throw new ProblemException('not_found');
   }
@@ -481,6 +489,8 @@ export class DocumentsController {
   @Post()
   @ApiBearerAuth()
   @AllowDriverApp('documents:write') // P2D-ST2-T04 docs/01 §5.5 — token แอปคนขับใช้ได้ (จำกัดชนิด/ขนาดใน handler)
+  // P2-ST2-T07 ไฟล์ในคิวค้างของแอป: หลัง add-on สิ้นสุด เครื่องที่จำไว้ก่อนสิ้นสุดยังจองอัปโหลดได้ในช่วงผ่อนผัน (เฉพาะ token คนขับ)
+  @DriverQueueFlush()
   @ApiProblems(D_CREATE_409, D_CREATE_422)
   @ApiCreatedResponse({ type: DocumentDto })
   async create(@Body() body: CreateDocumentDto, @Req() req: Request): Promise<DocumentDto> {
@@ -557,6 +567,12 @@ export class DocumentsController {
           ...(metadata ? { metadata: JSON.parse(JSON.stringify(metadata)) as object } : {}),
         },
       }));
+    // DR-18 กติกา `app_sync`: ส่งไฟล์จากแอปสำเร็จ = sync → นับคนขับ active ของเดือน (ช่วงผ่อนผันคิวค้าง = ไม่นับ — meter ตรวจเอง)
+    if (driverMeta && ctx.driver)
+      await this.driverMeter?.record(
+        { tenantId: ctx.tenantId!, driverId: ctx.driver.id, deviceRowId: ctx.driver.deviceId },
+        'app_sync',
+      );
     return this.withUrl(doc, req);
   }
 

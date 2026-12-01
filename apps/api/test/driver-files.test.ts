@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { PrismaClient } from '@prisma/client';
 import request from 'supertest';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { encodeId, tryDecodeId } from '../src/common/ids';
@@ -12,6 +13,11 @@ import {
   type UpsertOrderInput,
 } from '../src/modules/orders/order-intake.service';
 import { attachmentsOverdue } from '../src/modules/driver-app/driver-files';
+import {
+  ActiveDriverMeter,
+  DRIVER_QUEUE_GRACE_MS,
+} from '../src/modules/driver-app/active-driver-meter';
+import { bangkokPeriod } from '../src/modules/usage/active-vehicles';
 import { Clock } from '../src/common/clock';
 import { signDocumentUrl } from '../src/modules/documents/signed-url';
 import {
@@ -985,6 +991,131 @@ describe('P2D-ST2-T04 ไฟล์จากแอปคนขับ', () => {
       expect(ids).not.toContain(encodeId('event', ig.id));
     } finally {
       app.get(Clock).set(null);
+    }
+  });
+
+  it('P2-ST2-T07 นับคนขับ active (DR-18 app_sync): อัปโหลดจากแอปสำเร็จ = นับ · เดือนละครั้ง (เครื่องเดิมซ้ำ/เครื่องที่ 2 = 1 แถว)', async () => {
+    const meter = app.get(ActiveDriverMeter);
+    meter.reset();
+    const s = await setup();
+    const driverId = uuid('driver', s.driver.id);
+    const rows = () =>
+      db.activeDriverUsage.findMany({
+        where: { tenantId, driverId, period: bangkokPeriod(new Date()) },
+      });
+    const issue = () => ({
+      clientDocumentId: randomUUID(),
+      kind: 'ISSUE_PHOTO',
+      mime: 'image/jpeg',
+      bytes: JPEG.length,
+    });
+    // จองไม่ผ่าน (422) = ไม่นับ
+    await reserve(s.token, { ...issue(), kind: 'POD_PHOTO' }).expect(422);
+    expect(await rows()).toHaveLength(0);
+    await reserve(s.token, issue()).expect(201);
+    const r1 = await rows();
+    expect(r1.map((r) => [r.rule, r.driverDeviceId])).toEqual([['app_sync', s.deviceId]]);
+    // เครื่องเดิมซ้ำ (ล้าง cache ของ meter ด้วย — ยืนยันที่ฐาน) + เครื่องที่ 2 ของคนเดิม = ยัง 1 แถว
+    meter.reset();
+    await reserve(s.token, issue()).expect(201);
+    const second = await tokenOf(tenantId, s.driver.id);
+    meter.reset();
+    await reserve(second.token, issue()).expect(201);
+    expect((await rows()).map((r) => r.id)).toEqual(r1.map((r) => r.id));
+  });
+
+  it('P2-ST2-T07 add-on Driver app สิ้นสุด: เครื่องที่จำไว้ก่อนสิ้นสุดจองอัปโหลดได้ใน 72 ชม. (ไม่นับ active) · พ้นช่วง = driver_app_not_enabled · ผู้ใช้/API key ไม่กระทบ', async () => {
+    const meter = app.get(ActiveDriverMeter);
+    meter.reset();
+    const owner = new PrismaClient({ datasources: { db: { url: process.env.DATABASE_URL } } });
+    try {
+      const tid = (await createTenantWithDefaults(db, { name: 'บริษัท ปิดแอปคนขับ' })).id;
+      const u = await db.appUser.create({
+        data: {
+          tenantId: tid,
+          email: `owner-${randomUUID().slice(0, 6)}@x.test`,
+          name: 'ผู้ดูแล',
+          status: 'ACTIVE',
+        },
+      });
+      const staff = await tokenFor(tid, '*', u.id);
+      const d = await newDriver(staff);
+      const driverId = uuid('driver', d.id);
+      const { token, deviceId } = await driverTokenFor(db, tid, driverId, { grantApp: false });
+      const sub = await db.subscription.findUniqueOrThrow({ where: { tenantId: tid } });
+      const addOn = await db.addOn.findUniqueOrThrow({ where: { code: 'driver_app' } });
+      /** add-on สิ้นสุดเมื่อ `endedAgoMs` ที่แล้ว · เครื่องจำไว้ก่อนสิ้นสุด 1 ชม. */
+      const endAddOn = async (endedAgoMs: number) => {
+        const end = new Date(Date.now() - endedAgoMs);
+        const window = {
+          startAt: new Date(end.getTime() - 10 * 86_400_000),
+          endAt: end,
+          endedBy: randomUUID(),
+          endReason: 'ทดสอบ add-on สิ้นสุด',
+        };
+        // subscription_add_on เขียนได้เฉพาะ owner (เหมือน active-driver-usage.test)
+        const existing = await owner.subscriptionAddOn.findFirst({ where: { tenantId: tid } });
+        if (existing)
+          await owner.subscriptionAddOn.update({ where: { id: existing.id }, data: window });
+        else
+          await owner.subscriptionAddOn.create({
+            data: {
+              tenantId: tid,
+              subscriptionId: sub.id,
+              addOnId: addOn.id,
+              priceSnapshot: '80.00',
+              billing: 'metered',
+              period: bangkokPeriod(end),
+              reason: 'ทดสอบ add-on สิ้นสุด',
+              createdBy: randomUUID(),
+              ...window,
+            },
+          });
+        await db.driverDevice.update({
+          where: { id: deviceId },
+          data: { createdAt: new Date(end.getTime() - 3_600_000) },
+        });
+        app.get(EntitlementService).invalidate(tid);
+      };
+      const issue = () => ({
+        clientDocumentId: randomUUID(),
+        kind: 'ISSUE_PHOTO',
+        mime: 'image/jpeg',
+        bytes: JPEG.length,
+      });
+      const counted = () => db.activeDriverUsage.count({ where: { tenantId: tid } });
+
+      // ในช่วงผ่อนผัน: จองได้ + อัปโหลดได้ · ไม่นับคนขับ active (ไม่มี add-on แล้ว) · route ที่ไม่ใช่คิวค้างยังปิด
+      await endAddOn(3_600_000);
+      const ok = await reserve(token, issue());
+      expect(ok.status, JSON.stringify(ok.body)).toBe(201);
+      await put(ok.body.uploadUrl, JPEG).expect(200);
+      const pending = await reserve(token, issue()).expect(201); // จองในช่วง — อัปโหลดหลังพ้นช่วง
+      expect(await counted()).toBe(0);
+      expect((await api(app, token).get('/v1/driver/today')).body.code).toBe(
+        'driver_app_not_enabled',
+      );
+
+      // พ้น 72 ชม. → 403 driver_app_not_enabled
+      await endAddOn(DRIVER_QUEUE_GRACE_MS + 60_000);
+      const late = await reserve(token, issue());
+      await put(pending.body.uploadUrl, JPEG).expect(404);
+      expect([late.status, late.body.code]).toEqual([403, 'driver_app_not_enabled']);
+
+      // ผู้ใช้เว็บ / API key ของบริษัทเดียวกันจองได้ตามเดิม (ไม่เกี่ยวกับ add-on) และไม่นับคนขับ active
+      await reserve(staff, { kind: 'POD_PHOTO', mime: 'image/jpeg', bytes: 5 * MB }).expect(201);
+      const key = await api(app, staff)
+        .post('/v1/api-keys')
+        .send({ name: 'ทดสอบไฟล์', scopes: ['documents:write'] });
+      expect(key.status, JSON.stringify(key.body)).toBe(201);
+      const viaKey = await request(app.getHttpServer())
+        .post('/v1/documents')
+        .set('Authorization', `Bearer ${key.body.secret as string}`)
+        .send({ kind: 'POD_PHOTO', mime: 'image/jpeg', bytes: 5 * MB });
+      expect(viaKey.status, JSON.stringify(viaKey.body)).toBe(201);
+      expect(await counted()).toBe(0);
+    } finally {
+      await owner.$disconnect();
     }
   });
 
