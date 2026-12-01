@@ -2,7 +2,7 @@
   "$schema": "https://turbo.build/schema.json",
   "globalPassThroughEnv": ["PLAYWRIGHT_BROWSERS_PATH", "CI"],
   "tasks": {
-    "build": { "dependsOn": ["^build"], "outputs": ["dist/**"] },
+    "build": { "dependsOn": ["^build"], "outputs": ["dist/**"], "env": ["EXPO_PUBLIC_API_BASE_URL"] },
     "test": { "dependsOn": ["^build"] },
     "lint": {},
     "typecheck": { "dependsOn": ["^build"] },

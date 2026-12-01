@@ -1,0 +1,25 @@
+// สร้าง src/components/icons.gen.ts — เฉพาะไอคอนที่แอปใช้ จาก lucide 0.460.0 (รุ่นเดียวกับต้นแบบ TMS Driver App.dc.html)
+// เพิ่มไอคอน: เติมชื่อ kebab-case ใน ICONS แล้วรัน `pnpm --filter @tms/driver icons:gen` (test ตรวจว่าไฟล์ตรงกับรายการ)
+// ไม่ import ทั้งชุดเข้า bundle (Metro ไม่ tree-shake — lucide ทั้งชุด ~1,500 ไอคอน)
+import { writeFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+import { format, resolveConfig } from 'prettier';
+
+export const ICONS = ['truck', 'message-square'];
+
+const require = createRequire(import.meta.url);
+const { icons } = require('lucide');
+const pas = (n) =>
+  n
+    .split('-')
+    .map((w) => w.charAt(0).toUpperCase() + w.slice(1))
+    .join('');
+const body = ICONS.map((n) => {
+  const node = icons[pas(n)];
+  if (!node) throw new Error(`lucide ไม่มีไอคอน ${n}`);
+  return `  '${n}': ${JSON.stringify(node[2])},`;
+}).join('\n');
+const file = new URL('../src/components/icons.gen.ts', import.meta.url).pathname;
+const src = `// สร้างอัตโนมัติโดย scripts/gen-icons.mjs จาก lucide ${require('lucide/package.json').version} — อย่าแก้มือ\nexport type IconChild = readonly [string, Readonly<Record<string, string | number>>];\n\nexport const ICON_NODES = {\n${body}\n} as const satisfies Record<string, readonly IconChild[]>;\n\nexport type IconName = keyof typeof ICON_NODES;\n`;
+writeFileSync(file, await format(src, { ...(await resolveConfig(file)), filepath: file }));
+console.log(`icons.gen.ts: ${ICONS.length} icons`);
