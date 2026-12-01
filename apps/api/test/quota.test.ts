@@ -256,6 +256,54 @@ describe('quota (P1-ST1-T08)', () => {
     expect(notes[0]!.title).toBe('รถ active ถึงโควตาแพ็กเกจแล้ว');
   });
 
+  it('ขอบเดือนเวลาไทย: ปล่อยรถ 23:59 วันสุดท้าย (16:59Z) นับเดือนนั้น · 00:01 วันที่ 1 (17:01Z — UTC ยังเป็นเดือนเก่า) นับเดือนใหม่ · คำเตือนกับการนับใช้นาฬิกาเดียวกัน', async () => {
+    const clock = app.get(Clock);
+    const dispatchAt = async (t: { id: string; token: string }, at: Date) => {
+      clock.set(at);
+      try {
+        const { trip, vehicle, driverId } = await newTrip(t);
+        const first = await api(app, t.token)
+          .post(`/v1/trips/${trip.id}/assign`)
+          .send({ vehicleId: vehicle.id, driverId, dispatch: true });
+        const codes: string[] =
+          first.status === 409 ? first.body.warnings.map((x: { code: string }) => x.code) : [];
+        if (first.status === 409) {
+          const ok = await api(app, t.token)
+            .post(`/v1/trips/${trip.id}/assign`)
+            .send({
+              vehicleId: vehicle.id,
+              driverId,
+              dispatch: true,
+              ruleKeys: first.body.warnings.map((x: { key: string }) => x.key),
+              overrideReason: REASON,
+            });
+          expect(ok.status).toBe(200);
+        } else expect(first.status).toBe(200);
+        const row = await owner.activeVehicleUsage.findFirstOrThrow({
+          where: { tenantId: t.id, plateNormalized: vehicle.plate.replace(/[\s\-.]/g, '') },
+        });
+        return { codes, period: row.period };
+      } finally {
+        clock.set(NOW);
+      }
+    };
+    const t = await tenant('TRIALING');
+    await seedActive(t.id, 20, 'NV'); // พ.ย. เต็มโควตา · ธ.ค. ยังว่าง
+    // 30 พ.ย. 23:59 ไทย → นับ พ.ย. → เกินโควตา (เตือน)
+    const nov = await dispatchAt(t, new Date('2026-11-30T16:59:00Z'));
+    expect(nov).toEqual({
+      codes: expect.arrayContaining(['vehicle_quota_exceeded']),
+      period: '2026-11',
+    });
+    // 1 ธ.ค. 00:01 ไทย (UTC ยัง 30 พ.ย.) → นับ ธ.ค. → ไม่เกิน (ไม่เตือน)
+    const dec = await dispatchAt(t, new Date('2026-11-30T17:01:00Z'));
+    expect(dec.period).toBe('2026-12');
+    expect(dec.codes).not.toContain('vehicle_quota_exceeded');
+    // กลางเดือน (ไม่มีขอบ) → เดือนของ Clock
+    const mid = await dispatchAt(t, new Date('2026-12-15T12:00:00+07:00'));
+    expect(mid.period).toBe('2026-12');
+  });
+
   it('ทะเบียนที่ถูกนับแล้วเดือนนี้ไม่เตือน · ระดับ 80% แยกจาก 90% ในเดือนเดียวกัน · เดือนใหม่แจ้งใหม่', async () => {
     const t = await tenant('TRIALING');
     await seedActive(t.id, 16);

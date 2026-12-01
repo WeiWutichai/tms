@@ -20,6 +20,8 @@ export interface RequestContext {
   impersonationSessionId?: string;
   /** ทีม Innovera ที่ login Console (ST1-T24) */
   platformUser?: { id: string; role: string };
+  /** P2-ST2-T01 คนขับ + เครื่องของ token แอปคนขับ (`pt=driver`) — route `/v1/driver/*` ใช้จำกัดข้อมูลเป็นของคนขับคนนี้ */
+  driver?: { id: string; deviceId: string };
   /** magic link ที่ยืนยันแล้ว (route ที่ติด @LinkAction) — โมดูลใช้ entityId จำกัดข้อมูลที่ส่งกลับ */
   link?: { id: string; purpose: string; entityType: string; entityId: string; actions: string[] };
   /** ST7-T07: เวอร์ชันที่ pin ไว้บน API key ที่ใช้เรียก (null/ไม่มี = ตามวันสร้างบริษัท) */

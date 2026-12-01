@@ -292,6 +292,42 @@ export const PROBLEMS = {
     th: 'ขอรหัสใหม่ได้หลังครบ 60 วินาที',
     en: 'You can request a new code after 60 seconds',
   },
+  /**
+   * P2-ST2-T01 แอปคนขับ (spec/04 DRV-101): ผ่าน OTP แล้วแต่เบอร์นี้ไม่ใช่คนขับที่ใช้งานอยู่ของบริษัทใด
+   * — ตอบหลังยืนยัน OTP ถูกเท่านั้น (ขั้นขอรหัสตอบเหมือนกันทุกเบอร์ — กันไล่หาเบอร์)
+   */
+  driver_not_registered: {
+    status: 403,
+    th: 'เบอร์นี้ยังไม่ได้ลงทะเบียน ติดต่อฝ่ายจัดรถของบริษัท',
+    en: 'This number is not registered — contact your company dispatcher',
+  },
+  /** P2-ST2-T01 บริษัทของคนขับยังไม่มี add-on Driver app (docs/02 §3.3) — login/ต่ออายุ/ทุกคำขอของแอปคนขับ */
+  driver_app_not_enabled: {
+    status: 403,
+    th: 'บริษัทยังไม่ได้เปิดใช้แอปคนขับ ติดต่อฝ่ายจัดรถของบริษัท',
+    en: 'Your company has not enabled the driver app — contact your dispatcher',
+  },
+  /**
+   * P2-ST2-T01 บริษัทของคนขับใช้แอปไม่ได้ตอนนี้ (ระงับ/ยกเลิก/หมดวันใช้งาน/อ่านอย่างเดียว/ไม่มีในแพ็กเกจ) — คนขับไม่ใช่คู่สัญญา
+   * ค่าบริการ จึงไม่บอกเหตุผลและไม่มีสถานะบริษัทในคำตอบ
+   */
+  driver_tenant_unavailable: {
+    status: 403,
+    th: 'ตอนนี้ใช้แอปคนขับกับบริษัทนี้ไม่ได้ ติดต่อฝ่ายจัดรถของบริษัท',
+    en: 'The driver app is not available for this company right now — contact your dispatcher',
+  },
+  /** P2-ST2-T01 DR-19: คนขับรถร่วมใช้ลิงก์งานจากฝ่ายจัดรถ (M10) ไม่ใช้แอป */
+  driver_carrier_use_link: {
+    status: 403,
+    th: 'คนขับรถร่วมใช้ลิงก์งานที่ฝ่ายจัดรถส่งให้ ติดต่อฝ่ายจัดรถของบริษัท',
+    en: 'Subcontractor drivers use the job link sent by the dispatcher — contact your dispatcher',
+  },
+  /** P2-ST2-T01 ต่ออายุไม่ได้: เครื่องถูกเพิกถอน / ครบวันที่จำไว้ / ติดตั้งแอปใหม่ / คนขับถูกปิดใช้งาน → ต้อง OTP ใหม่ */
+  driver_reauth_required: {
+    status: 401,
+    th: 'ต้องยืนยันเบอร์โทรด้วย OTP อีกครั้ง',
+    en: 'Please verify your phone number with a new code',
+  },
   /** P1-ST2-T04 สมัคร: (เลขผู้เสียภาษี, สาขา) ใช้ TMS อยู่แล้ว — ไม่สร้างบริษัทใหม่ ส่งคำขอเข้าร่วม/ติดต่อเรา (PLT-022) */
   company_exists: {
     status: 409,

@@ -69,7 +69,7 @@ export function signupEnabled(env: Record<string, string | undefined> = process.
 }
 
 /** key ของ HMAC OTP — นอก dev/test ต้องตั้ง (`OTP_HASH_KEY` หรือ `BLIND_INDEX_KEY`) */
-function otpKey(env = process.env): Buffer {
+export function otpKey(env = process.env): Buffer {
   const spec = env.OTP_HASH_KEY ?? env.BLIND_INDEX_KEY;
   if (spec) return Buffer.from(spec, 'base64');
   if (isLocalEnv()) return Buffer.from('tms-dev-otp-hash-key');

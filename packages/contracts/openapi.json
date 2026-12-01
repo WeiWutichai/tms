@@ -139,8 +139,30 @@
               }
             }
           },
+          "300": {
+            "description": "grant otp: เบอร์นี้เป็นคนขับหลายบริษัท — ส่งซ้ำ (เบอร์ + รหัสเดิม + deviceId) พร้อม `tenantId` (รหัสใช้ได้จนหมดอายุ 5 นาที)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverTenantChoicesDto"
+                }
+              }
+            }
+          },
+          "400": {
+            "description": "invalid_grant — code/refresh ไม่ถูกต้อง · แอปคนขับ: refresh token เพิ่งถูกหมุนโดยคำขอที่มาพร้อมกัน (ลองใหม่ด้วยตัวล่าสุด)"
+          },
+          "401": {
+            "description": "แอปคนขับ: driver_reauth_required — เครื่องถูกเพิกถอน / ครบวันที่จำไว้ / deviceId ไม่ตรง / คนขับถูกปิด (ต้อง OTP ใหม่)"
+          },
+          "403": {
+            "description": "แอปคนขับ: driver_not_registered (หลังรหัสถูก) / driver_carrier_use_link / driver_app_not_enabled / driver_tenant_unavailable"
+          },
+          "422": {
+            "description": "grant otp: otp_invalid (มี `attemptsLeft`) / otp_expired / validation_failed (`tenantId` not_a_choice)"
+          },
           "429": {
-            "description": "rate_limited — เกิน 120 ครั้ง/นาที ต่อ IP หรือ 30 ครั้ง/นาที ต่อ client id (client_credentials) มี header Retry-After",
+            "description": "rate_limited — เกิน 120 ครั้ง/นาที ต่อ IP หรือ 30 ครั้ง/นาที ต่อ client id (client_credentials) มี header Retry-After · grant otp: otp_locked (ผิด 5 ครั้ง ล็อก 15 นาที)",
             "headers": {
               "RateLimit-Limit": {
                 "$ref": "#/components/headers/RateLimit-Limit"
@@ -207,9 +229,19 @@
             "$ref": "#/components/parameters/ApiVersion"
           }
         ],
+        "requestBody": {
+          "required": false,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeRequestDto"
+              }
+            }
+          }
+        },
         "responses": {
           "204": {
-            "description": "",
+            "description": "เว็บ: ออกจากระบบด้วย cookie · แอปคนขับ: ส่ง `token` (refresh token) + `deviceId` → เพิกถอนเครื่องนี้ (ตอบ 204 เสมอ)",
             "headers": {
               "X-Api-Version": {
                 "$ref": "#/components/headers/X-Api-Version"
@@ -79396,6 +79428,264 @@
         ]
       }
     },
+    "/v1/drivers/{id}/devices": {
+      "get": {
+        "operationId": "DriverDevices_list",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "description": "id ของ resource หรือ `ext:{externalId}` (เลขของระบบต้นทาง — ASCII ที่พิมพ์ได้ 1–100 ตัว; ไม่พบ/ผิดรูปแบบ = 404)"
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverDeviceListDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_master.read"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "เครื่องที่คนขับเคยเข้าแอป (ใหม่สุดก่อน รวมที่เพิกถอนแล้ว)",
+        "tags": [
+          "drivers"
+        ],
+        "x-required-scopes": [
+          "master:read"
+        ]
+      }
+    },
+    "/v1/drivers/{id}/devices/{deviceId}": {
+      "delete": {
+        "description": "docs/01 §5.5 `DELETE /drivers/{id}/devices/{deviceId}` · ไม่ลบแถว (ตั้ง revokedAt + เหตุผล + audit) — token ของเครื่องใช้ไม่ได้ทันที · เพิกถอนแล้ว = 409 `invalid_state_transition` · เครื่องไม่ใช่ของคนขับนี้ = 404",
+        "operationId": "DriverDevices_revoke",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "description": "id ของ resource หรือ `ext:{externalId}` (เลขของระบบต้นทาง — ASCII ที่พิมพ์ได้ 1–100 ตัว; ไม่พบ/ผิดรูปแบบ = 404)"
+          },
+          {
+            "name": "deviceId",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/RevokeDriverDeviceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "204": {
+            "description": "เพิกถอนแล้ว",
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_master.write"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "เพิกถอนเครื่อง (เครื่องหาย/เปลี่ยนเครื่อง) — เหตุผลใน body บังคับ (≥ 10 ตัว)",
+        "tags": [
+          "drivers"
+        ],
+        "x-required-scopes": [
+          "master:write"
+        ]
+      }
+    },
+    "/v1/oauth/otp": {
+      "post": {
+        "description": "ตอบ 202 เหมือนกันทุกเบอร์ (ไม่บอกว่าเบอร์ลงทะเบียนหรือไม่ — SMS ส่งเฉพาะคนขับที่เข้าแอปได้) · ขอใหม่ได้หลัง 60 วินาที (429 `otp_resend_too_soon`) · ล็อกอยู่ = 429 `otp_locked` · เพดาน 3 ครั้ง/10 นาที และ 5 ครั้ง/ชม. ต่อเบอร์ + ต่อ IP (429 `rate_limited`) — มี Retry-After · ขั้นต่อไป `POST /v1/oauth/token` `grant_type=otp`",
+        "operationId": "DriverOtp_request",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DriverOtpRequestDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "202": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverOtpRequestResultDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "422": {
+            "description": "validation_failed — `phone` (invalid_mobile)"
+          },
+          "429": {
+            "description": "otp_resend_too_soon / otp_locked / rate_limited"
+          }
+        },
+        "summary": "แอปคนขับ: ขอรหัส OTP ทาง SMS (6 หลัก อายุ 5 นาที)",
+        "tags": [
+          "auth"
+        ]
+      }
+    },
+    "/v1/driver/me": {
+      "get": {
+        "operationId": "DriverMe_me",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverMeDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_driver"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "โปรไฟล์คนขับ + บริษัท + เครื่องนี้ (token แอปคนขับเท่านั้น)",
+        "tags": [
+          "driver"
+        ],
+        "x-required-scopes": [
+          "driver"
+        ]
+      }
+    },
     "/v1/vehicles/{id}/documents": {
       "get": {
         "operationId": "VehicleDocuments_listForVehicle",
@@ -86133,21 +86423,98 @@
       "TokenRequestDto": {
         "type": "object",
         "properties": {
+          "phone": {
+            "type": "string",
+            "example": "0812345678",
+            "description": "grant otp — เบอร์มือถือไทย"
+          },
+          "otp": {
+            "type": "string",
+            "example": "123456",
+            "description": "grant otp — รหัส 6 หลักจาก SMS"
+          },
+          "deviceId": {
+            "type": "string",
+            "example": "3f1c2a9e-5b7d-4e1a-9c2f-0a1b2c3d4e5f",
+            "description": "grant otp / refresh_token ของแอปคนขับ — id ที่แอปสร้างตอนติดตั้ง (ติดตั้งใหม่ = id ใหม่ = ต้อง OTP ใหม่)"
+          },
+          "device_id": {
+            "type": "string",
+            "description": "RFC 6749 snake_case — เหมือน deviceId"
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "android",
+              "ios"
+            ],
+            "description": "grant otp"
+          },
+          "appVersion": {
+            "type": "string",
+            "example": "1.0.0",
+            "description": "grant otp / refresh_token — เวอร์ชันแอป"
+          },
+          "app_version": {
+            "type": "string",
+            "description": "เหมือน appVersion"
+          },
+          "osVersion": {
+            "type": "string",
+            "example": "14",
+            "description": "grant otp — เวอร์ชัน OS"
+          },
+          "model": {
+            "type": "string",
+            "example": "Samsung SM-A155F",
+            "description": "grant otp — รุ่นเครื่อง"
+          },
+          "pushToken": {
+            "type": "string",
+            "description": "grant otp — FCM / APNs token"
+          },
+          "push_token": {
+            "type": "string",
+            "description": "เหมือน pushToken"
+          },
+          "tenantId": {
+            "type": "string",
+            "example": "ten_0123456789abcdef0123456789abcdef",
+            "description": "grant otp — บริษัทที่เลือก (หลังได้ 300 `{tenants}`)"
+          },
+          "tenant_id": {
+            "type": "string",
+            "description": "เหมือน tenantId"
+          },
+          "remember": {
+            "type": "boolean",
+            "description": "grant otp — \"จำเครื่องนี้ 30 วัน\" (ไม่ส่ง = true · false = จำถึงสิ้นกะ 12 ชั่วโมง)"
+          },
+          "refreshToken": {
+            "type": "string",
+            "description": "refresh_token ของแอปคนขับ (คู่กับ deviceId) — เว็บใช้ cookie `tms_rt` แทน"
+          },
+          "refresh_token": {
+            "type": "string",
+            "description": "RFC 6749 §6 — เหมือน refreshToken"
+          },
           "grantType": {
             "type": "string",
             "enum": [
               "authorization_code",
               "refresh_token",
-              "client_credentials"
+              "client_credentials",
+              "otp"
             ],
-            "description": "client_credentials (ST7-T01) = client ภายนอกด้วย API key: clientId `key_…` + clientSecret `tk_live_…` (หรือ HTTP Basic) → JWT RS256 1 ชม. · ต้องส่ง grantType หรือ grant_type"
+            "description": "client_credentials (ST7-T01) = client ภายนอกด้วย API key: clientId `key_…` + clientSecret `tk_live_…` (หรือ HTTP Basic) → JWT RS256 1 ชม. · otp (P2-ST2-T01) = แอปคนขับ: phone + otp + deviceId + platform + appVersion → JWT scope `driver` 15 นาที + refreshToken ผูกเครื่อง (หลายบริษัท = 300 `{tenants}` ส่งซ้ำพร้อม tenantId) · refresh_token + refreshToken + deviceId = ต่ออายุของแอปคนขับ (ไม่ใช้ cookie) · ต้องส่ง grantType หรือ grant_type"
           },
           "grant_type": {
             "type": "string",
             "enum": [
               "authorization_code",
               "refresh_token",
-              "client_credentials"
+              "client_credentials",
+              "otp"
             ],
             "description": "RFC 6749 — เหมือน grantType"
           },
@@ -86189,6 +86556,115 @@
           }
         }
       },
+      "DriverSessionDeviceDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "dev_0123456789abcdef0123456789abcdef"
+          },
+          "remembered": {
+            "type": "boolean",
+            "description": "ผู้ใช้เลือก \"จำเครื่องนี้ 30 วัน\""
+          },
+          "trustedUntil": {
+            "type": "string",
+            "format": "date-time",
+            "description": "จำเครื่องถึงเวลานี้ — หลังจากนั้นต้อง OTP ใหม่ (ต่ออายุ token ไม่ยืดวัน)"
+          }
+        },
+        "required": [
+          "id",
+          "remembered",
+          "trustedUntil"
+        ]
+      },
+      "DriverProfileDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "drv_0123456789abcdef0123456789abcdef"
+          },
+          "code": {
+            "type": "string",
+            "example": "DRV-0001"
+          },
+          "name": {
+            "type": "string",
+            "example": "สมชาย ใจดี"
+          },
+          "phone": {
+            "type": "string",
+            "example": "0812345678"
+          },
+          "employmentType": {
+            "type": "string",
+            "enum": [
+              "EMPLOYEE_SALARIED",
+              "EMPLOYEE_PER_TRIP",
+              "CARRIER_DRIVER"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "on_leave"
+            ]
+          },
+          "licenceClass": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "PERSONAL",
+              "T1",
+              "T2",
+              "T3",
+              "T4"
+            ]
+          },
+          "licenceExpiresOn": {
+            "type": "string",
+            "format": "date",
+            "nullable": true
+          },
+          "defaultVehiclePlate": {
+            "type": "string",
+            "nullable": true,
+            "example": "70-1234",
+            "description": "ทะเบียนรถประจำ"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "phone",
+          "employmentType",
+          "status",
+          "licenceClass",
+          "licenceExpiresOn",
+          "defaultVehiclePlate"
+        ]
+      },
+      "DriverTenantRefDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "ten_0123456789abcdef0123456789abcdef"
+          },
+          "name": {
+            "type": "string",
+            "example": "ศรีไทยขนส่ง"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
       "TokenDto": {
         "type": "object",
         "properties": {
@@ -86221,12 +86697,89 @@
             "type": "number",
             "example": 3600,
             "description": "RFC 6749 §5.1 — เฉพาะคำขอแบบ form"
+          },
+          "refreshToken": {
+            "type": "string",
+            "description": "แอปคนขับ: refresh token ของเครื่อง (แสดงครั้งเดียว · หมุนทุกครั้ง · server เก็บแค่ hash) — เว็บได้ทาง cookie แทน"
+          },
+          "refreshExpiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "แอปคนขับ: จำเครื่องถึงเวลานี้ — หลังจากนั้นต้อง OTP ใหม่ (ต่ออายุไม่ยืดวัน)"
+          },
+          "device": {
+            "$ref": "#/components/schemas/DriverSessionDeviceDto"
+          },
+          "driver": {
+            "$ref": "#/components/schemas/DriverProfileDto"
+          },
+          "tenant": {
+            "$ref": "#/components/schemas/DriverTenantRefDto"
+          },
+          "refresh_token": {
+            "type": "string",
+            "description": "RFC 6749 §5.1 — เฉพาะคำขอแบบ form (แอปคนขับ)"
           }
         },
         "required": [
           "accessToken",
           "tokenType",
           "expiresIn"
+        ]
+      },
+      "DriverTenantChoiceDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "ten_0123456789abcdef0123456789abcdef"
+          },
+          "name": {
+            "type": "string",
+            "example": "ศรีไทยขนส่ง"
+          },
+          "tenantId": {
+            "type": "string",
+            "example": "ten_0123456789abcdef0123456789abcdef",
+            "description": "docs/01 §5.5 — ส่งกลับใน `tenantId` ของ grant otp (ค่าเดียวกับ `id`)"
+          },
+          "employmentType": {
+            "type": "string",
+            "enum": [
+              "EMPLOYEE_SALARIED",
+              "EMPLOYEE_PER_TRIP",
+              "CARRIER_DRIVER"
+            ],
+            "description": "ประเภทคนขับในบริษัทนั้น (บรรทัดรองของตัวเลือก — ต้นแบบ M1)"
+          },
+          "defaultVehiclePlate": {
+            "type": "string",
+            "nullable": true,
+            "example": "70-1234",
+            "description": "ทะเบียนรถประจำ (ถ้ามี)"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "tenantId",
+          "employmentType",
+          "defaultVehiclePlate"
+        ]
+      },
+      "DriverTenantChoicesDto": {
+        "type": "object",
+        "properties": {
+          "tenants": {
+            "description": "HTTP 300 — เบอร์นี้เป็นคนขับหลายบริษัท: ส่ง `POST /v1/oauth/token` `grant_type=otp` ซ้ำ (เบอร์ + รหัสเดิม + deviceId) พร้อม `tenantId` ที่เลือก",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriverTenantChoiceDto"
+            }
+          }
+        },
+        "required": [
+          "tenants"
         ]
       },
       "JwksDto": {
@@ -86244,6 +86797,23 @@
         "required": [
           "keys"
         ]
+      },
+      "RevokeRequestDto": {
+        "type": "object",
+        "properties": {
+          "token": {
+            "type": "string",
+            "description": "แอปคนขับ: refresh token ของเครื่องนี้ (RFC 7009)"
+          },
+          "deviceId": {
+            "type": "string",
+            "description": "แอปคนขับ: installationId ของเครื่อง"
+          },
+          "device_id": {
+            "type": "string",
+            "description": "เหมือน deviceId"
+          }
+        }
       },
       "MfaVerifyDto": {
         "type": "object",
@@ -129834,6 +130404,184 @@
           "reason"
         ]
       },
+      "DriverDeviceDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "dev_0123456789abcdef0123456789abcdef"
+          },
+          "platform": {
+            "type": "string",
+            "enum": [
+              "android",
+              "ios",
+              "web"
+            ]
+          },
+          "model": {
+            "type": "string",
+            "nullable": true,
+            "example": "Samsung SM-A155F"
+          },
+          "osVersion": {
+            "type": "string",
+            "nullable": true,
+            "example": "14"
+          },
+          "appVersion": {
+            "type": "string",
+            "example": "1.0.0"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "expired",
+              "revoked"
+            ],
+            "description": "active = ใช้ได้ · expired = ครบวันที่จำไว้ (ต้อง OTP ใหม่) · revoked = ถูกเพิกถอน/ออกจากระบบ"
+          },
+          "remembered": {
+            "type": "boolean",
+            "description": "เลือก \"จำเครื่องนี้ 30 วัน\""
+          },
+          "trustedUntil": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "lastSeenAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "เข้าสู่ระบบด้วย OTP เมื่อ"
+          },
+          "revokedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "revokedByKind": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "admin",
+              "driver",
+              "system"
+            ],
+            "description": "ผู้เพิกถอน: admin = ผู้ใช้ของบริษัท · driver = คนขับออกจากระบบเอง · system = ตรวจพบ token ถูกใช้ซ้ำ"
+          },
+          "revokeReason": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "platform",
+          "model",
+          "osVersion",
+          "appVersion",
+          "status",
+          "remembered",
+          "trustedUntil",
+          "lastSeenAt",
+          "createdAt",
+          "revokedAt",
+          "revokedByKind",
+          "revokeReason"
+        ]
+      },
+      "DriverDeviceListDto": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "description": "ใหม่สุดก่อน (รวมที่เพิกถอนแล้ว)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriverDeviceDto"
+            }
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "RevokeDriverDeviceDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 500,
+            "example": "เลิกใช้บริการตั้งแต่ ธ.ค. 2569"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "DriverOtpRequestDto": {
+        "type": "object",
+        "properties": {
+          "phone": {
+            "type": "string",
+            "example": "0812345678",
+            "description": "เบอร์มือถือไทยที่ลงทะเบียนกับบริษัท (08x/06x/09x หรือ +66…)"
+          }
+        },
+        "required": [
+          "phone"
+        ]
+      },
+      "DriverOtpRequestResultDto": {
+        "type": "object",
+        "properties": {
+          "accepted": {
+            "type": "boolean",
+            "description": "รับคำขอแล้ว — ตอบเหมือนกันทุกเบอร์ (ไม่บอกว่าเบอร์ลงทะเบียนหรือไม่) · รหัสส่งทาง SMS เฉพาะเบอร์ของคนขับที่ใช้งานอยู่",
+            "example": true
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "รหัสหมดอายุ (5 นาทีหลังส่ง)"
+          },
+          "resendAvailableAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "ขอรหัสใหม่ได้ตั้งแต่เวลานี้ (60 วินาทีหลังส่ง)"
+          }
+        },
+        "required": [
+          "accepted",
+          "expiresAt",
+          "resendAvailableAt"
+        ]
+      },
+      "DriverMeDto": {
+        "type": "object",
+        "properties": {
+          "driver": {
+            "$ref": "#/components/schemas/DriverProfileDto"
+          },
+          "tenant": {
+            "$ref": "#/components/schemas/DriverTenantRefDto"
+          },
+          "device": {
+            "$ref": "#/components/schemas/DriverSessionDeviceDto"
+          }
+        },
+        "required": [
+          "driver",
+          "tenant",
+          "device"
+        ]
+      },
       "VehicleDocumentVehicleDto": {
         "type": "object",
         "properties": {
@@ -138574,6 +139322,32 @@
           }
         }
       },
+      "Forbidden_driver": {
+        "description": "ไม่มีสิทธิ์ (`driver`)",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDto"
+            },
+            "examples": {
+              "permission_denied": {
+                "value": {
+                  "type": "https://docs.tms.example/problems/permission_denied",
+                  "title": "ไม่มีสิทธิ์ทำรายการนี้",
+                  "status": 403,
+                  "code": "permission_denied",
+                  "instance": "/v1/driver/me",
+                  "requestId": "b6a1c2d3-…",
+                  "module": "driver",
+                  "required": [
+                    "driver"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
       "Forbidden_work-orders.read": {
         "description": "ไม่มีสิทธิ์ (`work-orders:read`)",
         "content": {
@@ -139165,6 +139939,31 @@
       "status": 409,
       "title": "เอกสารนี้กำลังรอส่งถึงผู้รับเดิมอยู่ — รอสักครู่แล้วตรวจสถานะการส่ง",
       "titleEn": "This document is already queued for the same recipient — wait and check the delivery status"
+    },
+    "driver_app_not_enabled": {
+      "status": 403,
+      "title": "บริษัทยังไม่ได้เปิดใช้แอปคนขับ ติดต่อฝ่ายจัดรถของบริษัท",
+      "titleEn": "Your company has not enabled the driver app — contact your dispatcher"
+    },
+    "driver_carrier_use_link": {
+      "status": 403,
+      "title": "คนขับรถร่วมใช้ลิงก์งานที่ฝ่ายจัดรถส่งให้ ติดต่อฝ่ายจัดรถของบริษัท",
+      "titleEn": "Subcontractor drivers use the job link sent by the dispatcher — contact your dispatcher"
+    },
+    "driver_not_registered": {
+      "status": 403,
+      "title": "เบอร์นี้ยังไม่ได้ลงทะเบียน ติดต่อฝ่ายจัดรถของบริษัท",
+      "titleEn": "This number is not registered — contact your company dispatcher"
+    },
+    "driver_reauth_required": {
+      "status": 401,
+      "title": "ต้องยืนยันเบอร์โทรด้วย OTP อีกครั้ง",
+      "titleEn": "Please verify your phone number with a new code"
+    },
+    "driver_tenant_unavailable": {
+      "status": 403,
+      "title": "ตอนนี้ใช้แอปคนขับกับบริษัทนี้ไม่ได้ ติดต่อฝ่ายจัดรถของบริษัท",
+      "titleEn": "The driver app is not available for this company right now — contact your dispatcher"
     },
     "duplicate": {
       "status": 409,
