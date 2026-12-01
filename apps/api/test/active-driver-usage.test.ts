@@ -381,7 +381,8 @@ describe('P2-ST2-T07 คนขับ active + add-on Driver app', () => {
       .expect(200);
     expect(bill.body.usage).toMatchObject({ driverAppEnabled: true, activeDrivers: 1 });
     const con = await as('BILLING').get(`/v1/platform/tenants/${key}/usage/metrics`).expect(200);
-    expect(con.body.activeDrivers).toBe(1);
+    expect([con.body.activeDrivers, con.body.activeDriverRule]).toEqual([1, 'app_sync']);
+    expect(cust.body.activeDriverRule).toBeNull(); // ค่าตั้งแพลตฟอร์ม — Console เท่านั้น
     const list1 = (await as('BILLING').get(`/v1/platform/tenants/${key}/add-ons`).expect(200)).body;
     expect(list1[0]).toMatchObject({ meteredUnits: 1, amount: '80.00' });
 

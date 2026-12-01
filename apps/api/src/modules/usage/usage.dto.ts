@@ -176,6 +176,14 @@ export class UsageMetricsDto {
   @ApiProperty({ description: 'คนขับที่ใช้แอปเฉพาะช่วงทดลองใช้ของเดือน (นับแต่ไม่คิดเงิน)' })
   activeDriversTrial!: number;
   @ApiProperty({
+    type: String,
+    nullable: true,
+    enum: ['app_sync', 'app_login'],
+    description:
+      'กติกานับคนขับ active ที่ใช้กับเดือนนี้ (`usage.activeDriverRule` — ปิดยอดแล้ว = ค่า ณ ตอนปิดยอด) · มีเฉพาะ Console — API ลูกค้า = null',
+  })
+  activeDriverRule!: string | null;
+  @ApiProperty({
     nullable: true,
     type: Number,
     description: 'เอกสาร e-Tax — ไม่มีในเฟส 1 (plan/13 R-17) จึงเป็น null เสมอ (UI แสดง "—")',
