@@ -117,6 +117,8 @@ export const ID_PREFIX = {
   incident: 'inc',
   /** P2D-ST7-T01 ใบตรวจรถก่อนออก (dvir_report — docs/01 §3.9 `dvir_`) */
   dvirReport: 'dvir',
+  /** P2-ST2-T01 เครื่องที่คนขับใช้แอปคนขับ (driver_device — docs/01 §3.9 `dev_`) */
+  driverDevice: 'dev',
 } as const;
 export type IdKind = keyof typeof ID_PREFIX;
 
