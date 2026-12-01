@@ -1,7 +1,7 @@
 <!-- index.md -->
 # TMS API v1
 
-เอกสาร Open API ของ TMS — endpoint ชุดเดียวกับที่เว็บของ TMS ใช้ (API-first) · เวอร์ชันพฤติกรรมล่าสุด `2026-11-28` · 452 endpoint
+เอกสาร Open API ของ TMS — endpoint ชุดเดียวกับที่เว็บของ TMS ใช้ (API-first) · เวอร์ชันพฤติกรรมล่าสุด `2026-11-28` · 453 endpoint
 
 เริ่มที่ [Quickstart](quickstart.md) (สร้าง order แรกใน Sandbox ภายใน 15 นาที) · ดาวน์โหลด [Postman collection](tms-api.postman_collection.json) · [OpenAPI](openapi.json) · สำหรับ AI/LLM: [llms.txt](llms.txt), [llms-full.txt](llms-full.txt) · ทุกหน้ามีฉบับ Markdown (`<หน้า>.md`)
 
@@ -44,7 +44,7 @@
 - [ตารางราคา (rate-cards)](ref-rate-cards.md) — 13 endpoint: GET /v1/rate-cards, POST /v1/rate-cards, GET /v1/rate-cards/summary, GET /v1/rate-cards/export, PUT /v1/rate-cards/external/{externalId}, PATCH /v1/rate-cards/external/{externalId}, …
 - [รถร่วม (carriers)](ref-carriers.md) — 19 endpoint: GET /v1/carriers/{id}/erp-codes, GET /v1/carriers/{id}/attachments, POST /v1/carriers/{id}/attachments, POST /v1/carriers/{id}/attachments/remove, GET /v1/carriers/{id}/recent-prices, GET /v1/carriers, …
 - [รถ (vehicles)](ref-vehicles.md) — 14 endpoint: GET /v1/vehicles, POST /v1/vehicles, GET /v1/vehicles/summary, GET /v1/vehicles/export, PUT /v1/vehicles/external/{externalId}, PATCH /v1/vehicles/external/{externalId}, …
-- [คนขับ (drivers)](ref-drivers.md) — 17 endpoint: GET /v1/drivers/{id}/attachments, POST /v1/drivers/{id}/attachments, POST /v1/drivers/{id}/attachments/remove, GET /v1/drivers, POST /v1/drivers, GET /v1/drivers/summary, …
+- [คนขับ (drivers)](ref-drivers.md) — 18 endpoint: GET /v1/drivers/{id}/attachments, POST /v1/drivers/{id}/attachments, POST /v1/drivers/{id}/attachments/remove, GET /v1/drivers, POST /v1/drivers, GET /v1/drivers/summary, …
 - [เอกสารรถ (vehicle-documents)](ref-vehicle-documents.md) — 8 endpoint: GET /v1/vehicles/{id}/documents, POST /v1/vehicles/{id}/documents, GET /v1/vehicle-documents/summary, GET /v1/vehicle-documents/export, GET /v1/vehicle-documents, GET /v1/vehicle-documents/{id}, …
 - [เอกสารรถร่วม (carrier-docs)](ref-carrier-docs.md) — 6 endpoint: GET /v1/carriers/{id}/upload-links, POST /v1/carriers/{id}/upload-links, POST /v1/carrier-upload-links/{id}/revoke, GET /v1/carrier-doc-submissions, POST /v1/carrier-doc-submissions/{id}/approve, POST /v1/carrier-doc-submissions/{id}/reject
 - [แม่แบบใบสั่ง (order-templates)](ref-order-templates.md) — 5 endpoint: GET /v1/order-templates, POST /v1/order-templates, GET /v1/order-templates/{id}, PATCH /v1/order-templates/{id}, POST /v1/order-templates/{id}/delete
@@ -17051,7 +17051,7 @@ const { data, error } = await tms.POST('/v1/vehicles/{id}/odometer/correct', {
 <!-- ref-drivers.md -->
 # คนขับ (drivers)
 
-17 endpoint · ทุกคำขอส่ง `Authorization: Bearer <API key>` — ดู [ยืนยันตัวตน](authentication.md) และ [แนวทางการใช้ API](conventions.md)
+18 endpoint · ทุกคำขอส่ง `Authorization: Bearer <API key>` — ดู [ยืนยันตัวตน](authentication.md) และ [แนวทางการใช้ API](conventions.md)
 
 | Endpoint | scope |
 |---|---|
@@ -17072,6 +17072,7 @@ const { data, error } = await tms.POST('/v1/vehicles/{id}/odometer/correct', {
 | [`POST /v1/drivers/{id}/delete`](#post-drivers-id-delete) | `master:write` |
 | [`GET /v1/drivers/{id}/devices`](#get-drivers-id-devices) | `master:read` |
 | [`DELETE /v1/drivers/{id}/devices/{deviceId}`](#delete-drivers-id-devices-deviceId) | `master:write` |
+| [`POST /v1/drivers/{id}/app-install-link`](#post-drivers-id-app-install-link) | `master:write` |
 
 ## GET /v1/drivers/{id}/attachments {#get-drivers-id-attachments}
 
@@ -17867,6 +17868,57 @@ const { data, error } = await tms.DELETE('/v1/drivers/{id}/devices/{deviceId}', 
 });
 ```
 
+## ส่งลิงก์ติดตั้งแอปคนขับทาง SMS/LINE {#post-drivers-id-app-install-link}
+
+`POST /v1/drivers/{id}/app-install-link`
+
+scope: `master:write` · operationId: `DriverDevices_sendInstallLink`
+
+ผู้รับ = เบอร์มือถือที่บันทึกของคนขับ (SMS) · LINE: คนขับยังไม่มี LINE userId → 422 `recipient_missing` · URL ติดตั้ง = ค่าระบบ `DRIVER_APP_INSTALL_URL` (ไม่ตั้ง → 409 `channel_unavailable` code `install_url_missing`) · คนขับปิดใช้งาน → 409 `invalid_state_transition` · ติดตามผลที่ GET /v1/messages/{id}
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `id` | path | ใช่ | `string` | id ของ resource หรือ `ext:{externalId}` (เลขของระบบต้นทาง — ASCII ที่พิมพ์ได้ 1–100 ตัว; ไม่พบ/ผิดรูปแบบ = 404) |
+
+**Request body** `SendDriverAppInstallDto`
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `channel` | ใช่ | `string` | ค่า: `line`, `sms` | ช่องทาง |   |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `202` | เข้าคิวส่งแล้ว (status `queued`) | `MessageDeliveryDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`master:write`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `404` | ไม่พบ (รวมข้อมูลของบริษัทอื่น — ไม่บอกว่ามีอยู่) — [not_found](errors.md#not_found) | `ProblemDto` |
+| `409` | `channel_unavailable` — ช่องทางปิด/ยังไม่ตั้งค่า หรือยังไม่ตั้ง URL ติดตั้ง |   |
+| `422` | ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง (query/body) — [validation_failed](errors.md#validation_failed) | `ProblemDto` |
+| `429` | เกินเพดานต่อบริษัท/ชั่วโมง หรือต่อผู้รับ/ชั่วโมง | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X POST "$TMS_BASE_URL/v1/drivers/<id>/app-install-link" \
+  -H "Authorization: Bearer $TMS_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"channel":"line"}'
+```
+
+```ts
+const { data, error } = await tms.POST('/v1/drivers/{id}/app-install-link', {
+  params: { path: { id: "…" } },
+  body: {
+    "channel": "line"
+  },
+});
+```
+
 ## Schema ของ response {#schemas}
 
 ### AttachmentListDto {#schema-AttachmentListDto}
@@ -17944,6 +17996,30 @@ const { data, error } = await tms.DELETE('/v1/drivers/{id}/devices/{deviceId}', 
 | `inactive` | ใช่ | `number` |   | ปิดใช้ |   |
 | `licenceAlert` | ใช่ | `number` |   | คนขับ (ไม่ปิดใช้งาน) ที่ใบขับขี่หมดภายใน 30 วันหรือหมดแล้ว |   |
 | `carrierDrivers` | ใช่ | `number` |   | คนขับรถร่วม (ไม่ปิดใช้งาน) |   |
+
+### MessageDeliveryDto {#schema-MessageDeliveryDto}
+
+
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `id` | ใช่ | `string` |   |   | `msg_…` |
+| `channel` | ใช่ | `string` | ค่า: `line`, `sms` |   |   |
+| `template` | ใช่ | `string` |   |   | `carrier_docs_link` |
+| `status` | ใช่ | `string` | ค่า: `queued`, `sending`, `sent`, `failed` |   |   |
+| `recipient` | ใช่ | `string` |   | ผู้รับแบบปิดบัง (ไม่คืนค่าเต็มเสมอ) | `081•••5678` |
+| `carrierId` | ใช่ | `string` | null ได้ |   | `car_…` |
+| `linkId` | ใช่ | `string` | null ได้ |   | `mlk_…` |
+| `entityType` | ใช่ | `string` | null ได้ |   |   |
+| `entityId` | ใช่ | `string` | null ได้ | id แบบ opaque ของ entity |   |
+| `attempts` | ใช่ | `number` |   |   |   |
+| `provider` | ใช่ | `string` | null ได้ |   | `mock` |
+| `providerMessageId` | ใช่ | `string` | null ได้ |   |   |
+| `errorCode` | ใช่ | `string` | null ได้ | สาเหตุที่ส่งไม่สำเร็จ: provider_unavailable · provider_auth_failed · provider_rejected · not_configured · channel_disabled · lease_expired · link_inactive · entity_state_changed (สถานะเอกสารเปลี่ยนระหว่างรอส่ง เช่น ใบสำคัญจ่ายอนุมัติแล้ว) |   |
+| `createdAt` | ใช่ | `string (date-time)` |   |   |   |
+| `sentAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
+| `failedAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
+| `nextAttemptAt` | ใช่ | `string (date-time)` | null ได้ | รอบส่งถัดไป (ยังไม่จบ) |   |
 
 ### NextCodeDto {#schema-NextCodeDto}
 
@@ -27539,7 +27615,7 @@ HTTP `401` · ไม่พบการสมัครนี้หรือหม
 
 HTTP `401` · ต้องเข้าสู่ระบบ
 
-พบใน: [`GET /v1/exports/tenant`](ref-exports.md#get-exports-tenant), [`POST /v1/exports/tenant`](ref-exports.md#post-exports-tenant), [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences`](ref-document-sequences.md#get-document-sequences), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs) และอีก 434 endpoint
+พบใน: [`GET /v1/exports/tenant`](ref-exports.md#get-exports-tenant), [`POST /v1/exports/tenant`](ref-exports.md#post-exports-tenant), [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences`](ref-document-sequences.md#get-document-sequences), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs) และอีก 435 endpoint
 
 ## api_disabled_by_platform {#api_disabled_by_platform}
 
@@ -27641,7 +27717,7 @@ HTTP `403` · ส่วนต่างเกินวงเงินที่ต
 
 HTTP `403` · ไม่มีสิทธิ์ทำรายการนี้
 
-พบใน: [`GET /v1/exports/tenant`](ref-exports.md#get-exports-tenant), [`POST /v1/exports/tenant`](ref-exports.md#post-exports-tenant), [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences`](ref-document-sequences.md#get-document-sequences), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs) และอีก 434 endpoint
+พบใน: [`GET /v1/exports/tenant`](ref-exports.md#get-exports-tenant), [`POST /v1/exports/tenant`](ref-exports.md#post-exports-tenant), [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences`](ref-document-sequences.md#get-document-sequences), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs) และอีก 435 endpoint
 
 ## sandbox_only {#sandbox_only}
 
@@ -27719,7 +27795,7 @@ HTTP `403` · บัญชีนี้ต้องตั้งการยืน
 
 HTTP `404` · ไม่พบข้อมูล
 
-พบใน: [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/documents/{id}`](ref-documents.md#get-documents-id), [`GET /v1/documents/{id}/content`](ref-documents.md#get-documents-id-content), [`PUT /v1/documents/{id}/content`](ref-documents.md#put-documents-id-content), [`GET /v1/jobs/{id}`](ref-jobs.md#get-jobs-id), [`PATCH /v1/customers/external/{externalId}`](ref-customers.md#patch-customers-external-externalId), [`GET /v1/customers/{id}`](ref-customers.md#get-customers-id), [`PATCH /v1/customers/{id}`](ref-customers.md#patch-customers-id), [`GET /v1/customers/{id}/history`](ref-customers.md#get-customers-id-history) และอีก 278 endpoint
+พบใน: [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/documents/{id}`](ref-documents.md#get-documents-id), [`GET /v1/documents/{id}/content`](ref-documents.md#get-documents-id-content), [`PUT /v1/documents/{id}/content`](ref-documents.md#put-documents-id-content), [`GET /v1/jobs/{id}`](ref-jobs.md#get-jobs-id), [`PATCH /v1/customers/external/{externalId}`](ref-customers.md#patch-customers-external-externalId), [`GET /v1/customers/{id}`](ref-customers.md#get-customers-id), [`PATCH /v1/customers/{id}`](ref-customers.md#patch-customers-id), [`GET /v1/customers/{id}/history`](ref-customers.md#get-customers-id-history) และอีก 279 endpoint
 
 ## method_not_allowed {#method_not_allowed}
 
@@ -28409,7 +28485,7 @@ HTTP `422` · ลำดับจุดไม่ถูกต้อง — จุ�
 
 HTTP `422` · ข้อมูลไม่ถูกต้อง
 
-พบใน: [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs), [`POST /v1/documents`](ref-documents.md#post-documents), [`PUT /v1/documents/{id}/content`](ref-documents.md#put-documents-id-content), [`GET /v1/customers`](ref-customers.md#get-customers), [`POST /v1/customers`](ref-customers.md#post-customers), [`GET /v1/customers/export`](ref-customers.md#get-customers-export), [`PUT /v1/customers/external/{externalId}`](ref-customers.md#put-customers-external-externalId), [`PATCH /v1/customers/external/{externalId}`](ref-customers.md#patch-customers-external-externalId) และอีก 308 endpoint
+พบใน: [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs), [`POST /v1/documents`](ref-documents.md#post-documents), [`PUT /v1/documents/{id}/content`](ref-documents.md#put-documents-id-content), [`GET /v1/customers`](ref-customers.md#get-customers), [`POST /v1/customers`](ref-customers.md#post-customers), [`GET /v1/customers/export`](ref-customers.md#get-customers-export), [`PUT /v1/customers/external/{externalId}`](ref-customers.md#put-customers-external-externalId), [`PATCH /v1/customers/external/{externalId}`](ref-customers.md#patch-customers-external-externalId) และอีก 309 endpoint
 
 ## webhook_event_expired {#webhook_event_expired}
 
