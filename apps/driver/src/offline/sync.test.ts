@@ -337,7 +337,7 @@ describe('ส่งเมื่อออนไลน์', () => {
     expect(fa.error).toEqual({
       code: 'driver_event_expired',
       status: 422,
-      messageKey: 'err.driver_event_expired',
+      messageKey: 'apiErr.driver_event_expired',
     });
     expect(items.find((x) => x.clientEventId === b)!.state).toBe('synced');
     expect(await engine.status()).toMatchObject({ pending: 0, failed: 1 });

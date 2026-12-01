@@ -13,7 +13,8 @@ vi.mock('./useSettings', () => ({
   stepUp: vi.fn(),
 }));
 
-const { SecuritySection, DispatchSection, DocAlertSection } = await import('./OrgSections');
+const { SecuritySection, DispatchSection, DocAlertSection, DriverAppSection } =
+  await import('./OrgSections');
 
 const wrap = () =>
   render(
@@ -115,5 +116,88 @@ describe('ตั้งค่า → แจ้งเตือนเอกสา�
     expect(v.DRIVER_LICENCE).toEqual({ levels: [60, 30, 7], inApp: true, email: false });
     expect(Object.keys(v)).toHaveLength(8);
     expect(mutate.mock.calls[0]![0].versions).toEqual({ 'reminders.expiryAlerts': 2 });
+  });
+});
+
+describe('ตั้งค่า → แอปคนขับ (P2D-ST2-T05 · DR-20 ประกอบจากโครงสร้างต้นแบบ)', () => {
+  const v = (key: string, value: unknown, version = 1) => ({ key, value, version });
+  const data = {
+    data: [
+      v('org.name', 'บริษัท ขนส่งตัวอย่าง'),
+      v('driverApp.offlineEnabled', true),
+      v('driverApp.offlineMaxHours', 72),
+      v('driverApp.requireAcceptance', false),
+      v('driverApp.geofenceDefaultM', 300),
+      v('driverApp.allowArriveOutsideGeofence', true),
+      v('driverApp.allowGalleryPhotos', false),
+      v('driverApp.allowAdvanceRequest', false),
+      v('driverApp.dispatcherPhone', null),
+      v('driverApp.hideContactPhone', false, 2),
+      v('driverApp.deviceTrustDays', 30),
+      v('driverApp.allowCarrierDrivers', false),
+      v('driverApp.minAppVersion', null),
+      v('driverApp.privacyControllerName', null),
+      v('driverApp.privacyDpoName', null, 4),
+      v('driverApp.privacyDpoContact', null),
+      v('driverApp.privacyRetention', null),
+    ],
+  };
+  const show = (canWrite = true) =>
+    render(
+      <I18nProvider lang="th">
+        <DriverAppSection canWrite={canWrite} />
+      </I18nProvider>,
+    );
+  it('แก้ค่า → บันทึกเฉพาะที่เปลี่ยน (ตัดช่องว่าง) + version · ค่านอกช่วง/รุ่นผิดรูป = ข้อความแดง + บันทึกไม่ได้', () => {
+    state.isError = false;
+    state.pending = false;
+    state.data = data;
+    mutate.mockReset();
+    show();
+    expect(screen.getByLabelText('ผู้ควบคุมข้อมูลส่วนบุคคล')).toHaveAttribute(
+      'placeholder',
+      'บริษัท ขนส่งตัวอย่าง',
+    );
+    const hours = screen.getByLabelText('เตือนเมื่อออฟไลน์นานเกิน (ชั่วโมง)');
+    fireEvent.change(hours, { target: { value: '6' } });
+    expect(screen.getByText('ใส่ 12–168 ชั่วโมง')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'บันทึก' })).toBeDisabled();
+    fireEvent.change(hours, { target: { value: '48' } });
+    const ver = screen.getByLabelText('รุ่นแอปต่ำสุดที่ใช้ได้');
+    fireEvent.change(ver, { target: { value: 'v1' } });
+    expect(screen.getByText('รูปแบบรุ่นไม่ถูกต้อง (เช่น 1.2.0)')).toBeInTheDocument();
+    fireEvent.change(ver, { target: { value: '1.2.0' } });
+    fireEvent.change(screen.getByLabelText('เบอร์ฝ่ายจัดรถ (ปุ่ม "โทรฝ่ายจัดรถ" ในแอป)'), {
+      target: { value: ' 081-222-3333 ' },
+    });
+    fireEvent.click(screen.getByRole('switch', { name: /ซ่อนเบอร์ผู้ติดต่อ/ }));
+    fireEvent.change(screen.getByLabelText('เจ้าหน้าที่คุ้มครองข้อมูลส่วนบุคคล (DPO)'), {
+      target: { value: 'คุณสมศรี ' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'บันทึก' }));
+    expect(mutate.mock.calls[0]![0]).toEqual({
+      values: {
+        'driverApp.offlineMaxHours': 48,
+        'driverApp.minAppVersion': '1.2.0',
+        'driverApp.dispatcherPhone': '081-222-3333',
+        'driverApp.hideContactPhone': true,
+        'driverApp.privacyDpoName': 'คุณสมศรี',
+      },
+      versions: {
+        'driverApp.offlineMaxHours': 1,
+        'driverApp.minAppVersion': 1,
+        'driverApp.dispatcherPhone': 1,
+        'driverApp.hideContactPhone': 2,
+        'driverApp.privacyDpoName': 4,
+      },
+      stepUp: undefined,
+    });
+  });
+  it('ไม่มีสิทธิ์แก้ → ช่อง/สวิตช์ปิด ไม่มีปุ่มบันทึก', () => {
+    state.data = data;
+    show(false);
+    expect(screen.getByLabelText('รัศมี "ถึงจุด" เริ่มต้น (เมตร)')).toBeDisabled();
+    expect(screen.getByRole('switch', { name: /คนขับรถร่วมเข้าแอปได้/ })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'บันทึก' })).toBeNull();
   });
 });

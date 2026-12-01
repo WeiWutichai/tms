@@ -131,7 +131,7 @@ export function HomeScreen() {
       else if (e instanceof ApiProblemError) say(t(e.messageKey));
       else {
         app.noteError(e);
-        say(t('err.generic'));
+        say(t('apiErr.generic'));
       }
     } finally {
       setVehBusy(false);
@@ -163,7 +163,7 @@ export function HomeScreen() {
             onPress={() =>
               canChange
                 ? setVehSheet({ pick: vehicle?.id ?? '' })
-                : say(t('err.driver_vehicle_change_unavailable'))
+                : say(t('problem.driver_vehicle_change_unavailable'))
             }
             style={s.veh}
             testID="home-vehicle"

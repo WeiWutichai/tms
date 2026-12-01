@@ -96,7 +96,7 @@ export function loginError(e: unknown, t: T, o: { firstLogin?: boolean } = {}): 
           : t('login.retryInSec', { n: e.retryAfterSec });
     return { title: t(e.messageKey), ...(desc ? { desc } : {}) };
   }
-  return { title: t('err.generic') };
+  return { title: t('apiErr.generic') };
 }
 
 /**

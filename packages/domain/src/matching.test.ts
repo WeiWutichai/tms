@@ -9,6 +9,7 @@ import {
   levenshtein,
   matchKey,
   matchText,
+  type MatchIndex,
 } from './matching';
 
 describe('matchKey (normalize ข้อความไทย)', () => {
@@ -233,13 +234,33 @@ describe('matchText', () => {
       name: `คลังสินค้าลูกค้าทดสอบ สาขา ${i}`,
       aliases: [`จุดส่ง ${i} นิคมอุตสาหกรรม`],
     }));
-    const t0 = Date.now();
+    // เวลา CPU ของ process นี้ (ไม่ใช่ wall clock) — เครื่องที่ถูกโหลดจาก process อื่น (CI ขนาน) ไม่ทำให้ล้มเอง
+    // แต่ถ้าอัลกอริทึมช้าลงจริง (สร้างดัชนีใหม่ทุกครั้ง / Levenshtein ไม่จำกัดเพดาน) เวลา CPU ก็โตตาม
+    const cpu0 = process.cpuUsage();
     const idx = buildMatchIndex(many);
+    // นับการเข้าถึงรายการเป้าหมายของดัชนี: ตรงตัว = ค้นจาก Map ไม่ไล่รายการ · ไม่ตรง = ไล่รายการ 1 รอบต่อข้อความ
+    let scans = 0;
+    const counted: MatchIndex = {
+      byAlias: idx.byAlias,
+      byName: idx.byName,
+      get targets() {
+        scans++;
+        return idx.targets;
+      },
+    };
     for (let i = 0; i < 20; i++) {
-      matchText(`คลังสินค้าลูกค้าทดสอบ สาขา ${i * 37}`, idx);
-      matchText(`ข้อความที่ไม่ตรงกับอะไรเลย ${i}`, idx);
+      expect(matchText(`คลังสินค้าลูกค้าทดสอบ สาขา ${i * 37}`, counted)).toMatchObject({
+        id: `p${i * 37}`,
+        method: 'NAME',
+      });
     }
+    expect(scans).toBe(0);
+    for (let i = 0; i < 20; i++) {
+      expect(matchText(`ข้อความที่ไม่ตรงกับอะไรเลย ${i}`, counted).id).toBeNull();
+    }
+    expect(scans).toBe(20);
     expect(matchText('คลังสินค้าลูกค้าทดสอบ สาขา 4999', idx).id).toBe('p4999');
-    expect(Date.now() - t0).toBeLessThan(10000);
-  }, 30000);
+    const used = process.cpuUsage(cpu0);
+    expect((used.user + used.system) / 1000).toBeLessThan(10000);
+  }, 60000);
 });

@@ -63,7 +63,7 @@ function isToday(x: unknown): x is DriverToday {
 
 function errKey(e: unknown): MessageKey {
   if (e instanceof ApiProblemError || e instanceof NetworkError) return e.messageKey;
-  return 'err.generic';
+  return 'apiErr.generic';
 }
 
 export function createJobsStore(deps: JobsDeps) {
@@ -163,7 +163,7 @@ export function createJobsStore(deps: JobsDeps) {
       if (ws?.today) {
         const r = await ws.today.refresh();
         data = isToday(r?.data) ? r.data : null;
-        set({ error: !r || r.source === 'cache' ? 'err.network' : null });
+        set({ error: !r || r.source === 'cache' ? 'apiErr.network' : null });
       } else {
         const r = await deps.api.today({});
         if (!r.notModified && isToday(r.data)) data = r.data;

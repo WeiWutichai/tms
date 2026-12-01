@@ -1,15 +1,16 @@
-import { __catalogs, type MessageKey } from '../i18n';
+import { problemKey, type MessageKey } from '../i18n';
+import { th } from '../i18n/th';
 import type { Problem } from './types';
 
 /**
- * error ของชั้น API — UI แสดงข้อความจาก `messageKey` (src/i18n/th.ts) ไม่ใช่จาก `title` ของ server
+ * error ของชั้น API — UI แสดงข้อความจาก `messageKey` (problem.gen.ts / src/i18n/th.ts) ไม่ใช่จาก `title` ของ server
  * (กติกาเดียวกับเว็บ: problem+json → key `problem.<code>`)
  */
 
 /** เรียกไม่ถึง server (ไม่มีสัญญาณ / DNS / timeout ของเครื่อง) — ลองใหม่ได้เสมอ */
 export class NetworkError extends Error {
   override name = 'NetworkError';
-  readonly messageKey: MessageKey = 'err.network';
+  readonly messageKey: MessageKey = 'apiErr.network';
   constructor(readonly cause?: unknown) {
     super('network request failed');
   }
@@ -54,14 +55,14 @@ export class SessionExpiredError extends ApiProblemError {
   override name = 'SessionExpiredError';
 }
 
-/** `problem.<code>` ถ้ามีใน catalog ไทย (th.ts หรือ problem.gen.ts จากเว็บ) · ไม่มี → ข้อความกลางตามช่วง status */
+/** `problem.<code>` ถ้ามีในเว็บ (problem.gen.ts) · `apiErr.<code>` ถ้าแอปมีเอง (th.ts) · ไม่มี → ข้อความกลางตามช่วง status */
 export function problemMessageKey(p: Pick<Problem, 'code' | 'status'>): MessageKey {
-  const k = `problem.${p.code}`;
-  if (k in __catalogs.th) return k as MessageKey;
-  const local = `err.${p.code}`; // code ฝั่ง API ที่เว็บยังไม่มีข้อความ (th.ts ของแอป)
-  if (local in __catalogs.th) return local as MessageKey;
-  if (p.status >= 500) return 'err.server';
-  return 'err.generic';
+  const k = problemKey(p.code);
+  if (k) return k;
+  const own = `apiErr.${p.code}`;
+  if (own in th) return own as MessageKey;
+  if (p.status >= 500) return 'apiErr.server';
+  return 'apiErr.generic';
 }
 
 /** แปลง body + status เป็น Problem — body ที่ไม่ใช่ problem+json (เช่น HTML ของ proxy) ได้ code ตาม status */
