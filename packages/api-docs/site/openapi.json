@@ -101993,6 +101993,11 @@
       "title": "ตอนนี้ใช้แอปคนขับกับบริษัทนี้ไม่ได้ ติดต่อฝ่ายจัดรถของบริษัท",
       "titleEn": "The driver app is not available for this company right now — contact your dispatcher"
     },
+    "driver_vehicle_change_unavailable": {
+      "status": 409,
+      "title": "ไม่มีงานวันนี้ที่เปลี่ยนรถได้ งานที่ปล่อยรถแล้วให้ฝ่ายจัดรถเปลี่ยนให้",
+      "titleEn": "No trip today can change vehicle — ask your dispatcher for dispatched trips"
+    },
     "duplicate": {
       "status": 409,
       "title": "ข้อมูลซ้ำกับที่มีอยู่",
