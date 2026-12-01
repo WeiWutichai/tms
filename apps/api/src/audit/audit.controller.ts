@@ -28,6 +28,8 @@ export const ACCOUNTING_ENTITIES = [
   'debit_note',
   'settlement',
   'wht_certificate',
+  // P2D-ST5-T04 เงินเบิกคนขับ (AP คนขับ — docs/04 F7)
+  'advance',
 ];
 
 export class AuditQuery {
