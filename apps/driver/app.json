@@ -1,0 +1,49 @@
+{
+  "expo": {
+    "name": "TMS คนขับ",
+    "slug": "tms-driver",
+    "scheme": "tmsdriver",
+    "version": "0.0.1",
+    "orientation": "portrait",
+    "icon": "./assets/icon.png",
+    "userInterfaceStyle": "light",
+    "backgroundColor": "#F4F5F2",
+    "platforms": ["android", "ios"],
+    "android": {
+      "package": "th.co.innovera.tms.driver",
+      "allowBackup": false,
+      "adaptiveIcon": {
+        "backgroundColor": "#13213F",
+        "foregroundImage": "./assets/android-icon-foreground.png",
+        "backgroundImage": "./assets/android-icon-background.png",
+        "monochromeImage": "./assets/android-icon-monochrome.png"
+      },
+      "predictiveBackGestureEnabled": false
+    },
+    "ios": {
+      "bundleIdentifier": "th.co.innovera.tms.driver",
+      "supportsTablet": false
+    },
+    "plugins": [
+      "expo-font",
+      [
+        "expo-build-properties",
+        {
+          "android": {
+            "minSdkVersion": 26
+          }
+        }
+      ],
+      [
+        "expo-sqlite",
+        {
+          "useSQLCipher": true
+        }
+      ],
+      ["expo-secure-store", { "faceIDPermission": false }]
+    ],
+    "extra": {
+      "apiBaseUrl": null
+    }
+  }
+}

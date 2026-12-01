@@ -141,7 +141,7 @@ export class PlanChangeService {
     });
     const trial = TRIAL_STATUSES.includes(t.status);
     const cycle = sub?.billingCycle === 'annual' ? 'annual' : 'monthly';
-    const blockedReason = this.blocked(t, sub, await platformPending(db, t, sub));
+    const blockedReason = this.blocked(t, sub, await platformPending(db, t, sub, now));
     const ctx = await this.usageContext(db, tenantId, now);
     const plans = await db.plan.findMany({ orderBy: [{ sortOrder: 'asc' }, { code: 'asc' }] });
     const curPlan = plans.find((p) => p.code === t.planCode);
@@ -452,7 +452,7 @@ export class PlanChangeService {
           throw new ProblemException('plan_change_unavailable', undefined, undefined, {
             reason: 'status',
           });
-        const blocked = this.blocked(t, sub, await platformPending(tx, t, sub));
+        const blocked = this.blocked(t, sub, await platformPending(tx, t, sub, now));
         if (blocked === 'cancel_pending') throw new ProblemException('subscription_cancel_pending');
         if (blocked)
           throw new ProblemException('plan_change_unavailable', undefined, undefined, {
@@ -1004,6 +1004,8 @@ export async function platformPending(
   db: Db,
   t: Pick<Tenant, 'id' | 'planCode'>,
   sub: { nextPlanVersionId: string | null; nextPlanVersion?: { planCode: string } | null } | null,
+  /** เวลาของแอป (Clock) — effectiveAt คำนวณจาก Clock (สิ้นรอบเวลาไทย) */
+  now: Date,
 ): Promise<boolean> {
   const code = sub?.nextPlanVersion?.planCode;
   if (!sub?.nextPlanVersionId || !code || code === t.planCode) return false;
@@ -1015,10 +1017,13 @@ export async function platformPending(
     orderBy: { createdAt: 'desc' },
     select: { actorType: true, toPlanCode: true, effectiveAt: true, createdAt: true },
   });
+  // "ตั้งให้มีผลภายหลัง" = effectiveAt หลังเวลาที่บันทึก · createdAt มาจากนาฬิกา DB ส่วน effectiveAt มาจาก Clock ของแอป →
+  // เทียบกับ `now` (Clock) ด้วย ไม่ให้ผลขึ้นกับว่านาฬิกาสองตัวตรงกันหรือไม่ (test ตรึง Clock; ขอบเดือนเวลาไทย)
+  // — ในระบบจริง now ≥ createdAt จึงได้ผลเท่าเดิม (effectiveAt > now ⇒ effectiveAt > createdAt)
   return (
     last?.actorType === 'platform_user' &&
     last.toPlanCode === code &&
-    last.effectiveAt > last.createdAt
+    (last.effectiveAt > last.createdAt || last.effectiveAt > now)
   );
 }
 
