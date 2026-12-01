@@ -119,6 +119,8 @@ export const ID_PREFIX = {
   cashAdvanceMovement: 'cadm',
   /** P2D-ST5-T06 บันทึกน้ำมัน/ค่าใช้จ่ายเดินรถ (fuel_log — docs/01 §3.8 `fuel_`) */
   fuelLog: 'fuel',
+  /** P2-ST2-T01 เครื่องที่คนขับใช้แอปคนขับ (driver_device — docs/01 §3.9 `dev_`) */
+  driverDevice: 'dev',
 } as const;
 export type IdKind = keyof typeof ID_PREFIX;
 

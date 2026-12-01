@@ -990,6 +990,7 @@ model Driver {
   scheduleEntries   ScheduleEntry[]
   cashAdvances      CashAdvance[]
   fuelLogs          FuelLog[]
+  devices           DriverDevice[]
 
   @@unique([tenantId, externalId])
   @@unique([tenantId, code])
@@ -5378,4 +5379,73 @@ model FuelLog {
   /// keyset อ่านทั้ง tenant ตาม id (ส่งออกข้อมูลทั้งบริษัท)
   @@index([tenantId, id])
   @@map("fuel_log")
+}
+
+/// P2-ST2-T01 แพลตฟอร์มของเครื่องที่คนขับใช้ (docs/01 §3.9 `driver_device.platform`) — WEB สงวนไว้ให้ M10 (ยังไม่ใช้)
+enum DriverDevicePlatform {
+  ANDROID
+  IOS
+  WEB
+
+  @@map("driver_device_platform")
+}
+
+/// P2-ST2-T01 เครื่องที่คนขับ login แอปคนขับและจำไว้ (docs/01 §3.9 · docs/04 E2 M1 · A Auth `driver_device`)
+/// - 1 แถว = การจำเครื่อง 1 ครั้ง (deviceId = installationId ที่แอปสร้าง) · ใช้งานอยู่ได้ 1 แถวต่อ (คนขับ, deviceId) (unique บางส่วน)
+/// - refresh token เก็บเฉพาะ sha256 (`refreshTokenHash`) — หมุนทุกครั้งที่ต่ออายุ (spec/04 DRV-102) · ตัวก่อนหน้าเก็บไว้ตรวจการใช้ซ้ำ
+/// - `trustedUntil` = เวลา login + 30 วัน (ต่ออายุ token ไม่ยืดวัน) · เพิกถอน = `revokedAt` + เหตุผล + audit (ไม่มี hard delete)
+model DriverDevice {
+  id                   String               @id @default(uuid()) @db.Uuid
+  tenantId             String               @map("tenant_id") @db.Uuid
+  driverId             String               @map("driver_id") @db.Uuid
+  driver               Driver               @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  /// installationId ที่แอปสร้างและเก็บในเครื่อง (คงอยู่ข้ามการเปิดแอป)
+  deviceId             String               @map("device_id") @db.VarChar(100)
+  platform             DriverDevicePlatform
+  osVersion            String?              @map("os_version") @db.VarChar(40)
+  deviceModel          String?              @map("device_model") @db.VarChar(100)
+  appVersion           String               @map("app_version") @db.VarChar(40)
+  pushToken            String?              @map("push_token") @db.VarChar(4096)
+  pushTokenUpdatedAt   DateTime?            @map("push_token_updated_at") @db.Timestamptz(6)
+  /// sha256(base64url) ของ refresh token ปัจจุบัน
+  refreshTokenHash     String               @unique @map("refresh_token_hash")
+  /// sha256 ของ refresh token ตัวก่อน (ใช้ซ้ำหลังพ้น grace = ถูกขโมย → เพิกถอนเครื่อง)
+  prevRefreshTokenHash String?              @unique @map("prev_refresh_token_hash")
+  refreshRotatedAt     DateTime?            @map("refresh_rotated_at") @db.Timestamptz(6)
+  /// true = ผู้ใช้เลือก "จำเครื่องนี้ 30 วัน" · false = จำถึงสิ้นกะ (12 ชม.)
+  remembered           Boolean              @default(true)
+  trustedUntil         DateTime             @map("trusted_until") @db.Timestamptz(6)
+  lastSeenAt           DateTime?            @map("last_seen_at") @db.Timestamptz(6)
+  lastIp               String?              @map("last_ip") @db.VarChar(64)
+  locale               String               @default("th") @db.VarChar(5)
+  revokedAt            DateTime?            @map("revoked_at") @db.Timestamptz(6)
+  /// ผู้เพิกถอน (app_user / `driver:<id>` / `system`) — ข้อความ (ไม่ใช่ FK)
+  revokedBy            String?              @map("revoked_by")
+  revokeReason         String?              @map("revoke_reason")
+  createdAt            DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt            DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@index([tenantId, driverId, createdAt])
+  @@map("driver_device")
+}
+
+/// P2-ST2-T01 สถานะ OTP เข้าสู่ระบบแอปคนขับต่อเบอร์ (ก่อนรู้บริษัท — ตาราง platform ไม่มี tenant_id · tms_app ถูก REVOKE)
+/// - 1 แถวต่อเบอร์ (`phoneKey` = HMAC ของเบอร์ E.164 — ไม่เก็บเบอร์ดิบ) · สร้างทุกเบอร์ที่ขอ (มีหรือไม่มีคนขับ) ให้คำตอบเหมือนกัน
+/// - OTP เก็บเป็น HMAC เท่านั้น · ผิด 5 ครั้ง → ล็อก 15 นาที · ผิดสะสม 15 ครั้งใน 24 ชม. → ล็อก 24 ชม. (ไม่ล้างเมื่อขอรหัสใหม่)
+model DriverOtp {
+  id               String    @id @default(uuid()) @db.Uuid
+  phoneKey         String    @unique @map("phone_key")
+  otpHash          String?   @map("otp_hash")
+  otpSentAt        DateTime? @map("otp_sent_at") @db.Timestamptz(6)
+  otpExpiresAt     DateTime? @map("otp_expires_at") @db.Timestamptz(6)
+  otpFailedCount   Int       @default(0) @map("otp_failed_count")
+  otpLockedUntil   DateTime? @map("otp_locked_until") @db.Timestamptz(6)
+  otpSendCount     Int       @default(0) @map("otp_send_count")
+  /// ผิดสะสมในหน้าต่าง 24 ชม. ที่เริ่มที่ `dailyWindowStart` (ครบ 15 = ล็อก 24 ชม.)
+  dailyFailedCount Int       @default(0) @map("daily_failed_count")
+  dailyWindowStart DateTime? @map("daily_window_start") @db.Timestamptz(6)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@map("driver_otp")
 }
