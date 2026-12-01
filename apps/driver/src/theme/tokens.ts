@@ -65,9 +65,11 @@ export const space = {
   12: 12,
   14: 14,
   16: 16,
+  18: 18, // padding ข้างของ dialog (f.al: 20px 18px 16px)
   20: 20,
   24: 24,
   28: 28,
+  36: 36, // ระยะข้างของ dialog จากขอบจอ (f.al padding:0 36px)
   56: 56,
 } as const;
 
@@ -90,6 +92,8 @@ export const size = {
   segMin: 64, // ปุ่มใน segmented (min-width)
   calloutAct: 40, // ปุ่มข้อความใน callout (min-height)
   radio: 22,
+  checkbox: 24, // ช่องติ๊ก chk() (จำเครื่องนี้ / PDPA) มุม 6 กรอบ 2
+  permRow: 72, // แถวสิทธิ์ใน M10 (min-height:72px)
   radioDot: 12,
   handle: { w: 36, h: 4 },
   sheetMax: '86%', // max-height ของ bottom sheet
@@ -129,6 +133,13 @@ export const text = {
   count: { fontSize: 12, fontFamily: fontFamily.semibold }, // ตัวเลขบนกระดิ่ง / sync
   sheetTitle: { fontSize: 18, lineHeight: 18 * 1.35, fontFamily: fontFamily.semibold },
   sheetSub: { fontSize: 16, lineHeight: 16 * 1.5, fontFamily: fontFamily.regular },
+  // dialog (f.al): หัว 17/600 1.35 · เนื้อ 15 1.5 · ปุ่ม 16 (600 = ปุ่มหลัก / 500)
+  dialogTitle: { fontSize: 17, lineHeight: 17 * 1.35, fontFamily: fontFamily.semibold },
+  dialogBody: { fontSize: 15, lineHeight: 15 * 1.5, fontFamily: fontFamily.regular },
+  dialogBtn: { fontSize: 16, fontFamily: fontFamily.semibold },
+  dialogBtnSoft: { fontSize: 16, fontFamily: fontFamily.medium },
+  otpDigit: { fontSize: 22, fontFamily: fontFamily.semibold }, // ช่องรหัส OTP (M1)
+  checkLabel: { fontSize: 16, lineHeight: 16 * 1.5, fontFamily: fontFamily.regular }, // ข้อความข้างช่องติ๊ก
   calloutTitle: { fontSize: 16, lineHeight: 16 * 1.5, fontFamily: fontFamily.semibold },
   calloutDesc: { fontSize: 15, lineHeight: 15 * 1.5, fontFamily: fontFamily.regular },
   rowTitle: { fontSize: 16, lineHeight: 16 * 1.45, fontFamily: fontFamily.medium },
@@ -143,6 +154,8 @@ export const text = {
 /** ขนาดไอคอน lucide ที่ต้นแบบใช้ (`<lu-i s="…">`) */
 export const iconSize = {
   badge: 14, // ป้ายสถานะ
+  xs: 16, // เครื่องหมายถูกในช่องติ๊ก
+  sm: 18, // "อนุญาตแล้ว" ใน M10
   md: 20, // ในปุ่ม / ลูกศรท้ายแถว
   lg: 22, // แถบหัว / แท็บ / callout / วงไอคอน
   xl: 24, // ปุ่มย้อนกลับ

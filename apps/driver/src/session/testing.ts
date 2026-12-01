@@ -1,0 +1,160 @@
+/**
+ * ของสำหรับ test flow การเข้าใช้ (P2D-ST3-T02) — ไม่ถูก import จากโค้ดแอป
+ * ชั้น API จริง (createDriverApi) + fetch ปลอม (ไม่มีเครือข่าย) + secure storage ในหน่วยความจำ + สิทธิ์ปลอม
+ */
+import { createDriverApi } from '../api/client';
+import { INSTALLATION_KEY, SESSION_KEY, createTokenStore, memoryKv } from '../api/session';
+import type { DriverSession } from '../api/session';
+import { fakeFetch, json, seqUuid, type Route } from '../api/testing';
+import { migrate } from '../offline/db';
+import { createSyncEngine } from '../offline/sync';
+import { fakeClock, fakeNetwork, fakeScheduler, nodeSqlite } from '../offline/testing';
+import type { SqlDb } from '../offline/db';
+import { createAppController } from './controller';
+import { fakePermissions, type PermStatus } from './permissions';
+import { PERM_KEY, PRIVACY_NOTICE_VERSION, createPrefs, type PermKind } from './prefs';
+
+export const T0 = Date.parse('2026-12-01T08:00:00+07:00');
+export const INSTALLATION = 'inst-0001';
+
+export const session = (o: Partial<DriverSession> = {}): DriverSession => ({
+  accessToken: 'acc-1',
+  accessExpiresAt: T0 + 900_000,
+  refreshToken: 'ref-1',
+  refreshExpiresAt: null,
+  tenantId: 't1',
+  tenantName: 'Tenant One',
+  driverId: 'd1',
+  serverDeviceId: 'dev-1',
+  ...o,
+});
+
+/** TokenDto ของ grant otp */
+export const token = (n: number, o: { tenant?: string; driver?: string } = {}) => ({
+  accessToken: `acc-${n}`,
+  tokenType: 'Bearer',
+  expiresIn: 900,
+  refreshToken: `ref-${n}`,
+  refreshExpiresAt: '2026-12-31T00:00:00.000Z',
+  tenant: { id: o.tenant ?? 't1', name: 'Tenant One' },
+  driver: {
+    id: o.driver ?? 'd1',
+    code: 'D1',
+    name: 'Somchai',
+    phone: '+66812345678',
+    employmentType: 'EMPLOYEE_SALARIED',
+    status: 'active',
+    licenceClass: null,
+    licenceExpiresOn: null,
+    defaultVehiclePlate: null,
+  },
+  device: { id: 'dev-1', remembered: true, trustedUntil: '2026-12-31T00:00:00.000Z' },
+});
+
+/** คำตอบ 202 ของ `POST /v1/oauth/otp` — ขอใหม่ได้หลัง 60 วิ */
+export const otpAccepted = () =>
+  json(202, {
+    accepted: true,
+    expiresAt: '2026-12-01T01:05:00.000Z',
+    resendAvailableAt: '2026-12-01T01:01:00.000Z',
+  });
+
+export function testApp(
+  handler: Route,
+  o: {
+    session?: DriverSession | null;
+    permDone?: boolean;
+    perms?: Partial<Record<PermKind, PermStatus>>;
+    answers?: Partial<Record<PermKind, PermStatus>>;
+    lastPhone?: string;
+    /** เปิด outbox จริง (node:sqlite) — engine ใหม่ทุก login เหมือนเครื่องจริง, ฐานต่อ tenant คงอยู่ใน `dbs` */
+    withEngine?: boolean;
+    /** จำลองเปิดแอปใหม่บนเครื่องเดิม: ใช้ secure storage / ฐานของรอบก่อน */
+    device?: { kv: ReturnType<typeof memoryKv>; dbs: Map<string, SqlDb> };
+    /** เปิดฐานไม่ได้ (เช่น build ไม่มี SQLCipher) */
+    openFails?: boolean;
+  } = {},
+) {
+  const kv = o.device?.kv ?? memoryKv();
+  const dbs = o.device?.dbs ?? new Map<string, SqlDb>();
+  if (!kv.data.has(INSTALLATION_KEY)) kv.data.set(INSTALLATION_KEY, INSTALLATION);
+  if (o.session) kv.data.set(SESSION_KEY, JSON.stringify(o.session));
+  if (o.permDone)
+    kv.data.set(
+      PERM_KEY,
+      JSON.stringify({ noticeVersion: PRIVACY_NOTICE_VERSION, ackAt: 'x', answers: {} }),
+    );
+  if (o.lastPhone) kv.data.set('tms.driver.lastPhone', o.lastPhone);
+  const f = fakeFetch(handler);
+  const clock = fakeClock(T0);
+  const api = createDriverApi({
+    baseUrl: 'https://api.example.com',
+    tokens: createTokenStore(kv, seqUuid),
+    appVersion: '1.0.0',
+    platform: 'android',
+    fetch: f.fetch,
+    now: () => clock.now(),
+    newId: seqUuid,
+  });
+  const perms = fakePermissions(o.perms, o.answers);
+  const network = fakeNetwork(true);
+  const scheduler = fakeScheduler(clock);
+  const opened: { tenantId: string; driverId: string; closed: boolean }[] = [];
+  const errors: unknown[] = [];
+  const app = createAppController({
+    api,
+    prefs: createPrefs(kv),
+    permissions: perms,
+    now: () => clock.now(),
+    onError: (e) => errors.push(e),
+    ...(o.withEngine
+      ? {
+          async openEngine(tenantId: string, driverId: string) {
+            if (o.openFails) throw new Error('SQLCipher missing');
+            if (opened.some((x) => x.tenantId === tenantId && !x.closed))
+              throw new Error('db file is already open'); // ต้องปิด handle เดิมก่อน
+            let db = dbs.get(tenantId);
+            if (!db) {
+              db = nodeSqlite();
+              await migrate(db);
+              dbs.set(tenantId, db);
+            }
+            const rec = { tenantId, driverId, closed: false };
+            opened.push(rec);
+            const engine = createSyncEngine({
+              db,
+              transport: {
+                syncBatch: (b, k) => api.syncBatch(b, k),
+                uploadFile: async () => ({ documentId: 'doc' }),
+              },
+              clock,
+              network,
+              scheduler,
+              newId: () => globalThis.crypto.randomUUID(),
+              tenantId,
+              sessionTenant: () => api.sessionTenant(),
+              driverId,
+            });
+            return {
+              engine,
+              close: async () => {
+                rec.closed = true;
+              },
+              wipe: async () => {
+                dbs.delete(tenantId);
+              },
+            };
+          },
+        }
+      : {}),
+  });
+  return { app, api, kv, dbs, seen: f.seen, perms, clock, network, scheduler, opened, errors };
+}
+
+/** event ถึงจุด 1 รายการ (outbox) */
+export const arrive = (stop: string) => ({
+  tripId: 'trip-1',
+  tripStopId: stop,
+  type: 'ARRIVE' as const,
+  gps: { lat: 13.7, lng: 100.5, accuracyM: 5 },
+});

@@ -1,12 +1,19 @@
 import { NavigationContainer, DefaultTheme, type Theme } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import type { ComponentType } from 'react';
+import { StyleSheet, View } from 'react-native';
+import { HomeScreen } from '../screens/HomeScreen';
 import { LoginScreen } from '../screens/LoginScreen';
+import { PermScreen } from '../screens/PermScreen';
+import { SessionOverlay } from '../screens/SessionOverlay';
+import { useApp } from '../session/context';
 import { color } from '../theme';
 
 /** รายชื่อจอ (M1–M18 ตามต้นแบบ — เพิ่มทีละงานใน backlog เฟส 2) */
 export type RootStackParamList = {
   Login: undefined;
+  Perm: undefined;
+  Home: undefined;
   Gallery: undefined;
 };
 
@@ -41,19 +48,35 @@ const theme: Theme = {
   },
 };
 
+/**
+ * จอตามสถานะการเข้าใช้ (src/session/controller.ts): ยังไม่เข้าสู่ระบบ = M1 · ยังไม่ผ่าน M10 = M10 · ผ่านแล้ว = M2
+ * (กำหนดชุดจอตามสถานะ — กดย้อนกลับจาก M2 ไป M1/M10 ไม่ได้) · dialog S5 / บังคับอัปเดต ทับทุกจอ
+ */
 export function RootNavigator({ gallery = galleryEnabled() }: { gallery?: boolean }) {
+  const { snap } = useApp();
   const showGallery = gallery && GalleryScreen !== null;
+  if (snap.phase === 'booting' && !showGallery) return <View style={s.boot} testID="screen-boot" />;
   return (
-    <NavigationContainer theme={theme}>
-      <Stack.Navigator
-        initialRouteName={showGallery ? 'Gallery' : 'Login'}
-        screenOptions={{ headerShown: false }}
-      >
-        <Stack.Screen name="Login" component={LoginScreen} />
-        {showGallery && GalleryScreen ? (
-          <Stack.Screen name="Gallery" component={GalleryScreen} />
-        ) : null}
-      </Stack.Navigator>
-    </NavigationContainer>
+    <View style={s.root}>
+      <NavigationContainer theme={theme}>
+        <Stack.Navigator screenOptions={{ headerShown: false }}>
+          {showGallery && GalleryScreen ? (
+            <Stack.Screen name="Gallery" component={GalleryScreen} />
+          ) : snap.phase === 'ready' ? (
+            <Stack.Screen name="Home" component={HomeScreen} />
+          ) : snap.phase === 'perm' ? (
+            <Stack.Screen name="Perm" component={PermScreen} />
+          ) : (
+            <Stack.Screen name="Login" component={LoginScreen} />
+          )}
+        </Stack.Navigator>
+      </NavigationContainer>
+      <SessionOverlay />
+    </View>
   );
 }
+
+const s = StyleSheet.create({
+  root: { flex: 1 },
+  boot: { flex: 1, backgroundColor: color.screenBg },
+});

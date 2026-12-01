@@ -15,6 +15,24 @@ export const ICON_NODES = {
   'message-square': [
     ['path', { d: 'M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z' }],
   ],
+  'log-in': [
+    ['path', { d: 'M15 3h4a2 2 0 0 1 2 2v14a2 2 0 0 1-2 2h-4' }],
+    ['polyline', { points: '10 17 15 12 10 7' }],
+    ['line', { x1: '15', x2: '3', y1: '12', y2: '12' }],
+  ],
+  'arrow-right': [
+    ['path', { d: 'M5 12h14' }],
+    ['path', { d: 'm12 5 7 7-7 7' }],
+  ],
+  camera: [
+    [
+      'path',
+      {
+        d: 'M14.5 4h-5L7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2V9a2 2 0 0 0-2-2h-3l-2.5-3z',
+      },
+    ],
+    ['circle', { cx: '12', cy: '13', r: '3' }],
+  ],
   'arrow-left': [
     ['path', { d: 'm12 19-7-7 7-7' }],
     ['path', { d: 'M19 12H5' }],

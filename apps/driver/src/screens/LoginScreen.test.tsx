@@ -8,5 +8,9 @@ describe('M1 กรอกเบอร์', () => {
   it('ครบ 9 หลัก (ไม่นับช่องว่าง) จึงขอรหัสได้', () => {
     expect(phoneComplete('81 234 567')).toBe(false);
     expect(phoneComplete('81 234 5678')).toBe(true);
+    expect(phoneComplete('081 234 567')).toBe(false); // 0 นำหน้าไม่นับ
+    expect(phoneComplete('081 234 5678')).toBe(true);
+    expect(phoneComplete('66 81 234 5678')).toBe(false); // 66 นำหน้า / ยาวเกิน
+    expect(phoneComplete('81 234 56789')).toBe(false);
   });
 });
