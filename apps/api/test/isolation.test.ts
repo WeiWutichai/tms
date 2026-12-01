@@ -903,6 +903,34 @@ const FIXTURES: Record<string, (db: PrismaClient, tenantId: string, n: number) =
       });
       return encodeId('cashAdvance', a.id);
     },
+    // P2D-ST5-T06 น้ำมัน/ค่าใช้จ่ายเดินรถ
+    fuelLog: async (db, tenantId, n) => {
+      const vt = await db.vehicleType.create({
+        data: { tenantId, code: `ISOF-${n}`, nameTh: `Type f${n}`, vehicleClass: '6W' },
+      });
+      const v = await db.vehicle.create({
+        data: {
+          tenantId,
+          plate: `71-${1000 + n}`,
+          plateProvince: 'TH-10',
+          plateKey: `71${1000 + n}|TH-10`,
+          plateNorm: `71${1000 + n}`,
+          vehicleTypeId: vt.id,
+          ownership: 'OWN',
+        },
+      });
+      const f = await db.fuelLog.create({
+        data: {
+          tenantId,
+          logNo: `FX-ISO-${n}`,
+          vehicleId: v.id,
+          entryType: 'TOLL',
+          filledAt: new Date('2026-11-30T03:00:00Z'),
+          amount: '60.00',
+        },
+      });
+      return encodeId('fuelLog', f.id);
+    },
     tripCost: async (db, tenantId, n) => {
       const t = await db.trip.create({
         data: { tenantId, tripNo: `TRP-ISO-C${n}`, tripDate: new Date('2026-11-17') },
@@ -1182,6 +1210,8 @@ const BODY_FOR_SUFFIX: Record<string, object> = {
 const BODY_FOR_PATH: Record<string, object> = {
   // P2-ST2-T01 เพิกถอนเครื่องของคนขับ (DELETE + เหตุผลใน body)
   'DELETE /v1/drivers/:id/devices/:deviceId': { reason: 'isolation test reason' },
+  // P2D-ST2-T05 ส่งลิงก์ติดตั้งแอปคนขับ (body ผ่าน validation → ไปถึงการตรวจ tenant)
+  '/v1/drivers/:id/app-install-link': { channel: 'sms' },
   // PO 24 พ.ย. 2569 ไฟล์แนบคนขับ/ผู้รับเหมา (body ผ่าน validation → ไปถึงการตรวจ tenant)
   '/v1/drivers/:id/attachments': {
     documentId: 'doc_00000000000040008000000000000001',

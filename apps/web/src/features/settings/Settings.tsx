@@ -13,6 +13,7 @@ import { NumbersSection } from './Numbers';
 import {
   DispatchSection,
   DocAlertSection,
+  DriverAppSection,
   OrgSection,
   SecuritySection,
   TaxSection,
@@ -53,6 +54,9 @@ export const SECTIONS: Array<{
   { k: 'pod', icon: 'clipboard-check', perm: ['settings:read'] },
   // PO 24 พ.ย. 2569 ประกอบจากโครงสร้างต้นแบบ: ค่าการจ่ายงาน/หน้าติดตามผู้รับที่ API มีแล้ว (ST4-T12/T14, docs/04 D3) — ต่อจาก POD (งานหน้างาน)
   { k: 'ops', icon: 'truck', perm: ['settings:read'] },
+  // P2D-ST2-T05 ค่าตั้งแอปคนขับ (DR-20 — ต้นแบบไม่มีหัวข้อนี้ ประกอบจากโครงหัวข้อ ops ตาม D-83) · เห็นได้ก่อนเปิด add-on
+  // (ต้องตั้งเบอร์ฝ่ายจัดรถก่อนเปิด add-on — plan/14 §4.1) [DECISION — lead 1 ธ.ค. 2569, ย้อนได้]
+  { k: 'drvapp', icon: 'smartphone', perm: ['settings:read'] },
   { k: 'sec', icon: 'shield', perm: ['settings:read'] },
   // #40 (PO 24 พ.ย. 2569 ประกอบจากโครงสร้างต้นแบบ): ค่าตั้ง reminders.expiryAlerts
   { k: 'docalert', icon: 'bell-ring', perm: ['settings:read'] },
@@ -107,6 +111,7 @@ export function SettingsPage() {
           {sec?.k === 'reason' && <ReasonsSection canWrite={can(scopes, 'master:write')} />}
           {sec?.k === 'pod' && <PodSection canWrite={canWrite} />}
           {sec?.k === 'ops' && <DispatchSection canWrite={canWrite} />}
+          {sec?.k === 'drvapp' && <DriverAppSection canWrite={canWrite} />}
           {sec?.k === 'docalert' && <DocAlertSection canWrite={canWrite} />}
           {sec?.k === 'noti' && <NotificationsSection />}
           {sec?.k === 'conn' && <ConnectorSettingsSection canWrite={canWrite} />}

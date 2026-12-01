@@ -34,6 +34,8 @@ export const HELP_ROUTES: Record<string, HelpTarget> = {
   erp: { slug: 'connector-errors' },
   // รถ
   fveh: { slug: 'import-data' },
+  // P2D-ST5-T06 น้ำมันและค่าใช้จ่าย — ยังไม่มีบทความ (ผู้สมัครเพิ่มใน PROGRESS)
+  fuel: { slug: 'index' },
   fprof: { slug: 'import-data' },
   fdoc: { slug: 'import-data' },
   veh: { slug: 'import-data' },
