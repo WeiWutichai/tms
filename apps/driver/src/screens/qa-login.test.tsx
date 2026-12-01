@@ -330,7 +330,7 @@ describe('QA M1 flow', () => {
       { session: session(), permDone: true, lastPhone: '+66898765432' },
     );
     await render(<App app={t.app} />);
-    await screen.findByTestId('screen-home');
+    // M2 ดึงงานวันนี้เองตอนเปิด (P2D-ST3-T03) → 401 + refresh ไม่ผ่าน → S5 · เรียกซ้ำจากที่นี่ก็ได้ S5 เดิม
     await act(async () => {
       await t.api.today().catch((e: unknown) => t.app.noteError(e));
     });
@@ -349,7 +349,7 @@ describe('QA M1 flow', () => {
       { session: session(), permDone: true },
     );
     await render(<App app={t.app} />);
-    await screen.findByTestId('screen-home');
+    // M2 ดึงงานวันนี้เองตอนเปิด (P2D-ST3-T03) → 401 + refresh ไม่ผ่าน → S5 · เรียกซ้ำจากที่นี่ก็ได้ S5 เดิม
     await act(async () => {
       await t.api.today().catch((e: unknown) => t.app.noteError(e));
     });

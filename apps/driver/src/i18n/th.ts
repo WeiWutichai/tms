@@ -73,8 +73,83 @@ export const th = {
   'policy.company': 'บริษัท',
   'policy.close': 'ปิด',
 
-  // M2 งานวันนี้ (จอจริง = P2D-ST3-T03 — ตอนนี้มีแค่แถบหัว)
+  // M2 งานวันนี้ (is.home — P2D-ST3-T03)
   'home.title': 'งานวันนี้',
+  'home.change': 'เปลี่ยน',
+  'home.section': 'งานวันนี้',
+  'home.sum': 'ส่งแล้ว {done}/{total}',
+  'home.metaTime': 'นัด {time} น.',
+  'home.metaStops': '{n} จุดส่ง',
+  'home.metaKg': '{kg} กก.',
+  'home.start': 'เริ่มงาน {no}',
+  'home.continue': 'ทำงานต่อ {no}',
+  // ไม่มีรถของงานวันนี้และไม่มีรถประจำ (ต้นแบบไม่มี — ประกอบ)
+  'home.noVehicle': 'ยังไม่ได้จัดรถ',
+  // S1 ไม่มีงานวันนี้ (hm.empty)
+  'home.emptyTitle': 'ไม่มีงานวันนี้',
+  'home.emptyDesc': 'ฝ่ายจัดรถจะแจ้งเตือนเมื่อมีงานใหม่เข้า',
+  // S2 GPS ปิด (CO err ของต้นแบบ) — คำอธิบายตาม spec/04 DRV-251 (ต้นแบบ "ต้องเปิดตำแหน่งเพื่อเริ่มงาน…" ขัด DRV-243 ที่ยังใช้งานได้)
+  'gps.title': 'GPS ปิดอยู่',
+  'gps.desc': 'เปิด GPS เพื่อบันทึกการถึงจุดอัตโนมัติ',
+  'gps.enable': 'เปิด GPS',
+  // sheet เลือกรถวันนี้ (sheet kind 'veh') + ขั้นเหตุผล (docs/04 E2 M2 "เปลี่ยนได้ + เหตุผล" — ต้นแบบไม่มีขั้นนี้)
+  'veh.title': 'เลือกรถวันนี้',
+  'veh.sub': 'รถที่ฝ่ายจัดรถมอบหมายให้คุณ',
+  'veh.default': 'รถประจำ',
+  'veh.spare': 'รถสำรอง',
+  'veh.use': 'ใช้รถคันนี้',
+  'veh.reasonTitle': 'เหตุผลที่เปลี่ยนรถ',
+  'veh.reasonSub': 'เปลี่ยนเป็น {plate}',
+  'veh.changed': 'เปลี่ยนรถเป็น {plate}',
+  'veh.needOnline': 'ต้องต่ออินเทอร์เน็ตเพื่อเปลี่ยนรถ',
+  // งานถูกยกเลิก (spec/04 §9 ข้อ 8) — dialog เมื่อกดการ์ด
+  'cancel.title': 'งานถูกยกเลิก',
+  'cancel.body': '{no} ยกเลิกโดยฝ่ายจัดรถ',
+  'cancel.ack': 'รับทราบ',
+
+  // M3 รายละเอียดงาน (is.job — P2D-ST3-T03)
+  'job.pickup': 'ต้นทาง',
+  'job.delivery': 'ปลายทาง {n}',
+  'job.nav': 'นำทาง',
+  'job.call': 'โทร',
+  'job.noPhone': 'ไม่มีเบอร์ผู้ติดต่อ',
+  // บรรทัดตำแหน่งใต้หัวงาน (ต้นแบบ jb.geoL เป็นปุ่มจำลองตำแหน่ง — ของจริงแสดงระยะจริง)
+  'job.geoIn': 'อยู่ในพื้นที่จุดหมาย',
+  'job.geoOut': 'ห่างจุดหมาย {d}',
+  'job.geoUnknown': 'ไม่ทราบตำแหน่ง',
+  'job.geoNoSite': 'จุดหมายยังไม่มีพิกัด',
+  'dist.km': '{v} กม.',
+  'dist.m': '{v} ม.',
+  'job.start': 'เริ่มงาน',
+  'job.departPickup': 'ออกเดินทางไปต้นทาง',
+  'job.depart': 'ออกเดินทาง',
+  'job.arrivePickup': 'ถึงต้นทางแล้ว',
+  'job.arriveDrop': 'ถึงจุดส่งแล้ว',
+  'job.load': 'ขึ้นของ',
+  'job.unload': 'ลงของ',
+  'job.end': 'จบเที่ยว',
+  // เที่ยว ASSIGNED (ยังไม่ปล่อยรถ) บันทึกหน้างานไม่ได้ (server DRIVER_WRITABLE_TRIP_STATUSES) — ประกอบ
+  'job.waitDispatch': 'รอฝ่ายจัดรถปล่อยรถ',
+  'job.recordFailed': 'บันทึกในเครื่องนี้ไม่ได้ ติดต่อฝ่ายจัดรถ',
+  'job.cancelledDesc': 'งานนี้ไม่ต้องทำต่อ',
+  // DRV-070 งานถูกแก้ (ต้นแบบแจ้งทาง M18 — ระหว่างรอ M18 แสดงที่ callout ของ M3)
+  'job.changedTitle': 'ฝ่ายจัดรถแก้ไขงานนี้',
+  'job.changedDesc': 'ตรวจเวลา ที่อยู่ และรายการสินค้าอีกครั้ง',
+  // ข้อความ toast ของการกระทำ (act() ของต้นแบบ)
+  'act.start': 'เริ่มงาน {no}',
+  'act.depart': 'ออกเดินทางไป {place}',
+  'act.arrive': 'ถึง {place} {time} น.',
+  'act.arriveOut': 'ถึง {place} {time} น. · นอกพื้นที่: {reason}',
+  // sheet นอก geofence (sheet kind 'geo') — เหตุผลจาก reason master หมวด OVERRIDE (docs/04 E2 Geofence)
+  'geo.title': 'คุณอยู่ห่างจุด {d} ยืนยันหรือไม่',
+  'geo.titleNoGps': 'ไม่ทราบตำแหน่งของคุณ ยืนยันหรือไม่',
+  'geo.sub': 'ระบบจะบันทึกพิกัดจริงพร้อมเหตุผลให้ฝ่ายจัดรถตรวจ',
+  'geo.ok': 'ยืนยันถึงจุด',
+
+  // จอที่ยังไม่เปิดในรุ่นนี้ (M17 / M18 / M12 / M14 / M16 / แท็บอื่น — งานถัดไปใน plan/14)
+  'ph.load': 'ขึ้นของที่ต้นทาง',
+  'ph.wait': 'ลงของ · {label}',
+  'ph.body': 'ยังไม่เปิดใช้ในรุ่นนี้',
 
   // ส่วนกลาง: แถบหัว (AB — title ของปุ่ม) / P() เหตุผลเริ่มต้น / bottom sheet
   'common.back': 'ย้อนกลับ',
@@ -82,6 +157,11 @@ export const th = {
   'common.syncQueue': 'คิวส่งข้อมูล',
   'common.fillRequired': 'กรอกข้อมูลให้ครบ',
   'common.cancel': 'ยกเลิก',
+  'common.ack': 'รับทราบ',
+  'common.note': 'หมายเหตุ',
+  'common.noteOptional': 'หมายเหตุ (ไม่บังคับ)',
+  'common.pickReason': 'เลือกเหตุผล',
+  'common.needNote': 'กรอกหมายเหตุ',
   'sync.savedOffline': 'บันทึกแล้ว จะส่งเมื่อมีสัญญาณ',
 
   // แท็บล่าง (TABS)
@@ -115,6 +195,9 @@ export const th = {
   'badge.expiresIn': 'หมดใน {n} วัน',
   'badge.accepted': 'รับงานแล้ว',
   'badge.awaitReply': 'รอตอบ',
+  'badge.cancelled': 'ยกเลิกโดยฝ่ายจัดรถ',
+  'badge.changed': 'มีการแก้ไข',
+  'badge.skipped': 'ข้ามจุด',
 
   // S5 เซสชันหมดอายุ (ต้นแบบ is.s_sess — alert kind 'sess')
   'sess.title': 'เซสชันหมดอายุ',

@@ -41,6 +41,16 @@ export const ICONS = [
   'locate-off',
   'clipboard-check',
   'shield-check',
+  // M2 งานวันนี้ / M3 รายละเอียดงาน / S1 (P2D-ST3-T03)
+  'calendar-check', // S1 ไม่มีงานวันนี้
+  'play', // เริ่มงาน
+  'package', // ขึ้นของ (จุดรับ)
+  'flag', // จบเที่ยว
+  'locate-fixed', // สถานะตำแหน่งใน M3
+  'phone', // โทร
+  'message-square-text', // หมายเหตุของจุด
+  'circle', // จุดที่ยังไม่ถึงใน stepper
+  'minus', // จุดที่ส่งบางส่วน
 ];
 
 const require = createRequire(import.meta.url);

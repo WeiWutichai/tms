@@ -234,7 +234,8 @@ describe('M1 เข้าสู่ระบบ (flow)', () => {
     await render(<App app={t.app} />);
     expect(await screen.findByTestId('screen-home')).toBeOnTheScreen();
     expect(screen.getByText('งานวันนี้')).toBeOnTheScreen();
-    expect(t.seen).toHaveLength(0);
+    // ไม่ต้องรอเน็ตก่อนเห็น M2 — เรียกแค่ดึงงานวันนี้เบื้องหลัง (P2D-ST3-T03) ซึ่งล้มเงียบเมื่อออฟไลน์
+    expect(t.seen.every((r) => r.method === 'GET' && r.path === '/v1/driver/today')).toBe(true);
   });
 
   it('ประกาศความเป็นส่วนตัวเวอร์ชันใหม่ → ต้องผ่าน M10 อีกครั้ง', async () => {

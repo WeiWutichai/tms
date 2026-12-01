@@ -1,0 +1,288 @@
+import type { DriverApi } from '../api/client';
+import { ApiProblemError, NetworkError, SessionExpiredError } from '../api/errors';
+import type { DriverChangeVehicle, DriverToday, DriverVehicleChangeResult } from '../api/types';
+import type { MessageKey } from '../i18n';
+import { getMeta, setMeta, type SqlDb } from '../offline/db';
+import type { Gps, StopEventInput, SyncEngine } from '../offline/sync';
+import type { TodayCache } from '../offline/todayCache';
+import { localEvents, planSignature, type LocalEvent } from './derive';
+import type { GpsStatus, LocationGateway } from './location';
+
+/**
+ * ข้อมูลของจอ M2/M3 (P2D-ST3-T03) ต่อ session: งานวันนี้จาก cache (ETag — todayCache) + event ในเครื่อง (outbox) + สถานะ GPS
+ * แยกจาก React เพื่อ test ได้ · ที่เก็บ/คิวได้จาก `workspace()` ทุกครั้ง (S5 / ออกจากระบบ ปิดฐานกลางทางได้ — ไม่ถือ reference ค้าง)
+ *
+ * ไม่ดึงเองเบื้องหลัง: ดึงเมื่อเปิดจอ / กลับมาที่แอป / ดึงลงรีเฟรช / เน็ตกลับมา / ทุก 5 นาทีเฉพาะตอนแอปอยู่หน้าจอ (useJobsLifecycle)
+ * — เครื่องที่ไม่ได้เปิดแอปจึงไม่เรียก /today (ไม่นับเป็นคนขับ active — P2D-ST2-T07)
+ */
+export interface Workspace {
+  engine: SyncEngine;
+  today: TodayCache | null;
+  db: SqlDb | null;
+}
+
+export interface JobsDeps {
+  api: Pick<DriverApi, 'today' | 'changeVehicle'>;
+  /** คิว/ฐานของคนขับปัจจุบัน — null = ไม่มีคิว (คิวค้างของคนอื่น / เปิดฐานไม่ได้): ดูงานได้ บันทึกไม่ได้ */
+  workspace: () => Workspace | null;
+  location: LocationGateway;
+  /** error ที่ต้องให้ controller จัดการ (SessionExpired → S5) */
+  noteError?: (e: unknown) => void;
+  onError?: (e: unknown) => void;
+}
+
+export interface JobsSnapshot {
+  data: DriverToday | null;
+  /** อ่าน cache / ดึงครั้งแรกเสร็จแล้ว (ก่อนนี้ = ยังไม่รู้ว่ามีงานไหม — ไม่แสดง S1) */
+  loaded: boolean;
+  refreshing: boolean;
+  /** ดึงไม่สำเร็จรอบล่าสุด (ใช้ของเดิม) */
+  error: MessageKey | null;
+  events: LocalEvent[];
+  /** รายการค้างส่ง (ไอคอน sync) */
+  pending: number;
+  online: boolean;
+  gps: GpsStatus;
+  ackedCancelled: ReadonlySet<string>;
+  changed: ReadonlySet<string>;
+}
+
+const ACK_KEY = 'jobs.ackCancelled';
+const CHANGED_KEY = 'jobs.changed';
+
+/** คำตอบที่ใช้ได้ (กันคำตอบผิดรูปจาก proxy/server ทำจอล้ม — ใช้ของเดิมแทน) */
+function isToday(x: unknown): x is DriverToday {
+  const d = x as DriverToday | null;
+  return !!d && typeof d === 'object' && Array.isArray(d.trips) && typeof d.today === 'string';
+}
+
+function errKey(e: unknown): MessageKey {
+  if (e instanceof ApiProblemError || e instanceof NetworkError) return e.messageKey;
+  return 'err.generic';
+}
+
+export function createJobsStore(deps: JobsDeps) {
+  let snap: JobsSnapshot = {
+    data: null,
+    loaded: false,
+    refreshing: false,
+    error: null,
+    events: [],
+    pending: 0,
+    online: true,
+    gps: 'on',
+    ackedCancelled: new Set(),
+    changed: new Set(),
+  };
+  const listeners = new Set<() => void>();
+  const set = (p: Partial<JobsSnapshot>) => {
+    snap = { ...snap, ...p };
+    for (const l of listeners) l();
+  };
+  let refreshing: Promise<void> | null = null;
+  let unsubEngine: (() => void) | null = null;
+  let boundEngine: SyncEngine | null = null;
+  let stopped = false;
+
+  async function readSet(db: SqlDb | null, k: string): Promise<Set<string>> {
+    if (!db) return new Set();
+    try {
+      const v = await getMeta(db, k);
+      return new Set(v ? (JSON.parse(v) as string[]) : []);
+    } catch {
+      return new Set();
+    }
+  }
+  async function writeSet(k: string, v: ReadonlySet<string>) {
+    const db = deps.workspace()?.db;
+    if (db) await setMeta(db, k, JSON.stringify([...v])).catch((e: unknown) => deps.onError?.(e));
+  }
+
+  /** อ่าน outbox ใหม่ (event ในเครื่อง + จำนวนค้าง + ออนไลน์) — engine เปลี่ยนสถานะเมื่อไร อ่านใหม่ */
+  async function loadQueue(): Promise<void> {
+    const ws = deps.workspace();
+    if (!ws) return;
+    bindEngine(ws.engine);
+    try {
+      const [items, st] = await Promise.all([
+        ws.engine.items({ includeSynced: true, limit: 1000 }),
+        ws.engine.status(),
+      ]);
+      const wasOffline = !snap.online;
+      set({ events: localEvents(items), pending: st.pending + st.failed, online: st.online });
+      if (wasOffline && st.online) void refresh(); // เน็ตกลับมา → ดึงงานใหม่ด้วย
+    } catch (e) {
+      deps.onError?.(e);
+    }
+  }
+
+  let queueChain: Promise<void> = Promise.resolve();
+  const reloadQueue = () => {
+    queueChain = queueChain.then(loadQueue, loadQueue);
+    return queueChain;
+  };
+
+  function bindEngine(engine: SyncEngine) {
+    if (boundEngine === engine) return;
+    unsubEngine?.();
+    boundEngine = engine;
+    unsubEngine = engine.onChange(() => {
+      if (!stopped) void reloadQueue();
+    });
+  }
+
+  /** งานถูกแก้ (DRV-070): แผนของเที่ยวเดิมเปลี่ยนจากที่เครื่องเคยเห็น → จำไว้จนคนขับกดรับทราบใน M3 */
+  function detectChanged(prev: DriverToday | null, next: DriverToday): Set<string> {
+    const changed = new Set(snap.changed);
+    if (!prev) return changed;
+    const before = new Map(prev.trips.map((t) => [t.id, planSignature(t)]));
+    for (const t of next.trips) {
+      if (t.status === 'CANCELLED') continue;
+      const b = before.get(t.id);
+      if (b !== undefined && b !== planSignature(t)) changed.add(t.id);
+    }
+    return changed;
+  }
+
+  async function doRefresh(): Promise<void> {
+    set({ refreshing: true });
+    try {
+      const ws = deps.workspace();
+      let data: DriverToday | null = null;
+      if (ws?.today) {
+        const r = await ws.today.refresh();
+        data = isToday(r?.data) ? r.data : null;
+        set({ error: !r || r.source === 'cache' ? 'err.network' : null });
+      } else {
+        const r = await deps.api.today({});
+        if (!r.notModified && isToday(r.data)) data = r.data;
+        set({ error: null });
+      }
+      if (data) {
+        const changed = detectChanged(snap.data, data);
+        if (changed.size !== snap.changed.size) void writeSet(CHANGED_KEY, changed);
+        set({ data, changed });
+      }
+    } catch (e) {
+      if (e instanceof SessionExpiredError) deps.noteError?.(e);
+      else if (!(e instanceof NetworkError)) deps.onError?.(e);
+      set({ error: errKey(e) });
+    } finally {
+      set({ refreshing: false, loaded: true });
+    }
+  }
+
+  function refresh(): Promise<void> {
+    if (stopped) return Promise.resolve();
+    if (!refreshing) refreshing = doRefresh().finally(() => (refreshing = null));
+    return refreshing;
+  }
+
+  async function checkGps(): Promise<GpsStatus> {
+    let gps: GpsStatus = 'denied';
+    try {
+      gps = await deps.location.status();
+    } catch (e) {
+      deps.onError?.(e);
+    }
+    if (gps !== snap.gps) set({ gps });
+    return gps;
+  }
+
+  return {
+    get: (): JobsSnapshot => snap,
+    subscribe(cb: () => void): () => void {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+
+    /** เปิดจอ: แสดง cache ทันที (ไม่รอเน็ต — เปิดแอปถึงงานวันนี้ < 2 วิ docs/04 J) แล้วดึงใหม่ */
+    async start(): Promise<void> {
+      stopped = false;
+      const ws = deps.workspace();
+      const [cached, acked, changed] = await Promise.all([
+        ws?.today?.get().catch(() => null) ?? null,
+        readSet(ws?.db ?? null, ACK_KEY),
+        readSet(ws?.db ?? null, CHANGED_KEY),
+      ]);
+      set({
+        ackedCancelled: acked,
+        changed,
+        ...(cached && isToday(cached.data) ? { data: cached.data, loaded: true } : {}),
+      });
+      await Promise.all([reloadQueue(), checkGps()]);
+      await refresh();
+    },
+    stop(): void {
+      stopped = true;
+      unsubEngine?.();
+      unsubEngine = null;
+      boundEngine = null;
+    },
+    refresh,
+    checkGps,
+
+    /** พิกัดตอนนี้ (ใช้ทั้งตรวจ geofence และแนบกับ event เดียวกัน) */
+    position(): Promise<Gps | null> {
+      return deps.location.current().catch(() => null);
+    },
+    enableGps: async (): Promise<void> => {
+      await deps.location.enable().catch((e: unknown) => deps.onError?.(e));
+      await checkGps();
+    },
+
+    /**
+     * บันทึก event หน้างานลง outbox (ทำงานออฟไลน์ — docs/04 E2.2) · คืน online = ส่งได้ทันทีหรือไม่ (toast "จะส่งเมื่อมีสัญญาณ")
+     * ไม่มีคิว (คิวค้างของคนขับคนอื่น / เปิดฐานไม่ได้) → throw ให้จอแจ้ง
+     */
+    async record(input: StopEventInput): Promise<{ online: boolean }> {
+      const ws = deps.workspace();
+      if (!ws) throw new Error('no outbox for this session');
+      const at = Date.now();
+      // แสดงผลทันที (optimistic) ก่อนรอฐาน
+      set({
+        events: [
+          ...snap.events,
+          {
+            tripStopId: input.tripStopId,
+            type: input.type,
+            outcome: input.outcome ?? null,
+            occurredAt: new Date(at).toISOString(),
+          },
+        ],
+      });
+      try {
+        await ws.engine.recordStopEvent(input);
+      } catch (e) {
+        await reloadQueue(); // บันทึกไม่ได้ → ถอนสถานะที่แสดงล่วงหน้า (อ่านจากฐานจริง)
+        throw e;
+      }
+      const st = await ws.engine.status();
+      await reloadQueue();
+      return { online: st.online };
+    },
+
+    /** M2 เปลี่ยนรถวันนี้ — ต้องออนไลน์ (ไม่เข้าคิว: DECISION spec/12 §3) แล้วดึงงานใหม่ */
+    async changeVehicle(body: DriverChangeVehicle): Promise<DriverVehicleChangeResult> {
+      const r = await deps.api.changeVehicle(body);
+      await refresh();
+      return r;
+    },
+
+    /** งานที่ยกเลิก: กดรับทราบแล้วการ์ดหาย (spec/04 §9 ข้อ 8) */
+    async ackCancelled(tripId: string): Promise<void> {
+      const next = new Set(snap.ackedCancelled).add(tripId);
+      set({ ackedCancelled: next });
+      await writeSet(ACK_KEY, next);
+    },
+    /** งานถูกแก้: กดรับทราบใน M3 (DRV-070) */
+    async ackChanged(tripId: string): Promise<void> {
+      const next = new Set(snap.changed);
+      next.delete(tripId);
+      set({ changed: next });
+      await writeSet(CHANGED_KEY, next);
+    },
+  };
+}
+
+export type JobsStore = ReturnType<typeof createJobsStore>;

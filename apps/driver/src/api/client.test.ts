@@ -679,6 +679,12 @@ describe('ไม่มี URL นอก /v1 (API-first — ไม่มี endpo
         const lit = m[1]!;
         if (lit.startsWith('/v1/')) continue;
         if (f.endsWith('config.ts') && lit === DEV_API_BASE_URL) continue;
+        // ปุ่ม "นำทาง" เปิดแอป Google Maps (deep link นอกแอป ไม่ใช่ API ของระบบ — P2D-ST3-T03)
+        if (
+          f.endsWith(join('jobs', 'links.ts')) &&
+          lit.startsWith('https://www.google.com/maps/dir/')
+        )
+          continue;
         bad.push(`${f}: ${lit}`);
       }
     }

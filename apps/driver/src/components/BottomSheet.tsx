@@ -1,5 +1,13 @@
-import { useEffect, type ReactNode } from 'react';
-import { BackHandler, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useEffect, useState, type ReactNode } from 'react';
+import {
+  BackHandler,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  TextInput,
+  View,
+} from 'react-native';
 import { useT } from '../i18n';
 import { color, radius, size, space, text } from '../theme';
 import { primaryLook, type PrimaryAction } from './BottomBar';
@@ -115,6 +123,44 @@ export function BottomSheet({
   );
 }
 
+/**
+ * ช่องข้อความในแผ่นล่าง (`f.sh.hasText` ของต้นแบบ): padding 12 16 0 · ป้าย 14/500 text2 gap 6
+ * textarea 3 บรรทัด padding 12/14 กรอบ line มุม 12 16px · โฟกัส = กรอบ accent + วง 3px accentFocus
+ */
+export function SheetTextArea({
+  label,
+  value,
+  onChangeText,
+  testID,
+}: {
+  label: string;
+  value: string;
+  onChangeText: (v: string) => void;
+  testID?: string;
+}) {
+  const [focus, setFocus] = useState(false);
+  return (
+    <View style={s.textWrap}>
+      <Text style={s.textLabel}>{label}</Text>
+      <View>
+        {focus ? <View style={s.textRing} pointerEvents="none" /> : null}
+        <TextInput
+          testID={testID}
+          accessibilityLabel={label}
+          multiline
+          numberOfLines={3}
+          value={value}
+          onChangeText={onChangeText}
+          onFocus={() => setFocus(true)}
+          onBlur={() => setFocus(false)}
+          style={[s.textarea, focus && s.textareaFocus]}
+          textAlignVertical="top"
+        />
+      </View>
+    </View>
+  );
+}
+
 /** กลุ่มตัวเลือกในแผ่นล่าง (เส้นบน lineSoft) */
 export function SheetOptions({ children }: { children: ReactNode }) {
   return <View style={s.opts}>{children}</View>;
@@ -201,4 +247,28 @@ const s = StyleSheet.create({
     justifyContent: 'center',
   },
   cancelText: { ...text.textButton, color: color.accent },
+  textWrap: { paddingTop: space[12], paddingHorizontal: space[16], gap: space[6] },
+  textLabel: { ...text.label, color: color.text2 },
+  textarea: {
+    ...text.body,
+    minHeight: text.body.lineHeight * 3 + space[12] * 2,
+    paddingVertical: space[12],
+    paddingHorizontal: space[14],
+    borderWidth: 1,
+    borderColor: color.line,
+    borderRadius: radius.md,
+    backgroundColor: color.surface,
+    color: color.text,
+  },
+  textareaFocus: { borderColor: color.accent },
+  textRing: {
+    position: 'absolute',
+    top: -size.focusRing,
+    left: -size.focusRing,
+    right: -size.focusRing,
+    bottom: -size.focusRing,
+    borderRadius: radius.md + size.focusRing,
+    borderWidth: size.focusRing,
+    borderColor: color.accentFocus,
+  },
 });

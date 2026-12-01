@@ -64,6 +64,16 @@ export interface DriverToken {
 }
 
 // ---------- งานวันนี้ (P2D-ST2-T02) ----------
+/** SiteAddressDto */
+export interface SiteAddress {
+  line1: string;
+  line2?: string;
+  subdistrict?: string;
+  district?: string;
+  province?: string;
+  postcode?: string;
+}
+
 export interface DriverTodayVehicle {
   id: string;
   plate: string;
@@ -111,7 +121,7 @@ export interface DriverTodayStop {
   site: {
     id: string;
     name: string;
-    address: unknown;
+    address: SiteAddress | null;
     lat: number | null;
     lng: number | null;
     geofenceRadiusM: number;
@@ -149,6 +159,18 @@ export interface DriverToday {
   vehicleOptions: DriverTodayVehicle[];
   vehicleChangeReasons: { id: string; label: string; requiresNote: boolean }[];
   trips: DriverTodayTrip[];
+}
+
+/** `PATCH /v1/driver/today/vehicle` (DriverChangeVehicleDto → DriverVehicleChangeResultDto) */
+export interface DriverChangeVehicle {
+  vehicleId: string;
+  reasonCodeId: string;
+  note?: string;
+}
+
+export interface DriverVehicleChangeResult {
+  vehicle: DriverTodayVehicle;
+  trips: { id: string; tripNo: string | null; result: 'CHANGED' | 'UNCHANGED' | 'LOCKED' }[];
 }
 
 // ---------- sync batch (P2D-ST2-T03) ----------
@@ -222,6 +244,9 @@ export interface DriverSyncResult {
   serverId: string | null;
   flags?: string[];
   geofenceDistanceM?: number | null;
+  /** เกินรัศมี geofence ของสถานที่ (เตือนไม่บล็อก — docs/01 §3.9 `geofence_warning`) */
+  geofenceWarning?: boolean;
+  podsState?: 'PENDING' | 'APPLIED' | 'FAILED';
   pods?: unknown[];
   error?: {
     code: string;
