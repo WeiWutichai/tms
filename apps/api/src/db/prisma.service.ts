@@ -2,8 +2,25 @@ import { Injectable, OnModuleDestroy } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
 import { tenantExtension } from './tenant-extension';
 
-function createAppClient(url: string) {
+/**
+ * ตัวนับ query ของ client app (P2D-ST2-T03 — งบ query แบบ deterministic ใน test/benchmark แทนเวลา wall-clock)
+ * เปิดด้วย `TMS_QUERY_COUNT=1` ตอนสร้าง client เท่านั้น (ปิด = ไม่มี log event ไม่มีต้นทุน) · ใช้ใน test/bench ไม่ใช่ production
+ */
+export const appQueryStats = { count: 0 };
+
+function plainAppClient(url: string) {
   return new PrismaClient({ datasources: { db: { url } } }).$extends(tenantExtension);
+}
+function createAppClient(url: string): ReturnType<typeof plainAppClient> {
+  if (process.env.TMS_QUERY_COUNT !== '1') return plainAppClient(url);
+  const c = new PrismaClient({
+    datasources: { db: { url } },
+    log: [{ emit: 'event', level: 'query' }],
+  });
+  c.$on('query', () => {
+    appQueryStats.count++;
+  });
+  return c.$extends(tenantExtension) as unknown as ReturnType<typeof plainAppClient>;
 }
 export type AppClient = ReturnType<typeof createAppClient>;
 
