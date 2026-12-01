@@ -316,6 +316,12 @@ import {
 } from './modules/carrier-docs/carrier-docs.controller';
 import { CarrierDocsService } from './modules/carrier-docs/carrier-docs.service';
 import { DriversService } from './modules/drivers/drivers.service';
+import {
+  DriverMeController,
+  DriverOtpController,
+} from './modules/driver-app/driver-auth.controller';
+import { DriverAuthService } from './modules/driver-app/driver-auth.service';
+import { DriverDevicesController } from './modules/driver-app/driver-devices.controller';
 import { VehiclesController } from './modules/vehicles/vehicles.controller';
 import { VehiclesService } from './modules/vehicles/vehicles.service';
 import { GeoService } from './modules/geo/geo.service';
@@ -476,6 +482,9 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     UsageController,
     BillingAccountController,
     DriversController,
+    DriverDevicesController,
+    DriverOtpController,
+    DriverMeController,
     VehicleDocumentsController,
     WorkOrdersController,
     VehicleWorkOrdersController,
@@ -611,6 +620,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     CarriersService,
     VehiclesService,
     DriversService,
+    DriverAuthService,
     CarrierDocsService,
     MessagingProviders,
     MessagingService,

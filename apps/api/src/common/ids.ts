@@ -113,6 +113,8 @@ export const ID_PREFIX = {
   subscriptionCoupon: 'scpn',
   /** P2D-ST5-T01 ใบสั่งซ่อม (work_order — docs/01 §3.8 `wo_`) */
   workOrder: 'wo',
+  /** P2-ST2-T01 เครื่องที่คนขับใช้แอปคนขับ (driver_device — docs/01 §3.9 `dev_`) */
+  driverDevice: 'dev',
 } as const;
 export type IdKind = keyof typeof ID_PREFIX;
 
