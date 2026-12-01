@@ -77,9 +77,25 @@ describe('cash advances (P2D-ST5-T04)', () => {
           },
         })
       ).id;
+    // P2D-ST5-T06: เคลียร์หมวดค่าใช้จ่ายเดินรถต้องหารถได้ → คนขับมีรถประจำ
+    const vt = await db.vehicleType.create({
+      data: { tenantId: tid, code: `ADVV-${n}`, nameTh: `ประเภท ${n}`, vehicleClass: '6W' },
+    });
+    const veh = await db.vehicle.create({
+      data: {
+        tenantId: tid,
+        plate: `74-${3000 + n}`,
+        plateProvince: 'TH-10',
+        plateKey: `74${3000 + n}|TH-10`,
+        plateNorm: `74${3000 + n}`,
+        vehicleTypeId: vt.id,
+        ownership: 'OWN',
+      },
+    });
     const d = await db.driver.create({
       data: {
         tenantId: tid,
+        defaultVehicleId: veh.id,
         code: `ADV-${n}`,
         name: `คนขับ ${n}`,
         phone: `08${String(20_000_000 + n).padStart(8, '0')}`,

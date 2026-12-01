@@ -1,7 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { FieldCipher } from '../../common/crypto';
 import { PrismaService } from '../../db/prisma.service';
-import { isLinkKind, linkUrl } from './link-kinds';
+import { driverAppInstallUrl, isLinkKind, linkUrl } from './link-kinds';
 import { MessagingProviders } from './messaging.providers';
 import { MessagingError, safeError, type MessageChannel } from './providers';
 import { MESSAGE_TEMPLATES, renderMessage, type MessageTemplate } from './templates';
@@ -79,6 +79,19 @@ export class MessageDispatcher {
 
   /** ข้อความที่จะส่ง — ลิงก์ถูกเพิกถอน/หมดอายุระหว่างรอ = ไม่ส่ง */
   private async compose(m: Claimed): Promise<string> {
+    // P2D-ST2-T05 ลิงก์ติดตั้งแอปคนขับ: ไม่มี magic link — URL จาก env ตอนส่ง (ไม่ตั้งแล้ว = ไม่ส่ง ไม่ลองใหม่)
+    if (m.template === 'driver_app_install' && m.vars) {
+      const url = driverAppInstallUrl();
+      if (!url)
+        throw new MessagingError('install link not configured', 'install_url_missing', false);
+      return renderMessage('driver_app_install', m.channel, m.locale, {
+        sender: m.vars.sender ?? 'TMS',
+        recipientName: m.vars.recipientName ?? null,
+        url,
+        expiresAt: new Date(),
+        yearStyle: m.vars.yearStyle === 'CE' ? 'CE' : 'BE',
+      });
+    }
     if (!m.vars || !m.magicLinkId || !(MESSAGE_TEMPLATES as readonly string[]).includes(m.template))
       throw new MessagingError('message data missing', 'body_missing', false);
     const link = await this.prisma.platform.magicLink.findUnique({

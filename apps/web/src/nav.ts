@@ -212,6 +212,16 @@ export const NAV: NavGroup[] = [
         stage: 'P2D-ST5',
       },
       {
+        // P2D-ST5-T06 น้ำมันและค่าใช้จ่าย (ต้นแบบ v4 kid('fuel') ระหว่างทะเบียนรถกับเอกสารรถ)
+        key: 'fuel',
+        feature: 'fleet',
+        perm: ['fuel-logs:read'],
+        page: 'fuel',
+        label: 'nav.fleet.fuel',
+        path: '/fleet/fuel',
+        stage: 'P2D-ST5',
+      },
+      {
         key: 'fdoc',
         feature: 'fleet',
         perm: ['master:read'],

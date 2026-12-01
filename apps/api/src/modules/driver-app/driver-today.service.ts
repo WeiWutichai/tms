@@ -10,7 +10,7 @@ import { DbService } from '../../db/db.service';
 import type { PodFieldDto } from '../pod/pod-checklist.dto';
 import { PodChecklistService } from '../pod/pod-checklist.service';
 import { cleanLine } from '../master/master-kit';
-import { readSettings } from '../settings/settings.service';
+import { driverAppConfig } from './driver-app-settings';
 import type { SiteAddressDto } from '../sites/site.dto';
 import { TripService, type TripWarning } from '../trips/trip.service';
 import { bangkokToday } from '../vehicle-documents/expiry';
@@ -89,7 +89,7 @@ export class DriverTodayService {
     const days = date ? [date] : all;
     const tenantId = requestContext.require().tenantId!;
 
-    const [trips, driver, settings, reasons] = await Promise.all([
+    const [trips, driver, config, reasons] = await Promise.all([
       tx.trip.findMany({
         where: this.scope.tripWhere(days),
         include: TRIP_INCLUDE,
@@ -109,7 +109,7 @@ export class DriverTodayService {
           },
         },
       }),
-      readSettings(tx, tenantId, ['tracking.contactPhone']),
+      driverAppConfig(tx, tenantId),
       this.reasons(),
     ]);
     if (!driver) throw new ProblemException('unauthorized');
@@ -254,7 +254,6 @@ export class DriverTodayService {
       });
     }
 
-    const phone = settings['tracking.contactPhone'];
     // รถประจำที่ถูกลบ/ปลดระวางแล้ว = ไม่แสดง (ไม่ใช่รถที่ใช้ได้)
     const dv =
       driver.defaultVehicle &&
@@ -266,7 +265,9 @@ export class DriverTodayService {
       serverTime: this.clock.now().toISOString(),
       today: this.todayStr(),
       dates: days,
-      dispatcherPhone: typeof phone === 'string' && phone ? phone : null,
+      dispatcherPhone: config.dispatcherPhone,
+      appSettings: config.appSettings,
+      privacyNotice: config.privacyNotice,
       defaultVehicle: dv
         ? { id: encodeId('vehicle', dv.id), plate: dv.plate, vehicleType: dv.vehicleType.nameTh }
         : null,
