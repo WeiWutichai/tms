@@ -65,6 +65,26 @@ export const PERMISSIONS = [
   'settlements:create',
   'settlements:approve',
   'settlements:pay',
+  /**
+   * P2D-ST5-T04 เงินเบิกคนขับ (docs/04 F7 Cash advance) — A3 ไม่มีแถวนี้ → ใช้แถว "Settlement รถร่วม" (AP เหมือนกัน)
+   * [DECISION — lead 30 พ.ย. 2569, ย้อนได้ spec/12 §3 แถว P2D-ST5-T04]:
+   * อ่าน = ผู้อ่าน settlement ได้ทุก role · บันทึกจ่าย/รับคืน/เคลียร์/ยกเลิก (`write`) = คอลัมน์ "จ่าย" (owner, admin, accounting)
+   * · อนุมัติ/ตีกลับการเคลียร์ (`approve`) = คอลัมน์ "อนุมัติ" (owner, admin, manager, accounting, approver) — ผู้ส่งเคลียร์อนุมัติเองไม่ได้
+   */
+  'cash-advances:read',
+  'cash-advances:write',
+  'cash-advances:approve',
+  /**
+   * P2D-ST5-T06 น้ำมัน/ค่าใช้จ่ายเดินรถ (docs/04 B2 ส่วน 6 — A3 ไม่มีแถว fleet)
+   * [DECISION — lead 1 ธ.ค. 2569, ย้อนได้ spec/12 §3 แถว P2D-ST5-T06]:
+   * - `fuel-logs:read` = ทุก role ที่ดูข้อมูลหลักได้ (`master:read`)
+   * - `fuel-logs:write` (บันทึกด้วยมือ) = owner, admin, manager, planner, dispatcher, accounting (ผู้ดูแลรถ/ผู้จ่ายงาน + บัญชีที่คีย์ใบเสร็จ)
+   * - `fuel-logs:approve` (ตรวจแล้ว / แจ้งผิดปกติ) = คอลัมน์ "อนุมัติ" ของแถว Settlement (owner, admin, manager, accounting, approver)
+   *   — ผู้บันทึกตรวจรายการของตนเองไม่ได้ (403 `self_approval_forbidden` แบบเงินเบิก)
+   */
+  'fuel-logs:read',
+  'fuel-logs:write',
+  'fuel-logs:approve',
   'integrations:read',
   'integrations:retry',
   /** ST7-T11: อ่าน event สาธารณะ `GET /v1/events` (docs/01 §5.4 `events:read`) — เห็นเฉพาะ event ของ resource ที่อ่านได้ */
@@ -178,6 +198,11 @@ export const SYSTEM_ROLES: Record<RoleCode, { th: string; en: string; permission
         'credit-notes:approve',
         'settlements:read',
         'settlements:approve',
+        'cash-advances:read',
+        'cash-advances:approve',
+        'fuel-logs:read',
+        'fuel-logs:write',
+        'fuel-logs:approve',
         'integrations:read',
         'reports.finance:read',
         'reports.ops:read',
@@ -204,6 +229,8 @@ export const SYSTEM_ROLES: Record<RoleCode, { th: string; en: string; permission
         'orders:cancel',
         'trips:read',
         'trips:assign',
+        'fuel-logs:read',
+        'fuel-logs:write',
         'reports.ops:read',
         'export:run',
         'work-orders:read',
@@ -226,6 +253,9 @@ export const SYSTEM_ROLES: Record<RoleCode, { th: string; en: string; permission
         'trips:close',
         'settlements:read',
         'settlements:create',
+        'cash-advances:read',
+        'fuel-logs:read',
+        'fuel-logs:write',
         'reports.ops:read',
         'work-orders:read',
         'work-orders:write',
@@ -250,6 +280,8 @@ export const SYSTEM_ROLES: Record<RoleCode, { th: string; en: string; permission
         'credit-notes:request',
         'settlements:read',
         'settlements:create',
+        'cash-advances:read',
+        'fuel-logs:read',
         'integrations:read',
         'integrations:retry',
         'reports.finance:read',
@@ -279,6 +311,12 @@ export const SYSTEM_ROLES: Record<RoleCode, { th: string; en: string; permission
         'settlements:create',
         'settlements:approve',
         'settlements:pay',
+        'cash-advances:read',
+        'cash-advances:write',
+        'cash-advances:approve',
+        'fuel-logs:read',
+        'fuel-logs:write',
+        'fuel-logs:approve',
         'integrations:read',
         'integrations:retry',
         'reports.finance:read',
@@ -309,6 +347,10 @@ export const SYSTEM_ROLES: Record<RoleCode, { th: string; en: string; permission
         'credit-notes:approve',
         'settlements:read',
         'settlements:approve',
+        'cash-advances:read',
+        'cash-advances:approve',
+        'fuel-logs:read',
+        'fuel-logs:approve',
         'integrations:read',
         'integrations:retry',
         'reports.finance:read',
@@ -328,6 +370,8 @@ export const SYSTEM_ROLES: Record<RoleCode, { th: string; en: string; permission
         'trips:read',
         'invoices:read',
         'settlements:read',
+        'cash-advances:read',
+        'fuel-logs:read',
         'integrations:read',
         'reports.ops:read',
         'work-orders:read',

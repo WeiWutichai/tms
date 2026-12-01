@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { estimateMonthlyBill, type BillingEstimateInput } from './billing-estimate';
+import {
+  estimateMonthlyBill,
+  meteredAddOnCharge,
+  type BillingEstimateInput,
+} from './billing-estimate';
 
 /** Starter ตาม docs/02 §2 (ราคาตั้งต้น — D-40) */
 const starter: BillingEstimateInput = {
@@ -194,5 +198,37 @@ describe('estimateMonthlyBill (P1-ST3-T01)', () => {
     expect(() =>
       est({ ownVehicles: 3, volumeTiers: [{ fromVehicle: 1, discountPct: '10.00' }] }),
     ).toThrow(RangeError);
+  });
+});
+
+describe('meteredAddOnCharge (P2-ST2-T07 add-on Driver app)', () => {
+  it.each([
+    ['80.00', 0, '0.00'],
+    ['80.00', 1, '80.00'],
+    ['80.00', 37, '2960.00'],
+    ['79.99', 3, '239.97'],
+    ['80', 200, '16000.00'],
+  ])('%s × %i = %s', (price, n, want) => {
+    expect(meteredAddOnCharge(price, n)).toBe(want);
+  });
+  it('จำนวนติดลบ/ไม่ใช่จำนวนเต็ม → RangeError', () => {
+    expect(() => meteredAddOnCharge('80.00', -1)).toThrow(RangeError);
+    expect(() => meteredAddOnCharge('80.00', 1.5)).toThrow(RangeError);
+  });
+  it('รวมเป็น add-on ของประมาณการ (ยอดก่อน VAT)', () => {
+    const e = estimateMonthlyBill({
+      cycle: 'monthly',
+      pricePerVehicleMonthly: '500.00',
+      minimumMonthly: null,
+      annualDiscountPct: '0',
+      volumeTiers: [],
+      committedVehicles: null,
+      ownVehicles: 2,
+      subcontractVehicles: 0,
+      subconWeight: '1.00',
+      addons: [meteredAddOnCharge('80.00', 5)],
+    });
+    expect(e.addons).toBe('400.00');
+    expect(e.subtotal).toBe('1400.00');
   });
 });

@@ -62,6 +62,13 @@ export function toStopEventDto(e: StopEvent): StopEventDto {
     sequenceConflict: e.sequenceConflict,
     clockSkew: e.clockSkew,
     lateReason: e.lateReason,
+    ...(e.source === 'APP'
+      ? {
+          geofenceWarning: e.geofenceWarning,
+          geofenceDistanceM: num(e.geofenceDistanceM),
+          podsState: e.podsState,
+        }
+      : {}),
     flags: flagsOf(e),
   };
 }

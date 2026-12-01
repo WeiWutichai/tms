@@ -10,6 +10,10 @@ import {
   stopEventFlagsOf,
   stopEventReasonRule,
   stopOutcomeError,
+  isOutsideGeofence,
+  isStopInfoType,
+  stopInfoReasonRule,
+  STOP_EVENT_KINDS,
   type StopEventType,
   type StopOutcome,
   type StopSeqEvent,
@@ -376,5 +380,42 @@ describe('ST4-T03 ธงจุดรับยังไม่ปิด / ผล�
     expect(r.state).toBe('COMPLETED');
     expect(r.arrivedAt).toEqual(new Date('2026-11-17T09:10:00+07:00'));
     expect(r.events[1]).toMatchObject({ type: 'ARRIVE', conflict: false, counted: true });
+  });
+});
+
+describe('P2D-ST2-T03 แอปคนขับ: geofence + event ข้อมูลประกอบ', () => {
+  it('นอกรัศมี (ถึง/ขึ้นของ/ปิดงาน/ไม่สำเร็จ) → เหตุผลบังคับ หมวดเดิม + OVERRIDE · ออกเดินทาง/ไม่มีพิกัด ไม่ตรวจ', () => {
+    expect(isOutsideGeofence('ARRIVE', 1200, 300)).toBe(true);
+    expect(isOutsideGeofence('ARRIVE', 300, 300)).toBe(false);
+    expect(isOutsideGeofence('DEPART', 5000, 300)).toBe(false);
+    expect(isOutsideGeofence('COMPLETE', null, 300)).toBe(false);
+    expect(isOutsideGeofence('LOADED', 400, null)).toBe(false);
+    expect(stopEventReasonRule('ARRIVE', null, { outsideGeofence: true })).toEqual({
+      required: true,
+      categories: ['DELAY', 'OVERRIDE'],
+    });
+    expect(stopEventReasonRule('COMPLETE', 'DELIVERED', { outsideGeofence: true })).toEqual({
+      required: true,
+      categories: ['OVERRIDE'],
+    });
+    expect(
+      stopEventReasonRule('COMPLETE', 'PARTIAL', { outsideGeofence: true }).categories,
+    ).toEqual(['DELIVERY_FAILED', 'REJECTED_BY_RECEIVER', 'OVERRIDE']);
+    // เหตุผลส่งไม่สำเร็จที่บังคับอยู่แล้วใช้แทน (ช่องเหตุผลช่องเดียว)
+    expect(stopEventReasonRule('FAIL', null, { outsideGeofence: true })).toEqual(
+      stopEventReasonRule('FAIL', null),
+    );
+    expect(stopEventReasonRule('ARRIVE', null)).toEqual({
+      required: false,
+      categories: ['DELAY', 'OVERRIDE'],
+    });
+  });
+
+  it('DELAY/NOTE = ข้อมูลประกอบ (ไม่อยู่ใน STOP_EVENT_TYPES ของลำดับสถานะ)', () => {
+    expect(STOP_EVENT_KINDS).toEqual([...STOP_EVENT_TYPES, 'DELAY', 'NOTE']);
+    expect(isStopInfoType('DELAY')).toBe(true);
+    expect(isStopInfoType('ARRIVE')).toBe(false);
+    expect(stopInfoReasonRule('DELAY')).toEqual({ required: false, categories: ['DELAY'] });
+    expect(stopInfoReasonRule('NOTE')).toEqual({ required: false, categories: [] });
   });
 });

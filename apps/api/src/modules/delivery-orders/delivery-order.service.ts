@@ -948,10 +948,15 @@ export class DeliveryOrderService {
     event: Extract<DoEvent, 'pick_up' | 'deliver' | 'fail'>,
     reasonCodeId: string | null,
     note: string | null,
+    /** P2D-ST2-T03 (perf) ผู้เรียกรู้ใบสั่งของ DO แล้ว — ไม่อ่านซ้ำ */
+    hint: { salesOrderId?: string } = {},
   ): Promise<void> {
     await this.move(tx, d, event, {}, note, reasonCodeId);
     // ส่งถึง: DO ที่ไม่มีบรรทัดสินค้ารู้ยอดแล้ว (provisional → false)
-    if (event === 'deliver') await this.revenueOfDo(tx, d.id);
+    if (event === 'deliver')
+      await (hint.salesOrderId
+        ? this.revenueOf(tx, hint.salesOrderId)
+        : this.revenueOfDo(tx, d.id));
   }
 
   private async revenueOfDo(tx: Tx, deliveryOrderId: string): Promise<void> {

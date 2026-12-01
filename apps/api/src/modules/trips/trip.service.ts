@@ -869,7 +869,12 @@ export class TripService {
      * `viaOffer` (ST3-T23 ลิงก์ข้อเสนองาน): รับงานของการจ้างนี้เท่านั้น — เที่ยวไม่รอตอบแล้ว/การจ้างที่รอตอบไม่ใช่รายนี้
      * (ตอบไปแล้ว ถูกถอน จ้างใหม่) → 409 `offer_closed` (ตรวจหลังล็อก — สองเครื่องกดพร้อมกัน การกระทำแรกชนะ)
      */
-    opts: { dispatch?: boolean; viaOffer?: string } = {},
+    opts: {
+      dispatch?: boolean;
+      viaOffer?: string;
+      /** P2-ST2-T02 เหตุผลของการจัดรถใหม่ (เช่น คนขับเปลี่ยนรถของวันจากแอป) → `audit_log.reason` ของ trip.assigned/reassigned */
+      auditReason?: string;
+    } = {},
   ): Promise<TripRecord> {
     const reason = this.ruleReason(input.rules);
     const { trip, dos } = await this.lock(tx, id, expectedVersion);
@@ -892,6 +897,7 @@ export class TripService {
       reason,
       opts.dispatch ? 'dispatch' : 'entry',
       opts.viaOffer ? 'LINK' : 'USER',
+      opts.auditReason,
     );
     const done = opts.dispatch
       ? await this.dispatchLocked(tx, assigned, dos, undefined, null)
@@ -909,6 +915,7 @@ export class TripService {
     gate: 'entry' | 'dispatch',
     /** ช่องทางที่รถร่วมรับงาน (ST3-T23): LINK = ผ่านลิงก์ · USER = ผู้จัดรถบันทึกแทน */
     via: 'LINK' | 'USER' = 'USER',
+    auditReason?: string,
   ): Promise<TripRecord> {
     const event: TripEvent =
       trip.status === 'OFFERED' ? 'accept' : trip.status === 'ASSIGNED' ? 'reassign' : 'assign';
@@ -987,6 +994,7 @@ export class TripService {
       entityId: trip.id,
       before,
       after: view(final),
+      ...(auditReason ? { reason: auditReason } : {}),
     });
     return final;
   }
@@ -1692,13 +1700,17 @@ export class TripService {
     tripId: string,
     event: Extract<TripEvent, 'start' | 'complete'>,
     at: Date,
-  ): Promise<TripRecord> {
-    const trip = await this.get(tripId, tx);
+  ): Promise<void> {
+    // P2D-ST2-T03 (perf): transition ใช้แค่ id/status/version — ไม่โหลดเที่ยวเต็ม (snapshot ของ event อ่านใหม่หลังเปลี่ยนอยู่แล้ว)
+    const trip = await tx.trip.findUniqueOrThrow({
+      where: { id: tripId },
+      select: { id: true, status: true, version: true },
+    });
     await this.transition(tx, trip, event, event === 'complete' ? { completedAt: at } : {}, {
       snapshot:
         event === 'start' ? { startedAt: at.toISOString() } : { completedAt: at.toISOString() },
     });
-    return this.get(tripId, tx);
+    // P2D-ST2-T03 (perf): ผู้เรียก (projection) ไม่ใช้เที่ยวที่อ่านใหม่ — ไม่โหลดซ้ำ
   }
 
   /**
@@ -2028,7 +2040,8 @@ export class TripService {
 
   private async transition(
     tx: Tx,
-    trip: TripRecord,
+    /** ใช้แค่ id/status/version (P2D-ST2-T03 — applyExecution อ่านแบบเบา) */
+    trip: Pick<TripRecord, 'id' | 'status' | 'version'>,
     event: TripEvent,
     data: Prisma.TripUncheckedUpdateManyInput,
     extra: {

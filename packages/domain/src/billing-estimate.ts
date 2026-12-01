@@ -157,3 +157,13 @@ export function estimateMonthlyBill(i: BillingEstimateInput): BillingEstimate {
     totalEstimate: decimalFromSatang(subtotal + vat),
   };
 }
+
+/**
+ * P2-ST2-T07 ยอดของ add-on แบบนับตามการใช้จริง (metered) ต่อเดือน = ราคาต่อหน่วย × จำนวนหน่วยที่ใช้จริง (เช่น คนขับ active)
+ * docs/02 §3.3 "Driver app 80 บาท/คนขับ active/เดือน" · K1 — บาท ก่อน VAT (numeric 14,2 — คิดเป็นสตางค์ ไม่ใช้ float)
+ * หน่วยที่ใช้ช่วงทดลองใช้ไม่ส่งมาที่นี่ (ผู้เรียกนับเฉพาะหน่วยที่คิดเงิน — trial นับแต่ไม่คิด)
+ */
+export function meteredAddOnCharge(unitPrice: string, units: number): string {
+  const n = nonNegInt(units, 'units');
+  return decimalFromSatang(satangFromDecimal(unitPrice) * n);
+}

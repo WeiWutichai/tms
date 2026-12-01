@@ -1,10 +1,13 @@
-import { Body, Controller, Delete, Get, HttpCode, Param } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Post } from '@nestjs/common';
 import {
+  ApiAcceptedResponse,
   ApiBearerAuth,
+  ApiConflictResponse,
   ApiNoContentResponse,
   ApiOkResponse,
   ApiOperation,
   ApiTags,
+  ApiTooManyRequestsResponse,
 } from '@nestjs/swagger';
 import type { DriverDevice } from '@prisma/client';
 import { AuditService } from '../../audit/audit.service';
@@ -15,7 +18,14 @@ import { requestContext } from '../../common/request-context';
 import { resolveRef } from '../../common/external-id';
 import { DbService } from '../../db/db.service';
 import { DriversService } from '../drivers/drivers.service';
-import { DriverDeviceDto, DriverDeviceListDto, RevokeDriverDeviceDto } from './driver-auth.dto';
+import { MessageDeliveryDto } from '../messaging/messaging.dto';
+import { MessagingService } from '../messaging/messaging.service';
+import {
+  DriverDeviceDto,
+  DriverDeviceListDto,
+  RevokeDriverDeviceDto,
+  SendDriverAppInstallDto,
+} from './driver-auth.dto';
 
 export function driverDeviceDto(d: DriverDevice, now: Date): DriverDeviceDto {
   const by = d.revokedBy;
@@ -54,6 +64,7 @@ export class DriverDevicesController {
     private readonly drivers: DriversService,
     private readonly db: DbService,
     private readonly audit: AuditService,
+    private readonly messaging: MessagingService,
   ) {}
 
   private driver(id: string) {
@@ -126,5 +137,32 @@ export class DriverDevicesController {
       after: { status: 'revoked', driverId: encodeId('driver', d.id), by: 'admin' },
       reason: body.reason,
     });
+  }
+
+  @Post(':id/app-install-link')
+  @HttpCode(202)
+  @TenantResource('driver')
+  @RequireScope('master:write')
+  @ApiOperation({
+    summary: 'ส่งลิงก์ติดตั้งแอปคนขับทาง SMS/LINE (P2D-ST2-T05)',
+    description:
+      'ผู้รับ = เบอร์มือถือที่บันทึกของคนขับ (SMS) · LINE: คนขับยังไม่มี LINE userId → 422 `recipient_missing` · ' +
+      'URL ติดตั้ง = ค่าระบบ `DRIVER_APP_INSTALL_URL` (ไม่ตั้ง → 409 `channel_unavailable` code `install_url_missing`) · ' +
+      'คนขับปิดใช้งาน → 409 `invalid_state_transition` · ติดตามผลที่ GET /v1/messages/{id}',
+  })
+  @ApiAcceptedResponse({
+    type: MessageDeliveryDto,
+    description: 'เข้าคิวส่งแล้ว (status `queued`)',
+  })
+  @ApiConflictResponse({
+    description: '`channel_unavailable` — ช่องทางปิด/ยังไม่ตั้งค่า หรือยังไม่ตั้ง URL ติดตั้ง',
+  })
+  @ApiTooManyRequestsResponse({ description: 'เกินเพดานต่อบริษัท/ชั่วโมง หรือต่อผู้รับ/ชั่วโมง' })
+  async sendInstallLink(
+    @Param('id') id: string,
+    @Body() body: SendDriverAppInstallDto,
+  ): Promise<MessageDeliveryDto> {
+    const d = await this.driver(id);
+    return this.messaging.sendDriverAppInstall(d.id, body.channel);
   }
 }

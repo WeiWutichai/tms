@@ -200,6 +200,8 @@ export class BillingAccountService {
         // ก่อนตัดตามสถานะ (เหมือนแถว connector และ 🔒 ของเมนู) — สถานะบริษัทบอกด้วยแถบสถานะ ไม่ใช่ "ไม่รวมในแพ็กเกจ"
         apiEnabled: !!ent.beforeStatus.api?.enabled,
         apiRateLimit: ent.beforeStatus.api?.enabled ? (ent.beforeStatus.api.limit ?? null) : null,
+        driverAppEnabled: !!ent.beforeStatus.driver_app?.enabled,
+        activeDrivers: metrics.activeDrivers,
       },
       estimate: {
         priced: e.priced,

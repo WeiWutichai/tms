@@ -9,6 +9,7 @@
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "lint": "prettier --check \"src/**/*.ts\" \"test/**/*.ts\" \"scripts/**/*.ts\" && node scripts/lint-dto.mjs && node scripts/lint-adapters.mjs",
     "test": "vitest run",
+    "bench:driver-sync": "DRIVER_SYNC_BENCH=1 vitest run test/driver-sync.test.ts -t benchmark",
     "prisma:generate": "prisma generate",
     "db:migrate": "prisma migrate deploy && pnpm -s tenants:bootstrap",
     "db:migrate:prod": "prisma migrate deploy && node dist/cli/bootstrap-tenants.js",

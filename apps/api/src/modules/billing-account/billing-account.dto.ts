@@ -74,6 +74,16 @@ export class BillingUsageDto {
   @ApiProperty({ description: 'แพ็กเกจรวม Open API (entitlement `api`)' }) apiEnabled!: boolean;
   @ApiProperty({ type: Number, nullable: true, example: 300, description: 'rate limit req/นาที' })
   apiRateLimit!: number | null;
+  @ApiProperty({
+    description: 'P2-ST2-T07 มี add-on Driver app (entitlement `driver_app`) — แสดงแถวคนขับ active',
+  })
+  driverAppEnabled!: boolean;
+  @ApiProperty({
+    example: 12,
+    description:
+      'คนขับ active ที่คิดเงินเดือนนี้ (sync จากแอปสำเร็จ ≥ 1 ครั้ง — add-on Driver app คิดตามจำนวนนี้)',
+  })
+  activeDrivers!: number;
 }
 
 export class BillingEstimateDto {

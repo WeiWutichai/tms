@@ -370,6 +370,10 @@ enum DocType {
   INC
   /// ST5-T13 เลขภายในของการรับชำระ (spec/05 §4 `docNo` series PAY — ไม่ใช่ใบเสร็จ D-56)
   PAY
+  /// P2D-ST5-T04 เลขเงินเบิกคนขับ (ต้นแบบ v4 `adv` ADV-2611-0021 — เลขภายใน ไม่ใช่เอกสารภาษี)
+  ADV
+  /// P2D-ST5-T06 เลขบันทึกน้ำมัน/ค่าใช้จ่ายเดินรถ (ต้นแบบ v4 `fuel` FX-…) — เลขภายใน ไม่ใช่เอกสารภาษี
+  FX
 
   @@map("doc_type")
 }
@@ -896,6 +900,7 @@ model Vehicle {
   documents          VehicleDocument[]
   docSubmissions     CarrierDocSubmission[]
   costs              VehicleCost[]
+  fuelLogs           FuelLog[]
   defaultDrivers     Driver[]                 @relation("DriverDefaultVehicle")
   scheduleEntries    ScheduleEntry[]
   trips              Trip[]                   @relation("TripVehicle")
@@ -929,7 +934,14 @@ model VehicleOdometerReading {
   originalReadingId String?  @map("original_reading_id") @db.Uuid
   createdBy         String?  @map("created_by")
   createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6) /// receivedAt
+  /// P2D-ST2-T03 (DR-25): เลขไมล์ปิดเที่ยวจากแอปคนขับ (source TRIP) — idempotent ต่อบริษัท · เที่ยว · รูปหน้าปัด (stored_document)
+  clientEventId     String?  @map("client_event_id") @db.Uuid
+  tripId            String?  @map("trip_id") @db.Uuid
+  trip              Trip?    @relation(fields: [tripId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  photoDocumentId   String?  @map("photo_document_id") @db.Uuid
 
+  @@unique([tenantId, clientEventId])
+  @@index([tenantId, tripId])
   @@index([tenantId, vehicleId, readAt])
   /// P1-ST3-T07 keyset อ่านทั้ง tenant ตาม id (ส่งออกข้อมูลทั้งบริษัท)
   @@index([tenantId, id])
@@ -987,7 +999,10 @@ model Driver {
   scheduleEntries    ScheduleEntry[]
   reportedWorkOrders WorkOrder[]
   incidents          Incident[]
+  cashAdvances       CashAdvance[]
+  fuelLogs           FuelLog[]
   devices            DriverDevice[]
+  stopEvents        StopEvent[]
 
   @@unique([tenantId, externalId])
   @@unique([tenantId, code])
@@ -1994,8 +2009,12 @@ model Trip {
   stopEventResolutions StopEventResolution[]
   doSurcharges         DoSurcharge[]
   settlementLines      SettlementLine[]
+  cashAdvances         CashAdvance[]
+  fuelLogs             FuelLog[]
   /// P1-ST1-T06 รถ active ที่เที่ยวนี้เป็นเที่ยวแรกที่ทำให้นับ
   activeVehicleUsages  ActiveVehicleUsage[]
+
+  odometerReadings VehicleOdometerReading[]
 
   @@unique([tenantId, tripNo])
   @@index([tenantId, tripDate, status])
@@ -2583,7 +2602,7 @@ model SubconOffer {
 
 // ---------- ST4 Execution ----------
 /// ชนิด event หน้างาน (ST4-T01; docs/04 E1 Stop event) — DEPART = ออกเดินทางมุ่งหน้าไปจุดนี้ (docs/01 §3.9)
-/// LOADED / DELAY / NOTE ของ docs/01 §3.9 ยังไม่เปิด (แอปคนขับ P1 — เพิ่มค่า enum ภายหลัง)
+/// DELAY / NOTE (docs/01 §3.9 — P2D-ST2-T03 migration 0220) = event ข้อมูลประกอบจากแอปคนขับ: ไม่อยู่ในลำดับสถานะของจุด (ไม่ขับสถานะ/ไม่ติดธง)
 enum StopEventType {
   ARRIVE
   DEPART
@@ -2591,6 +2610,10 @@ enum StopEventType {
   LOADED
   COMPLETE
   FAIL
+  /// แจ้งล่าช้า (M6) — payload {reason?, etaMinutes?, note?}
+  DELAY
+  /// บันทึกประกอบ (M14 เริ่ม/เสร็จลงของ — payload.marker WORK_START / WORK_FINISH · DR-15)
+  NOTE
 
   @@map("stop_event_type")
 }
@@ -2599,51 +2622,67 @@ enum StopEventType {
 /// idempotent ด้วย unique (tenant_id, client_event_id) · เวลาสองชุด occurred_at (เครื่อง) / received_at (server)
 /// แก้ได้เฉพาะช่องทำบัญชีของ projection: attachments_pending (T07), sequence_conflict (T02), applied_at (T03)
 model StopEvent {
-  id                 String                @id @default(uuid()) @db.Uuid
-  tenantId           String                @map("tenant_id") @db.Uuid
-  tripStopId         String                @map("trip_stop_id") @db.Uuid
-  tripStop           TripStop              @relation(fields: [tripStopId, tripId], references: [id, tripId], onDelete: Restrict, onUpdate: Restrict, map: "stop_event_trip_stop_same_trip_fkey")
+  id                  String                @id @default(uuid()) @db.Uuid
+  tenantId            String                @map("tenant_id") @db.Uuid
+  tripStopId          String                @map("trip_stop_id") @db.Uuid
+  tripStop            TripStop              @relation(fields: [tripStopId, tripId], references: [id, tripId], onDelete: Restrict, onUpdate: Restrict, map: "stop_event_trip_stop_same_trip_fkey")
   /// denormalize จาก trip_stop (FK คู่ (trip_stop_id, trip_id) กันไม่ตรงเที่ยว)
-  tripId             String                @map("trip_id") @db.Uuid
-  trip               Trip                  @relation(fields: [tripId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  type               StopEventType
+  tripId              String                @map("trip_id") @db.Uuid
+  trip                Trip                  @relation(fields: [tripId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  type                StopEventType
   /// DELIVERED / PARTIAL / FAILED / UNDELIVERED_RETAIN — COMPLETE ต้องมี · FAIL มีได้ (FAILED / UNDELIVERED_RETAIN) · CHECK
-  outcome            String?
-  reasonCodeId       String?               @map("reason_code_id") @db.Uuid
-  reasonCode         ReasonCode?           @relation(fields: [reasonCodeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  clientEventId      String                @map("client_event_id") @db.Uuid
+  outcome             String?
+  reasonCodeId        String?               @map("reason_code_id") @db.Uuid
+  reasonCode          ReasonCode?           @relation(fields: [reasonCodeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  clientEventId       String                @map("client_event_id") @db.Uuid
   /// APP / LINK / WEB / API / GPS (CHECK) — server กำหนดจากชนิดผู้เรียก ไม่รับจาก body
-  source             String
+  source              String
   /// ผู้บันทึก (user id) — docs/01 §3.9 `created_by`
-  actor              String?
-  lat                Decimal?              @db.Decimal(9, 6)
-  lng                Decimal?              @db.Decimal(9, 6)
-  accuracyM          Decimal?              @map("accuracy_m") @db.Decimal(8, 1)
-  occurredAt         DateTime              @map("occurred_at") @db.Timestamptz(6)
-  receivedAt         DateTime              @default(now()) @map("received_at") @db.Timestamptz(6)
+  actor               String?
+  lat                 Decimal?              @db.Decimal(9, 6)
+  lng                 Decimal?              @db.Decimal(9, 6)
+  accuracyM           Decimal?              @map("accuracy_m") @db.Decimal(8, 1)
+  occurredAt          DateTime              @map("occurred_at") @db.Timestamptz(6)
+  receivedAt          DateTime              @default(now()) @map("received_at") @db.Timestamptz(6)
   /// {note?, reason?: ReasonSnapshot} — ข้อมูลเฉพาะชนิด (POD lines/รูป = T07/T09)
-  payload            Json?
-  attachmentsPending Int                   @default(0) @map("attachments_pending")
-  sequenceConflict   Boolean               @default(false) @map("sequence_conflict")
-  appliedAt          DateTime?             @map("applied_at") @db.Timestamptz(6)
+  payload             Json?
+  attachmentsPending  Int                   @default(0) @map("attachments_pending")
+  sequenceConflict    Boolean               @default(false) @map("sequence_conflict")
+  appliedAt           DateTime?             @map("applied_at") @db.Timestamptz(6)
   /// ST4-T02: occurredAt เพี้ยนจาก receivedAt (อนาคต > 5 นาที / ย้อนหลัง > 24 ชม.) — ธง ไม่แก้เวลา
-  clockSkew          Boolean               @default(false) @map("clock_skew")
+  clockSkew           Boolean               @default(false) @map("clock_skew")
   /// ST4-T02: STOP_REMOVED / TRIP_CANCELLED / TRIP_COMPLETED — มาหลังปิด รับเก็บ + ธง (CHECK)
-  lateReason         String?               @map("late_reason")
+  lateReason          String?               @map("late_reason")
   /// ST4-T03: ปิดงานส่งขณะจุดรับของ DO ยังไม่ปิดสำเร็จ (ธง PICKUP_NOT_DONE — projection)
-  pickupPending      Boolean               @default(false) @map("pickup_pending")
+  pickupPending       Boolean               @default(false) @map("pickup_pending")
   /// ST4-T03: ผลปิดจุดขัดกับสถานะ DO ที่ไล่แล้ว (ธงแจ้ง OUTCOME_MISMATCH — projection)
-  outcomeMismatch    Boolean               @default(false) @map("outcome_mismatch")
-  resolutions        StopEventResolution[] @relation("StopEventResolutions")
+  outcomeMismatch     Boolean               @default(false) @map("outcome_mismatch")
+  resolutions         StopEventResolution[] @relation("StopEventResolutions")
   /// ST4-T02: การตัดสินที่มีผลตอนนี้ (ธงตรงกับธงปัจจุบัน) — projection คำนวณใหม่ทุกครั้ง
-  resolutionId       String?               @map("resolution_id") @db.Uuid
-  resolution         StopEventResolution?  @relation("AppliedResolution", fields: [resolutionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  resolutionId        String?               @map("resolution_id") @db.Uuid
+  resolution          StopEventResolution?  @relation("AppliedResolution", fields: [resolutionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// P2D-ST2-T03 (docs/01 §3.9): คนขับ + เครื่องที่กด (source APP) — WEB/LINK ใช้ `actor`
+  driverId            String?               @map("driver_id") @db.Uuid
+  driver              Driver?               @relation(fields: [driverId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  driverDeviceId      String?               @map("driver_device_id") @db.Uuid
+  driverDevice        DriverDevice?         @relation(fields: [driverDeviceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// เวอร์ชันแอป ณ เวลาส่ง (snapshot)
+  appVersion          String?               @map("app_version") @db.VarChar(40)
+  /// ระยะจากพิกัดสถานที่ของจุด (เมตร) — null = ไม่มีพิกัดเครื่องหรือสถานที่ไม่มีพิกัด · เกินรัศมี → เหตุผลบังคับ (docs/04 E2 Geofence)
+  geofenceDistanceM   Decimal?              @map("geofence_distance_m") @db.Decimal(10, 1)
+  /// เวลาเครื่อง − เวลา server ตอนแอป sync ล่าสุด (มิลลิวินาที) — ข้อมูลประกอบให้ผู้จัดรถ ไม่ใช้แก้เวลา (DR-13 · นอก docs/01 §3.9 → DR-26)
+  deviceClockOffsetMs BigInt?               @map("device_clock_offset_ms")
+  /// docs/01 §3.9 เกินรัศมี geofence ของสถานที่ (เตือนไม่บล็อก — นับผลตามปกติ)
+  geofenceWarning     Boolean               @default(false) @map("geofence_warning")
+  /// หลักฐานส่งใน payload.pods: PENDING รอการปิดงานมีผล · APPLIED บันทึกแล้ว · FAILED บันทึกไม่ได้ (projection แก้ได้)
+  podsState           String?               @map("pods_state") @db.VarChar(10)
 
   @@unique([tenantId, clientEventId])
   @@index([tenantId, tripStopId, occurredAt])
   @@index([tenantId, tripId, occurredAt])
   @@index([tenantId, receivedAt])
   @@index([tenantId, reasonCodeId])
+  @@index([tenantId, driverId, receivedAt])
   @@index([resolutionId], map: "stop_event_resolution_id_idx")
   /// P1-ST3-T07 keyset อ่านทั้ง tenant ตาม id (ส่งออกข้อมูลทั้งบริษัท)
   @@index([tenantId, id])
@@ -2699,11 +2738,14 @@ model StoredDocument {
   /// ST9-T14 เวลาที่ลบไฟล์จริง (หรือพบว่าแถวอื่นยังใช้ไฟล์เดียวกัน จึงไม่ลบ) — null = ยังต้องทำ
   fileRemovedAt    DateTime? @map("file_removed_at") @db.Timestamptz(6)
 
-  doSurcharges DoSurcharge[]
-  tripCosts    TripCost[]
-  invoices     Invoice[]
+  doSurcharges        DoSurcharge[]
+  tripCosts           TripCost[]
+  invoices            Invoice[]
   /// ST5-T11 ใบวางบิล
-  billingNotes BillingNote[]
+  billingNotes        BillingNote[]
+  /// P2D-ST5-T04 ใบเสร็จของค่าใช้จ่ายที่เคลียร์เงินเบิก
+  cashAdvanceExpenses CashAdvanceExpense[]
+  fuelLogs            FuelLog[]
 
   @@unique([tenantId, clientDocumentId])
   @@index([tenantId, entityType, entityId])
@@ -3076,6 +3118,30 @@ model ActiveVehicleUsage {
 /// P1-ST1-T06 ยอดการใช้งานรายเดือนต่อ metric (spec/01 §7 `UsageRecord`) — `vehicles.active` ปิดยอด (finalize) วันที่ 1 เวลา 02:00 ไทย
 /// ของเดือนถัดไป (UsageFinalizeService) · ไม่มีแถว = เดือนยังเปิด (ค่าสดจาก active_vehicle_usage) · open → finalized → invoiced
 /// role แอปอ่านอย่างเดียว · หลัง finalize แก้ได้เฉพาะ Console การเงิน + เหตุผล (ค่าถูกคำนวณใหม่จากแถวรถ)
+/// P2-ST2-T07 คนขับ active ต่อเดือน (add-on Driver app — docs/02 §3.3 "80 บาท/คนขับ active/เดือน" · plan/14 DR-18 · ตารางนอก docs/01 §3.9 → DR-26)
+/// 1 แถว/คนขับ/เดือนปฏิทินเวลาไทย · insert ครั้งแรกที่เข้าเงื่อนไข `usage.activeDriverRule` (ระบบเขียน — role แอปอ่านอย่างเดียว)
+model ActiveDriverUsage {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String    @map("tenant_id") @db.Uuid
+  /// เดือนปฏิทินเวลาไทย YYYY-MM
+  period         String    @db.Char(7)
+  /// ไม่ผูก FK — คนขับถูกลบ/ปิดกลางเดือนยังนับ (แบบ active_vehicle_usage)
+  driverId       String    @map("driver_id") @db.Uuid
+  /// เครื่องแรกที่ทำให้ถูกนับ (คนขับเดียวกันหลายเครื่อง = 1 แถว)
+  driverDeviceId String?   @map("driver_device_id") @db.Uuid
+  /// กติกาที่ใช้ตอนนับ: app_sync | app_login
+  rule           String    @db.VarChar(16)
+  firstCountedAt DateTime  @map("first_counted_at") @db.Timestamptz(6)
+  /// ครั้งแรกที่เข้าเงื่อนไขขณะบริษัทไม่อยู่ช่วงทดลองใช้ — null = ใช้แค่ช่วงทดลอง (นับแต่ไม่คิดเงิน)
+  billableAt     DateTime? @map("billable_at") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([tenantId, period, driverId])
+  @@index([period])
+  @@map("active_driver_usage")
+}
+
 model UsageRecord {
   id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   tenantId    String    @map("tenant_id") @db.Uuid
@@ -5231,8 +5297,10 @@ model AddOn {
   nameEn          String?             @map("name_en")
   /// ป้ายหน่วยที่แสดง เช่น "ต่อตัว / เดือน"
   unit            String
-  /// monthly | one_time (CHECK)
+  /// monthly | one_time | metered (CHECK) — metered = คิดตามจำนวนที่ใช้จริงของเดือน (`meter`) × price (P2-ST2-T07)
   billing         String              @db.VarChar(10)
+  /// ตัวนับของ add-on แบบ metered เช่น `drivers.active` (CHECK: มีเฉพาะ metered)
+  meter           String?             @db.VarChar(40)
   /// บาทต่อหน่วย ก่อน VAT
   price           Decimal             @db.Decimal(14, 2)
   /// ฟีเจอร์ที่ add-on เปิด/เพิ่ม limit (ชั้น 2 ของ entitlement — PLT-062) · null = ไม่แตะสิทธิ์ (เช่น ค่า setup)
@@ -5264,7 +5332,7 @@ model SubscriptionAddOn {
   addOnId        String       @map("add_on_id") @db.Uuid
   quantity       Int          @default(1)
   priceSnapshot  Decimal      @map("price_snapshot") @db.Decimal(14, 2)
-  /// monthly | one_time — ตาม add-on ณ ตอนซื้อ
+  /// monthly | one_time | metered — ตาม add-on ณ ตอนซื้อ (metered: quantity = 1 เสมอ)
   billing        String       @db.VarChar(10)
   startAt        DateTime     @map("start_at") @db.Timestamptz(6)
   /// เดือนแรกที่คิดเงิน YYYY-MM (เวลาไทย) = เดือนแรกที่ยังไม่ปิดยอด ณ ตอนซื้อ — ครั้งเดียว = เดือนที่เรียกเก็บ · รายเดือน = เริ่มคิดเดือนนี้
@@ -5350,6 +5418,197 @@ model SubscriptionCoupon {
   @@map("subscription_coupon")
 }
 
+/// P2D-ST5-T04 สถานะเงินเบิกคนขับ (ต้นแบบ v4 `adv`): PAID เบิกแล้ว · CLEARING รอเคลียร์ · SUBMITTED รออนุมัติ · CLEARED เคลียร์แล้ว · CANCELLED ยกเลิก
+enum CashAdvanceStatus {
+  PAID
+  CLEARING
+  SUBMITTED
+  CLEARED
+  CANCELLED
+
+  @@map("cash_advance_status")
+}
+
+/// P2D-ST5-T04 เงินเบิกล่วงหน้าคนขับ (docs/04 F7 Cash advance, E2 M8, E2.3 F7) — docs/01 ไม่มีตาราง (มีแค่ `fuel_log.cash_advance_id`)
+/// เบิกต่อเที่ยว/ต่อวัน → จ่าย (movement PAYOUT) → เคลียร์ด้วยค่าใช้จ่าย + ใบเสร็จ → อนุมัติ/ตีกลับ (เหตุผล) → คืนส่วนต่าง (REFUND)/จ่ายเพิ่ม
+/// ยอดคงเหลือ = รับ − เคลียร์แล้ว − คืน คำนวณใน @tms/domain `cashAdvanceBalance` (ไม่เก็บซ้ำ) · ไม่หักค่าเที่ยว (DR-17) · ไม่มีการลบ
+model CashAdvance {
+  id                 String            @id @default(uuid()) @db.Uuid
+  tenantId           String            @map("tenant_id") @db.Uuid
+  advanceNo          String            @map("advance_no") /// document_series ADV
+  driverId           String            @map("driver_id") @db.Uuid
+  driver             Driver            @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  driverNameSnapshot String            @map("driver_name_snapshot")
+  tripId             String?           @map("trip_id") @db.Uuid /// เบิกต่อเที่ยว — null = เบิกต่อวัน
+  trip               Trip?             @relation(fields: [tripId], references: [id], onDelete: Restrict)
+  tripNoSnapshot     String?           @map("trip_no_snapshot")
+  advanceDate        DateTime          @map("advance_date") @db.Date /// วันที่เบิก (เวลาไทย)
+  purpose            String? /// น้ำมัน ทางด่วน เบี้ยเลี้ยง (docs/04 F7)
+  status             CashAdvanceStatus @default(PAID)
+  submittedBy        String?           @map("submitted_by")
+  submittedAt        DateTime?         @map("submitted_at") @db.Timestamptz(6)
+  decidedBy          String?           @map("decided_by")
+  decidedAt          DateTime?         @map("decided_at") @db.Timestamptz(6)
+  decisionReason     String?           @map("decision_reason")
+  cancelledBy        String?           @map("cancelled_by")
+  cancelledAt        DateTime?         @map("cancelled_at") @db.Timestamptz(6)
+  cancelReason       String?           @map("cancel_reason")
+  version            Int               @default(1)
+  createdBy          String?           @map("created_by")
+  createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  movements CashAdvanceMovement[]
+  expenses  CashAdvanceExpense[]
+  reviews   CashAdvanceReview[]
+  fuelLogs  FuelLog[]
+
+  @@unique([tenantId, advanceNo])
+  @@index([tenantId, status, advanceDate])
+  @@index([tenantId, driverId])
+  @@index([tenantId, tripId])
+  /// keyset อ่านทั้ง tenant ตาม id (ส่งออกข้อมูลทั้งบริษัท P1-ST3-T07)
+  @@index([tenantId, id])
+  @@map("cash_advance")
+}
+
+/// P2D-ST5-T04 เงินสดเข้า/ออกของเงินเบิก: PAYOUT = บริษัทจ่ายให้คนขับ (ตอนเบิก + จ่ายเพิ่ม) · REFUND = คนขับคืน (คืนบางส่วนได้หลายครั้ง; รวม "คืนเงินทอน" แอป M16)
+/// append-only (ไม่แก้/ไม่ลบ)
+model CashAdvanceMovement {
+  id            String      @id @default(uuid()) @db.Uuid
+  tenantId      String      @map("tenant_id") @db.Uuid
+  cashAdvanceId String      @map("cash_advance_id") @db.Uuid
+  cashAdvance   CashAdvance @relation(fields: [cashAdvanceId], references: [id], onDelete: Restrict)
+  kind          String /// PAYOUT / REFUND (CHECK)
+  amount        Decimal     @db.Decimal(14, 2)
+  method        String /// CASH / TRANSFER (CHECK)
+  paidAt        DateTime    @map("paid_at") @db.Timestamptz(6) /// เวลาที่จ่าย/รับเงินจริง
+  reference     String? /// เลขอ้างอิงการโอน
+  note          String?
+  source        String      @default("MANUAL") /// MANUAL (เว็บ) / DRIVER_APP (คืนเงินทอน M16 — P2D-ST4-T05)
+  createdBy     String?     @map("created_by")
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([tenantId, cashAdvanceId])
+  @@index([tenantId, id])
+  @@map("cash_advance_movement")
+}
+
+/// P2D-ST5-T04 ค่าใช้จ่ายที่ใช้เคลียร์เงินเบิก (ทุกแหล่ง) — MANUAL = กรอกในเว็บตอนส่งเคลียร์ (อนุมัติพร้อมเงินเบิก)
+/// · FUEL_LOG / DRIVER_APP = ผูกจากที่อื่น (P2D-ST5-T06 `fuel_log.cash_advance_id` / แอป M15 — สถานะตามการอนุมัติของต้นทาง; `source_ref_id` = id ต้นทาง)
+/// สถานะ PENDING → APPROVED / REJECTED · VOIDED = ถูกแทนที่ตอนส่งเคลียร์ใหม่ (เก็บไว้ ไม่ลบ)
+model CashAdvanceExpense {
+  id                String          @id @default(uuid()) @db.Uuid
+  tenantId          String          @map("tenant_id") @db.Uuid
+  cashAdvanceId     String          @map("cash_advance_id") @db.Uuid
+  cashAdvance       CashAdvance     @relation(fields: [cashAdvanceId], references: [id], onDelete: Restrict)
+  category          String /// FUEL / TOLL / PARKING / FINE / ALLOWANCE / OTHER (CHECK)
+  amount            Decimal         @db.Decimal(14, 2)
+  status            String          @default("PENDING") /// PENDING / APPROVED / REJECTED / VOIDED (CHECK)
+  source            String          @default("MANUAL") /// MANUAL / FUEL_LOG / DRIVER_APP (CHECK)
+  sourceRefId       String?         @map("source_ref_id") @db.Uuid
+  receiptDocumentId String?         @unique @map("receipt_document_id") @db.Uuid
+  receiptDocument   StoredDocument? @relation(fields: [receiptDocumentId], references: [id], onDelete: Restrict)
+  note              String?
+  voidedBy          String?         @map("voided_by")
+  voidedAt          DateTime?       @map("voided_at") @db.Timestamptz(6)
+  voidReason        String?         @map("void_reason")
+  /// เหตุผลของผลการตรวจจากต้นทาง (อนุมัติ/ปฏิเสธ — แหล่งอื่นผ่าน setLinkedExpenseStatus)
+  decisionReason    String?         @map("decision_reason")
+  version           Int             @default(1)
+  createdBy         String?         @map("created_by")
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([tenantId, source, sourceRefId])
+  @@index([tenantId, cashAdvanceId])
+  @@index([tenantId, id])
+  @@map("cash_advance_expense")
+}
+
+/// P2D-ST5-T04 ประวัติการอนุมัติ/ตีกลับการเคลียร์ (เหตุผลบังคับ — ตีกลับได้หลายรอบ) · append-only
+model CashAdvanceReview {
+  id            String      @id @default(uuid()) @db.Uuid
+  tenantId      String      @map("tenant_id") @db.Uuid
+  cashAdvanceId String      @map("cash_advance_id") @db.Uuid
+  cashAdvance   CashAdvance @relation(fields: [cashAdvanceId], references: [id], onDelete: Restrict)
+  decision      String /// APPROVE / RETURN (CHECK)
+  reason        String
+  decidedBy     String      @map("decided_by")
+  decidedAt     DateTime    @default(now()) @map("decided_at") @db.Timestamptz(6)
+
+  @@index([tenantId, cashAdvanceId])
+  @@index([tenantId, id])
+  @@map("cash_advance_review")
+}
+
+/// P2D-ST5-T06 บันทึกเติมน้ำมัน / ค่าใช้จ่ายเดินรถ (docs/01 §3.8 `fuel_log`, docs/04 B2 ส่วน 6, E2 M8)
+/// อนุมัติ (ตรวจแล้ว) → `vehicle_cost` 1 แถว (source_type `fuel_log`) + เลขไมล์ลงประวัติ source FUEL_LOG · ตีกลับ = ไม่มีต้นทุน
+/// ผูกเงินเบิก (`cash_advance_id`) → ค่าใช้จ่ายของเงินเบิก (source FUEL_LOG) สถานะตามรายการนี้ · ยอดตามที่กรอก (ไม่แยก VAT — X-07)
+/// ไม่มีการลบ · อนุมัติแล้ว/ตีกลับแล้วแก้ไม่ได้
+model FuelLog {
+  id                String          @id @default(uuid()) @db.Uuid
+  tenantId          String          @map("tenant_id") @db.Uuid
+  logNo             String          @map("log_no") /// document_series FX
+  vehicleId         String          @map("vehicle_id") @db.Uuid
+  vehicle           Vehicle         @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  driverId          String?         @map("driver_id") @db.Uuid
+  driver            Driver?         @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  tripId            String?         @map("trip_id") @db.Uuid
+  trip              Trip?           @relation(fields: [tripId], references: [id], onDelete: Restrict)
+  entryType         String          @map("entry_type") /// FUEL / TOLL / FINE / PARKING / OTHER (CHECK)
+  filledAt          DateTime        @map("filled_at") @db.Timestamptz(6) /// เวลาที่เติม/จ่ายจริง (occurredAt)
+  liters            Decimal?        @db.Decimal(10, 2)
+  pricePerLiter     Decimal?        @map("price_per_liter") @db.Decimal(10, 2)
+  amount            Decimal         @db.Decimal(14, 2)
+  fuelType          String?         @map("fuel_type") /// ต้องตรงกับ vehicle.fuel_type มิฉะนั้น flag
+  odometerKm        Decimal?        @map("odometer_km") @db.Decimal(10, 1)
+  isFullTank        Boolean         @default(false) @map("is_full_tank")
+  station           String?
+  stationLat        Decimal?        @map("station_lat") @db.Decimal(9, 6)
+  stationLng        Decimal?        @map("station_lng") @db.Decimal(9, 6)
+  source            String          @default("MANUAL") /// MANUAL / DRIVER_APP / DRIVER_LINK / FLEET_CARD_IMPORT / CASH_ADVANCE / GPS_SENSOR (CHECK)
+  importBatchId     String?         @map("import_batch_id") @db.Uuid
+  /// เลขรายการภายนอก (บัตรฟลีท · CASH_ADVANCE = id ค่าใช้จ่ายของเงินเบิก) — unique ต่อ source กันลงซ้ำ
+  externalRef       String?         @map("external_ref")
+  /// แอปคนขับ: id ของ event จากเครื่อง (idempotent ต่อคนขับ — ส่งซ้ำได้รายการเดิม)
+  clientEventId     String?         @map("client_event_id")
+  receiptDocumentId String?         @map("receipt_document_id") @db.Uuid
+  receiptDocument   StoredDocument? @relation(fields: [receiptDocumentId], references: [id], onDelete: Restrict)
+  cashAdvanceId     String?         @map("cash_advance_id") @db.Uuid
+  cashAdvance       CashAdvance?    @relation(fields: [cashAdvanceId], references: [id], onDelete: Restrict)
+  kmPerLiterCalc    Decimal?        @map("km_per_liter_calc") @db.Decimal(8, 2)
+  /// รอบเต็มถัง→เต็มถังที่ใช้คิด กม./ลิตร (ระยะ กม. / ลิตรรวม) — ค่าเฉลี่ยถ่วงน้ำหนัก = Σ ระยะ ÷ Σ ลิตร
+  cycleDistanceKm   Decimal?        @map("cycle_distance_km") @db.Decimal(10, 1)
+  cycleLiters       Decimal?        @map("cycle_liters") @db.Decimal(10, 2)
+  /// ค่าเฉลี่ย กม./ลิตร ของรถ ณ ตอนบันทึก (ค่าที่ใช้ตัดสิน KMPL_LOW/HIGH — แสดงในหน้าจอ)
+  vehicleAvgKmPerLiter Decimal?     @map("vehicle_avg_km_per_liter") @db.Decimal(8, 2)
+  anomalyFlag       Boolean         @default(false) @map("anomaly_flag")
+  /// รหัสคั่นด้วย , (OVER_TANK / ODOMETER_BACKWARDS / FUEL_TYPE_MISMATCH / KMPL_LOW / KMPL_HIGH)
+  anomalyReason     String?         @map("anomaly_reason")
+  status            String          @default("PENDING") /// PENDING / APPROVED / REJECTED (CHECK)
+  decidedBy         String?         @map("decided_by")
+  decidedAt         DateTime?       @map("decided_at") @db.Timestamptz(6)
+  decisionReason    String?         @map("decision_reason")
+  note              String?
+  version           Int             @default(1)
+  createdBy         String?         @map("created_by")
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(6) /// receivedAt
+  updatedAt         DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([tenantId, logNo])
+  @@unique([tenantId, source, externalRef])
+  @@unique([tenantId, driverId, clientEventId])
+  @@index([tenantId, filledAt, id])
+  @@index([tenantId, vehicleId, filledAt])
+  @@index([tenantId, status])
+  @@index([tenantId, driverId])
+  @@index([tenantId, cashAdvanceId])
+  /// keyset อ่านทั้ง tenant ตาม id (ส่งออกข้อมูลทั้งบริษัท)
+  @@index([tenantId, id])
+  @@map("fuel_log")
+}
+
 /// P2-ST2-T01 แพลตฟอร์มของเครื่องที่คนขับใช้ (docs/01 §3.9 `driver_device.platform`) — WEB สงวนไว้ให้ M10 (ยังไม่ใช้)
 enum DriverDevicePlatform {
   ANDROID
@@ -5394,8 +5653,31 @@ model DriverDevice {
   createdAt            DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  stopEvents StopEvent[]
+
   @@index([tenantId, driverId, createdAt])
   @@map("driver_device")
+}
+
+/// P2D-ST2-T03 ตัวนับผล sync ของแอปคนขับต่อบริษัท × วัน (เวลาไทย) — ใช้วัดเกณฑ์ (ข) "event sync สำเร็จ ≥ 99.5%" (plan/14 §7)
+/// ตารางนอก docs/01 §3.9 → DR-26 [OPEN — PO] · นับเฉพาะ `POST /v1/driver/events` (outbox) · ไม่มีข้อมูลส่วนบุคคล
+model DriverSyncStat {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  day       DateTime @db.Date
+  batches   Int      @default(0)
+  applied   Int      @default(0)
+  duplicate Int      @default(0)
+  conflict  Int      @default(0)
+  rejected  Int      @default(0)
+  /// เวลารวมที่ server ใช้ประมวลผล batch (มิลลิวินาที) — เฉลี่ย = total / batches
+  totalMs   BigInt   @default(0) @map("total_ms")
+  maxMs     Int      @default(0) @map("max_ms")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([tenantId, day])
+  @@map("driver_sync_stat")
 }
 
 /// P2-ST2-T01 สถานะ OTP เข้าสู่ระบบแอปคนขับต่อเบอร์ (ก่อนรู้บริษัท — ตาราง platform ไม่มี tenant_id · tms_app ถูก REVOKE)

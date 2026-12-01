@@ -93,6 +93,8 @@ export const AUDIT_PROTECTED_ENTITY_TYPES = [
   'stop_event',
   'vehicle',
   'vehicle_cost',
+  // P2D-ST5-T06 บันทึกน้ำมัน/ค่าใช้จ่ายเดินรถ (ต้นทุนรถ — การตรวจ/ตีกลับมีเหตุผล)
+  'fuel_log',
   'depreciation',
   'sales_document',
   'invoice',

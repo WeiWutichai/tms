@@ -25,7 +25,7 @@ import {
 } from './messaging.dto';
 import { MessagingProviders } from './messaging.providers';
 import { maskRecipient, type MessageChannel } from './providers';
-import { isLinkKind, kindTemplates, LINK_KINDS } from './link-kinds';
+import { driverAppInstallUrl, isLinkKind, kindTemplates, LINK_KINDS } from './link-kinds';
 import { messageName, type MessageTemplate } from './templates';
 
 /** เพดานต่อ tenant / ชั่วโมง (กันส่งรัว — ค่าใช้จ่าย SMS + LINE quota) */
@@ -63,6 +63,7 @@ type SafeRow = Prisma.MessageDeliveryGetPayload<{ select: typeof SAFE_SELECT }>;
 
 const ENTITY_KIND: Record<string, IdKind> = {
   carrier: 'carrier',
+  driver: 'driver',
   trip: 'trip',
   subcon_offer: 'subconOffer',
   carrier_settlement: 'settlement',
@@ -185,6 +186,80 @@ export class MessagingService {
     });
     if (!carrier) throw bad('url', 'link_invalid', 'the carrier of this link no longer exists');
     const to = this.recipient(channel, carrier);
+    return this.enqueue({
+      channelKey: input.channel,
+      to,
+      template,
+      recipientType: 'carrier',
+      recipientRefId: carrier.id,
+      recipientName: carrier.legalName,
+      ref,
+      magicLinkId: link.id,
+      entityType: link.entityType,
+      entityId: link.entityId,
+    });
+  }
+
+  /**
+   * P2D-ST2-T05 ส่งลิงก์ติดตั้งแอปคนขับ (plan/14 P2D-ST2-T05 "ส่งลิงก์ติดตั้งแอป" — LINE/SMS ผ่าน messaging เดิม)
+   * - ผู้รับ = เบอร์มือถือที่บันทึกของคนขับ (SMS) · LINE: คนขับยังไม่มี LINE userId ในระบบ → 422 `recipient_missing` (ปุ่ม LINE ไม่แสดง)
+   * - URL = ค่า env `DRIVER_APP_INSTALL_URL` ของระบบ (Play Store / หน้าแจก APK — X-14) อ่านตอน worker ส่ง ไม่เก็บใน outbox ·
+   *   ไม่ตั้ง → 409 `channel_unavailable` (`install_url_missing`)
+   * - คนขับที่ปิดใช้งาน/ลบแล้ว = 404 · เพดานส่งชุดเดียวกับลิงก์อื่น · audit `message.queued`
+   */
+  async sendDriverAppInstall(
+    driverId: string,
+    channelKey: ChannelKey,
+  ): Promise<MessageDeliveryDto> {
+    const tx = this.db.tx;
+    const driver = await tx.driver.findFirst({
+      where: { id: driverId, deletedAt: null },
+      select: { id: true, name: true, phone: true, status: true },
+    });
+    if (!driver) throw new ProblemException('not_found');
+    if (driver.status === 'INACTIVE')
+      throw new ProblemException('invalid_state_transition', 'driver is inactive');
+    const channel = CHANNEL[channelKey];
+    if (!driverAppInstallUrl())
+      throw new ProblemException(
+        'channel_unavailable',
+        'the driver app install link is not configured (DRIVER_APP_INSTALL_URL)',
+        [{ field: 'channel', code: 'install_url_missing', message: 'install link not configured' }],
+      );
+    const to = this.recipient(channel, { phone: driver.phone, lineContact: null });
+    return this.enqueue({
+      channelKey,
+      to,
+      template: 'driver_app_install',
+      recipientType: 'driver',
+      recipientRefId: driver.id,
+      recipientName: driver.name,
+      ref: null,
+      magicLinkId: null,
+      entityType: 'driver',
+      entityId: driver.id,
+    });
+  }
+
+  /** ตรวจช่องทาง + เพดาน แล้วเขียนแถว outbox (worker ส่งจริง) + audit */
+  private async enqueue(m: {
+    channelKey: ChannelKey;
+    to: string;
+    template: MessageTemplate;
+    recipientType: 'carrier' | 'driver';
+    recipientRefId: string;
+    recipientName: string;
+    ref: string | null;
+    magicLinkId: string | null;
+    entityType: string;
+    entityId: string;
+  }): Promise<MessageDeliveryDto> {
+    const tx = this.db.tx;
+    const ctx = requestContext.require();
+    const channel = CHANNEL[m.channelKey];
+    const input = { channel: m.channelKey };
+    const to = m.to;
+    const ref = m.ref;
 
     const s = await this.setting();
     const reason = this.unavailable(channel, s);
@@ -236,7 +311,7 @@ export class MessagingService {
     // ตัวแปร template (ชื่อผ่าน sanitiser ตั้งแต่ตอนเก็บ) — ไม่มี URL/token
     const vars = {
       sender: messageName(tenant?.name ?? '') || 'TMS',
-      recipientName: messageName(carrier.legalName) || null,
+      recipientName: messageName(m.recipientName) || null,
       ...(ref ? { ref } : {}),
       yearStyle: tenant?.yearStyle === 'CE' ? 'CE' : 'BE',
     };
@@ -248,17 +323,17 @@ export class MessagingService {
           id,
           tenantId: ctx.tenantId!,
           channel,
-          template,
+          template: m.template,
           locale: 'th',
           recipientEnc: this.cipher.encrypt(to),
           recipientMasked: maskRecipient(channel, to),
           recipientHash: hash,
-          recipientType: 'carrier',
-          recipientRefId: carrier.id,
+          recipientType: m.recipientType,
+          recipientRefId: m.recipientRefId,
           vars,
-          magicLinkId: link.id,
-          entityType: link.entityType,
-          entityId: link.entityId,
+          magicLinkId: m.magicLinkId,
+          entityType: m.entityType,
+          entityId: m.entityId,
           provider: this.providers.get(channel)!.name,
           createdBy: ctx.actorId ?? null,
         },
@@ -266,14 +341,14 @@ export class MessagingService {
     });
     await this.audit.record({
       action: 'message.queued',
-      entityType: link.entityType,
-      entityId: link.entityId,
+      entityType: m.entityType,
+      entityId: m.entityId,
       after: {
         messageId: encodeId('messageDelivery', id),
         channel: input.channel,
-        template,
+        template: m.template,
         recipient: maskRecipient(channel, to),
-        linkId: encodeId('magicLink', link.id),
+        ...(m.magicLinkId ? { linkId: encodeId('magicLink', m.magicLinkId) } : {}),
       },
     });
     return toDto(
@@ -332,9 +407,12 @@ export class MessagingService {
   /** template ที่ผู้เรียกดูได้ (ตามสิทธิ์ดูของชนิดลิงก์) */
   private readable(): string[] {
     const scopes = requestContext.require().scopes ?? [];
-    return (Object.keys(LINK_KINDS) as (keyof typeof LINK_KINDS)[])
+    const kinds: string[] = (Object.keys(LINK_KINDS) as (keyof typeof LINK_KINDS)[])
       .filter((k) => scopeAllows(scopes, LINK_KINDS[k].readScope))
       .flatMap((k) => kindTemplates(k));
+    // P2D-ST2-T05 ลิงก์ติดตั้งแอปคนขับ = ข้อมูลหลักคนขับ (ส่ง master:write / ดู master:read)
+    if (scopeAllows(scopes, 'master:read')) kinds.push('driver_app_install');
+    return kinds;
   }
 
   async list(q: MessageDeliveryListQuery) {

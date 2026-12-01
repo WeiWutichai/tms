@@ -5,10 +5,12 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { encodeId, tryDecodeId } from '../src/common/ids';
 import { store } from '../src/modules/documents/documents.controller';
 import { pkceChallenge, signStepUpToken } from '../src/auth/tokens';
+import { EntitlementService } from '../src/modules/entitlements/entitlement.service';
 import {
   api,
   bootApp,
   createTenant,
+  driverTokenFor,
   issuedTestFields,
   platform,
   platformInvoiceWithPdf,
@@ -929,6 +931,66 @@ const FIXTURES: Record<string, (db: PrismaClient, tenantId: string, n: number) =
       return encodeId('revenueLine', l.id);
     },
     // ST4-T13 ค่าใช้จ่ายหน้างานฝั่งซื้อ (/trip-costs/:id/confirm|reject|cancel)
+    // P2D-ST5-T04 เงินเบิกคนขับ
+    cashAdvance: async (db, tenantId, n) => {
+      const d = await db.driver.create({
+        data: {
+          tenantId,
+          code: `ISO-ADV-${n}`,
+          name: `Driver adv ${n}`,
+          phone: `08${String(30_000_000 + n).padStart(8, '0')}`,
+          phoneNorm: `08${String(30_000_000 + n).padStart(8, '0')}`,
+          employmentType: 'EMPLOYEE_PER_TRIP',
+        },
+      });
+      const a = await db.cashAdvance.create({
+        data: {
+          tenantId,
+          advanceNo: `ADV-ISO-${n}`,
+          driverId: d.id,
+          driverNameSnapshot: d.name,
+          advanceDate: new Date('2026-11-30'),
+          movements: {
+            create: {
+              tenantId,
+              kind: 'PAYOUT',
+              amount: '100.00',
+              method: 'CASH',
+              paidAt: new Date(),
+            },
+          },
+        },
+      });
+      return encodeId('cashAdvance', a.id);
+    },
+    // P2D-ST5-T06 น้ำมัน/ค่าใช้จ่ายเดินรถ
+    fuelLog: async (db, tenantId, n) => {
+      const vt = await db.vehicleType.create({
+        data: { tenantId, code: `ISOF-${n}`, nameTh: `Type f${n}`, vehicleClass: '6W' },
+      });
+      const v = await db.vehicle.create({
+        data: {
+          tenantId,
+          plate: `71-${1000 + n}`,
+          plateProvince: 'TH-10',
+          plateKey: `71${1000 + n}|TH-10`,
+          plateNorm: `71${1000 + n}`,
+          vehicleTypeId: vt.id,
+          ownership: 'OWN',
+        },
+      });
+      const f = await db.fuelLog.create({
+        data: {
+          tenantId,
+          logNo: `FX-ISO-${n}`,
+          vehicleId: v.id,
+          entryType: 'TOLL',
+          filledAt: new Date('2026-11-30T03:00:00Z'),
+          amount: '60.00',
+        },
+      });
+      return encodeId('fuelLog', f.id);
+    },
     tripCost: async (db, tenantId, n) => {
       const t = await db.trip.create({
         data: { tenantId, tripNo: `TRP-ISO-C${n}`, tripDate: new Date('2026-11-17') },
@@ -1223,8 +1285,23 @@ const BODY_FOR_PATH: Record<string, object> = {
   '/v1/incidents/:id/claim-pay': { paidAmount: '1.00', paidOn: '2026-11-01' },
   '/v1/incidents/:id/summarize': { atFault: 'UNKNOWN' },
   '/v1/incidents/:id/close': { atFault: 'UNKNOWN' },
+  // P2D-ST2-T03 แอปคนขับ: event / ปิดงานพร้อมหลักฐาน (token คนขับของ tenant B — body ผ่าน validation → ไปถึงการตรวจขอบเขต)
+  '/v1/driver/stops/:id/events': {
+    clientEventId: '6f1d3c1e-8a7b-4c2d-9e0f-1a2b3c4d5e6f',
+    type: 'ARRIVE',
+    occurredAt: '2026-11-30T09:00:00+07:00',
+  },
+  '/v1/driver/stops/:id/pod': {
+    clientEventId: '6f1d3c1e-8a7b-4c2d-9e0f-1a2b3c4d5e70',
+    type: 'COMPLETE',
+    outcome: 'DELIVERED',
+    occurredAt: '2026-11-30T09:00:00+07:00',
+    pods: [{ deliveryOrderId: `do_${'0'.repeat(32)}`, photoDocumentIds: [] }],
+  },
   // P2-ST2-T01 เพิกถอนเครื่องของคนขับ (DELETE + เหตุผลใน body)
   'DELETE /v1/drivers/:id/devices/:deviceId': { reason: 'isolation test reason' },
+  // P2D-ST2-T05 ส่งลิงก์ติดตั้งแอปคนขับ (body ผ่าน validation → ไปถึงการตรวจ tenant)
+  '/v1/drivers/:id/app-install-link': { channel: 'sms' },
   // PO 24 พ.ย. 2569 ไฟล์แนบคนขับ/ผู้รับเหมา (body ผ่าน validation → ไปถึงการตรวจ tenant)
   '/v1/drivers/:id/attachments': {
     documentId: 'doc_00000000000040008000000000000001',
@@ -1249,6 +1326,11 @@ const BODY_FOR_PATH: Record<string, object> = {
     reason: 'isolation test reason',
   },
   '/v1/revenue-lines/:id/void': { reason: 'isolation test reason' }, // ST5-T01
+  // P2D-ST5-T04 เงินเบิกคนขับ (body ผ่าน validation → ไปถึงการตรวจ tenant)
+  '/v1/cash-advances/:id/return': { reason: 'isolation test reason' },
+  '/v1/cash-advances/:id/submit': { expenses: [{ category: 'TOLL', amount: '1.00' }] },
+  '/v1/cash-advances/:id/movements': { kind: 'REFUND', amount: '1.00', method: 'CASH' },
+  '/v1/cash-advances/:id/cancel': { reason: 'isolation test reason' },
   '/v1/invoices/:id/void': { reason: 'isolation test reason' }, // ST5-T10
   // ST8-T12 ปิดรายการไม่ตรง (approve/reject ใช้ BODY_FOR_SUFFIX)
   '/v1/reconcile-results/:id/acknowledge': { reason: 'isolation test reason' },
@@ -1321,6 +1403,8 @@ describe('tenant isolation harness', () => {
   const plat = platform();
   let tenantA: string;
   let tokenB: string;
+  /** P2D-ST2-T03 token แอปคนขับของ tenant B (route @DriverApp รับเฉพาะ token ชนิดนี้) */
+  let driverTokenB: string;
   let stepUpB: string;
   let tokenA: string;
   /** GET :id ของทุก resource ที่ (3) สร้างใน A */
@@ -1342,6 +1426,18 @@ describe('tenant isolation harness', () => {
     });
     tokenA = await tokenFor(tenantA, '*', OWNER_A);
     tokenB = await tokenFor(tenantB);
+    const dB = await plat.driver.create({
+      data: {
+        tenantId: tenantB,
+        code: 'ISO-DRV-B',
+        name: 'Driver B',
+        phone: '0899999999',
+        phoneNorm: '0899999999',
+        employmentType: 'EMPLOYEE_SALARIED',
+      },
+    });
+    driverTokenB = (await driverTokenFor(plat, tenantB, dB.id)).token;
+    app.get(EntitlementService).invalidate();
     stepUpB = await signStepUpToken('user-test', tenantB);
   });
   afterAll(async () => {
@@ -1439,7 +1535,7 @@ describe('tenant isolation harness', () => {
       if (r.method === 'GET') createdInA.push(url); // (4b) ใช้ซ้ำ
       const suffix = r.path.split('/').pop()!;
       // route ที่ต้อง step-up: ส่ง step-up ที่ถูกต้องของ tenant B ไปด้วย ให้ไปถึงการหา resource จริง
-      const call = api(app, tokenB)
+      const call = api(app, r.driverApp ? driverTokenB : tokenB)
         [r.method.toLowerCase() as 'get' | 'post' | 'patch' | 'put' | 'delete'](url)
         .set('X-Step-Up', stepUpB);
       const res = await (['POST', 'PATCH', 'PUT'].includes(r.method)
