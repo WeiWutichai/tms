@@ -1,0 +1,50 @@
+# แอปคนขับ (`@tms/driver`)
+
+แอปมือถือของคนขับ (เฟส 2 — docs/02 §3.3/§6/§7: M1–M9, Android ก่อน · docs/04 E2: offline-first, scope `driver`, login OTP, `driver_device`)
+ต้นแบบที่ใช้: `design/prototype/TMS Driver App.dc.html` (ไฟล์ `TMS Driver.dc.html` เป็นฉบับเก่า — ไม่ใช้อ้างอิง, `design/README.md`)
+
+- เทคโนโลยี: React Native + Expo SDK 58 (managed, TypeScript strict) — [DECISION — lead 30 พ.ย. 2569, ย้อนได้ — D-47 ค่าเริ่มต้น]
+- สถานะ: P2D-ST1-T01 โครงแอป — มีจอ M1 เข้าสู่ระบบ (ขั้นกรอกเบอร์) แบบคงที่ ยังไม่ขอ/ยืนยัน OTP · P2D-ST1-T02/T03 tokens + component พื้นฐาน + i18n (จอ gallery สำหรับ dev)
+
+## รัน
+
+ต้องใช้ Node ตาม `.nvmrc` (22) และ `pnpm install` ที่รากแล้ว
+
+```sh
+pnpm --filter @tms/driver start      # เปิด Metro (Expo dev server)
+```
+
+- **Expo Go** (เร็วสุด): ติดตั้ง Expo Go รุ่นที่รองรับ SDK 58 บนมือถือ แล้วสแกน QR ที่ขึ้นในเทอร์มินัล (มือถือกับเครื่องต้องอยู่เครือข่ายเดียวกัน)
+- **Android emulator**: เปิด emulator จาก Android Studio ก่อน แล้วกด `a` ในหน้าจอ Metro (หรือ `pnpm --filter @tms/driver android`)
+- development build (ต้องใช้เมื่อเพิ่ม native module ที่ Expo Go ไม่มี): `npx expo run:android` ในโฟลเดอร์นี้ — โฟลเดอร์ `android/` `ios/` สร้างจาก `app.json` อัตโนมัติ ห้ามแก้มือและไม่ commit
+
+จอ gallery ของ component (`src/dev/` ข้อความใน `src/dev/i18n` — dev เท่านั้น — เรียงแบบโหมด "ภาพรวมทุกจอ" ของต้นแบบ): `EXPO_PUBLIC_DRIVER_GALLERY=1 pnpm --filter @tms/driver start` (release ไม่มีจอนี้ — ตรวจ `__DEV__`)
+
+ฐาน URL ของ API (ไม่รวม `/v1`): `EXPO_PUBLIC_API_BASE_URL=https://api.example.com pnpm --filter @tms/driver start`
+ไม่ตั้ง: dev = `http://10.0.2.2:4410` (API ในเครื่องเมื่อเปิดจาก Android emulator) · release = แอปล้มตอนเปิดด้วย `ConfigError` (ต้องตั้งเสมอ) · มือถือจริงต้องตั้งเป็น IP ของเครื่องที่รัน API
+
+## ตรวจ (รันใน `pnpm ci:local` ด้วย — ไม่ต้องมี emulator/อุปกรณ์/เครือข่าย)
+
+| คำสั่ง | ทำอะไร |
+|---|---|
+| `pnpm --filter @tms/driver test` | jest (jest-expo) + @testing-library/react-native |
+| `pnpm --filter @tms/driver typecheck` | TypeScript strict |
+| `pnpm --filter @tms/driver lint` | ห้ามข้อความไทย hard-code นอก `src/i18n` + key ต้องมีใน `th.ts`/`problem.gen.ts` + ห้ามสี (#hex/rgb) และ fontSize/fontFamily ตรง ๆ นอก `src/theme` (`scripts/lint-i18n.mjs`) + ไฟล์ i18n ที่สร้างต้องตรงต้นทาง (`build-i18n.mjs --check`) + prettier |
+| `pnpm --filter @tms/driver i18n:build` | สร้าง `src/i18n/en.ts`, `zh.ts` (จาก th.ts + `extra.mjs` + พจนานุกรมต้นแบบ + คำแปลของเว็บ) และ `problem.gen.ts` (ข้อความ `problem.*` จาก `apps/web/src/i18n`) — รันเมื่อแก้ th.ts ของแอปหรือ `problem.*` ของเว็บ |
+| `pnpm --filter @tms/driver build` | bundle Android ด้วย Metro (`expo export` → `dist/`, offline) — ตรวจว่า resolve package ใน workspace (pnpm) ได้ + `scripts/check-bundle.mjs` (bundle production ต้องไม่มีจอ gallery) |
+
+## โครง
+
+- `App.tsx` — โหลดฟอนต์ (bundle ในแอป ใช้ offline ได้) + safe area + navigation
+- `src/theme` — design tokens จากต้นแบบ (สี/ฟอนต์/ขนาด/radius/ระยะ) ชื่อสีตรงกับ `packages/ui/src/tokens.ts`
+- `src/i18n` — ข้อความไทย (`th.ts`, ภาษาหลักต้องครบ) + EN/中文 แบบ fallback ไทย (D-11, DR-07) + `problem.*` key เดียวกับเว็บ · ใน component ใช้ `useT()` (เปลี่ยนภาษาได้ทันทีไม่ต้อง restart) · ยังไม่จำภาษาข้ามการเปิดแอป
+- `src/api` — ชั้น API (`createDriverApi`): `/v1` ชุดเดียวกับเว็บและลูกค้า (API-first) · `X-App-Version` + `Idempotency-Key` · 426 → บังคับอัปเดต · 401 → refresh → S5 · problem+json → `problem.<code>` · token ใน expo-secure-store (`platform.ts` ต่อของจริง)
+- `src/offline` — ฐานในเครื่อง (expo-sqlite + SQLCipher ต่อ tenant, กุญแจใน Keystore) + outbox engine (`sync.ts`) + cache งานวันนี้ (`todayCache.ts`) — โค้ด TS ล้วน test ใน node ด้วย node:sqlite (`testing.ts`) · `device.ts` ต่อของจริง
+- `src/navigation` — React Navigation (native stack)
+- `src/screens` — จอตามรหัสในต้นแบบ (M1…)
+- `src/components/Icon.tsx` — ไอคอน lucide 0.460.0 (รุ่นเดียวกับต้นแบบ) วาดด้วย react-native-svg · เฉพาะที่ใช้ใน `icons.gen.ts` — เพิ่มไอคอน: แก้รายการใน `scripts/gen-icons.mjs` แล้ว `pnpm --filter @tms/driver icons:gen`
+- `src/components` — component พื้นฐานตามต้นแบบ: `AppBar` (แถบหัว 56), `BottomBar` (ปุ่มหลัก 56 + ปุ่มรอง, `P()` กดไม่ได้พร้อมเหตุผล), `BottomTabs`, `ListRow`/`SectionLabel`, `Callout` (1 อันต่อจอ), `StatusBadge` (`BM`), `BottomSheet`/`SheetOption`, `Segmented`, `TextField`, `OutlineButton`, `Toast` (3 วินาที + บรรทัดรอง)
+- `src/theme/tokens.test.ts` — ทุกสี/ขนาดตัวอักษร/radius/ระยะ ต้องหาเจอในต้นแบบ + snapshot
+- Android minSdk 26 (Android 8.0+, docs/04) ตั้งใน `app.json` ผ่าน `expo-build-properties`
+
+ฟอนต์ IBM Plex Sans Thai Looped (OFL-1.1) มาจาก `@expo-google-fonts/ibm-plex-sans-thai-looped` น้ำหนัก 400/500/600 ตามต้นแบบ — ประกาศสัญญาอนุญาต `assets/fonts/OFL-IBM-Plex-Sans-Thai-Looped.txt`

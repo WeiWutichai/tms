@@ -1,0 +1,29 @@
+// คำแปล EN/中文 ที่พจนานุกรมต้นแบบ (design/prototype/i18n.js) และเว็บไม่มี — scripts/build-i18n.mjs ใช้ก่อนแหล่งอื่น
+// ไม่บังคับครบ (D-11, DR-07): key ที่ไม่มีคำแปลแสดงเป็นไทย · ข้อความจอ gallery (dev) อยู่ src/dev/i18n ไม่แปล
+// ข้อที่พจนานุกรมมีหลายคำแปล / สอง key ได้คำแปลซ้ำ ต้องตัดสินที่นี่ (scripts/i18n-resolve.mjs ล้มถ้าไม่ตัดสิน — QA B2)
+export const EXTRA = {
+  // ค่าที่ไม่ขึ้นกับภาษา
+  'login.phoneCc': { en: '+66', zh: '+66' },
+  'login.phonePh': { en: '81 234 5678', zh: '81 234 5678' },
+  'lang.th': { en: 'TH', zh: 'TH' },
+  'lang.en': { en: 'EN', zh: 'EN' },
+  'lang.zh': { en: '中文', zh: '中文' },
+  // เว็บแปล 'กรอกข้อมูลให้ครบ' แบบมีหัวข้อรายการต่อท้าย (Complete the required fields:) — แอปใช้เป็นประโยคเดี่ยว
+  'common.fillRequired': { en: 'Complete all required fields', zh: '请填写完整' },
+  'login.phoneIncomplete': {
+    en: 'Enter all 9 digits of the phone number',
+    zh: '请输入完整的 9 位手机号码',
+  },
+  'badge.waiting': { en: 'Waiting', zh: '等待' },
+  'badge.expiresIn': { en: 'Expires in {n} days', zh: '{n} 天后到期' },
+  // ตัดสินตามบริบทของแอป (ป้ายสถานะ = คำคุณศัพท์/สถานะ ไม่ใช่คำสั่ง) — เลือกจากคำแปลที่พจนานุกรมต้นแบบมีเมื่อมี
+  'tab.issue': { en: 'Report issue' },
+  'badge.failed': { en: 'Delivery failed', zh: '送货失败' }, // ส่งของไม่สำเร็จ (จุดส่ง)
+  'badge.sendFailed': { en: 'Send failed', zh: '发送失败' }, // ส่งข้อมูลในคิวไม่ได้
+  'badge.approved': { en: 'Approved', zh: '已批准' },
+  'badge.rejected': { en: 'Rejected', zh: '已拒绝' },
+  'badge.paid': { en: 'Paid', zh: '已支付' },
+  'badge.queued': { en: 'Queued', zh: '待发送' },
+  'badge.awaitAccept': { en: 'Awaiting acceptance', zh: '待接受' }, // งานใหม่รอคนขับตอบรับ
+  'badge.awaitReply': { en: 'Awaiting reply', zh: '待回复' },
+};

@@ -100,6 +100,44 @@ const A3: Array<[string, string, RoleCode[]]> = [
     ['owner', 'admin', 'manager', 'accounting', 'approver'],
   ],
   ['Settlement: จ่าย', 'settlements:pay', ['owner', 'admin', 'accounting']],
+  // P2D-ST5-T04 เงินเบิกคนขับ (F7) — ตามแถว Settlement ของ A3 [DECISION spec/12 §3]
+  [
+    'เงินเบิกคนขับ: อ่าน',
+    'cash-advances:read',
+    ['owner', 'admin', 'manager', 'dispatcher', 'invoicer', 'accounting', 'approver', 'viewer'],
+  ],
+  ['เงินเบิกคนขับ: จ่าย/รับคืน/เคลียร์', 'cash-advances:write', ['owner', 'admin', 'accounting']],
+  [
+    'เงินเบิกคนขับ: อนุมัติ/ตีกลับ',
+    'cash-advances:approve',
+    ['owner', 'admin', 'manager', 'accounting', 'approver'],
+  ],
+  // P2D-ST5-T06 น้ำมัน/ค่าใช้จ่ายเดินรถ — A3 ไม่มีแถว fleet [DECISION spec/12 §3]
+  [
+    'น้ำมัน/ค่าใช้จ่าย: อ่าน',
+    'fuel-logs:read',
+    [
+      'owner',
+      'admin',
+      'manager',
+      'planner',
+      'dispatcher',
+      'invoicer',
+      'accounting',
+      'approver',
+      'viewer',
+    ],
+  ],
+  [
+    'น้ำมัน/ค่าใช้จ่าย: บันทึก',
+    'fuel-logs:write',
+    ['owner', 'admin', 'manager', 'planner', 'dispatcher', 'accounting'],
+  ],
+  [
+    'น้ำมัน/ค่าใช้จ่าย: ตรวจ/แจ้งผิดปกติ',
+    'fuel-logs:approve',
+    ['owner', 'admin', 'manager', 'accounting', 'approver'],
+  ],
   [
     'Integration retry',
     'integrations:retry',
