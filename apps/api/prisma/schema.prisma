@@ -932,7 +932,14 @@ model VehicleOdometerReading {
   originalReadingId String?  @map("original_reading_id") @db.Uuid
   createdBy         String?  @map("created_by")
   createdAt         DateTime @default(now()) @map("created_at") @db.Timestamptz(6) /// receivedAt
+  /// P2D-ST2-T03 (DR-25): เลขไมล์ปิดเที่ยวจากแอปคนขับ (source TRIP) — idempotent ต่อบริษัท · เที่ยว · รูปหน้าปัด (stored_document)
+  clientEventId     String?  @map("client_event_id") @db.Uuid
+  tripId            String?  @map("trip_id") @db.Uuid
+  trip              Trip?    @relation(fields: [tripId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  photoDocumentId   String?  @map("photo_document_id") @db.Uuid
 
+  @@unique([tenantId, clientEventId])
+  @@index([tenantId, tripId])
   @@index([tenantId, vehicleId, readAt])
   /// P1-ST3-T07 keyset อ่านทั้ง tenant ตาม id (ส่งออกข้อมูลทั้งบริษัท)
   @@index([tenantId, id])
@@ -991,6 +998,7 @@ model Driver {
   cashAdvances      CashAdvance[]
   fuelLogs          FuelLog[]
   devices           DriverDevice[]
+  stopEvents        StopEvent[]
 
   @@unique([tenantId, externalId])
   @@unique([tenantId, code])
@@ -1835,6 +1843,8 @@ model Trip {
   /// P1-ST1-T06 รถ active ที่เที่ยวนี้เป็นเที่ยวแรกที่ทำให้นับ
   activeVehicleUsages  ActiveVehicleUsage[]
 
+  odometerReadings VehicleOdometerReading[]
+
   @@unique([tenantId, tripNo])
   @@index([tenantId, tripDate, status])
   @@index([tenantId, carrierId, tripDate]) /// ราคา 5 ครั้งล่าสุดที่จ้างรถร่วม (ST2-T14)
@@ -2420,7 +2430,7 @@ model SubconOffer {
 
 // ---------- ST4 Execution ----------
 /// ชนิด event หน้างาน (ST4-T01; docs/04 E1 Stop event) — DEPART = ออกเดินทางมุ่งหน้าไปจุดนี้ (docs/01 §3.9)
-/// LOADED / DELAY / NOTE ของ docs/01 §3.9 ยังไม่เปิด (แอปคนขับ P1 — เพิ่มค่า enum ภายหลัง)
+/// DELAY / NOTE (docs/01 §3.9 — P2D-ST2-T03 migration 0220) = event ข้อมูลประกอบจากแอปคนขับ: ไม่อยู่ในลำดับสถานะของจุด (ไม่ขับสถานะ/ไม่ติดธง)
 enum StopEventType {
   ARRIVE
   DEPART
@@ -2428,6 +2438,10 @@ enum StopEventType {
   LOADED
   COMPLETE
   FAIL
+  /// แจ้งล่าช้า (M6) — payload {reason?, etaMinutes?, note?}
+  DELAY
+  /// บันทึกประกอบ (M14 เริ่ม/เสร็จลงของ — payload.marker WORK_START / WORK_FINISH · DR-15)
+  NOTE
 
   @@map("stop_event_type")
 }
@@ -2436,51 +2450,67 @@ enum StopEventType {
 /// idempotent ด้วย unique (tenant_id, client_event_id) · เวลาสองชุด occurred_at (เครื่อง) / received_at (server)
 /// แก้ได้เฉพาะช่องทำบัญชีของ projection: attachments_pending (T07), sequence_conflict (T02), applied_at (T03)
 model StopEvent {
-  id                 String                @id @default(uuid()) @db.Uuid
-  tenantId           String                @map("tenant_id") @db.Uuid
-  tripStopId         String                @map("trip_stop_id") @db.Uuid
-  tripStop           TripStop              @relation(fields: [tripStopId, tripId], references: [id, tripId], onDelete: Restrict, onUpdate: Restrict, map: "stop_event_trip_stop_same_trip_fkey")
+  id                  String                @id @default(uuid()) @db.Uuid
+  tenantId            String                @map("tenant_id") @db.Uuid
+  tripStopId          String                @map("trip_stop_id") @db.Uuid
+  tripStop            TripStop              @relation(fields: [tripStopId, tripId], references: [id, tripId], onDelete: Restrict, onUpdate: Restrict, map: "stop_event_trip_stop_same_trip_fkey")
   /// denormalize จาก trip_stop (FK คู่ (trip_stop_id, trip_id) กันไม่ตรงเที่ยว)
-  tripId             String                @map("trip_id") @db.Uuid
-  trip               Trip                  @relation(fields: [tripId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  type               StopEventType
+  tripId              String                @map("trip_id") @db.Uuid
+  trip                Trip                  @relation(fields: [tripId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  type                StopEventType
   /// DELIVERED / PARTIAL / FAILED / UNDELIVERED_RETAIN — COMPLETE ต้องมี · FAIL มีได้ (FAILED / UNDELIVERED_RETAIN) · CHECK
-  outcome            String?
-  reasonCodeId       String?               @map("reason_code_id") @db.Uuid
-  reasonCode         ReasonCode?           @relation(fields: [reasonCodeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
-  clientEventId      String                @map("client_event_id") @db.Uuid
+  outcome             String?
+  reasonCodeId        String?               @map("reason_code_id") @db.Uuid
+  reasonCode          ReasonCode?           @relation(fields: [reasonCodeId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  clientEventId       String                @map("client_event_id") @db.Uuid
   /// APP / LINK / WEB / API / GPS (CHECK) — server กำหนดจากชนิดผู้เรียก ไม่รับจาก body
-  source             String
+  source              String
   /// ผู้บันทึก (user id) — docs/01 §3.9 `created_by`
-  actor              String?
-  lat                Decimal?              @db.Decimal(9, 6)
-  lng                Decimal?              @db.Decimal(9, 6)
-  accuracyM          Decimal?              @map("accuracy_m") @db.Decimal(8, 1)
-  occurredAt         DateTime              @map("occurred_at") @db.Timestamptz(6)
-  receivedAt         DateTime              @default(now()) @map("received_at") @db.Timestamptz(6)
+  actor               String?
+  lat                 Decimal?              @db.Decimal(9, 6)
+  lng                 Decimal?              @db.Decimal(9, 6)
+  accuracyM           Decimal?              @map("accuracy_m") @db.Decimal(8, 1)
+  occurredAt          DateTime              @map("occurred_at") @db.Timestamptz(6)
+  receivedAt          DateTime              @default(now()) @map("received_at") @db.Timestamptz(6)
   /// {note?, reason?: ReasonSnapshot} — ข้อมูลเฉพาะชนิด (POD lines/รูป = T07/T09)
-  payload            Json?
-  attachmentsPending Int                   @default(0) @map("attachments_pending")
-  sequenceConflict   Boolean               @default(false) @map("sequence_conflict")
-  appliedAt          DateTime?             @map("applied_at") @db.Timestamptz(6)
+  payload             Json?
+  attachmentsPending  Int                   @default(0) @map("attachments_pending")
+  sequenceConflict    Boolean               @default(false) @map("sequence_conflict")
+  appliedAt           DateTime?             @map("applied_at") @db.Timestamptz(6)
   /// ST4-T02: occurredAt เพี้ยนจาก receivedAt (อนาคต > 5 นาที / ย้อนหลัง > 24 ชม.) — ธง ไม่แก้เวลา
-  clockSkew          Boolean               @default(false) @map("clock_skew")
+  clockSkew           Boolean               @default(false) @map("clock_skew")
   /// ST4-T02: STOP_REMOVED / TRIP_CANCELLED / TRIP_COMPLETED — มาหลังปิด รับเก็บ + ธง (CHECK)
-  lateReason         String?               @map("late_reason")
+  lateReason          String?               @map("late_reason")
   /// ST4-T03: ปิดงานส่งขณะจุดรับของ DO ยังไม่ปิดสำเร็จ (ธง PICKUP_NOT_DONE — projection)
-  pickupPending      Boolean               @default(false) @map("pickup_pending")
+  pickupPending       Boolean               @default(false) @map("pickup_pending")
   /// ST4-T03: ผลปิดจุดขัดกับสถานะ DO ที่ไล่แล้ว (ธงแจ้ง OUTCOME_MISMATCH — projection)
-  outcomeMismatch    Boolean               @default(false) @map("outcome_mismatch")
-  resolutions        StopEventResolution[] @relation("StopEventResolutions")
+  outcomeMismatch     Boolean               @default(false) @map("outcome_mismatch")
+  resolutions         StopEventResolution[] @relation("StopEventResolutions")
   /// ST4-T02: การตัดสินที่มีผลตอนนี้ (ธงตรงกับธงปัจจุบัน) — projection คำนวณใหม่ทุกครั้ง
-  resolutionId       String?               @map("resolution_id") @db.Uuid
-  resolution         StopEventResolution?  @relation("AppliedResolution", fields: [resolutionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  resolutionId        String?               @map("resolution_id") @db.Uuid
+  resolution          StopEventResolution?  @relation("AppliedResolution", fields: [resolutionId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// P2D-ST2-T03 (docs/01 §3.9): คนขับ + เครื่องที่กด (source APP) — WEB/LINK ใช้ `actor`
+  driverId            String?               @map("driver_id") @db.Uuid
+  driver              Driver?               @relation(fields: [driverId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  driverDeviceId      String?               @map("driver_device_id") @db.Uuid
+  driverDevice        DriverDevice?         @relation(fields: [driverDeviceId], references: [id], onDelete: Restrict, onUpdate: Restrict)
+  /// เวอร์ชันแอป ณ เวลาส่ง (snapshot)
+  appVersion          String?               @map("app_version") @db.VarChar(40)
+  /// ระยะจากพิกัดสถานที่ของจุด (เมตร) — null = ไม่มีพิกัดเครื่องหรือสถานที่ไม่มีพิกัด · เกินรัศมี → เหตุผลบังคับ (docs/04 E2 Geofence)
+  geofenceDistanceM   Decimal?              @map("geofence_distance_m") @db.Decimal(10, 1)
+  /// เวลาเครื่อง − เวลา server ตอนแอป sync ล่าสุด (มิลลิวินาที) — ข้อมูลประกอบให้ผู้จัดรถ ไม่ใช้แก้เวลา (DR-13 · นอก docs/01 §3.9 → DR-26)
+  deviceClockOffsetMs BigInt?               @map("device_clock_offset_ms")
+  /// docs/01 §3.9 เกินรัศมี geofence ของสถานที่ (เตือนไม่บล็อก — นับผลตามปกติ)
+  geofenceWarning     Boolean               @default(false) @map("geofence_warning")
+  /// หลักฐานส่งใน payload.pods: PENDING รอการปิดงานมีผล · APPLIED บันทึกแล้ว · FAILED บันทึกไม่ได้ (projection แก้ได้)
+  podsState           String?               @map("pods_state") @db.VarChar(10)
 
   @@unique([tenantId, clientEventId])
   @@index([tenantId, tripStopId, occurredAt])
   @@index([tenantId, tripId, occurredAt])
   @@index([tenantId, receivedAt])
   @@index([tenantId, reasonCodeId])
+  @@index([tenantId, driverId, receivedAt])
   @@index([resolutionId], map: "stop_event_resolution_id_idx")
   /// P1-ST3-T07 keyset อ่านทั้ง tenant ตาม id (ส่งออกข้อมูลทั้งบริษัท)
   @@index([tenantId, id])
@@ -5425,8 +5455,31 @@ model DriverDevice {
   createdAt            DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt            DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  stopEvents StopEvent[]
+
   @@index([tenantId, driverId, createdAt])
   @@map("driver_device")
+}
+
+/// P2D-ST2-T03 ตัวนับผล sync ของแอปคนขับต่อบริษัท × วัน (เวลาไทย) — ใช้วัดเกณฑ์ (ข) "event sync สำเร็จ ≥ 99.5%" (plan/14 §7)
+/// ตารางนอก docs/01 §3.9 → DR-26 [OPEN — PO] · นับเฉพาะ `POST /v1/driver/events` (outbox) · ไม่มีข้อมูลส่วนบุคคล
+model DriverSyncStat {
+  id        String   @id @default(uuid()) @db.Uuid
+  tenantId  String   @map("tenant_id") @db.Uuid
+  day       DateTime @db.Date
+  batches   Int      @default(0)
+  applied   Int      @default(0)
+  duplicate Int      @default(0)
+  conflict  Int      @default(0)
+  rejected  Int      @default(0)
+  /// เวลารวมที่ server ใช้ประมวลผล batch (มิลลิวินาที) — เฉลี่ย = total / batches
+  totalMs   BigInt   @default(0) @map("total_ms")
+  maxMs     Int      @default(0) @map("max_ms")
+  createdAt DateTime @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt DateTime @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([tenantId, day])
+  @@map("driver_sync_stat")
 }
 
 /// P2-ST2-T01 สถานะ OTP เข้าสู่ระบบแอปคนขับต่อเบอร์ (ก่อนรู้บริษัท — ตาราง platform ไม่มี tenant_id · tms_app ถูก REVOKE)

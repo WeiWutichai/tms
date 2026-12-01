@@ -3,6 +3,7 @@ import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants';
 import { ModulesContainer } from '@nestjs/core';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import {
+  DRIVER_APP,
   IS_PUBLIC,
   LINK_ACTION,
   PLATFORM_ROLES,
@@ -28,6 +29,8 @@ export interface RouteInfo {
   /** @LinkAction — ยืนยันตัวตนด้วย magic link (`:token`) */
   linkAction?: string;
   requiredScope?: string[];
+  /** P2D-ST2-T03 @DriverApp — รับเฉพาะ token แอปคนขับ (harness ใช้ token คนขับของ tenant B) */
+  driverApp: boolean;
   /** ชื่อ path param ทั้งหมด เช่น ['id', 'lineId'] */
   params: string[];
   controller: string;
@@ -64,6 +67,7 @@ export function collectRoutes(app: NestExpressApplication): RouteInfo[] {
           isPlatform: Boolean(platformRoles),
           linkAction: meta(LINK_ACTION),
           requiredScope: meta(REQUIRED_SCOPE),
+          driverApp: meta(DRIVER_APP) === true,
           // `\\:` = ตัวอักษร `:` จริงใน path (เช่น `/orders\\:bulk`) ไม่ใช่ param
           params: [...path.matchAll(/(?<!\\):([A-Za-z0-9_]+)/g)].map((x) => x[1]!),
           controller: String(cls.name),

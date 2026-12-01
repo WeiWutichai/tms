@@ -17,6 +17,7 @@ import {
 } from '../documents/documents.controller';
 import { StopEventDto } from '../stops/stop-event.dto';
 import { toStopEventDto } from '../stops/stops.controller';
+import { SEQ_EVENT_TYPES } from '../stops/stop-event-seq';
 import { OrderTrackingDto } from '../tracking/tracking.dto';
 import { TrackingService } from '../tracking/tracking.service';
 
@@ -261,7 +262,7 @@ export class OrderResourcesController {
       }),
       stopIds.length
         ? tx.stopEvent.findMany({
-            where: { tripStopId: { in: stopIds } },
+            where: { tripStopId: { in: stopIds }, type: SEQ_EVENT_TYPES }, // P2D-ST2-T03 ไม่รวม DELAY/NOTE
             orderBy: [{ occurredAt: 'asc' }, { receivedAt: 'asc' }],
             take: EVENT_CAP + 1,
           })

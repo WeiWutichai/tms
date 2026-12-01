@@ -1700,13 +1700,17 @@ export class TripService {
     tripId: string,
     event: Extract<TripEvent, 'start' | 'complete'>,
     at: Date,
-  ): Promise<TripRecord> {
-    const trip = await this.get(tripId, tx);
+  ): Promise<void> {
+    // P2D-ST2-T03 (perf): transition ใช้แค่ id/status/version — ไม่โหลดเที่ยวเต็ม (snapshot ของ event อ่านใหม่หลังเปลี่ยนอยู่แล้ว)
+    const trip = await tx.trip.findUniqueOrThrow({
+      where: { id: tripId },
+      select: { id: true, status: true, version: true },
+    });
     await this.transition(tx, trip, event, event === 'complete' ? { completedAt: at } : {}, {
       snapshot:
         event === 'start' ? { startedAt: at.toISOString() } : { completedAt: at.toISOString() },
     });
-    return this.get(tripId, tx);
+    // P2D-ST2-T03 (perf): ผู้เรียก (projection) ไม่ใช้เที่ยวที่อ่านใหม่ — ไม่โหลดซ้ำ
   }
 
   /**
@@ -2036,7 +2040,8 @@ export class TripService {
 
   private async transition(
     tx: Tx,
-    trip: TripRecord,
+    /** ใช้แค่ id/status/version (P2D-ST2-T03 — applyExecution อ่านแบบเบา) */
+    trip: Pick<TripRecord, 'id' | 'status' | 'version'>,
     event: TripEvent,
     data: Prisma.TripUncheckedUpdateManyInput,
     extra: {
