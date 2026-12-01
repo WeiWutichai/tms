@@ -2,8 +2,13 @@ import { ipKey, RateLimitService, slidingWindow } from '../http/rate-limit/rate-
 import { isLocalEnv } from './tokens';
 import { Body, Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
 import {
+  ApiBadRequestResponse,
+  ApiBody,
   ApiConflictResponse,
   ApiConsumes,
+  ApiForbiddenResponse,
+  ApiResponse,
+  ApiUnprocessableEntityResponse,
   ApiNoContentResponse,
   ApiOkResponse,
   ApiProperty,
@@ -12,7 +17,9 @@ import {
   ApiTooManyRequestsResponse,
   ApiUnauthorizedResponse,
 } from '@nestjs/swagger';
+import { Transform } from 'class-transformer';
 import {
+  IsBoolean,
   IsEmail,
   IsIn,
   IsNotEmpty,
@@ -29,6 +36,18 @@ import { ApiKeyAuthService } from '../modules/api-keys/api-key-auth.service';
 import { ApiServiceBusyResponse } from './auth-tx';
 import { AuthService, type ClientInfo, type TokenPair } from './auth.service';
 import { jwks } from './signing-keys';
+import { DriverAuthService, type DriverTokens } from '../modules/driver-app/driver-auth.service';
+import {
+  DriverProfileDto,
+  DriverSessionDeviceDto,
+  DriverTenantChoicesDto,
+  DriverTenantRefDto,
+} from '../modules/driver-app/driver-auth.dto';
+
+/** P2-ST2-T01 installationId ของแอปคนขับ / semver ของแอป */
+const DEVICE_ID = /^[A-Za-z0-9._:-]{8,100}$/;
+const SEMVER = /^\d{1,4}\.\d{1,4}\.\d{1,6}([-+][0-9A-Za-z.-]{1,30})?$/;
+const OPAQUE = /^[A-Za-z0-9_-]{20,200}$/;
 
 /** code_verifier/challenge ตาม RFC 7636 (43–128 ตัว unreserved) */
 const PKCE = /^[A-Za-z0-9\-._~]{43,128}$/;
@@ -63,8 +82,111 @@ export class LoginResultDto {
   @ApiProperty({ example: 60 }) expiresIn!: number;
 }
 
-const GRANT_TYPES = ['authorization_code', 'refresh_token', 'client_credentials'] as const;
+const GRANT_TYPES = ['authorization_code', 'refresh_token', 'client_credentials', 'otp'] as const;
 type GrantType = (typeof GRANT_TYPES)[number];
+
+// ── P2-ST2-T01 แอปคนขับ (grant_type=otp / refresh_token + deviceId) — docs/01 §5.5 ──
+export class DriverTokenFields {
+  @ApiPropertyOptional({ example: '0812345678', description: 'grant otp — เบอร์มือถือไทย' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(20)
+  phone?: string;
+
+  @ApiPropertyOptional({ example: '123456', description: 'grant otp — รหัส 6 หลักจาก SMS' })
+  @IsOptional()
+  @Matches(/^\d{6}$/)
+  otp?: string;
+
+  @ApiPropertyOptional({
+    example: '3f1c2a9e-5b7d-4e1a-9c2f-0a1b2c3d4e5f',
+    description:
+      'grant otp / refresh_token ของแอปคนขับ — id ที่แอปสร้างตอนติดตั้ง (ติดตั้งใหม่ = id ใหม่ = ต้อง OTP ใหม่)',
+  })
+  @IsOptional()
+  @Matches(DEVICE_ID)
+  deviceId?: string;
+
+  @ApiPropertyOptional({ description: 'RFC 6749 snake_case — เหมือน deviceId' })
+  @IsOptional()
+  @Matches(DEVICE_ID)
+  device_id?: string;
+
+  @ApiPropertyOptional({ enum: ['android', 'ios'], description: 'grant otp' })
+  @IsOptional()
+  @IsIn(['android', 'ios'])
+  platform?: 'android' | 'ios';
+
+  @ApiPropertyOptional({ example: '1.0.0', description: 'grant otp / refresh_token — เวอร์ชันแอป' })
+  @IsOptional()
+  @Matches(SEMVER)
+  appVersion?: string;
+
+  @ApiPropertyOptional({ description: 'เหมือน appVersion' })
+  @IsOptional()
+  @Matches(SEMVER)
+  app_version?: string;
+
+  @ApiPropertyOptional({ example: '14', description: 'grant otp — เวอร์ชัน OS' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(40)
+  osVersion?: string;
+
+  @ApiPropertyOptional({ example: 'Samsung SM-A155F', description: 'grant otp — รุ่นเครื่อง' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  model?: string;
+
+  @ApiPropertyOptional({ description: 'grant otp — FCM / APNs token' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(4096)
+  pushToken?: string;
+
+  @ApiPropertyOptional({ description: 'เหมือน pushToken' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(4096)
+  push_token?: string;
+
+  @ApiPropertyOptional({
+    example: 'ten_0123456789abcdef0123456789abcdef',
+    description: 'grant otp — บริษัทที่เลือก (หลังได้ 300 `{tenants}`)',
+  })
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  tenantId?: string;
+
+  @ApiPropertyOptional({ description: 'เหมือน tenantId' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  tenant_id?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'grant otp — "จำเครื่องนี้ 30 วัน" (ไม่ส่ง = true · false = จำถึงสิ้นกะ 12 ชั่วโมง)',
+  })
+  @IsOptional()
+  @Transform(({ value }) => (value === 'true' ? true : value === 'false' ? false : value))
+  @IsBoolean()
+  remember?: boolean;
+
+  @ApiPropertyOptional({
+    description: 'refresh_token ของแอปคนขับ (คู่กับ deviceId) — เว็บใช้ cookie `tms_rt` แทน',
+  })
+  @IsOptional()
+  @Matches(OPAQUE)
+  refreshToken?: string;
+
+  @ApiPropertyOptional({ description: 'RFC 6749 §6 — เหมือน refreshToken' })
+  @IsOptional()
+  @Matches(OPAQUE)
+  refresh_token?: string;
+}
 
 /**
  * คำขอ token — รับได้ 2 รูปแบบ (D-81 · D68-42 · 23 พ.ย. 2569, docs/04 G1 "OAuth2 client credentials"):
@@ -72,11 +194,13 @@ type GrantType = (typeof GRANT_TYPES)[number];
  * - `application/x-www-form-urlencoded` ชื่อ snake_case ตาม RFC 6749 (`grant_type`, `client_id`, `client_secret`, `code_verifier`)
  * ส่งชื่อแบบใดแบบหนึ่ง (ส่งทั้งสองแบบแล้วค่าไม่ตรงกัน → 422)
  */
-export class TokenRequestDto {
+export class TokenRequestDto extends DriverTokenFields {
   @ApiPropertyOptional({
     enum: GRANT_TYPES,
     description:
-      'client_credentials (ST7-T01) = client ภายนอกด้วย API key: clientId `key_…` + clientSecret `tk_live_…` (หรือ HTTP Basic) → JWT RS256 1 ชม. · ต้องส่ง grantType หรือ grant_type',
+      'client_credentials (ST7-T01) = client ภายนอกด้วย API key: clientId `key_…` + clientSecret `tk_live_…` (หรือ HTTP Basic) → JWT RS256 1 ชม. · ' +
+      'otp (P2-ST2-T01) = แอปคนขับ: phone + otp + deviceId + platform + appVersion → JWT scope `driver` 15 นาที + refreshToken ผูกเครื่อง (หลายบริษัท = 300 `{tenants}` ส่งซ้ำพร้อม tenantId) · ' +
+      'refresh_token + refreshToken + deviceId = ต่ออายุของแอปคนขับ (ไม่ใช้ cookie) · ต้องส่ง grantType หรือ grant_type',
   })
   @IsOptional()
   @IsIn(GRANT_TYPES)
@@ -153,6 +277,19 @@ export function normalizeTokenRequest(b: TokenRequestDto): {
   clientId?: string;
   clientSecret?: string;
   scope?: string;
+  driver: {
+    phone?: string;
+    otp?: string;
+    deviceId?: string;
+    platform?: 'android' | 'ios';
+    appVersion?: string;
+    osVersion?: string;
+    model?: string;
+    pushToken?: string;
+    tenantId?: string;
+    remember?: boolean;
+    refreshToken?: string;
+  };
 } {
   const errors: { field: string; code: string; message: string }[] = [];
   const pick = <T>(camel: keyof TokenRequestDto, snake: keyof TokenRequestDto): T | undefined => {
@@ -170,6 +307,22 @@ export function normalizeTokenRequest(b: TokenRequestDto): {
   const codeVerifier = pick<string>('codeVerifier', 'code_verifier');
   const clientId = pick<string>('clientId', 'client_id');
   const clientSecret = pick<string>('clientSecret', 'client_secret');
+  const driver = {
+    phone: b.phone,
+    otp: b.otp,
+    deviceId: pick<string>('deviceId', 'device_id'),
+    platform: b.platform,
+    appVersion: pick<string>('appVersion', 'app_version'),
+    osVersion: b.osVersion,
+    model: b.model,
+    pushToken: pick<string>('pushToken', 'push_token'),
+    tenantId: pick<string>('tenantId', 'tenant_id'),
+    remember: b.remember,
+    refreshToken: pick<string>('refreshToken', 'refresh_token'),
+  };
+  if (grantType === 'otp')
+    for (const f of ['phone', 'otp', 'deviceId', 'platform', 'appVersion'] as const)
+      if (!driver[f]) errors.push({ field: f, code: 'required', message: `${f} is required` });
   if (!grantType)
     errors.push({
       field: 'grantType',
@@ -178,7 +331,15 @@ export function normalizeTokenRequest(b: TokenRequestDto): {
     });
   if (errors.length || !grantType)
     throw new ProblemException('validation_failed', undefined, errors);
-  return { grantType, code: b.code, codeVerifier, clientId, clientSecret, scope: b.scope };
+  return {
+    grantType,
+    code: b.code,
+    codeVerifier,
+    clientId,
+    clientSecret,
+    scope: b.scope,
+    driver,
+  };
 }
 
 export class TokenDto {
@@ -195,12 +356,69 @@ export class TokenDto {
   token_type?: string;
   @ApiPropertyOptional({ example: 3600, description: 'RFC 6749 §5.1 — เฉพาะคำขอแบบ form' })
   expires_in?: number;
+
+  // ── P2-ST2-T01 แอปคนขับ (grant otp / refresh_token + deviceId) ──
+  @ApiPropertyOptional({
+    description:
+      'แอปคนขับ: refresh token ของเครื่อง (แสดงครั้งเดียว · หมุนทุกครั้ง · server เก็บแค่ hash) — เว็บได้ทาง cookie แทน',
+  })
+  refreshToken?: string;
+  @ApiPropertyOptional({
+    type: String,
+    format: 'date-time',
+    description: 'แอปคนขับ: จำเครื่องถึงเวลานี้ — หลังจากนั้นต้อง OTP ใหม่ (ต่ออายุไม่ยืดวัน)',
+  })
+  refreshExpiresAt?: string;
+  @ApiPropertyOptional({ type: DriverSessionDeviceDto }) device?: DriverSessionDeviceDto;
+  @ApiPropertyOptional({ type: DriverProfileDto }) driver?: DriverProfileDto;
+  @ApiPropertyOptional({ type: DriverTenantRefDto }) tenant?: DriverTenantRefDto;
+  @ApiPropertyOptional({ description: 'RFC 6749 §5.1 — เฉพาะคำขอแบบ form (แอปคนขับ)' })
+  refresh_token?: string;
+}
+
+/** P2-ST2-T01 ผลของ grant แอปคนขับ → TokenDto */
+function driverTokenDto(t: DriverTokens): TokenDto {
+  return {
+    accessToken: t.accessToken,
+    tokenType: t.tokenType,
+    expiresIn: t.expiresIn,
+    scope: 'driver',
+    refreshToken: t.refreshToken,
+    refreshExpiresAt: t.refreshExpiresAt,
+    device: t.device,
+    driver: t.driver,
+    tenant: t.tenant,
+  };
+}
+
+/** POST /oauth/revoke — เว็บไม่ส่ง body (cookie) · แอปคนขับส่ง token + deviceId */
+export class RevokeRequestDto {
+  @ApiPropertyOptional({ description: 'แอปคนขับ: refresh token ของเครื่องนี้ (RFC 7009)' })
+  @IsOptional()
+  @Matches(OPAQUE)
+  token?: string;
+
+  @ApiPropertyOptional({ description: 'แอปคนขับ: installationId ของเครื่อง' })
+  @IsOptional()
+  @Matches(DEVICE_ID)
+  deviceId?: string;
+
+  @ApiPropertyOptional({ description: 'เหมือน deviceId' })
+  @IsOptional()
+  @Matches(DEVICE_ID)
+  device_id?: string;
 }
 
 /** คำขอแบบ form (RFC 6749) → ตอบชื่อ snake_case ตาม §5.1 ด้วย (คงชื่อ camelCase เดิมไว้ — ไม่เปลี่ยนสัญญา JSON) */
 function withRfcFields(req: Request, t: TokenDto): TokenDto {
   if (!req.is('application/x-www-form-urlencoded')) return t;
-  return { ...t, access_token: t.accessToken, token_type: t.tokenType, expires_in: t.expiresIn };
+  return {
+    ...t,
+    access_token: t.accessToken,
+    token_type: t.tokenType,
+    expires_in: t.expiresIn,
+    ...(t.refreshToken ? { refresh_token: t.refreshToken } : {}),
+  };
 }
 
 export class JwksDto {
@@ -286,6 +504,7 @@ export class AuthController {
     private readonly auth: AuthService,
     private readonly apiKeys: ApiKeyAuthService,
     private readonly limiter: RateLimitService,
+    private readonly drivers: DriverAuthService,
   ) {}
 
   @Post('auth/login')
@@ -324,14 +543,36 @@ export class AuthController {
     description:
       'authorization_code / refresh_token: ตั้ง refresh token ใน cookie httpOnly `tms_rt` — รับเฉพาะ JSON จากหน้าเว็บเดียวกัน (form / `Sec-Fetch-Site` ข้ามเว็บ → 403 `forbidden`) · client_credentials: รับ JSON หรือ form (RFC 6749) ไม่มี refresh token (error: 401 invalid_client / key_revoked / key_expired, 400 invalid_scope, 403 ip_not_allowed / api_disabled_by_platform)',
   })
+  @ApiResponse({
+    status: 300,
+    type: DriverTenantChoicesDto,
+    description:
+      'grant otp: เบอร์นี้เป็นคนขับหลายบริษัท — ส่งซ้ำ (เบอร์ + รหัสเดิม + deviceId) พร้อม `tenantId` (รหัสใช้ได้จนหมดอายุ 5 นาที)',
+  })
+  @ApiBadRequestResponse({
+    description:
+      'invalid_grant — code/refresh ไม่ถูกต้อง · แอปคนขับ: refresh token เพิ่งถูกหมุนโดยคำขอที่มาพร้อมกัน (ลองใหม่ด้วยตัวล่าสุด)',
+  })
+  @ApiUnauthorizedResponse({
+    description:
+      'แอปคนขับ: driver_reauth_required — เครื่องถูกเพิกถอน / ครบวันที่จำไว้ / deviceId ไม่ตรง / คนขับถูกปิด (ต้อง OTP ใหม่)',
+  })
+  @ApiForbiddenResponse({
+    description:
+      'แอปคนขับ: driver_not_registered (หลังรหัสถูก) / driver_carrier_use_link / driver_app_not_enabled / driver_tenant_unavailable',
+  })
+  @ApiUnprocessableEntityResponse({
+    description:
+      'grant otp: otp_invalid (มี `attemptsLeft`) / otp_expired / validation_failed (`tenantId` not_a_choice)',
+  })
   @ApiTooManyRequestsResponse({
-    description: `rate_limited — เกิน ${TOKEN_PER_IP_PER_MIN} ครั้ง/นาที ต่อ IP หรือ ${TOKEN_PER_CLIENT_PER_MIN} ครั้ง/นาที ต่อ client id (client_credentials) มี header Retry-After`,
+    description: `rate_limited — เกิน ${TOKEN_PER_IP_PER_MIN} ครั้ง/นาที ต่อ IP หรือ ${TOKEN_PER_CLIENT_PER_MIN} ครั้ง/นาที ต่อ client id (client_credentials) มี header Retry-After · grant otp: otp_locked (ผิด 5 ครั้ง ล็อก 15 นาที)`,
   })
   async token(
     @Body() raw: TokenRequestDto,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
-  ): Promise<TokenDto> {
+  ): Promise<TokenDto | DriverTenantChoicesDto> {
     let pair: TokenPair;
     const body = normalizeTokenRequest(raw);
     const basic = body.grantType === 'client_credentials' ? basicCredentials(req) : null;
@@ -364,6 +605,47 @@ export class AuthController {
         expiresIn: t.expiresIn,
         scope: t.scope,
       });
+    }
+    // P2-ST2-T01 แอปคนขับ (docs/01 §5.5) — ไม่ใช้ cookie (รับ JSON หรือ form) · token อยู่ใน body
+    if (body.grantType === 'otp') {
+      const d = body.driver;
+      const r = await this.drivers.otpGrant(
+        {
+          phone: d.phone!,
+          otp: d.otp!,
+          remember: d.remember,
+          tenantId: d.tenantId,
+          device: {
+            installationId: d.deviceId!,
+            platform: d.platform!,
+            appVersion: d.appVersion!,
+            osVersion: d.osVersion,
+            model: d.model,
+            pushToken: d.pushToken,
+          },
+        },
+        { ip: req.ip },
+        res,
+      );
+      res.setHeader('Cache-Control', 'no-store');
+      if (r.kind === 'choose') {
+        res.status(300);
+        return { tenants: r.tenants };
+      }
+      return withRfcFields(req, driverTokenDto(r.tokens));
+    }
+    if (body.grantType === 'refresh_token' && body.driver.deviceId) {
+      if (!body.driver.refreshToken) throw new ProblemException('invalid_grant');
+      const t = await this.drivers.refresh(
+        {
+          refreshToken: body.driver.refreshToken,
+          deviceId: body.driver.deviceId,
+          appVersion: body.driver.appVersion,
+        },
+        { ip: req.ip },
+      );
+      res.setHeader('Cache-Control', 'no-store');
+      return withRfcFields(req, driverTokenDto(t));
     }
     assertCookieGrantSameSite(req); // review T-1 — ก่อนตรวจ code/cookie
     if (body.grantType === 'authorization_code') {
@@ -406,8 +688,22 @@ export class AuthController {
 
   @Post('oauth/revoke')
   @HttpCode(204)
-  @ApiNoContentResponse()
-  async revoke(@Req() req: Request, @Res({ passthrough: true }) res: Response): Promise<void> {
+  @ApiBody({ type: RevokeRequestDto, required: false })
+  @ApiNoContentResponse({
+    description:
+      'เว็บ: ออกจากระบบด้วย cookie · แอปคนขับ: ส่ง `token` (refresh token) + `deviceId` → เพิกถอนเครื่องนี้ (ตอบ 204 เสมอ)',
+  })
+  async revoke(
+    @Body() body: RevokeRequestDto,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<void> {
+    // P2-ST2-T01 แอปคนขับออกจากระบบ (RFC 7009 `token`) — ไม่ใช้ cookie
+    const deviceId = body.deviceId ?? body.device_id;
+    if (body.token && deviceId) {
+      await this.drivers.logout(body.token, deviceId, { ip: req.ip });
+      return;
+    }
     // ST9-T13 R2 (L-03): ใช้ cookie เหมือน refresh — รับเฉพาะคำขอจากหน้าเว็บเดียวกัน (Sec-Fetch-Site / Origin) กันบังคับออกจากระบบข้ามเว็บ
     assertCookieGrantSameSite(req);
     await this.auth.logout(req.cookies?.[REFRESH_COOKIE] as string | undefined);
