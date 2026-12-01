@@ -1,0 +1,933 @@
+import {
+  ApiProblemError,
+  NetworkError,
+  SessionExpiredError,
+  UpgradeRequiredError,
+} from '../api/errors';
+import type {
+  DriverBatchEvent,
+  DriverOdometerReading,
+  DriverSyncBatch,
+  DriverSyncBatchResult,
+  DriverSyncResult,
+  StopEventType,
+  StopOutcome,
+} from '../api/types';
+import type { MessageKey } from '../i18n/th';
+import { getMeta, setMeta, type SqlDb } from './db';
+
+/**
+ * Outbox engine ของแอปคนขับ (P2D-ST3-T01 — docs/04 E1 Outbox, E2.2 Offline-first, J Mobile · spec/04 DRV-060–075)
+ *
+ * - ทุกการกระทำบันทึกลง SQLite ในเครื่องก่อน (optimistic) แล้วส่งเมื่อออนไลน์: `pending → sending → synced / failed`
+ * - ส่งเรียงตาม `occurredAt` ทีละ batch ≤ 50 (server รับ ≤ 100 — DR-14) ผ่าน `POST /v1/driver/events` (207 ต่อรายการ)
+ * - ทุกรายการมี `clientEventId` (UUIDv4) + `occurredAt` (เวลาเครื่อง) + lat/lng/accuracyM (null เมื่อไม่มีพิกัด)
+ *   + `deviceClockOffsetMs` = เวลาเครื่อง − เวลา server (server ใช้ `occurredAt − offset` ตรวจช่วงคิว · ไม่แก้ค่าที่เก็บ — DR-13)
+ * - server idempotent ต่อ `clientEventId` → ส่งซ้ำ (เน็ตหลุดกลางทาง / แอปถูกฆ่า / หมดเวลา) ได้ผล `duplicate` = ไม่ซ้ำ ไม่หาย
+ * - ล้มชั่วคราว (เน็ต / หมดเวลา / 5xx / 408 / 429) → backoff 5 วิ → 30 วิ → 2 นาที → 5 นาที ไม่จำกัดครั้ง (DRV-065)
+ * - 4xx ของตัวข้อมูล (400 / 413 / 422) → แยกส่งทีละรายการ ตัวที่ผิด `failed` + เหตุผล (ยังอยู่ในเครื่อง กด "ส่งซ้ำ" ได้)
+ *   4xx ระดับคำขอ (401 ที่ไม่ใช่ S5 / 403 / 404 / 409 / อื่น ๆ) → หยุดทั้งคิว (`blocked` + เหตุผล) แล้วลองใหม่ตาม backoff — ไม่มีรายการ failed
+ *   S5 (refresh ไม่ผ่าน) / 426 / session คนละบริษัทกับฐาน → หยุดจน `resume()`
+ * - ไฟล์ `queued → uploading → uploaded` ส่งหลัง event ที่อ้างถึง sync แล้วเท่านั้น (docs/01 §5.5)
+ */
+
+export interface Clock {
+  now(): number;
+}
+
+export interface NetworkMonitor {
+  isOnline(): Promise<boolean>;
+  subscribe(cb: (online: boolean) => void): () => void;
+}
+
+export interface Scheduler {
+  setTimeout(fn: () => void, ms: number): unknown;
+  clearTimeout(handle: unknown): void;
+}
+
+export interface Gps {
+  lat: number;
+  lng: number;
+  accuracyM: number | null;
+}
+
+export interface LocationProvider {
+  /** พิกัดล่าสุด — null เมื่อไม่ได้สิทธิ์/ปิด GPS (แอปยังใช้ได้ — docs/04 E2.2 Background location) */
+  current(): Promise<Gps | null>;
+}
+
+export interface QueuedFile {
+  clientDocumentId: string;
+  clientEventId: string;
+  /** serverId ของ event ที่อ้าง (ได้หลัง event sync) */
+  eventServerId: string | null;
+  kind: string;
+  uri: string;
+  mime: string;
+  bytes: number;
+  meta: Record<string, unknown> | null;
+}
+
+export interface SyncTransport {
+  syncBatch(batch: DriverSyncBatch, idempotencyKey: string): Promise<DriverSyncBatchResult>;
+  /** อัปโหลดไฟล์ (presigned `POST /v1/documents` + PUT) — idempotent ด้วย `clientDocumentId` · ต่อจริงใน P2D-ST4 */
+  uploadFile(file: QueuedFile): Promise<{ documentId: string }>;
+}
+
+export interface SyncDeps {
+  db: SqlDb;
+  transport: SyncTransport;
+  clock: Clock;
+  network: NetworkMonitor;
+  scheduler: Scheduler;
+  /** UUIDv4 */
+  newId: () => string;
+  location?: LocationProvider;
+  /** ลบไฟล์ในเครื่องตอน purge (ไม่ส่ง = ไม่ลบไฟล์จริง) */
+  removeFile?: (uri: string) => Promise<void>;
+  /** DR-22: แบนเนอร์เมื่อส่งข้อมูลไม่ได้นานเกินนี้ (ค่าตั้ง `driverApp.offlineMaxHours`, ค่าเริ่ม 72) */
+  offlineMaxHours?: number;
+  /** tenant ของฐานนี้ (DRV-103) — คู่กับ `sessionTenant` : session คนละบริษัท → หยุดส่ง */
+  tenantId?: string;
+  /** tenant ของ session ปัจจุบัน (เช่น `api.sessionTenant`) */
+  sessionTenant?: () => Promise<string | null>;
+  /** รอคำตอบ sync batch นานสุด (ms) — ค่าเริ่ม 60 วิ (ชั้น API มี timeout 30 วิ อยู่แล้ว นี่คือกันชั้นสุดท้าย) */
+  requestTimeoutMs?: number;
+  /** รออัปโหลดไฟล์นานสุด (ms) — ค่าเริ่ม 5 นาที */
+  uploadTimeoutMs?: number;
+}
+
+export const BATCH_SIZE = 50;
+export const BACKOFF_MS = [5_000, 30_000, 120_000, 300_000] as const;
+/** docs/04 J: ไฟล์ค้างส่ง ≥ 500 MB → เตือน */
+export const FILE_WARN_BYTES = 500 * 1024 * 1024;
+/** DRV-069: ลบเที่ยวที่ปิดและ sync ครบแล้วหลัง 7 วัน */
+export const PURGE_AFTER_MS = 7 * 24 * 3600_000;
+/** เตือนล่วงหน้าก่อนครบ offlineMaxHours (DR-22 ไม่ระบุ — DECISION: 12 ชม.) */
+export const OFFLINE_SOON_BEFORE_MS = 12 * 3600_000;
+const CLOSED_TRIP = new Set(['COMPLETED', 'COSTED', 'SETTLED', 'CANCELLED']);
+/** 4xx ที่เป็นปัญหาของตัวข้อมูล → แยกหาตัวที่ผิด · 4xx อื่นเป็นปัญหาระดับคำขอ/บัญชี → หยุดทั้งคิว */
+const ITEM_LEVEL_4XX = new Set([400, 413, 422]);
+/** ไฟล์: 415 (ชนิดไฟล์) ก็เป็นปัญหาของไฟล์นั้นเอง */
+const FILE_LEVEL_4XX = new Set([400, 413, 415, 422]);
+
+export interface NewFile {
+  kind: string;
+  uri: string;
+  mime: string;
+  bytes: number;
+  meta?: Record<string, unknown>;
+}
+
+export interface StopEventInput {
+  tripId: string;
+  tripStopId: string;
+  type: StopEventType;
+  outcome?: StopOutcome | null;
+  reasonCodeId?: string | null;
+  note?: string | null;
+  payload?: DriverBatchEvent['payload'];
+  pods?: DriverBatchEvent['pods'];
+  files?: NewFile[];
+  /** เวลาที่ทำจริง (epoch ms) — ไม่ส่ง = ตอนนี้ */
+  occurredAt?: number;
+  /** ส่ง = ใช้ค่านี้ (null = ไม่มีพิกัด) · ไม่ส่ง = ถาม LocationProvider */
+  gps?: Gps | null;
+}
+
+export interface OdometerInput {
+  tripId: string;
+  vehicleId: string;
+  readingKm: number;
+  occurredAt?: number;
+  file?: NewFile;
+}
+
+export interface SyncError {
+  code: string;
+  status: number | null;
+  messageKey: MessageKey;
+}
+
+export interface OutboxItem {
+  clientEventId: string;
+  kind: 'event' | 'odometerReading';
+  tripId: string | null;
+  tripStopId: string | null;
+  occurredAt: string;
+  state: 'pending' | 'sending' | 'synced' | 'failed';
+  attempts: number;
+  error: SyncError | null;
+  resultStatus: string | null;
+  serverId: string | null;
+  flags: string[];
+  body: DriverBatchEvent | DriverOdometerReading;
+}
+
+export type PauseReason = 'sessionExpired' | 'upgradeRequired' | 'tenantMismatch' | 'blocked';
+
+export interface SyncStatus {
+  online: boolean;
+  pending: number;
+  failed: number;
+  pendingFiles: number;
+  failedFiles: number;
+  pendingFileBytes: number;
+  /** docs/04 J: ไฟล์ค้าง ≥ 500 MB */
+  fileWarning: boolean;
+  /** อายุ (ชม.) ของรายการค้างที่เก่าที่สุด ตามเวลา server (หัก offset นาฬิกา) */
+  unsentHours: number;
+  /** DR-22 / DRV-074: แบนเนอร์ "ไม่ได้ส่งข้อมูลมา X ชม." ที่ offlineMaxHours — ไม่หยุดบันทึก */
+  offlineWarning: boolean;
+  /** เตือนล่วงหน้า 12 ชม. ก่อนครบ offlineMaxHours (server ไม่รับรายการเก่ากว่านั้น) */
+  offlineWarningSoon: boolean;
+  nextRetryAt: number | null;
+  paused: PauseReason | null;
+  /** เหตุผลของการหยุด (`blocked`) */
+  pauseError: SyncError | null;
+  /** เวลาเครื่อง − เวลา server (ms) */
+  clockOffsetMs: number | null;
+  lastSyncAt: number | null;
+}
+
+export interface SignOutCheck {
+  /** ไม่มีอะไรค้างในเครื่อง → ออกจากระบบ/สลับบริษัทได้โดยไม่ต้องเตือน */
+  safe: boolean;
+  pending: number;
+  failed: number;
+  pendingFiles: number;
+  failedFiles: number;
+}
+
+interface OutboxRow {
+  seq: number;
+  client_event_id: string;
+  kind: 'event' | 'odometerReading';
+  trip_id: string | null;
+  trip_stop_id: string | null;
+  occurred_at: string;
+  occurred_ms: number;
+  body: string;
+  state: OutboxItem['state'];
+  attempts: number;
+  last_error: string | null;
+  result_status: string | null;
+  server_id: string | null;
+  flags: string | null;
+  created_ms: number;
+}
+
+interface FileRow {
+  client_document_id: string;
+  client_event_id: string;
+  trip_id: string | null;
+  kind: string;
+  uri: string;
+  mime: string;
+  bytes: number;
+  meta: string | null;
+  state: 'queued' | 'uploading' | 'uploaded' | 'failed';
+  attempts: number;
+  created_ms: number;
+}
+
+type Outcome = 'ok' | 'transient' | 'paused';
+
+function errOf(e: unknown): SyncError {
+  if (e instanceof ApiProblemError)
+    return { code: e.code, status: e.status, messageKey: e.messageKey };
+  if (e instanceof NetworkError) return { code: 'network', status: null, messageKey: e.messageKey };
+  return { code: 'client_error', status: null, messageKey: 'problem.generic' };
+}
+
+export function createSyncEngine(deps: SyncDeps) {
+  const { db, transport, clock, network, scheduler } = deps;
+  const offlineMaxMs = (deps.offlineMaxHours ?? 72) * 3600_000;
+  const requestTimeoutMs = deps.requestTimeoutMs ?? 60_000;
+  const uploadTimeoutMs = deps.uploadTimeoutMs ?? 300_000;
+  let online = false;
+  let failures = 0;
+  let timer: unknown = null;
+  let nextRetryAt: number | null = null;
+  let running: Promise<void> | null = null;
+  let again = false;
+  /** เน็ตกลับมาระหว่างรอบที่กำลังส่ง (คำขออาจค้างกับเครือข่ายเดิม) → จบรอบแล้วส่งใหม่ทันที */
+  let kickAfterRun = false;
+  let paused: PauseReason | null = null;
+  let pauseError: SyncError | null = null;
+  let unsubscribe: (() => void) | null = null;
+  const listeners = new Set<() => void>();
+
+  // งานเขียนฐานที่มีหลายคำสั่ง (transaction) ทำทีละงาน — กัน enqueue ซ้อนกับการ mark ผลของ sync / purge
+  let chain: Promise<unknown> = Promise.resolve();
+  function serial<T>(fn: () => Promise<T>): Promise<T> {
+    const p = chain.then(fn, fn);
+    chain = p.catch(() => undefined);
+    return p;
+  }
+  const notify = () => {
+    for (const l of listeners) l();
+  };
+
+  function pause(reason: PauseReason, err: SyncError | null = null) {
+    paused = reason;
+    pauseError = err;
+  }
+
+  /** รอผลไม่เกิน ms — เกิน = NetworkError (ผลที่มาช้าถูกทิ้ง: server idempotent จึงส่งซ้ำได้) */
+  function withTimeout<T>(p: Promise<T>, ms: number): Promise<T> {
+    let h: unknown = null;
+    return Promise.race([
+      p,
+      new Promise<never>((_, reject) => {
+        h = scheduler.setTimeout(() => reject(new NetworkError(new Error('sync timeout'))), ms);
+      }),
+    ]).finally(() => scheduler.clearTimeout(h));
+  }
+
+  async function clockOffset(): Promise<number | null> {
+    const v = await getMeta(db, 'clockOffsetMs');
+    return v === null ? null : Number(v);
+  }
+
+  async function gpsOf(g: Gps | null | undefined): Promise<Gps | null> {
+    if (g !== undefined) return g;
+    try {
+      return (await deps.location?.current()) ?? null;
+    } catch {
+      return null; // GPS ล้มไม่ขวางการบันทึก
+    }
+  }
+
+  async function insertFiles(files: NewFile[], clientEventId: string, tripId: string, now: number) {
+    for (const f of files) {
+      await db.runAsync(
+        `INSERT INTO files (client_document_id, client_event_id, trip_id, kind, uri, mime, bytes, meta, state, created_ms)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?)`,
+        [
+          deps.newId(),
+          clientEventId,
+          tripId,
+          f.kind,
+          f.uri,
+          f.mime,
+          f.bytes,
+          f.meta ? JSON.stringify(f.meta) : null,
+          now,
+        ],
+      );
+    }
+  }
+
+  // ---------- บันทึกลง outbox ----------
+  async function recordStopEvent(input: StopEventInput): Promise<string> {
+    const now = clock.now();
+    const at = input.occurredAt ?? now;
+    const gps = await gpsOf(input.gps);
+    const offset = await clockOffset();
+    const clientEventId = deps.newId();
+    const files = input.files ?? [];
+    const body: DriverBatchEvent = {
+      clientEventId,
+      tripStopId: input.tripStopId,
+      type: input.type,
+      occurredAt: new Date(at).toISOString(),
+      lat: gps?.lat ?? null,
+      lng: gps?.lng ?? null,
+      accuracyM: gps?.accuracyM ?? null,
+      deviceClockOffsetMs: offset,
+      attachmentsPending: files.length,
+      ...(input.outcome !== undefined ? { outcome: input.outcome } : {}),
+      ...(input.reasonCodeId !== undefined ? { reasonCodeId: input.reasonCodeId } : {}),
+      ...(input.note !== undefined ? { note: input.note } : {}),
+      ...(input.payload !== undefined ? { payload: input.payload } : {}),
+      ...(input.pods !== undefined ? { pods: input.pods } : {}),
+    };
+    await serial(() =>
+      db.withTransactionAsync(async () => {
+        await db.runAsync(
+          `INSERT INTO outbox (client_event_id, kind, trip_id, trip_stop_id, occurred_at, occurred_ms, clock_offset_ms, body, state, created_ms)
+           VALUES (?, 'event', ?, ?, ?, ?, ?, ?, 'pending', ?)`,
+          [
+            clientEventId,
+            input.tripId,
+            input.tripStopId,
+            body.occurredAt,
+            at,
+            offset,
+            JSON.stringify(body),
+            now,
+          ],
+        );
+        await insertFiles(files, clientEventId, input.tripId, now);
+      }),
+    );
+    notify();
+    kick();
+    return clientEventId;
+  }
+
+  async function recordOdometer(input: OdometerInput): Promise<string> {
+    const now = clock.now();
+    const at = input.occurredAt ?? now;
+    const offset = await clockOffset();
+    const clientEventId = deps.newId();
+    const body: DriverOdometerReading = {
+      clientEventId,
+      vehicleId: input.vehicleId,
+      tripId: input.tripId,
+      readingKm: input.readingKm,
+      occurredAt: new Date(at).toISOString(),
+    };
+    await serial(() =>
+      db.withTransactionAsync(async () => {
+        await db.runAsync(
+          `INSERT INTO outbox (client_event_id, kind, trip_id, occurred_at, occurred_ms, clock_offset_ms, body, state, created_ms)
+           VALUES (?, 'odometerReading', ?, ?, ?, ?, ?, 'pending', ?)`,
+          [clientEventId, input.tripId, body.occurredAt, at, offset, JSON.stringify(body), now],
+        );
+        if (input.file) await insertFiles([input.file], clientEventId, input.tripId, now);
+      }),
+    );
+    notify();
+    kick();
+    return clientEventId;
+  }
+
+  // ---------- ส่ง ----------
+  function scheduleRetry(retryAfterSec: number | null) {
+    failures += 1;
+    const base = BACKOFF_MS[Math.min(failures - 1, BACKOFF_MS.length - 1)]!;
+    const delay = Math.max(base, (retryAfterSec ?? 0) * 1000);
+    if (timer !== null) scheduler.clearTimeout(timer);
+    nextRetryAt = clock.now() + delay;
+    timer = scheduler.setTimeout(() => {
+      timer = null;
+      nextRetryAt = null;
+      // หยุดเพราะ 4xx ระดับคำขอ (เช่น บริษัทถูกระงับชั่วคราว) → ลองใหม่ตาม backoff
+      if (paused === 'blocked') {
+        paused = null;
+        pauseError = null;
+      }
+      void syncNow();
+    }, delay);
+  }
+
+  /**
+   * ล้าง backoff — timer เป็นทางปลด `blocked` ทางหนึ่ง จึงปลด `blocked` ไปด้วย (เน็ตกลับมา / ส่งซ้ำ / resume = ลองใหม่ทันที)
+   * ไม่ปลด S5 / 426 / tenantMismatch (ต้อง resume หลังแก้ต้นเหตุ)
+   */
+  function clearRetry() {
+    failures = 0;
+    nextRetryAt = null;
+    if (timer !== null) scheduler.clearTimeout(timer);
+    timer = null;
+    if (paused === 'blocked') {
+      paused = null;
+      pauseError = null;
+    }
+  }
+
+  async function backToPending(rows: OutboxRow[], e: unknown) {
+    const err = JSON.stringify(errOf(e));
+    for (const r of rows) {
+      await db.runAsync(
+        `UPDATE outbox SET state = 'pending', attempts = attempts + 1, last_error = ? WHERE seq = ? AND state = 'sending'`,
+        [err, r.seq],
+      );
+    }
+  }
+
+  async function markFailed(seq: number, err: SyncError) {
+    await db.runAsync(
+      `UPDATE outbox SET state = 'failed', attempts = attempts + 1, last_error = ? WHERE seq = ?`,
+      [JSON.stringify(err), seq],
+    );
+  }
+
+  /** ส่ง rows เป็น batch เดียว */
+  async function sendRows(rows: OutboxRow[]): Promise<Outcome> {
+    const batch: DriverSyncBatch = {};
+    for (const r of rows) {
+      const b = JSON.parse(r.body) as DriverBatchEvent & DriverOdometerReading;
+      if (r.kind === 'event') (batch.events ??= []).push(b);
+      else (batch.odometerReadings ??= []).push(b);
+    }
+    const t0 = clock.now();
+    let res: DriverSyncBatchResult;
+    try {
+      res = await withTimeout(transport.syncBatch(batch, deps.newId()), requestTimeoutMs);
+    } catch (e) {
+      if (e instanceof UpgradeRequiredError || e instanceof SessionExpiredError) {
+        await backToPending(rows, e);
+        pause(e instanceof UpgradeRequiredError ? 'upgradeRequired' : 'sessionExpired', errOf(e));
+        return 'paused';
+      }
+      if (e instanceof ApiProblemError && e.permanent && ITEM_LEVEL_4XX.has(e.status)) {
+        if (rows.length > 1) {
+          // ทั้ง batch ถูกปฏิเสธเพราะข้อมูล → แยกส่งทีละรายการ ให้ failed เฉพาะตัวที่ผิด
+          for (const r of rows) {
+            const o = await sendRows([r]);
+            if (o !== 'ok') {
+              await db.runAsync(`UPDATE outbox SET state = 'pending' WHERE state = 'sending'`, []);
+              return o;
+            }
+          }
+          return 'ok';
+        }
+        await markFailed(rows[0]!.seq, errOf(e));
+        return 'ok';
+      }
+      if (e instanceof ApiProblemError && e.permanent) {
+        // ปัญหาระดับคำขอ/บัญชี (401 ที่ไม่ใช่ S5, 403, 404, 409, …) — ไม่ใช่ความผิดของรายการ → หยุดทั้งคิว ไม่ failed
+        await backToPending(rows, e);
+        pause('blocked', errOf(e));
+        scheduleRetry(e.retryAfterSec);
+        return 'paused';
+      }
+      await backToPending(rows, e);
+      scheduleRetry(e instanceof ApiProblemError ? e.retryAfterSec : null);
+      return 'transient';
+    }
+    const t1 = clock.now();
+    const server = Date.parse(res.serverTime);
+    if (Number.isFinite(server)) {
+      // เวลาเครื่อง − เวลา server (สัญญาเดียวกับ server: occurredAt − offset = เวลา server)
+      await setMeta(db, 'clockOffsetMs', String(Math.round((t0 + t1) / 2 - server)));
+    }
+    const byKey = new Map<string, DriverSyncResult>();
+    for (const x of res.results) if (x.clientEventId) byKey.set(`${x.kind}:${x.clientEventId}`, x);
+    let missing = 0;
+    let synced = 0;
+    await serial(() =>
+      db.withTransactionAsync(async () => {
+        for (const r of rows) {
+          const x = byKey.get(`${r.kind}:${r.client_event_id}`);
+          if (!x) {
+            missing += 1;
+            await db.runAsync(
+              `UPDATE outbox SET state = 'pending', attempts = attempts + 1 WHERE seq = ?`,
+              [r.seq],
+            );
+          } else if (x.status === 'rejected') {
+            const code = x.error?.code ?? 'rejected';
+            const status = x.error?.status ?? 422;
+            const e = new ApiProblemError({ type: 'about:blank', title: code, status, code });
+            await markFailed(r.seq, errOf(e));
+          } else {
+            synced += 1;
+            await db.runAsync(
+              `UPDATE outbox SET state = 'synced', result_status = ?, server_id = ?, flags = ?, last_error = NULL, synced_ms = ?
+               WHERE seq = ?`,
+              [x.status, x.serverId, JSON.stringify(x.flags ?? []), clock.now(), r.seq],
+            );
+          }
+        }
+      }),
+    );
+    // "ส่งสำเร็จล่าสุด" นับเฉพาะเมื่อมีรายการถูกรับจริง (207 ว่าง ๆ ไม่นับ)
+    if (synced > 0) await setMeta(db, 'lastSyncMs', String(clock.now()));
+    if (missing > 0) {
+      scheduleRetry(null);
+      return 'transient';
+    }
+    return 'ok';
+  }
+
+  async function sendEvents(): Promise<Outcome> {
+    for (;;) {
+      const rows = await db.getAllAsync<OutboxRow>(
+        `SELECT * FROM outbox WHERE state = 'pending' ORDER BY occurred_ms, seq LIMIT ${BATCH_SIZE}`,
+        [],
+      );
+      if (rows.length === 0) return 'ok';
+      await serial(async () => {
+        for (const r of rows)
+          await db.runAsync(`UPDATE outbox SET state = 'sending' WHERE seq = ?`, [r.seq]);
+      });
+      const o = await sendRows(rows);
+      notify();
+      if (o !== 'ok') return o;
+    }
+  }
+
+  async function sendFiles(): Promise<Outcome> {
+    // event ที่อ้างถูก rejected / failed ถาวร → ไฟล์ส่งไม่ได้ (ไม่มี event ให้ผูก) — failed ตาม event
+    await db.runAsync(
+      `UPDATE files SET state = 'failed', last_error = ?
+       WHERE state = 'queued' AND client_event_id IN (SELECT client_event_id FROM outbox WHERE state = 'failed')`,
+      [
+        JSON.stringify({
+          code: 'event_failed',
+          status: null,
+          messageKey: 'problem.generic',
+        } satisfies SyncError),
+      ],
+    );
+    for (;;) {
+      // ไฟล์ส่งหลัง event ที่อ้าง sync แล้วเท่านั้น (docs/04 E2.2 · docs/01 §5.5 "ไฟล์ส่งหลัง event เสมอ")
+      const f = await db.getFirstAsync<FileRow & { server_id: string | null }>(
+        `SELECT f.*, o.server_id FROM files f JOIN outbox o ON o.client_event_id = f.client_event_id
+         WHERE f.state = 'queued' AND o.state = 'synced'
+         ORDER BY o.occurred_ms, o.seq, f.created_ms LIMIT 1`,
+        [],
+      );
+      if (!f) return 'ok';
+      await db.runAsync(`UPDATE files SET state = 'uploading' WHERE client_document_id = ?`, [
+        f.client_document_id,
+      ]);
+      try {
+        const r = await withTimeout(
+          transport.uploadFile({
+            clientDocumentId: f.client_document_id,
+            clientEventId: f.client_event_id,
+            eventServerId: f.server_id,
+            kind: f.kind,
+            uri: f.uri,
+            mime: f.mime,
+            bytes: f.bytes,
+            meta: f.meta ? (JSON.parse(f.meta) as Record<string, unknown>) : null,
+          }),
+          uploadTimeoutMs,
+        );
+        await db.runAsync(
+          `UPDATE files SET state = 'uploaded', document_id = ?, last_error = NULL, uploaded_ms = ? WHERE client_document_id = ?`,
+          [r.documentId, clock.now(), f.client_document_id],
+        );
+        notify();
+      } catch (e) {
+        // 426 / S5 ก่อน — ไม่ใช่ความผิดของไฟล์ (ไม่ failed) หยุดรอ
+        const stop = e instanceof UpgradeRequiredError || e instanceof SessionExpiredError;
+        // 400/413/415/422 ของไฟล์นี้เอง = failed · 401/403/404/409 ระดับคำขอ = หยุดทั้งคิว
+        const fileFailed =
+          !stop && e instanceof ApiProblemError && e.permanent && FILE_LEVEL_4XX.has(e.status);
+        const requestLevel = !stop && !fileFailed && e instanceof ApiProblemError && e.permanent;
+        await db.runAsync(
+          `UPDATE files SET state = ?, attempts = attempts + 1, last_error = ? WHERE client_document_id = ?`,
+          [fileFailed ? 'failed' : 'queued', JSON.stringify(errOf(e)), f.client_document_id],
+        );
+        notify();
+        if (fileFailed) continue;
+        if (stop) {
+          pause(e instanceof UpgradeRequiredError ? 'upgradeRequired' : 'sessionExpired', errOf(e));
+          return 'paused';
+        }
+        if (requestLevel) {
+          pause('blocked', errOf(e));
+          scheduleRetry((e as ApiProblemError).retryAfterSec);
+          return 'paused';
+        }
+        scheduleRetry(e instanceof ApiProblemError ? e.retryAfterSec : null);
+        return 'transient';
+      }
+    }
+  }
+
+  /** DRV-103: ฐานนี้เป็นของ tenant หนึ่ง — session ของบริษัทอื่น (สลับบริษัท) ห้ามส่งคิวนี้ */
+  async function checkTenant(): Promise<boolean> {
+    if (!deps.tenantId || !deps.sessionTenant) return true;
+    const t = await deps.sessionTenant();
+    if (t === null) {
+      pause('sessionExpired');
+      return false;
+    }
+    if (t !== deps.tenantId) {
+      pause('tenantMismatch');
+      return false;
+    }
+    return true;
+  }
+
+  async function runOnce(): Promise<void> {
+    if (paused) return;
+    try {
+      online = await network.isOnline();
+      if (!online) return;
+      if (!(await checkTenant())) return;
+      const o = await sendEvents();
+      if (o !== 'ok') return;
+      const f = await sendFiles();
+      if (f === 'ok') clearRetry();
+    } catch (e) {
+      // ผิดคาด (ฐาน/โค้ด) — คืนรายการที่ค้างกลางทางเข้าคิว แล้วลองใหม่ตาม backoff (ไม่มี unhandled rejection)
+      await db
+        .runAsync(`UPDATE outbox SET state = 'pending' WHERE state = 'sending'`, [])
+        .catch(() => undefined);
+      await db
+        .runAsync(`UPDATE files SET state = 'queued' WHERE state = 'uploading'`, [])
+        .catch(() => undefined);
+      scheduleRetry(e instanceof ApiProblemError ? e.retryAfterSec : null);
+    }
+  }
+
+  /** ส่งทันที (single-flight — เรียกซ้อนระหว่างส่ง = ส่งรอบใหม่อีกครั้งหลังรอบนี้จบ) */
+  function syncNow(): Promise<void> {
+    if (running) {
+      again = true;
+      return running;
+    }
+    running = (async () => {
+      try {
+        do {
+          again = false;
+          await runOnce();
+          if (kickAfterRun) {
+            kickAfterRun = false;
+            if (!paused) {
+              clearRetry();
+              again = true;
+            }
+          }
+        } while (again && !paused && nextRetryAt === null);
+      } finally {
+        running = null;
+        notify();
+      }
+    })();
+    return running;
+  }
+
+  /** บันทึกใหม่ → ส่งทันทีถ้าไม่ได้อยู่ระหว่างรอ backoff */
+  function kick() {
+    if (nextRetryAt === null && !paused) void syncNow();
+  }
+
+  async function signOutCheck(): Promise<SignOutCheck> {
+    const s = await status();
+    return {
+      safe: s.pending + s.failed + s.pendingFiles + s.failedFiles === 0,
+      pending: s.pending,
+      failed: s.failed,
+      pendingFiles: s.pendingFiles,
+      failedFiles: s.failedFiles,
+    };
+  }
+
+  async function status(): Promise<SyncStatus> {
+    const now = clock.now();
+    const offset = await clockOffset();
+    const o = await db.getFirstAsync<{ pending: number; failed: number; oldest: number | null }>(
+      `SELECT
+         COALESCE(SUM(CASE WHEN state IN ('pending', 'sending') THEN 1 ELSE 0 END), 0) AS pending,
+         COALESCE(SUM(CASE WHEN state = 'failed' THEN 1 ELSE 0 END), 0) AS failed,
+         MIN(CASE WHEN state IN ('pending', 'sending') THEN occurred_ms - COALESCE(clock_offset_ms, ?) END) AS oldest
+       FROM outbox WHERE state != 'synced'`,
+      [offset ?? 0],
+    );
+    const f = await db.getFirstAsync<{ pending: number; failed: number; bytes: number }>(
+      `SELECT
+         COALESCE(SUM(CASE WHEN state IN ('queued', 'uploading') THEN 1 ELSE 0 END), 0) AS pending,
+         COALESCE(SUM(CASE WHEN state = 'failed' THEN 1 ELSE 0 END), 0) AS failed,
+         COALESCE(SUM(CASE WHEN state IN ('queued', 'uploading') THEN bytes ELSE 0 END), 0) AS bytes
+       FROM files WHERE state != 'uploaded'`,
+      [],
+    );
+    const lastSync = await getMeta(db, 'lastSyncMs');
+    // อายุตามเวลา server: (ตอนนี้ − offset ปัจจุบัน) − (occurredAt − offset ตอนบันทึก) — ตรงกับที่ server ตรวจช่วงคิว 72 ชม.
+    const serverNow = now - (offset ?? 0);
+    const ageMs =
+      o?.oldest === null || o?.oldest === undefined ? 0 : Math.max(0, serverNow - o.oldest);
+    const bytes = f?.bytes ?? 0;
+    return {
+      online,
+      pending: o?.pending ?? 0,
+      failed: o?.failed ?? 0,
+      pendingFiles: f?.pending ?? 0,
+      failedFiles: f?.failed ?? 0,
+      pendingFileBytes: bytes,
+      fileWarning: bytes >= FILE_WARN_BYTES,
+      unsentHours: Math.floor(ageMs / 3600_000),
+      offlineWarning: ageMs >= offlineMaxMs,
+      offlineWarningSoon: ageMs >= offlineMaxMs - OFFLINE_SOON_BEFORE_MS,
+      nextRetryAt,
+      paused,
+      pauseError,
+      clockOffsetMs: offset,
+      lastSyncAt: lastSync === null ? null : Number(lastSync),
+    };
+  }
+
+  return {
+    recordStopEvent,
+    recordOdometer,
+    syncNow,
+    status,
+
+    /**
+     * เปิดแอป: รายการที่ค้าง `sending` / `uploading` (แอปถูกฆ่าระหว่างส่ง) กลับเป็นคิว — server idempotent จึงส่งซ้ำได้
+     * แล้วฟังเครือข่าย: ออฟไลน์ → ออนไลน์ = ส่งทันที (ไม่ต้องรอ backoff)
+     */
+    async start(): Promise<void> {
+      await db.runAsync(`UPDATE outbox SET state = 'pending' WHERE state = 'sending'`, []);
+      await db.runAsync(`UPDATE files SET state = 'queued' WHERE state = 'uploading'`, []);
+      unsubscribe?.();
+      unsubscribe = network.subscribe((on) => {
+        const was = online;
+        online = on;
+        notify();
+        if (on && !was) {
+          if (running) {
+            kickAfterRun = true;
+            return;
+          }
+          clearRetry();
+          void syncNow();
+        }
+      });
+      await syncNow();
+    },
+
+    stop(): void {
+      unsubscribe?.();
+      unsubscribe = null;
+      if (timer !== null) scheduler.clearTimeout(timer);
+      timer = null;
+      nextRetryAt = null;
+    },
+
+    /** login ใหม่ / ติดตั้งเวอร์ชันใหม่ / กลับมาบริษัทเดิม → ส่งต่อ */
+    resume(): Promise<void> {
+      paused = null;
+      pauseError = null;
+      clearRetry();
+      return syncNow();
+    },
+
+    /**
+     * ก่อนออกจากระบบ / สลับบริษัท (DRV-104 "ส่งคิวค้างก่อน"): ลองส่งก่อน แล้วบอกว่าเหลืออะไรค้าง
+     * `safe = false` → UI ต้องเตือน (ข้อมูลยังอยู่ในฐานของบริษัทนี้ กลับมา login บริษัทเดิมแล้วส่งต่อได้)
+     */
+    async prepareSignOut(): Promise<SignOutCheck> {
+      await syncNow();
+      return signOutCheck();
+    },
+    signOutCheck,
+
+    /** M17 "ส่งซ้ำ": failed → pending (รวมไฟล์ของรายการนั้น) · ไม่ระบุ = ทุกรายการที่ failed */
+    async retryFailed(clientEventIds?: string[]): Promise<void> {
+      await serial(() =>
+        db.withTransactionAsync(async () => {
+          const where = clientEventIds
+            ? `AND client_event_id IN (${clientEventIds.map(() => '?').join(',')})`
+            : '';
+          const ids = clientEventIds ?? [];
+          await db.runAsync(
+            `UPDATE outbox SET state = 'pending' WHERE state = 'failed' ${where}`,
+            ids,
+          );
+          await db.runAsync(
+            `UPDATE files SET state = 'queued' WHERE state = 'failed' ${where}`,
+            ids,
+          );
+        }),
+      );
+      clearRetry();
+      notify();
+      await syncNow();
+    },
+
+    onChange(cb: () => void): () => void {
+      listeners.add(cb);
+      return () => listeners.delete(cb);
+    },
+
+    /** รายการในคิว (M17) — ค้าง/ส่งไม่ได้ก่อน แล้วที่ส่งแล้วล่าสุด */
+    async items(o: { includeSynced?: boolean; limit?: number } = {}): Promise<OutboxItem[]> {
+      const rows = await db.getAllAsync<OutboxRow>(
+        `SELECT * FROM outbox ${o.includeSynced ? '' : `WHERE state != 'synced'`}
+         ORDER BY CASE state WHEN 'failed' THEN 0 WHEN 'sending' THEN 1 WHEN 'pending' THEN 1 ELSE 2 END,
+                  occurred_ms DESC, seq DESC
+         LIMIT ?`,
+        [o.limit ?? 200],
+      );
+      return rows.map((r) => ({
+        clientEventId: r.client_event_id,
+        kind: r.kind,
+        tripId: r.trip_id,
+        tripStopId: r.trip_stop_id,
+        occurredAt: r.occurred_at,
+        state: r.state,
+        attempts: r.attempts,
+        error: r.last_error ? (JSON.parse(r.last_error) as SyncError) : null,
+        resultStatus: r.result_status,
+        serverId: r.server_id,
+        flags: r.flags ? (JSON.parse(r.flags) as string[]) : [],
+        body: JSON.parse(r.body) as OutboxItem['body'],
+      }));
+    },
+
+    /** อัปเดตสถานะเที่ยวจาก /today (ใช้ตัดสินว่าเที่ยวปิดแล้วหรือยัง — สำหรับ purge) */
+    async observeTrips(trips: { id: string; status: string }[]): Promise<void> {
+      const now = clock.now();
+      await serial(() =>
+        db.withTransactionAsync(async () => {
+          for (const t of trips) {
+            const closed = CLOSED_TRIP.has(t.status);
+            await db.runAsync(
+              `INSERT INTO trip_seen (trip_id, status, last_seen_ms, closed_ms) VALUES (?, ?, ?, ?)
+               ON CONFLICT (trip_id) DO UPDATE SET status = excluded.status, last_seen_ms = excluded.last_seen_ms,
+                 closed_ms = CASE WHEN excluded.closed_ms IS NULL THEN NULL ELSE COALESCE(trip_seen.closed_ms, excluded.closed_ms) END`,
+              [t.id, t.status, now, closed ? now : null],
+            );
+          }
+        }),
+      );
+    },
+
+    /**
+     * DRV-069: ลบเที่ยวที่ปิดแล้ว ≥ 7 วัน และ sync ครบ (ทุกรายการ synced + ทุกไฟล์ uploaded) ออกจากเครื่อง
+     * เที่ยวที่หายจาก /today (นอกช่วง ±1 วัน) นาน ≥ 7 วัน นับเป็นปิด · รายการที่ค้าง/ส่งไม่ได้ ไม่ลบเด็ดขาด
+     * ตรวจซ้ำใน transaction เดียวกับการลบ และลบเฉพาะแถว synced / uploaded (event ที่บันทึกระหว่าง purge ไม่หาย)
+     */
+    async purge(): Promise<{ trips: number; items: number; files: number }> {
+      const cutoff = clock.now() - PURGE_AFTER_MS;
+      const due = await db.getAllAsync<{ trip_id: string }>(
+        `SELECT trip_id FROM trip_seen t
+         WHERE (t.closed_ms IS NOT NULL AND t.closed_ms <= ?) OR t.last_seen_ms <= ?`,
+        [cutoff, cutoff],
+      );
+      const busySql = `SELECT (SELECT COUNT(*) FROM outbox WHERE trip_id = ? AND state != 'synced')
+                            + (SELECT COUNT(*) FROM files WHERE trip_id = ? AND state != 'uploaded')`;
+      let trips = 0;
+      let items = 0;
+      let files = 0;
+      const uris: string[] = [];
+      for (const { trip_id } of due) {
+        // ตรวจเร็วนอก lock — มีค้างก็ข้าม
+        const pre = await db.getFirstAsync<{ n: number }>(`${busySql} AS n`, [trip_id, trip_id]);
+        if ((pre?.n ?? 0) > 0) continue;
+        await serial(() =>
+          db.withTransactionAsync(async () => {
+            const busy = await db.getFirstAsync<{ busy: number }>(`${busySql} AS busy`, [
+              trip_id,
+              trip_id,
+            ]);
+            if ((busy?.busy ?? 0) > 0) return;
+            const fs = await db.getAllAsync<{ uri: string }>(
+              `SELECT uri FROM files WHERE trip_id = ? AND state = 'uploaded'`,
+              [trip_id],
+            );
+            uris.push(...fs.map((x) => x.uri));
+            files += (
+              await db.runAsync(`DELETE FROM files WHERE trip_id = ? AND state = 'uploaded'`, [
+                trip_id,
+              ])
+            ).changes;
+            items += (
+              await db.runAsync(`DELETE FROM outbox WHERE trip_id = ? AND state = 'synced'`, [
+                trip_id,
+              ])
+            ).changes;
+            await db.runAsync(`DELETE FROM trip_seen WHERE trip_id = ?`, [trip_id]);
+            trips += 1;
+          }),
+        );
+      }
+      await db.runAsync(`DELETE FROM today_cache WHERE fetched_ms <= ?`, [cutoff]);
+      for (const u of uris) await deps.removeFile?.(u).catch(() => undefined);
+      return { trips, items, files };
+    },
+  };
+}
+
+export type SyncEngine = ReturnType<typeof createSyncEngine>;

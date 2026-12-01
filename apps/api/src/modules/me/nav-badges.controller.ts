@@ -7,6 +7,7 @@ import { DbService } from '../../db/db.service';
 import { ERP_SINK } from '../erp/erp-adapter.sink';
 import { RETRIED_SQL, tabSql } from '../erp/connector-queue';
 import { EntitlementService } from '../entitlements/entitlement.service';
+import { CashAdvancesService } from '../cash-advances/cash-advances.service';
 import { BillingQueueService } from '../invoices/billing-queue.service';
 import { overdueWhere } from '../invoices/invoices.service';
 import { OrdersService } from '../orders/orders.service';
@@ -28,6 +29,7 @@ export const NAV_BADGE_KEYS = [
   'bill',
   'pay',
   'settle',
+  'adv',
   'sub',
   'erp',
   'fdoc',
@@ -44,6 +46,7 @@ const ACCESS: Record<NavBadgeKey, { perm: string[]; feature?: string }> = {
   bill: { perm: ['invoices:read'] },
   pay: { perm: ['invoices:read'] },
   settle: { perm: ['settlements:read'], feature: 'settle' },
+  adv: { perm: ['cash-advances:read'], feature: 'settle' },
   sub: { perm: ['trips:read'], feature: 'sub' },
   erp: { perm: ['integrations:read'], feature: 'conn' },
   fdoc: { perm: ['master:read'], feature: 'fleet' },
@@ -55,7 +58,7 @@ export class NavBadgeDto {
   @ApiProperty({
     enum: NAV_BADGE_KEYS,
     description:
-      'เมนู: plan กระดานวางแผน (SO รอจัด) · exc ศูนย์ข้อยกเว้น (ธงรอตัดสิน) · so ใบสั่งขนส่ง (ค้าง: รอกำหนดเส้นทาง + ยังไม่จับคู่ลูกค้า) · bill วางบิล (DO พร้อมวางบิล) · pay รับชำระ (ใบแจ้งหนี้เกินกำหนด) · settle Settlement รถร่วม (รอตรวจ + รออนุมัติ) · sub จ่ายงานรถร่วม (รอตอบ — ต้นแบบ `counts().sub`; นิยามเดียวกับ `GET /subcon-offers/summary` `offered`) · erp คิวเชื่อมระบบบัญชี (ST8-T12: เนื้อหาเอกสารไม่ตรงที่ยังเปิด — ไม่ตรง + รออนุมัติ + รอส่งซ้ำ · PO #86 24 พ.ย. 2569: + แท็บล้มเหลวของคิว ST7-T19 ทุก connector ที่ยังเชื่อม) · fdoc เอกสารรถ (หมดอายุ/จะหมดใน 30 วัน) · wo ใบสั่งซ่อม (รออนุมัติ = REPORTED — P2D-ST5-T01) · rate Rate card (รออนุมัติ)',
+      'เมนู: plan กระดานวางแผน (SO รอจัด) · exc ศูนย์ข้อยกเว้น (ธงรอตัดสิน) · so ใบสั่งขนส่ง (ค้าง: รอกำหนดเส้นทาง + ยังไม่จับคู่ลูกค้า) · bill วางบิล (DO พร้อมวางบิล) · pay รับชำระ (ใบแจ้งหนี้เกินกำหนด) · settle Settlement รถร่วม (รอตรวจ + รออนุมัติ) · adv เงินเบิกคนขับ (P2D-ST5-T04: รอเคลียร์ + รออนุมัติ — ต้นแบบ `counts().adv`) · sub จ่ายงานรถร่วม (รอตอบ — ต้นแบบ `counts().sub`; นิยามเดียวกับ `GET /subcon-offers/summary` `offered`) · erp คิวเชื่อมระบบบัญชี (ST8-T12: เนื้อหาเอกสารไม่ตรงที่ยังเปิด — ไม่ตรง + รออนุมัติ + รอส่งซ้ำ · PO #86 24 พ.ย. 2569: + แท็บล้มเหลวของคิว ST7-T19 ทุก connector ที่ยังเชื่อม) · fdoc เอกสารรถ (หมดอายุ/จะหมดใน 30 วัน) · wo ใบสั่งซ่อม (รออนุมัติ = REPORTED — P2D-ST5-T01) · rate Rate card (รออนุมัติ)',
   })
   key!: NavBadgeKey;
   @ApiProperty({ example: 3, description: 'จำนวนงานค้าง (0 = ไม่แสดง badge)' }) count!: number;
@@ -83,6 +86,7 @@ export class NavBadgesService {
     private readonly queue: BillingQueueService,
     private readonly docs: VehicleDocumentsService,
     private readonly subOffers: SubconOfferListService,
+    private readonly advances: CashAdvancesService,
   ) {}
 
   private count(key: NavBadgeKey): Promise<number> {
@@ -103,6 +107,8 @@ export class NavBadgesService {
         return tx.carrierSettlement.count({
           where: { status: { in: ['DRAFT', 'DISPUTED', 'SENT_TO_CARRIER'] } },
         });
+      case 'adv':
+        return this.advances.badgeCount();
       case 'sub':
         // ต้นแบบ counts(): offers ที่ "รอตอบ" — ตัวเลขเดียวกับแถบสรุปหน้า /sub (การจ้างล่าสุดของเที่ยว ยังไม่หมดเวลา)
         return this.subOffers.summary().then((x) => x.offered);

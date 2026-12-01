@@ -36,3 +36,4 @@ export * from './connector-guides';
 export * from './billing-estimate';
 export * from './plan-change';
 export * from './work-order';
+export * from './cash-advance';

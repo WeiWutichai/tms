@@ -13,6 +13,8 @@ export const AUDIT_ID_KIND: Record<string, IdKind> = {
   role: 'role',
   customer: 'customer',
   vehicle_document: 'vehicleDocument',
+  /** P2D-ST5-T04 เงินเบิกคนขับ — audit ทุกเหตุการณ์ (เบิก/เคลียร์/อนุมัติ/ตีกลับ/คืน/ผูกค่าใช้จ่าย) ใช้ entity เดียว `advance` */
+  advance: 'cashAdvance',
 };
 
 export interface AuditEntryShape {

@@ -370,6 +370,8 @@ enum DocType {
   INC
   /// ST5-T13 เลขภายในของการรับชำระ (spec/05 §4 `docNo` series PAY — ไม่ใช่ใบเสร็จ D-56)
   PAY
+  /// P2D-ST5-T04 เลขเงินเบิกคนขับ (ต้นแบบ v4 `adv` ADV-2611-0021 — เลขภายใน ไม่ใช่เอกสารภาษี)
+  ADV
 
   @@map("doc_type")
 }
@@ -985,6 +987,7 @@ model Driver {
   acceptedOffers     SubconOffer[]          @relation("SubconOfferDriver")
   scheduleEntries    ScheduleEntry[]
   reportedWorkOrders WorkOrder[]
+  cashAdvances       CashAdvance[]
   devices            DriverDevice[]
 
   @@unique([tenantId, externalId])
@@ -1898,6 +1901,7 @@ model Trip {
   stopEventResolutions StopEventResolution[]
   doSurcharges         DoSurcharge[]
   settlementLines      SettlementLine[]
+  cashAdvances         CashAdvance[]
   /// P1-ST1-T06 รถ active ที่เที่ยวนี้เป็นเที่ยวแรกที่ทำให้นับ
   activeVehicleUsages  ActiveVehicleUsage[]
 
@@ -2602,11 +2606,13 @@ model StoredDocument {
   /// ST9-T14 เวลาที่ลบไฟล์จริง (หรือพบว่าแถวอื่นยังใช้ไฟล์เดียวกัน จึงไม่ลบ) — null = ยังต้องทำ
   fileRemovedAt    DateTime? @map("file_removed_at") @db.Timestamptz(6)
 
-  doSurcharges DoSurcharge[]
-  tripCosts    TripCost[]
-  invoices     Invoice[]
+  doSurcharges        DoSurcharge[]
+  tripCosts           TripCost[]
+  invoices            Invoice[]
   /// ST5-T11 ใบวางบิล
-  billingNotes BillingNote[]
+  billingNotes        BillingNote[]
+  /// P2D-ST5-T04 ใบเสร็จของค่าใช้จ่ายที่เคลียร์เงินเบิก
+  cashAdvanceExpenses CashAdvanceExpense[]
 
   @@unique([tenantId, clientDocumentId])
   @@index([tenantId, entityType, entityId])
@@ -5251,6 +5257,129 @@ model SubscriptionCoupon {
   @@index([tenantId, status])
   @@index([couponId])
   @@map("subscription_coupon")
+}
+
+/// P2D-ST5-T04 สถานะเงินเบิกคนขับ (ต้นแบบ v4 `adv`): PAID เบิกแล้ว · CLEARING รอเคลียร์ · SUBMITTED รออนุมัติ · CLEARED เคลียร์แล้ว · CANCELLED ยกเลิก
+enum CashAdvanceStatus {
+  PAID
+  CLEARING
+  SUBMITTED
+  CLEARED
+  CANCELLED
+
+  @@map("cash_advance_status")
+}
+
+/// P2D-ST5-T04 เงินเบิกล่วงหน้าคนขับ (docs/04 F7 Cash advance, E2 M8, E2.3 F7) — docs/01 ไม่มีตาราง (มีแค่ `fuel_log.cash_advance_id`)
+/// เบิกต่อเที่ยว/ต่อวัน → จ่าย (movement PAYOUT) → เคลียร์ด้วยค่าใช้จ่าย + ใบเสร็จ → อนุมัติ/ตีกลับ (เหตุผล) → คืนส่วนต่าง (REFUND)/จ่ายเพิ่ม
+/// ยอดคงเหลือ = รับ − เคลียร์แล้ว − คืน คำนวณใน @tms/domain `cashAdvanceBalance` (ไม่เก็บซ้ำ) · ไม่หักค่าเที่ยว (DR-17) · ไม่มีการลบ
+model CashAdvance {
+  id                 String            @id @default(uuid()) @db.Uuid
+  tenantId           String            @map("tenant_id") @db.Uuid
+  advanceNo          String            @map("advance_no") /// document_series ADV
+  driverId           String            @map("driver_id") @db.Uuid
+  driver             Driver            @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  driverNameSnapshot String            @map("driver_name_snapshot")
+  tripId             String?           @map("trip_id") @db.Uuid /// เบิกต่อเที่ยว — null = เบิกต่อวัน
+  trip               Trip?             @relation(fields: [tripId], references: [id], onDelete: Restrict)
+  tripNoSnapshot     String?           @map("trip_no_snapshot")
+  advanceDate        DateTime          @map("advance_date") @db.Date /// วันที่เบิก (เวลาไทย)
+  purpose            String? /// น้ำมัน ทางด่วน เบี้ยเลี้ยง (docs/04 F7)
+  status             CashAdvanceStatus @default(PAID)
+  submittedBy        String?           @map("submitted_by")
+  submittedAt        DateTime?         @map("submitted_at") @db.Timestamptz(6)
+  decidedBy          String?           @map("decided_by")
+  decidedAt          DateTime?         @map("decided_at") @db.Timestamptz(6)
+  decisionReason     String?           @map("decision_reason")
+  cancelledBy        String?           @map("cancelled_by")
+  cancelledAt        DateTime?         @map("cancelled_at") @db.Timestamptz(6)
+  cancelReason       String?           @map("cancel_reason")
+  version            Int               @default(1)
+  createdBy          String?           @map("created_by")
+  createdAt          DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  movements CashAdvanceMovement[]
+  expenses  CashAdvanceExpense[]
+  reviews   CashAdvanceReview[]
+
+  @@unique([tenantId, advanceNo])
+  @@index([tenantId, status, advanceDate])
+  @@index([tenantId, driverId])
+  @@index([tenantId, tripId])
+  /// keyset อ่านทั้ง tenant ตาม id (ส่งออกข้อมูลทั้งบริษัท P1-ST3-T07)
+  @@index([tenantId, id])
+  @@map("cash_advance")
+}
+
+/// P2D-ST5-T04 เงินสดเข้า/ออกของเงินเบิก: PAYOUT = บริษัทจ่ายให้คนขับ (ตอนเบิก + จ่ายเพิ่ม) · REFUND = คนขับคืน (คืนบางส่วนได้หลายครั้ง; รวม "คืนเงินทอน" แอป M16)
+/// append-only (ไม่แก้/ไม่ลบ)
+model CashAdvanceMovement {
+  id            String      @id @default(uuid()) @db.Uuid
+  tenantId      String      @map("tenant_id") @db.Uuid
+  cashAdvanceId String      @map("cash_advance_id") @db.Uuid
+  cashAdvance   CashAdvance @relation(fields: [cashAdvanceId], references: [id], onDelete: Restrict)
+  kind          String /// PAYOUT / REFUND (CHECK)
+  amount        Decimal     @db.Decimal(14, 2)
+  method        String /// CASH / TRANSFER (CHECK)
+  paidAt        DateTime    @map("paid_at") @db.Timestamptz(6) /// เวลาที่จ่าย/รับเงินจริง
+  reference     String? /// เลขอ้างอิงการโอน
+  note          String?
+  source        String      @default("MANUAL") /// MANUAL (เว็บ) / DRIVER_APP (คืนเงินทอน M16 — P2D-ST4-T05)
+  createdBy     String?     @map("created_by")
+  createdAt     DateTime    @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([tenantId, cashAdvanceId])
+  @@index([tenantId, id])
+  @@map("cash_advance_movement")
+}
+
+/// P2D-ST5-T04 ค่าใช้จ่ายที่ใช้เคลียร์เงินเบิก (ทุกแหล่ง) — MANUAL = กรอกในเว็บตอนส่งเคลียร์ (อนุมัติพร้อมเงินเบิก)
+/// · FUEL_LOG / DRIVER_APP = ผูกจากที่อื่น (P2D-ST5-T06 `fuel_log.cash_advance_id` / แอป M15 — สถานะตามการอนุมัติของต้นทาง; `source_ref_id` = id ต้นทาง)
+/// สถานะ PENDING → APPROVED / REJECTED · VOIDED = ถูกแทนที่ตอนส่งเคลียร์ใหม่ (เก็บไว้ ไม่ลบ)
+model CashAdvanceExpense {
+  id                String          @id @default(uuid()) @db.Uuid
+  tenantId          String          @map("tenant_id") @db.Uuid
+  cashAdvanceId     String          @map("cash_advance_id") @db.Uuid
+  cashAdvance       CashAdvance     @relation(fields: [cashAdvanceId], references: [id], onDelete: Restrict)
+  category          String /// FUEL / TOLL / PARKING / FINE / ALLOWANCE / OTHER (CHECK)
+  amount            Decimal         @db.Decimal(14, 2)
+  status            String          @default("PENDING") /// PENDING / APPROVED / REJECTED / VOIDED (CHECK)
+  source            String          @default("MANUAL") /// MANUAL / FUEL_LOG / DRIVER_APP (CHECK)
+  sourceRefId       String?         @map("source_ref_id") @db.Uuid
+  receiptDocumentId String?         @unique @map("receipt_document_id") @db.Uuid
+  receiptDocument   StoredDocument? @relation(fields: [receiptDocumentId], references: [id], onDelete: Restrict)
+  note              String?
+  voidedBy          String?         @map("voided_by")
+  voidedAt          DateTime?       @map("voided_at") @db.Timestamptz(6)
+  voidReason        String?         @map("void_reason")
+  /// เหตุผลของผลการตรวจจากต้นทาง (อนุมัติ/ปฏิเสธ — แหล่งอื่นผ่าน setLinkedExpenseStatus)
+  decisionReason    String?         @map("decision_reason")
+  version           Int             @default(1)
+  createdBy         String?         @map("created_by")
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([tenantId, source, sourceRefId])
+  @@index([tenantId, cashAdvanceId])
+  @@index([tenantId, id])
+  @@map("cash_advance_expense")
+}
+
+/// P2D-ST5-T04 ประวัติการอนุมัติ/ตีกลับการเคลียร์ (เหตุผลบังคับ — ตีกลับได้หลายรอบ) · append-only
+model CashAdvanceReview {
+  id            String      @id @default(uuid()) @db.Uuid
+  tenantId      String      @map("tenant_id") @db.Uuid
+  cashAdvanceId String      @map("cash_advance_id") @db.Uuid
+  cashAdvance   CashAdvance @relation(fields: [cashAdvanceId], references: [id], onDelete: Restrict)
+  decision      String /// APPROVE / RETURN (CHECK)
+  reason        String
+  decidedBy     String      @map("decided_by")
+  decidedAt     DateTime    @default(now()) @map("decided_at") @db.Timestamptz(6)
+
+  @@index([tenantId, cashAdvanceId])
+  @@index([tenantId, id])
+  @@map("cash_advance_review")
 }
 
 /// P2-ST2-T01 แพลตฟอร์มของเครื่องที่คนขับใช้ (docs/01 §3.9 `driver_device.platform`) — WEB สงวนไว้ให้ M10 (ยังไม่ใช้)

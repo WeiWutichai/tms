@@ -456,12 +456,16 @@ describe('settlement queue (ST6-T02)', () => {
     const hId = uuid('carrier', H.id);
     const veh = await vehicle(H.id);
     // seed ด้วย SQL: 2,000 เที่ยว COSTED + บรรทัดค่าจ้าง 1 บรรทัด (เที่ยวละ 100.01) · updated_at ซ้ำกันทีละ 50 เที่ยว
+    // ทะเบียน snapshot ต่างกันต่อเที่ยว: trigger `trip_active_vehicle` (นับรถใช้งาน — 0190) นับใหม่ต่อแถวโดยไล่ทุกเที่ยวของทะเบียน
+    // เดียวกันในเดือน → 2,000 เที่ยวทะเบียนเดียวใน INSERT เดียว = O(n²) (~50–100 วิ ใต้โหลด — เคย timeout 120 วิ) ทั้งที่ชุดนี้ทดสอบ
+    // คิวจ่าย ไม่ใช่ตัวนับรถ (ทะเบียนไม่อยู่ใน response ของคิว) · ทะเบียนละเที่ยว = trigger ใช้ index ทีละแถว (เส้นตรง)
+    const seedStarted = Date.now();
     await db.$executeRaw`
       WITH t AS (
         INSERT INTO trip (id, tenant_id, trip_no, trip_date, status, carrier_id, carrier_name_snapshot,
                           vehicle_id, vehicle_plate_snapshot, vehicle_type_id, completed_at, costed_at, updated_at)
         SELECT gen_random_uuid(), ${tenantId}::uuid, 'BULK-' || g, ${today}::date, 'COSTED', ${hId}::uuid,
-               'หจก. รถร่วมจำนวนมาก', ${veh}::uuid, 'ทดสอบ', ${uuid('vehicleType', vt6)}::uuid,
+               'หจก. รถร่วมจำนวนมาก', ${veh}::uuid, 'ทดสอบ-' || g, ${uuid('vehicleType', vt6)}::uuid,
                now(), now(), timestamp '2026-11-10 00:00:00' + (g / 50) * interval '1 millisecond'
           FROM generate_series(1, 2000) g
         RETURNING id
@@ -469,6 +473,9 @@ describe('settlement queue (ST6-T02)', () => {
       INSERT INTO trip_cost (id, tenant_id, trip_id, cost_type, amount, source, carrier_id, status)
       SELECT gen_random_uuid(), ${tenantId}::uuid, t.id, 'CARRIER_FEE', 100.01, 'MANUAL', ${hId}::uuid, 'CONFIRMED'
         FROM t`;
+    process.stderr.write(
+      `settlement queue bulk seed: 2,000 เที่ยว ${Date.now() - seedStarted} ms\n`,
+    );
     // สถิติตารางหลัง seed (ฐานจริงมี autovacuum) — ANALYZE ต้องใช้เจ้าของตาราง
     const owner = new PrismaClient({ datasources: { db: { url: process.env.DATABASE_URL } } });
     await owner.$executeRawUnsafe('ANALYZE trip, trip_cost, delivery_order');
@@ -493,6 +500,7 @@ describe('settlement queue (ST6-T02)', () => {
       expect(new Set(seen).size, sort).toBe(2000);
     }
     // 22 หน้า (2 ทิศ) — แต่ละคำขอใช้ keyset + LIMIT ใน SQL
+    process.stderr.write(`settlement queue paging: 22 หน้า ${Date.now() - t0} ms\n`);
     expect(Date.now() - t0).toBeLessThan(30_000);
   }, 120_000);
 });

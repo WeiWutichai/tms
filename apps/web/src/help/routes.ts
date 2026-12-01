@@ -29,6 +29,8 @@ export const HELP_ROUTES: Record<string, HelpTarget> = {
   bill: { slug: 'billing' },
   pay: { slug: 'payments' },
   settle: { slug: 'carrier-settlement' },
+  // P2D-ST5-T04 เงินเบิกคนขับ — ยังไม่มีบทความ (ผู้สมัครเพิ่มใน PROGRESS)
+  adv: { slug: 'index' },
   erp: { slug: 'connector-errors' },
   // รถ
   fveh: { slug: 'import-data' },

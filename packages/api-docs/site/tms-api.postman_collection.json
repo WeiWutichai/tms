@@ -20054,6 +20054,442 @@
       ]
     },
     {
+      "name": "cash-advances",
+      "item": [
+        {
+          "name": "รายการเงินเบิกคนขับ (ใหม่สุดก่อน) — กรองสถานะ/คนขับ/เที่ยว",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/cash-advances",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "cash-advances"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "",
+                  "description": "",
+                  "disabled": true
+                },
+                {
+                  "key": "cursor",
+                  "value": "",
+                  "description": "ค่า nextCursor จากหน้าก่อน",
+                  "disabled": true
+                },
+                {
+                  "key": "sort",
+                  "value": "",
+                  "description": "ใหม่สุดก่อน (ค่าเดียว)",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "CLEARING,SUBMITTED",
+                  "description": "คั่นด้วย, (PAID, CLEARING, SUBMITTED, CLEARED, CANCELLED) — ไม่ส่ง = ทั้งหมด",
+                  "disabled": true
+                },
+                {
+                  "key": "driverId",
+                  "value": "drv_…",
+                  "description": "เฉพาะคนขับคนนี้",
+                  "disabled": true
+                },
+                {
+                  "key": "tripId",
+                  "value": "trp_…",
+                  "description": "เฉพาะเที่ยวนี้",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "scope: cash-advances:read"
+          }
+        },
+        {
+          "name": "บันทึกเบิกเงิน = สร้างเงินเบิก + บันทึกจ่ายให้คนขับ → \"เบิกแล้ว\" (เลข ADV)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/cash-advances",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "cash-advances"
+              ]
+            },
+            "description": "scope: cash-advances:write\n\nคนขับของบริษัทเท่านั้น (คนขับรถร่วม → 422 `driver_not_employee`) · ไม่หักค่าเที่ยว (DR-17)",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"driverId\": \"drv_…\",\n  \"tripId\": \"trp_…\",\n  \"advanceDate\": \"2026-11-30\",\n  \"amount\": \"3000.00\",\n  \"method\": \"CASH\",\n  \"purpose\": \"ค่าน้ำมัน + ทางด่วน เที่ยวชลบุรี\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "จำนวนต่อสถานะ + ยอดเบิกค้าง (การ์ดสรุปหน้าเงินเบิกคนขับ)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/cash-advances/summary",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "cash-advances",
+                "summary"
+              ]
+            },
+            "description": "scope: cash-advances:read"
+          }
+        },
+        {
+          "name": "GET /v1/cash-advances/{id}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/cash-advances/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "cash-advances",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: cash-advances:read"
+          }
+        },
+        {
+          "name": "ส่งเคลียร์ค่าใช้จ่าย (เบิกแล้ว/รอเคลียร์ → รออนุมัติ)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "If-Match",
+                "value": "",
+                "description": "ETag (version) — ไม่ตรง → 412",
+                "disabled": true
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/cash-advances/:id/submit",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "cash-advances",
+                ":id",
+                "submit"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: cash-advances:write\n\nส่งรายการค่าใช้จ่ายที่กรอกในเว็บทั้งชุด (มี id = แก้ · ไม่มี = เพิ่ม · รายการเดิมที่ไม่ส่งมา = ยกเลิกเก็บประวัติ) · ใบเสร็จไม่บังคับ (ไม่มี = ผู้อนุมัติยืนยันด้วยเหตุผล) · ต้องมีค่าใช้จ่ายอย่างน้อย 1 รายการ",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"expenses\": [\n    {\n      \"id\": \"cadx_…\",\n      \"category\": \"FUEL\",\n      \"amount\": \"420.00\",\n      \"receiptDocumentId\": \"doc_…\"\n    }\n  ]\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "อนุมัติการเคลียร์ (รออนุมัติ → เคลียร์แล้ว) — เหตุผล ≥ 10 ตัวอักษร · ผู้ส่งเคลียร์อนุมัติเองไม่ได้",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "If-Match",
+                "value": "",
+                "description": "ETag (version) — ไม่ตรง → 412",
+                "disabled": true
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/cash-advances/:id/approve",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "cash-advances",
+                ":id",
+                "approve"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: cash-advances:approve",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"ตรวจใบเสร็จครบ ยอดตรงกับที่เบิก\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "ตีกลับให้แก้ (รออนุมัติ → รอเคลียร์) — เหตุผล ≥ 10 ตัวอักษร · ผู้ส่งเคลียร์ตีกลับเองไม่ได้",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "If-Match",
+                "value": "",
+                "description": "ETag (version) — ไม่ตรง → 412",
+                "disabled": true
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/cash-advances/:id/return",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "cash-advances",
+                ":id",
+                "return"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: cash-advances:approve",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"ตรวจใบเสร็จครบ ยอดตรงกับที่เบิก\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "บันทึกรับคืนจากคนขับ (REFUND — คืนบางส่วนได้) / จ่ายเพิ่มให้คนขับ (PAYOUT)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "If-Match",
+                "value": "",
+                "description": "ETag (version) — ไม่ตรง → 412",
+                "disabled": true
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/cash-advances/:id/movements",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "cash-advances",
+                ":id",
+                "movements"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: cash-advances:write\n\nรับคืน ≤ ยอดที่คนขับต้องคืน (`amounts.refundDue`) · จ่ายเพิ่มหลังเคลียร์แล้ว ≤ `amounts.topUpDue` · เกิน → 422 พร้อม `due`",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"kind\": \"PAYOUT\",\n  \"amount\": \"140.00\",\n  \"method\": \"CASH\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "ยกเลิกเงินเบิกที่บันทึกผิด (เบิกแล้ว/รอเคลียร์ ที่ยังไม่มีค่าใช้จ่าย/การคืน/จ่ายเพิ่ม) — เหตุผล ≥ 10 ตัวอักษร",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "If-Match",
+                "value": "",
+                "description": "ETag (version) — ไม่ตรง → 412",
+                "disabled": true
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/cash-advances/:id/cancel",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "cash-advances",
+                ":id",
+                "cancel"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: cash-advances:write",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"ตรวจใบเสร็จครบ ยอดตรงกับที่เบิก\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "invoices",
       "item": [
         {

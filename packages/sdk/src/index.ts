@@ -22,7 +22,7 @@ export {
 } from './webhooks';
 
 /** เวอร์ชันพฤติกรรมที่ SDK นี้สร้างจาก (= `info.x-api-version-latest` — test ตรวจให้ตรง) */
-export const API_VERSION = '2026-11-18';
+export const API_VERSION = '2026-11-28';
 /** base URL ตัวอย่าง — ใส่ของจริงตามที่ได้รับ (โหมด Sandbox/Production ตาม key ไม่ใช่ตาม URL) */
 export const DEFAULT_BASE_URL = 'https://api.tms.example';
 

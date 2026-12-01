@@ -100,6 +100,18 @@ const A3: Array<[string, string, RoleCode[]]> = [
     ['owner', 'admin', 'manager', 'accounting', 'approver'],
   ],
   ['Settlement: จ่าย', 'settlements:pay', ['owner', 'admin', 'accounting']],
+  // P2D-ST5-T04 เงินเบิกคนขับ (F7) — ตามแถว Settlement ของ A3 [DECISION spec/12 §3]
+  [
+    'เงินเบิกคนขับ: อ่าน',
+    'cash-advances:read',
+    ['owner', 'admin', 'manager', 'dispatcher', 'invoicer', 'accounting', 'approver', 'viewer'],
+  ],
+  ['เงินเบิกคนขับ: จ่าย/รับคืน/เคลียร์', 'cash-advances:write', ['owner', 'admin', 'accounting']],
+  [
+    'เงินเบิกคนขับ: อนุมัติ/ตีกลับ',
+    'cash-advances:approve',
+    ['owner', 'admin', 'manager', 'accounting', 'approver'],
+  ],
   [
     'Integration retry',
     'integrations:retry',
