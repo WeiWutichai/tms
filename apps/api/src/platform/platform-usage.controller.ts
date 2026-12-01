@@ -23,6 +23,8 @@ import {
   UsageMetricsDto,
 } from '../modules/usage/usage.dto';
 import { toUsageMetricsDto } from '../modules/usage/usage-metrics.mapper';
+import { ACTIVE_DRIVERS_METRIC } from '../modules/usage/active-drivers';
+import { readPlatformSetting } from './platform-settings.service';
 import { readUsageMetrics } from '../modules/usage/usage-metrics';
 import { plateNorm } from '../modules/vehicles/vehicles.service';
 import { platformAudit } from './platform-audit';
@@ -60,8 +62,22 @@ export class PlatformUsageController {
   async metrics(@Param('id') id: string, @Query() q: ActiveVehicleQuery): Promise<UsageMetricsDto> {
     const t = await this.tenant(id);
     const now = bangkokPeriod(this.clock.now());
-    const u = await readUsageMetrics(this.prisma.platform, t.id, q.period ?? now, now);
-    return toUsageMetricsDto(u, (await this.entitlements.resolve(t.id)).conn?.limit ?? null);
+    const period = q.period ?? now;
+    const u = await readUsageMetrics(this.prisma.platform, t.id, period, now);
+    // P2-ST2-T07 กติกานับคนขับ active ที่ใช้กับเดือนนี้ (ปิดยอดแล้ว = ค่า ณ ตอนปิดยอด · เปิดอยู่ = ค่าตั้งปัจจุบัน) — Console เท่านั้น
+    const rec = await this.prisma.platform.usageRecord.findUnique({
+      where: { tenantId_metric_period: { tenantId: t.id, metric: ACTIVE_DRIVERS_METRIC, period } },
+      select: { detail: true },
+    });
+    const finalRule = (rec?.detail as { rule?: unknown } | null)?.rule;
+    const activeDriverRule =
+      typeof finalRule === 'string'
+        ? finalRule
+        : await readPlatformSetting<string>(this.prisma.platform, 'usage.activeDriverRule');
+    return {
+      ...toUsageMetricsDto(u, (await this.entitlements.resolve(t.id)).conn?.limit ?? null),
+      activeDriverRule,
+    };
   }
 
   @Get(':id/usage/active-vehicles')

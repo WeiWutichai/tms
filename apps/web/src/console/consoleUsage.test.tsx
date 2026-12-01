@@ -13,6 +13,7 @@ type Call = { method: string; path: string; opts?: { params?: unknown; body?: un
 const calls: Call[] = [];
 let role = 'BILLING';
 let status: 'open' | 'finalized' = 'finalized';
+let driverRule = 'app_sync';
 const ok = (data: unknown) =>
   Promise.resolve({ data, response: new Response(null, { status: 200 }) });
 
@@ -80,6 +81,9 @@ const METRICS = {
   users: 12,
   eTaxDocuments: null,
   gaugeAsOf: '2026-11-30',
+  activeDrivers: 7,
+  activeDriversTrial: 2,
+  activeDriverRule: 'app_sync',
 };
 
 vi.mock('./session', async (orig) => {
@@ -88,7 +92,8 @@ vi.mock('./session', async (orig) => {
     calls.push({ method, path, opts });
     if (path === '/v1/platform/tenants') return ok([]);
     if (path === '/v1/platform/tenants/{id}') return ok(DETAIL);
-    if (path === '/v1/platform/tenants/{id}/usage/metrics') return ok(METRICS);
+    if (path === '/v1/platform/tenants/{id}/usage/metrics')
+      return ok({ ...METRICS, activeDriverRule: driverRule });
     if (path === '/v1/platform/tenants/{id}/usage/active-vehicles' && method === 'GET')
       return ok(usage());
     return ok(usage({ activeVehicles: 1 }));
@@ -190,10 +195,26 @@ describe('Console: แท็บการใช้งาน — รถ active (P1
     expect(other.textContent).toContain('18 ใบ');
     expect(other.textContent).toContain('REST 128,430 · MCP 0');
     expect(other.textContent).toContain('1 / 2 ตัว');
+    expect(other.textContent).toContain('คนขับ active (แอปคนขับ)');
+    expect(other.textContent).toContain('7 คน · ช่วงทดลองใช้ 2 คน (ไม่คิด)');
+    expect(other.textContent).toContain('sync จากแอปสำเร็จ ≥ 1 ครั้งในเดือน');
     expect(other.textContent).toContain('เอกสาร e-Tax');
     expect(other.textContent).toContain('—');
     expect(calls.find((c) => c.path.endsWith('/usage/metrics'))?.opts).toMatchObject({
       params: { path: { id: 'ten_1' }, query: { period: expect.any(String) } },
     });
+  });
+
+  it('P2-ST2-T07: คำอธิบายคนขับ active ตามกติกานับ (app_login)', async () => {
+    driverRule = 'app_login';
+    try {
+      mount();
+      fireEvent.click(await screen.findByRole('tab', { name: 'การใช้งาน' }));
+      const other = await screen.findByTestId('use-other');
+      expect(other.textContent).toContain('เข้าสู่ระบบ/ต่ออายุในแอป ≥ 1 ครั้งในเดือน');
+      expect(other.textContent).not.toContain('sync จากแอปสำเร็จ');
+    } finally {
+      driverRule = 'app_sync';
+    }
   });
 });

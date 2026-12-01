@@ -320,6 +320,7 @@ import {
   DriverOtpController,
 } from './modules/driver-app/driver-auth.controller';
 import { DriverAuthService } from './modules/driver-app/driver-auth.service';
+import { ActiveDriverMeter } from './modules/driver-app/active-driver-meter';
 import { DriverDevicesController } from './modules/driver-app/driver-devices.controller';
 import { DriverScope } from './modules/driver-app/driver-scope';
 import { DriverTodayController } from './modules/driver-app/driver-today.controller';
@@ -629,6 +630,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     VehiclesService,
     DriversService,
     DriverAuthService,
+    ActiveDriverMeter,
     DriverScope,
     DriverTodayService,
     DriverSyncService,

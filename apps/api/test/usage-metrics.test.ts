@@ -225,7 +225,9 @@ describe('เมตริกการใช้งานรายวัน/รา
       .get(`/v1/platform/tenants/${encodeId('tenant', liveId)}/usage/metrics?period=2026-11`)
       .set(bearer(staff))
       .expect(200);
-    expect(p.body).toEqual(c.body);
+    // ต่างกันช่องเดียวโดยตั้งใจ: กติกานับคนขับ active (ค่า ณ ตอนปิดยอด) มีเฉพาะ Console — API ลูกค้า = null (P2D-ST2-T07)
+    expect(c.body.activeDriverRule).toBeNull();
+    expect(p.body).toEqual({ ...c.body, activeDriverRule: 'app_sync' });
   });
 
   it('review M2: flush ที่ชนการปิดยอด (lock 20 exclusive) รอให้ปิดเสร็จ แล้วไม่บวกเดือนที่ปิด · ยอดรายวันรวม = ยอดเดือน', async () => {
