@@ -30,11 +30,31 @@ describe('ProblemFilter: DB รับงานไม่ทัน', () => {
     ['P2024', 'Timed out fetching a new connection from the connection pool.'],
     ['P2028', 'Transaction API error: Unable to start a transaction in the given time.'],
     ['P2028', 'Transaction already closed: A query cannot be executed on an expired transaction.'],
+    ['P2037', 'Too many database connections opened: sorry, too many clients already'],
+    ['P1001', "Can't reach database server at `localhost:5432`"],
+    ['P1017', 'Server has closed the connection.'],
   ])('%s → 503 service_busy + Retry-After (ไม่ใช่ 429)', (code, msg) => {
     const r = run(known(code, msg));
     expect(r.status).toBe(503);
     expect(r.body?.code).toBe('service_busy');
     expect(Number(r.headers['retry-after'])).toBeGreaterThan(0);
+  });
+});
+
+describe('ProblemFilter: ต่อฐานไม่ได้ (PrismaClientInitializationError)', () => {
+  it.each(['P1001', 'P1017'])('%s → 503 service_busy + Retry-After', (code) => {
+    const r = run(
+      new Prisma.PrismaClientInitializationError("Can't reach database server", 'test', code),
+    );
+    expect(r.status).toBe(503);
+    expect(r.body?.code).toBe('service_busy');
+    expect(Number(r.headers['retry-after'])).toBeGreaterThan(0);
+  });
+  it('InitializationError รหัสอื่น (เช่น P1000 รหัสผ่านผิด = ตั้งค่าผิด) → 500 คงเดิม', () => {
+    const r = run(
+      new Prisma.PrismaClientInitializationError('Authentication failed', 'test', 'P1000'),
+    );
+    expect(r.status).toBe(500);
   });
 });
 
