@@ -15740,6 +15740,55 @@
               }
             }
           }
+        },
+        {
+          "name": "ส่งลิงก์ติดตั้งแอปคนขับทาง SMS/LINE",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/drivers/:id/app-install-link",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "drivers",
+                ":id",
+                "app-install-link"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": "id ของ resource หรือ `ext:{externalId}` (เลขของระบบต้นทาง — ASCII ที่พิมพ์ได้ 1–100 ตัว; ไม่พบ/ผิดรูปแบบ = 404)"
+                }
+              ]
+            },
+            "description": "scope: master:write\n\nผู้รับ = เบอร์มือถือที่บันทึกของคนขับ (SMS) · LINE: คนขับยังไม่มี LINE userId → 422 `recipient_missing` · URL ติดตั้ง = ค่าระบบ `DRIVER_APP_INSTALL_URL` (ไม่ตั้ง → 409 `channel_unavailable` code `install_url_missing`) · คนขับปิดใช้งาน → 409 `invalid_state_transition` · ติดตามผลที่ GET /v1/messages/{id}",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"channel\": \"line\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
         }
       ]
     },
