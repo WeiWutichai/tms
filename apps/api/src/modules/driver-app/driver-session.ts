@@ -3,6 +3,7 @@ import type { AccessClaims } from '../../auth/tokens';
 import { encodeId } from '../../common/ids';
 import { ProblemException } from '../../common/problem';
 import { readSettings } from '../settings/settings.service';
+import { cachedCarrierDrivers, rememberCarrierDrivers } from './carrier-setting-cache';
 import { expiredRow, serviceRowOf } from '../tenants/service-until';
 import { ACCESS_TENANT_STATUSES } from '../tenants/tenant-status';
 
@@ -24,8 +25,12 @@ type Db = PrismaClient | Prisma.TransactionClient;
  * (ค่าเริ่ม false · P2D-ST2-T05) · อ่านเฉพาะเมื่อเป็นคนขับรถร่วม (คนขับบริษัทไม่เสีย query เพิ่ม)
  */
 export async function carrierDriversAllowed(db: Db, tenantId: string): Promise<boolean> {
+  const hit = cachedCarrierDrivers(tenantId);
+  if (hit !== undefined) return hit;
   const s = await readSettings(db, tenantId, ['driverApp.allowCarrierDrivers']);
-  return s['driverApp.allowCarrierDrivers'] === true;
+  const v = s['driverApp.allowCarrierDrivers'] === true;
+  rememberCarrierDrivers(tenantId, v);
+  return v;
 }
 
 /** P2D-ST2-T05 "จำเครื่องนี้" กี่วัน (`driverApp.deviceTrustDays` — docs/01 §3.9 `driver_device_trust_days` ค่าเริ่ม 30) */

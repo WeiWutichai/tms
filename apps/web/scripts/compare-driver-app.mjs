@@ -33,7 +33,8 @@ await P.waitForTimeout(3000);
 for (const el of await P.getByText('ตั้งค่า', { exact: true }).filter({ visible: true }).all()) {
   await el.click();
   await P.waitForTimeout(600);
-  if (await P.getByText('นิติบุคคลและสาขา', { exact: true }).filter({ visible: true }).count()) break;
+  if (await P.getByText('นิติบุคคลและสาขา', { exact: true }).filter({ visible: true }).count())
+    break;
 }
 await P.getByText('ความปลอดภัย', { exact: true }).filter({ visible: true }).first().click();
 await P.waitForTimeout(600);
@@ -45,6 +46,8 @@ await P.locator('tbody tr').first().click();
 await P.waitForTimeout(900);
 a.drawer = await P.screenshot();
 a.revoke = a.drawer;
+a.send = a.drawer;
+a.sent = a.drawer;
 
 // ---------- ของจริง ----------
 const ctx = await b.newContext({ viewport: vp, locale: 'th-TH', baseURL: WEB });
@@ -84,7 +87,8 @@ const put = await W.request.put('/v1/drivers/external/DEMO-APP01', {
 });
 if (!put.ok()) throw new Error(`seed driver: ${put.status()} ${await put.text()}`);
 await W.request.patch('/v1/settings/messaging', { headers: auth, data: { smsEnabled: true } });
-const sql = (q) => execFileSync('psql', [DB, '-v', 'ON_ERROR_STOP=1', '-qtAc', q]).toString().trim();
+const sql = (q) =>
+  execFileSync('psql', [DB, '-v', 'ON_ERROR_STOP=1', '-qtAc', q]).toString().trim();
 const tid = sql(`SELECT tenant_id FROM driver WHERE code = 'DRV-APP01' LIMIT 1`);
 const did = sql(`SELECT id FROM driver WHERE code = 'DRV-APP01' LIMIT 1`);
 sql(`INSERT INTO tenant_entitlement_override (id, tenant_id, feature_key, mode, reason, created_at)
@@ -115,13 +119,21 @@ await W.waitForTimeout(1200);
 await W.getByTestId('driver-app-devices').scrollIntoViewIfNeeded();
 await W.waitForTimeout(400);
 c.drawer = await W.screenshot();
+// ปุ่ม "ส่งลิงก์ติดตั้งแอป" (มี add-on + SMS เปิด + เบอร์มือถือ) → กดแล้วเห็น toast เข้าคิว
+const sendBtn = W.getByRole('button', { name: 'ส่งลิงก์ติดตั้งแอป' });
+await sendBtn.scrollIntoViewIfNeeded();
+await W.waitForTimeout(300);
+c.send = await W.screenshot();
+await sendBtn.click();
+await W.waitForTimeout(800);
+c.sent = await W.screenshot();
 await W.getByRole('button', { name: /^เพิกถอนเครื่อง Samsung/ }).click();
 await W.waitForTimeout(500);
 await W.getByRole('dialog').last().getByRole('textbox').fill('คนขับแจ้งเครื่องหาย');
 await W.waitForTimeout(300);
 c.revoke = await W.screenshot();
 
-for (const tag of ['settings', 'settings2', 'drawer', 'revoke']) {
+for (const tag of ['settings', 'settings2', 'drawer', 'send', 'sent', 'revoke']) {
   const M = await (await b.newContext({ viewport: { width: 2900, height: 960 } })).newPage();
   await M.setContent(
     `<body style="margin:0;display:flex;gap:20px;background:#333;font:16px sans-serif;color:#fff"><div><div style="padding:8px">ต้นแบบ (TMS v4 — โครงที่ใช้ประกอบ)</div><img src="data:image/png;base64,${a[tag].toString('base64')}"></div><div><div style="padding:8px">ของจริง (apps/web)</div><img src="data:image/png;base64,${c[tag].toString('base64')}"></div></body>`,

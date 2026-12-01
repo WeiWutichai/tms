@@ -49,7 +49,7 @@ describe('P2D-ST2-T05 หลังบ้านของแอปคนขับ'
           version: number;
         }[]
       ).map((s) => [s.key, s]),
-    ) as Record<string, { value: unknown; version: number; isDefault: boolean }>;
+    ) as Record<string, { value: unknown; version: number }>;
   const patch = (values: Record<string, unknown>, token = admin) =>
     api(app, token).patch('/v1/settings').send({ values });
 
@@ -206,14 +206,25 @@ describe('P2D-ST2-T05 หลังบ้านของแอปคนขับ'
       allowGalleryPhotos: false,
       minAppVersion: null,
     });
+    const v0 = b.privacyNotice.version as string;
+    expect(v0).toMatch(/^1\.[0-9a-f]{12}$/);
     expect(b.privacyNotice).toEqual({
-      version: '1.0',
+      version: v0,
       controllerName: 'บริษัท ขนส่งแอป',
       dpoName: null,
       dpoContact: null,
       retention: null,
     });
     const etag0 = (await api(app, token).get('/v1/driver/today')).headers.etag;
+    // ค่าตั้งที่ไม่อยู่ในข้อความประกาศ → เวอร์ชันเดิม (ไม่ต้องรับทราบใหม่)
+    await patch({ 'driverApp.offlineMaxHours': 24 }, tk).expect(200);
+    expect((await today()).privacyNotice.version).toBe(v0);
+    // review: ชื่อผู้ควบคุมข้อมูลใช้ชื่อองค์กรแทน → เปลี่ยนชื่อองค์กร = ข้อความเปลี่ยน = เวอร์ชันเปลี่ยน
+    await patch({ 'org.name': 'บริษัท ขนส่งแอป ใหม่' }, tk).expect(200);
+    b = await today();
+    expect(b.privacyNotice.controllerName).toBe('บริษัท ขนส่งแอป ใหม่');
+    const v1 = b.privacyNotice.version as string;
+    expect(v1).not.toBe(v0);
 
     await patch({ 'tracking.contactPhone': '02-118-4400' }, tk).expect(200);
     expect((await today()).dispatcherPhone).toBe('02-118-4400');
@@ -231,17 +242,19 @@ describe('P2D-ST2-T05 หลังบ้านของแอปคนขับ'
     expect(b.dispatcherPhone).toBe('081-555-0000');
     expect(b.appSettings).toMatchObject({ hideContactPhone: true, offlineEnabled: false });
     expect(b.privacyNotice).toMatchObject({
-      version: '1.2',
       controllerName: 'บริษัท ขนส่งแอป จำกัด',
       dpoContact: 'dpo@example.co.th',
     });
+    const v2 = b.privacyNotice.version as string;
+    expect([v0, v1]).not.toContain(v2);
     // ค่าตั้งเปลี่ยน = ETag เปลี่ยน (แอปได้ค่าใหม่ ไม่ได้ 304)
     const etag1 = (await api(app, token).get('/v1/driver/today')).headers.etag;
     expect(etag1).not.toBe(etag0);
-    // แก้ช่องเดิมอีกครั้ง → เวอร์ชันเพิ่ม (คนขับต้องรับทราบใหม่ — M10) · ล้างค่า (null) ก็นับ
+    // แก้ช่องเดิมอีกครั้ง (ล้างค่า) → เวอร์ชันเปลี่ยน (คนขับต้องรับทราบใหม่ — M10)
     await patch({ 'driverApp.privacyDpoContact': null }, tk).expect(200);
     b = await today();
-    expect(b.privacyNotice).toMatchObject({ version: '1.3', dpoContact: null });
+    expect(b.privacyNotice.dpoContact).toBeNull();
+    expect([v0, v1, v2]).not.toContain(b.privacyNotice.version);
   });
 
   it('ส่งลิงก์ติดตั้งแอปทาง SMS → outbox → worker ส่งข้อความไทยมี URL ติดตั้ง · audit · ผู้รับปิดบัง', async () => {
@@ -341,5 +354,21 @@ describe('P2D-ST2-T05 หลังบ้านของแอปคนขับ'
       .expect(204);
     const r = await api(app, token).get('/v1/driver/today');
     expect([r.status, r.body.code]).toEqual([401, 'unauthorized']);
+  });
+
+  it('cache ค่าตั้งรถร่วม: อ่านซ้ำภายใน 60 วิไม่ query · หมดอายุ/ล้างแล้วอ่านใหม่', async () => {
+    const {
+      cachedCarrierDrivers,
+      rememberCarrierDrivers,
+      invalidateCarrierDrivers,
+      CARRIER_SETTING_TTL_MS,
+    } = await import('../src/modules/driver-app/carrier-setting-cache');
+    const t0 = 1_000_000;
+    rememberCarrierDrivers('t-x', true, t0);
+    expect(cachedCarrierDrivers('t-x', t0 + CARRIER_SETTING_TTL_MS - 1)).toBe(true);
+    expect(cachedCarrierDrivers('t-x', t0 + CARRIER_SETTING_TTL_MS)).toBeUndefined();
+    rememberCarrierDrivers('t-x', false);
+    invalidateCarrierDrivers('t-x');
+    expect(cachedCarrierDrivers('t-x')).toBeUndefined();
   });
 });

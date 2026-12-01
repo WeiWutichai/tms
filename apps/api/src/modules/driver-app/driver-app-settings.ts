@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import type { Prisma, PrismaClient } from '@prisma/client';
 import {
   DRIVER_PRIVACY_KEYS,
@@ -52,8 +53,9 @@ const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? 
 /**
  * P2D-ST2-T05 ค่าตั้งแอปคนขับของบริษัท (ใช้ใน transaction ของคำขอ — RLS ของบริษัท)
  * - `dispatcherPhone` = `driverApp.dispatcherPhone` → ไม่ตั้ง = `tracking.contactPhone` (พฤติกรรมเดิมของ P2D-ST2-T02)
- * - ประกาศความเป็นส่วนตัว (DRV-241): ชื่อผู้ควบคุมข้อมูลไม่ตั้ง = ชื่อองค์กร · `version` = `<แม่แบบ>.<ผลรวม version ของ 4 key>`
- *   เพิ่มขึ้นทุกครั้งที่แก้ช่องใดช่องหนึ่ง (แอปเทียบกับที่คนขับรับทราบ → ขอรับทราบใหม่ — M10, P2D-ST3-T02)
+ * - ประกาศความเป็นส่วนตัว (DRV-241): ชื่อผู้ควบคุมข้อมูลไม่ตั้ง = ชื่อองค์กร · `version` = `<แม่แบบ>.<hash 12 ตัวของข้อความที่แสดงจริง>`
+ *   (review: รวมชื่อองค์กรที่ใช้แทน — เปลี่ยนชื่อองค์กรแล้วข้อความเปลี่ยน = เวอร์ชันเปลี่ยน) · ข้อความเปลี่ยน → แอปขอรับทราบใหม่ (M10, P2D-ST3-T02)
+ * - query เดียว (readSettings — แถว tenant_setting + tenant)
  */
 export async function driverAppConfig(db: Db, tenantId: string): Promise<DriverAppConfig> {
   const keys: SettingKey[] = [
@@ -63,14 +65,14 @@ export async function driverAppConfig(db: Db, tenantId: string): Promise<DriverA
     'tracking.contactPhone',
     'org.name',
   ];
-  const [s, rows] = await Promise.all([
-    readSettings(db, tenantId, keys),
-    db.tenantSetting.findMany({
-      where: { tenantId, key: { in: [...DRIVER_PRIVACY_KEYS] } },
-      select: { version: true },
-    }),
-  ]);
-  const edits = rows.reduce((n, r) => n + r.version, 0);
+  const s = await readSettings(db, tenantId, keys);
+  const notice = {
+    controllerName: str(s['driverApp.privacyControllerName']) ?? String(s['org.name'] ?? ''),
+    dpoName: str(s['driverApp.privacyDpoName']),
+    dpoContact: str(s['driverApp.privacyDpoContact']),
+    retention: str(s['driverApp.privacyRetention']),
+  };
+  const hash = createHash('sha256').update(JSON.stringify(notice)).digest('hex').slice(0, 12);
   return {
     dispatcherPhone: str(s['driverApp.dispatcherPhone']) ?? str(s['tracking.contactPhone']),
     appSettings: {
@@ -84,12 +86,6 @@ export async function driverAppConfig(db: Db, tenantId: string): Promise<DriverA
       allowGalleryPhotos: s['driverApp.allowGalleryPhotos'] === true,
       minAppVersion: str(s['driverApp.minAppVersion']),
     },
-    privacyNotice: {
-      version: `${DRIVER_PRIVACY_TEMPLATE_VERSION}.${edits}`,
-      controllerName: str(s['driverApp.privacyControllerName']) ?? String(s['org.name'] ?? ''),
-      dpoName: str(s['driverApp.privacyDpoName']),
-      dpoContact: str(s['driverApp.privacyDpoContact']),
-      retention: str(s['driverApp.privacyRetention']),
-    },
+    privacyNotice: { version: `${DRIVER_PRIVACY_TEMPLATE_VERSION}.${hash}`, ...notice },
   };
 }
