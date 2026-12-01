@@ -538,6 +538,18 @@
 
 ## บันทึกรายวัน
 
+### 30 พ.ย. 2569 (เฟส 2 lane p2b2: P2D-ST2-T02 scope guard + งานวันนี้ (API) — `p2/st2-t02-driver-today` ซ้อนบน `p2/st1-t01-driver-otp-login` · ไม่มี migration)
+
+- **ทำแล้ว:** `GET /v1/driver/today?date=` + `PATCH /v1/driver/today/vehicle` (`@DriverApp`, scope `driver`)
+  - `DriverScope` (`driver-scope.ts`): เที่ยวที่ตนเป็นคนขับหลัก/สำรอง สถานะ ASSIGNED ขึ้นไป วันที่ ±1 (เวลาไทย) · `requireTrip`/`requireStop` → 404 (ใช้กับ `/driver/stops/{id}/*` ใน P2D-ST2-T03)
+  - today: เที่ยว + จุดแวะ (สถานที่ พิกัด รัศมี geofence ผู้ติดต่อ หมายเหตุ เวลาเปิด-ปิด) + DO + บรรทัด (แผน/ส่งจริง) + checklist POD ต่อ DO (success/failure) + `dispatcherPhone` + `serverTime` + `defaultVehicle` + `vehicleChangeReasons` · ETag ตามเนื้อหา → `If-None-Match` 304 · DTO ไม่มี field ราคา/ต้นทุน/ที่อยู่ลูกค้า
+  - เปลี่ยนรถ: เที่ยววันนี้ ASSIGNED ของคนขับหลัก ผ่าน `TripService.assign` เดิม (กฎ D-07 บังคับ) · ปล่อยรถแล้ว = LOCKED · audit `driver.vehicle_changed` + เหตุผล · problem ใหม่ `driver_vehicle_change_unavailable` (+ th.ts)
+  - test helper `driverTokenFor` (ไม่ผ่าน endpoint OTP — merge base ง่าย)
+- **ไฟล์:** `apps/api/src/modules/driver-app/{driver-scope,driver-today.controller,driver-today.dto,driver-today.service}.ts`, `apps/api/src/app.module.ts`, `apps/api/src/common/problem.ts`, `apps/web/src/i18n/th.ts`, `apps/api/test/{driver-today.test.ts,helpers.ts}` · OpenAPI + api-docs + help-center build
+- **DECISION:** `spec/12` §3 แถว "แอปคนขับ M2/M3 งานวันนี้ — API"
+- **แก้ตาม review (30 พ.ย. 2569):** รถที่เปลี่ยนได้ = `vehicleOptions` (รถประจำ ∪ รถของเที่ยวตัวเอง ±1 วัน, รถบริษัท READY ไม่ใช่หาง) นอกนั้น 422 · `vehicle_overlap` กับเที่ยวคนขับอื่น = บล็อกสำหรับคนขับ · 409 ของคนขับเหลือ `blocks[].code` · `DriverScope` `{writable}` · ล็อกเที่ยวตาม id · `cleanLine` ที่ note · เหตุผลใน audit `trip.reassigned` + ชื่อคนขับใน audit read model (`actorNames` รองรับ `driver:`) · `defaultVehicle` กรองลบ/ปลดระวาง · คนขับสำรองปิดใช้งาน → 409 ที่คนขับเข้าใจ · test เพิ่ม (ยกเลิก + ETag, คนขับสำรอง 409, เมื่อวาน, ขอบเที่ยงคืน, allowlist, overlap)
+- **ค้าง / OPEN:** รายการ "รถสำรอง" ให้เลือก (PO) · หมวด reason เปลี่ยนรถ · เที่ยวที่ยกเลิกไม่มี DO เดิม (DRV-070) · เที่ยวที่ถูกถอนคนขับหายเงียบ (T03/push) · `dvirRequired`/`dvirDoneToday` (P2D-ST7) · `dispatcher_phone` (P2D-ST2-T05) · ซ่อนเบอร์ผู้ติดต่อ DRV-114 (ค่าตั้ง T05) · ไม่มี route `:id` ในงานนี้ จึงไม่มี fixture isolation ใหม่ (cross-tenant/cross-driver ทดสอบใน driver-today.test.ts)
+
 ### 30 พ.ย. 2569 (เอกสาร: วาง backlog เฟส 2 แอปคนขับ — **PO สั่ง 30 พ.ย. 2569 "งั้นก็เริ่มทำ mobile ได้สิ"** · `docs/p2-driver-app-backlog` · ไม่มี migration)
 
 - **ทำอะไร:** เขียน `plan/14-phase2-driver-app-backlog.md` รูปแบบเดียวกับ `plan/13` — 45 งานใน P2D-ST0–P2D-ST8 (S 9 · M 28 · L 8 ≈ 119 วันทำงาน · ระยะเวลาตามลำดับวิกฤตของ lane A ≈ 50.5 วัน ≈ 10 สัปดาห์; ตัดได้ ≈ 17 วัน: M11 รับงาน, หน้าติดตามรถ (DR-28 OPEN), DVIR ทั้ง stage, M14) · ตารางจอ ต้นแบบ M1–M18 ↔ docs M1–M9 ↔ spec/04 (§2.3) · FACT ของที่มีแล้ว/ยังไม่มีในโค้ด (§2.4: ไม่มี `driver_device`, scope `driver`, `/v1/driver/*`, push, `work_order`/`incident`/`fuel_log`/เงินเบิก, `dvir_*`, add-on แบบนับคนขับ active) · reconcile DR-01–DR-28 · ค่าเริ่มต้น §4.1 · ตัวขวางภายนอก X-13–X-18 (+ ขยาย X-04 SMS, เพิ่มข้อ X-07) · lane A แอป / B API คนขับ / C หลังบ้าน fleet-เงินเบิก

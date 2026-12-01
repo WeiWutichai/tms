@@ -71,6 +71,7 @@
 | [`do_in_invoice`](#do_in_invoice) | 409 | ใบส่งของนี้อยู่ในใบแจ้งหนี้แล้ว — แก้ที่ใบแจ้งหนี้ หรือถอดออกจากร่างก่อน |
 | [`do_released`](#do_released) | 409 | ใบส่งของนี้ส่งบัญชีแล้ว — แก้จุดแวะ/ยอดส่งจริงไม่ได้ ให้ฝ่ายวางบิลย้อนการส่งบัญชีก่อน |
 | [`document_email_pending`](#document_email_pending) | 409 | เอกสารนี้กำลังรอส่งถึงผู้รับเดิมอยู่ — รอสักครู่แล้วตรวจสถานะการส่ง |
+| [`driver_vehicle_change_unavailable`](#driver_vehicle_change_unavailable) | 409 | ไม่มีงานวันนี้ที่เปลี่ยนรถได้ งานที่ปล่อยรถแล้วให้ฝ่ายจัดรถเปลี่ยนให้ |
 | [`duplicate`](#duplicate) | 409 | ข้อมูลซ้ำกับที่มีอยู่ |
 | [`external_id_conflict`](#external_id_conflict) | 409 | เลขอ้างอิงต้นทางนี้ถูกใช้กับใบสั่งขนส่งจากช่องทางอื่นแล้ว |
 | [`idempotency_in_progress`](#idempotency_in_progress) | 409 | คำขอเดียวกันกำลังประมวลผลอยู่ |
@@ -580,6 +581,12 @@ HTTP `409` · ใบส่งของนี้ส่งบัญชีแล้
 HTTP `409` · เอกสารนี้กำลังรอส่งถึงผู้รับเดิมอยู่ — รอสักครู่แล้วตรวจสถานะการส่ง
 
 พบใน: [`POST /v1/invoices/{id}/send`](ref-invoices.md#post-invoices-id-send), [`POST /v1/billing-notes/{id}/send`](ref-billing-notes.md#post-billing-notes-id-send)
+
+## driver_vehicle_change_unavailable {#driver_vehicle_change_unavailable}
+
+HTTP `409` · ไม่มีงานวันนี้ที่เปลี่ยนรถได้ งานที่ปล่อยรถแล้วให้ฝ่ายจัดรถเปลี่ยนให้
+
+อาจตอบได้จากหลาย endpoint
 
 ## duplicate {#duplicate}
 
