@@ -117,6 +117,8 @@ export const ID_PREFIX = {
   cashAdvanceExpense: 'cadx',
   /** P2D-ST5-T04 การจ่าย/รับคืนเงินเบิก (cash_advance_movement) */
   cashAdvanceMovement: 'cadm',
+  /** P2-ST2-T01 เครื่องที่คนขับใช้แอปคนขับ (driver_device — docs/01 §3.9 `dev_`) */
+  driverDevice: 'dev',
 } as const;
 export type IdKind = keyof typeof ID_PREFIX;
 
