@@ -5,6 +5,7 @@
  */
 export const color = {
   // พื้นและเส้น
+  canvas: '#EBEDE8', // พื้นหน้าต้นแบบ (body) — จอ gallery (dev)
   screenBg: '#F4F5F2', // พื้นจอ (data-screen-label frame)
   surface: '#FFFFFF', // แถบบน / แถบปุ่มล่าง / แถว list / ช่องกรอก
   chip: '#EEF0EC', // วงไอคอนในแถว / แถบ URL / callout off
@@ -33,6 +34,9 @@ export const color = {
   infoSoft: '#E9F0FA',
   off: '#3B424C',
   offSoft: '#EEF0EC',
+  // ชั้นซ้อน
+  scrim: 'rgba(16,20,24,.4)', // พื้นหลัง bottom sheet / dialog (f.sh / f.al)
+  shadow: '#101418', // สีเงา rgba(16,20,24,…) — ความทึบอยู่ใน elevation ด้านล่าง
 } as const;
 
 /** border-radius ที่ต้นแบบใช้ (px) */
@@ -41,14 +45,21 @@ export const radius = {
   sm: 10, // ช่องค้นหา / แถบ URL
   md: 12, // ช่องกรอก / วงไอคอน / callout
   lg: 16, // การ์ดงาน
+  dialog: 20, // dialog ยืนยัน (f.al)
+  sheet: 28, // มุมบนของ bottom sheet (28px 28px 0 0)
+  label: 8, // ป้ายรหัสจอในโหมด gallery
+  handle: 2, // ขีดจับของ bottom sheet
   pill: 999, // ปุ่ม / ป้ายสถานะ / แท็บ
 } as const;
 
 /** ระยะ (px) — ตามค่า padding/gap ที่พบบ่อยในต้นแบบ */
 export const space = {
   2: 2,
+  3: 3, // padding ของ segmented
   4: 4,
+  5: 5, // ตัวเลขบน sync (right:5)
   6: 6,
+  7: 7, // ตัวเลขบนกระดิ่ง (top/right:7) / ตัวเลขท้ายแถว (padding 0 7)
   8: 8,
   10: 10,
   12: 12,
@@ -63,10 +74,27 @@ export const space = {
 /** ความสูงมาตรฐาน (px) */
 export const size = {
   touch: 48, // ปุ่มไอคอน / ปุ่มข้อความ (min-height)
-  input: 52, // ช่องกรอก / ปุ่มหลัก
+  input: 52, // ช่องกรอก
+  // ปุ่มหลัก: ต้นแบบ 52 แต่ DR-05 (plan/14 §3) ตัดสิน "ตาม docs" = docs/04 E2.2 ปุ่มหลัก 56 — ข้อยกเว้นด้านขนาดที่ลงใน spec/12 §3
+  primary: 56,
   row: 56, // แถว list / OTP
+  rowTall: 64, // แถว list สองบรรทัด
   appBar: 56,
+  tab: 56, // ปุ่มแท็บล่าง (min-height)
+  tabPill: { w: 64, h: 32 }, // พื้นไอคอนแท็บที่เลือก
   iconBox: 40,
+  badge: 26, // ป้ายสถานะ (BM)
+  count: 18, // ตัวเลขบนกระดิ่ง / sync
+  countRow: 22, // ตัวเลขท้ายแถว list
+  seg: 42, // ปุ่มใน segmented (min-height)
+  segMin: 64, // ปุ่มใน segmented (min-width)
+  calloutAct: 40, // ปุ่มข้อความใน callout (min-height)
+  radio: 22,
+  radioDot: 12,
+  handle: { w: 36, h: 4 },
+  sheetMax: '86%', // max-height ของ bottom sheet
+  focusRing: 3, // box-shadow 0 0 0 3px accentFocus
+  frame: { w: 390, h: 844 }, // กรอบจอในต้นแบบ
 } as const;
 
 /**
@@ -93,9 +121,35 @@ export const text = {
   section: { fontSize: 14, fontFamily: fontFamily.semibold }, // หัวกลุ่ม (สี text3)
   caption: { fontSize: 14, lineHeight: 14 * 1.6, fontFamily: fontFamily.regular }, // 22.4
   toast: { fontSize: 16, lineHeight: 16 * 1.5, fontFamily: fontFamily.medium },
+  toastSub: { fontSize: 14, lineHeight: 14 * 1.5, fontFamily: fontFamily.regular }, // สี accentFocus
   badge: { fontSize: 13, fontFamily: fontFamily.semibold },
-  tab: { fontSize: 13, fontFamily: fontFamily.medium },
+  // ป้ายแท็บสืบ line-height 1.6 จากกรอบจอ (QA)
+  tab: { fontSize: 13, lineHeight: 13 * 1.6, fontFamily: fontFamily.medium },
+  tabOn: { fontSize: 13, lineHeight: 13 * 1.6, fontFamily: fontFamily.semibold },
+  count: { fontSize: 12, fontFamily: fontFamily.semibold }, // ตัวเลขบนกระดิ่ง / sync
+  sheetTitle: { fontSize: 18, lineHeight: 18 * 1.35, fontFamily: fontFamily.semibold },
+  sheetSub: { fontSize: 16, lineHeight: 16 * 1.5, fontFamily: fontFamily.regular },
+  calloutTitle: { fontSize: 16, lineHeight: 16 * 1.5, fontFamily: fontFamily.semibold },
+  calloutDesc: { fontSize: 15, lineHeight: 15 * 1.5, fontFamily: fontFamily.regular },
+  rowTitle: { fontSize: 16, lineHeight: 16 * 1.45, fontFamily: fontFamily.medium },
+  rowSub: { fontSize: 14, lineHeight: 14 * 1.4, fontFamily: fontFamily.regular },
+  optDesc: { fontSize: 14, lineHeight: 14 * 1.45, fontFamily: fontFamily.regular }, // คำอธิบายตัวเลือกใน sheet (line-height 1.45)
+  seg: { fontSize: 15, fontFamily: fontFamily.semibold },
+  galleryH2: { fontSize: 15, fontFamily: fontFamily.semibold }, // หัวกลุ่มในโหมด gallery
+  galleryName: { fontSize: 16, fontFamily: fontFamily.semibold },
+  galleryCode: { fontSize: 14, fontFamily: fontFamily.semibold },
 } as const;
+
+/** ขนาดไอคอน lucide ที่ต้นแบบใช้ (`<lu-i s="…">`) */
+export const iconSize = {
+  badge: 14, // ป้ายสถานะ
+  md: 20, // ในปุ่ม / ลูกศรท้ายแถว
+  lg: 22, // แถบหัว / แท็บ / callout / วงไอคอน
+  xl: 24, // ปุ่มย้อนกลับ
+} as const;
+
+/** ตัวเลขที่ต้นแบบใช้คำนวณตำแหน่ง toast (`toastB`): 16 + แถบปุ่มล่าง + แท็บล่าง */
+export const toastGap = 16;
 
 /** โทนของ callout / ป้ายสถานะ (KC ในต้นแบบ) */
 export type Tone = 'ok' | 'warn' | 'err' | 'info' | 'off';
@@ -106,3 +160,21 @@ export const tone: Record<Tone, { c: string; bg: string }> = {
   info: { c: color.info, bg: color.infoSoft },
   off: { c: color.off, bg: color.offSoft },
 };
+
+/** เงา (box-shadow ของต้นแบบ) — RN ใช้ shadow* บน iOS/web และ elevation บน Android */
+export const shadow = {
+  toast: {
+    shadowColor: color.shadow,
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.24,
+    shadowRadius: 12,
+    elevation: 8,
+  }, // 0 8px 24px .24
+  seg: {
+    shadowColor: color.shadow,
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.16,
+    shadowRadius: 1.5,
+    elevation: 1,
+  }, // 0 1px 3px .16
+} as const;
