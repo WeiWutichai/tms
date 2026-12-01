@@ -42,4 +42,7 @@ export const zh: Partial<Record<MessageKey, string>> = {
   'badge.expiresIn': '{n} 天后到期',
   'badge.accepted': '已接受',
   'badge.awaitReply': '待回复',
+  'sess.title': '会话已过期',
+  'sess.body': '请重新登录以继续，已保存的数据仍在设备上',
+  'sess.login': '登录',
 };

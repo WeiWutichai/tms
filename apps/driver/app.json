@@ -11,6 +11,7 @@
     "platforms": ["android", "ios"],
     "android": {
       "package": "th.co.innovera.tms.driver",
+      "allowBackup": false,
       "adaptiveIcon": {
         "backgroundColor": "#13213F",
         "foregroundImage": "./assets/android-icon-foreground.png",
@@ -32,7 +33,14 @@
             "minSdkVersion": 26
           }
         }
-      ]
+      ],
+      [
+        "expo-sqlite",
+        {
+          "useSQLCipher": true
+        }
+      ],
+      ["expo-secure-store", { "faceIDPermission": false }]
     ],
     "extra": {
       "apiBaseUrl": null
