@@ -26,4 +26,9 @@ export const EXTRA = {
   'badge.queued': { en: 'Queued', zh: '待发送' },
   'badge.awaitAccept': { en: 'Awaiting acceptance', zh: '待接受' }, // งานใหม่รอคนขับตอบรับ
   'badge.awaitReply': { en: 'Awaiting reply', zh: '待回复' },
+  // M2 แถบหัว (P2D-ST3-T02) — พจนานุกรมมี 2 คำแปล
+  'home.title': { en: "Today's jobs" },
+  // M2/M3 (P2D-ST3-T03) — พจนานุกรมมีหลายคำแปล
+  'home.section': { en: "Today's jobs" },
+  'common.note': { en: 'Note' },
 };

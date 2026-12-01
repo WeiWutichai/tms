@@ -3,6 +3,8 @@ import { setLang, t } from '../i18n';
 import { gt } from './i18n';
 import { galleryEnabled, RootNavigator } from '../navigation/RootNavigator';
 import { GalleryScreen } from './GalleryScreen';
+import { AppProvider } from '../session/context';
+import { testApp } from '../session/testing';
 
 afterEach(() => act(() => setLang('th')));
 
@@ -39,7 +41,11 @@ describe('จอ gallery (dev เท่านั้น — P2D-ST1-T02)', () => 
   });
 
   it('RootNavigator เปิด gallery เป็นจอแรกเมื่อเปิดใช้', async () => {
-    await render(<RootNavigator gallery />);
+    await render(
+      <AppProvider app={testApp(() => new Response(null, { status: 500 })).app}>
+        <RootNavigator gallery />
+      </AppProvider>,
+    );
     expect(await screen.findByTestId('gallery')).toBeOnTheScreen();
   });
 });

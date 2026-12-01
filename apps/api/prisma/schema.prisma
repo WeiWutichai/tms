@@ -2950,6 +2950,30 @@ model ActiveVehicleUsage {
 /// P1-ST1-T06 ยอดการใช้งานรายเดือนต่อ metric (spec/01 §7 `UsageRecord`) — `vehicles.active` ปิดยอด (finalize) วันที่ 1 เวลา 02:00 ไทย
 /// ของเดือนถัดไป (UsageFinalizeService) · ไม่มีแถว = เดือนยังเปิด (ค่าสดจาก active_vehicle_usage) · open → finalized → invoiced
 /// role แอปอ่านอย่างเดียว · หลัง finalize แก้ได้เฉพาะ Console การเงิน + เหตุผล (ค่าถูกคำนวณใหม่จากแถวรถ)
+/// P2-ST2-T07 คนขับ active ต่อเดือน (add-on Driver app — docs/02 §3.3 "80 บาท/คนขับ active/เดือน" · plan/14 DR-18 · ตารางนอก docs/01 §3.9 → DR-26)
+/// 1 แถว/คนขับ/เดือนปฏิทินเวลาไทย · insert ครั้งแรกที่เข้าเงื่อนไข `usage.activeDriverRule` (ระบบเขียน — role แอปอ่านอย่างเดียว)
+model ActiveDriverUsage {
+  id             String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
+  tenantId       String    @map("tenant_id") @db.Uuid
+  /// เดือนปฏิทินเวลาไทย YYYY-MM
+  period         String    @db.Char(7)
+  /// ไม่ผูก FK — คนขับถูกลบ/ปิดกลางเดือนยังนับ (แบบ active_vehicle_usage)
+  driverId       String    @map("driver_id") @db.Uuid
+  /// เครื่องแรกที่ทำให้ถูกนับ (คนขับเดียวกันหลายเครื่อง = 1 แถว)
+  driverDeviceId String?   @map("driver_device_id") @db.Uuid
+  /// กติกาที่ใช้ตอนนับ: app_sync | app_login
+  rule           String    @db.VarChar(16)
+  firstCountedAt DateTime  @map("first_counted_at") @db.Timestamptz(6)
+  /// ครั้งแรกที่เข้าเงื่อนไขขณะบริษัทไม่อยู่ช่วงทดลองใช้ — null = ใช้แค่ช่วงทดลอง (นับแต่ไม่คิดเงิน)
+  billableAt     DateTime? @map("billable_at") @db.Timestamptz(6)
+  createdAt      DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([tenantId, period, driverId])
+  @@index([period])
+  @@map("active_driver_usage")
+}
+
 model UsageRecord {
   id          String    @id @default(dbgenerated("gen_random_uuid()")) @db.Uuid
   tenantId    String    @map("tenant_id") @db.Uuid
@@ -5105,8 +5129,10 @@ model AddOn {
   nameEn          String?             @map("name_en")
   /// ป้ายหน่วยที่แสดง เช่น "ต่อตัว / เดือน"
   unit            String
-  /// monthly | one_time (CHECK)
+  /// monthly | one_time | metered (CHECK) — metered = คิดตามจำนวนที่ใช้จริงของเดือน (`meter`) × price (P2-ST2-T07)
   billing         String              @db.VarChar(10)
+  /// ตัวนับของ add-on แบบ metered เช่น `drivers.active` (CHECK: มีเฉพาะ metered)
+  meter           String?             @db.VarChar(40)
   /// บาทต่อหน่วย ก่อน VAT
   price           Decimal             @db.Decimal(14, 2)
   /// ฟีเจอร์ที่ add-on เปิด/เพิ่ม limit (ชั้น 2 ของ entitlement — PLT-062) · null = ไม่แตะสิทธิ์ (เช่น ค่า setup)
@@ -5138,7 +5164,7 @@ model SubscriptionAddOn {
   addOnId        String       @map("add_on_id") @db.Uuid
   quantity       Int          @default(1)
   priceSnapshot  Decimal      @map("price_snapshot") @db.Decimal(14, 2)
-  /// monthly | one_time — ตาม add-on ณ ตอนซื้อ
+  /// monthly | one_time | metered — ตาม add-on ณ ตอนซื้อ (metered: quantity = 1 เสมอ)
   billing        String       @db.VarChar(10)
   startAt        DateTime     @map("start_at") @db.Timestamptz(6)
   /// เดือนแรกที่คิดเงิน YYYY-MM (เวลาไทย) = เดือนแรกที่ยังไม่ปิดยอด ณ ตอนซื้อ — ครั้งเดียว = เดือนที่เรียกเก็บ · รายเดือน = เริ่มคิดเดือนนี้

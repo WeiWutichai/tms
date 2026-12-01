@@ -19,6 +19,8 @@ import {
   DriverVehicleChangeResultDto,
 } from './driver-today.dto';
 import { DriverTodayService, etagMatches, todayEtag } from './driver-today.service';
+import { ActiveDriverMeter } from './active-driver-meter';
+import { requestContext } from '../../common/request-context';
 
 const P = (code: ProblemCode, extra: Record<string, unknown> = {}) => ({
   type: `https://docs.tms.example/problems/${code}`,
@@ -71,7 +73,10 @@ const ref = (kind: 'vehicle' | 'reasonCode', id: string, field: string) => {
 @ApiBearerAuth()
 @Controller('driver/today')
 export class DriverTodayController {
-  constructor(private readonly today: DriverTodayService) {}
+  constructor(
+    private readonly today: DriverTodayService,
+    private readonly meter: ActiveDriverMeter,
+  ) {}
 
   @Get()
   @DriverApp()
@@ -94,6 +99,12 @@ export class DriverTodayController {
     @Res({ passthrough: true }) res: Response,
   ): Promise<DriverTodayDto | undefined> {
     const body = await this.today.today(q.date);
+    // DR-18 กติกา `app_sync` (ค่าเริ่ม): ดึงงานสำเร็จ = sync จากแอป → นับคนขับ active ของเดือน (รวม 304)
+    const ctx = requestContext.require();
+    await this.meter.record(
+      { tenantId: ctx.tenantId!, driverId: ctx.driver!.id, deviceRowId: ctx.driver!.deviceId },
+      'app_sync',
+    );
     const etag = todayEtag(body);
     res.setHeader('ETag', etag);
     // ข้อมูลส่วนตัวของคนขับ — ห้าม cache กลางทาง · ใช้ซ้ำได้ต่อเมื่อถามเซิร์ฟเวอร์ก่อน (If-None-Match)

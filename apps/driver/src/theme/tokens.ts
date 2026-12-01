@@ -65,9 +65,11 @@ export const space = {
   12: 12,
   14: 14,
   16: 16,
+  18: 18, // padding ข้างของ dialog (f.al: 20px 18px 16px)
   20: 20,
   24: 24,
   28: 28,
+  36: 36, // ระยะข้างของ dialog จากขอบจอ (f.al padding:0 36px)
   56: 56,
 } as const;
 
@@ -90,11 +92,18 @@ export const size = {
   segMin: 64, // ปุ่มใน segmented (min-width)
   calloutAct: 40, // ปุ่มข้อความใน callout (min-height)
   radio: 22,
+  checkbox: 24, // ช่องติ๊ก chk() (จำเครื่องนี้ / PDPA) มุม 6 กรอบ 2
+  permRow: 72, // แถวสิทธิ์ใน M10 (min-height:72px)
   radioDot: 12,
   handle: { w: 36, h: 4 },
   sheetMax: '86%', // max-height ของ bottom sheet
   focusRing: 3, // box-shadow 0 0 0 3px accentFocus
   frame: { w: 390, h: 844 }, // กรอบจอในต้นแบบ
+  // stepper จุดใน M3 (jb.stops): คอลัมน์ 32 · วงจุด 28 กรอบ 2 · เส้นเชื่อม กว้าง 2 สูงอย่างน้อย 12
+  stepCol: 32,
+  stepDot: 28,
+  stepLine: 2,
+  stepLineMin: 12,
 } as const;
 
 /**
@@ -129,6 +138,13 @@ export const text = {
   count: { fontSize: 12, fontFamily: fontFamily.semibold }, // ตัวเลขบนกระดิ่ง / sync
   sheetTitle: { fontSize: 18, lineHeight: 18 * 1.35, fontFamily: fontFamily.semibold },
   sheetSub: { fontSize: 16, lineHeight: 16 * 1.5, fontFamily: fontFamily.regular },
+  // dialog (f.al): หัว 17/600 1.35 · เนื้อ 15 1.5 · ปุ่ม 16 (600 = ปุ่มหลัก / 500)
+  dialogTitle: { fontSize: 17, lineHeight: 17 * 1.35, fontFamily: fontFamily.semibold },
+  dialogBody: { fontSize: 15, lineHeight: 15 * 1.5, fontFamily: fontFamily.regular },
+  dialogBtn: { fontSize: 16, fontFamily: fontFamily.semibold },
+  dialogBtnSoft: { fontSize: 16, fontFamily: fontFamily.medium },
+  otpDigit: { fontSize: 22, fontFamily: fontFamily.semibold }, // ช่องรหัส OTP (M1)
+  checkLabel: { fontSize: 16, lineHeight: 16 * 1.5, fontFamily: fontFamily.regular }, // ข้อความข้างช่องติ๊ก
   calloutTitle: { fontSize: 16, lineHeight: 16 * 1.5, fontFamily: fontFamily.semibold },
   calloutDesc: { fontSize: 15, lineHeight: 15 * 1.5, fontFamily: fontFamily.regular },
   rowTitle: { fontSize: 16, lineHeight: 16 * 1.45, fontFamily: fontFamily.medium },
@@ -138,14 +154,24 @@ export const text = {
   galleryH2: { fontSize: 15, fontFamily: fontFamily.semibold }, // หัวกลุ่มในโหมด gallery
   galleryName: { fontSize: 16, fontFamily: fontFamily.semibold },
   galleryCode: { fontSize: 14, fontFamily: fontFamily.semibold },
+  // M2/M3 (P2D-ST3-T03) — การ์ดงาน (hm.cards) / stepper จุด (jb.stops) / S1 (hm.empty) / แถวรถวันนี้
+  cardNo: { fontSize: 16, lineHeight: 16 * 1.6, fontFamily: fontFamily.medium }, // เลขงาน accent / เส้นทาง a → b (500)
+  plate: { fontSize: 17, lineHeight: 17 * 1.45, fontFamily: fontFamily.medium }, // ทะเบียนรถวันนี้ (17/500)
+  stopName: { fontSize: 17, lineHeight: 17 * 1.35, fontFamily: fontFamily.semibold }, // ชื่อจุด (17/600 1.35)
+  addr: { fontSize: 15, lineHeight: 15 * 1.6, fontFamily: fontFamily.regular }, // ที่อยู่ / รายการสินค้า / ผู้ติดต่อ
+  addrStrong: { fontSize: 15, lineHeight: 15 * 1.6, fontFamily: fontFamily.semibold }, // จำนวนสินค้า (600)
+  emptyTitle: { fontSize: 17, lineHeight: 17 * 1.6, fontFamily: fontFamily.semibold }, // S1 "ไม่มีงานวันนี้"
 } as const;
 
 /** ขนาดไอคอน lucide ที่ต้นแบบใช้ (`<lu-i s="…">`) */
 export const iconSize = {
   badge: 14, // ป้ายสถานะ
+  xs: 16, // เครื่องหมายถูกในช่องติ๊ก
+  sm: 18, // "อนุญาตแล้ว" ใน M10
   md: 20, // ในปุ่ม / ลูกศรท้ายแถว
   lg: 22, // แถบหัว / แท็บ / callout / วงไอคอน
   xl: 24, // ปุ่มย้อนกลับ
+  empty: 40, // ไอคอน empty state (S1 calendar-check)
 } as const;
 
 /** ตัวเลขที่ต้นแบบใช้คำนวณตำแหน่ง toast (`toastB`): 16 + แถบปุ่มล่าง + แท็บล่าง */
