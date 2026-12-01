@@ -1,8 +1,8 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import request from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
 import { RATE_LIMIT_PROFILES } from '../src/http/rate-limit/profiles';
-import { PrismaClient } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import {
   gcra,
   ipKey,
@@ -157,6 +157,21 @@ describe('Rate limit ของ /v1 (ST7-T08)', () => {
   const user = (tid: string) => tokenFor(tid, '*', `u-${seq++}`);
   const burst = (n: number, fn: () => request.Test) =>
     Promise.all(Array.from({ length: n }, () => fn()));
+  /**
+   * หยุดเวลาของตัวจำกัด (`freezeAt` → ส่ง `p_now_ms` ให้ฐาน) ระหว่างยิง: token ไม่เติมระหว่างคำขอ
+   * → จำนวนที่ผ่าน = burst พอดี ไม่ขึ้นกับว่าเครื่องช้าแค่ไหน
+   * ⚠ เวลาที่หยุด = นาฬิกาของเครื่องที่รัน test (`new Date()`) แต่ bucket ที่ไม่ได้หยุดเวลาใช้นาฬิกาของฐาน (clock_timestamp)
+   *   — ถ้านาฬิกาสองฝั่งต่างกัน (เช่น container ฐานเวลาเพี้ยน) bucket ที่เขียนก่อนหยุดจะดูเติม/หมดผิด · จึงหยุดเฉพาะหลัง
+   *   `rl.reset()` (beforeEach ล้างทุก bucket) และทุกการตัดของ test นั้นอยู่ในช่วงที่หยุด · ปล่อยเวลาใน finally + afterEach เสมอ (เดิมนับเวลาจริง — เครื่องโหลดหนักยิงช้าจน token เติมทัน ไม่มี 429)
+   */
+  const frozen = async <T>(fn: () => Promise<T>): Promise<T> => {
+    rl.freezeAt(new Date());
+    try {
+      return await fn();
+    } finally {
+      rl.freezeAt(null);
+    }
+  };
 
   beforeAll(async () => {
     await truncateAll();
@@ -170,6 +185,7 @@ describe('Rate limit ของ /v1 (ST7-T08)', () => {
     await rl.reset();
     rl.invalidateProfile();
   });
+  afterEach(() => rl.freezeAt(null));
   afterAll(async () => {
     await db.tenant.updateMany({ data: { rateLimitProfile: null } });
     await app?.close();
@@ -192,15 +208,13 @@ describe('Rate limit ของ /v1 (ST7-T08)', () => {
 
   it('เกณฑ์ตรวจรับ: ยิงเกินเพดานผู้ใช้ → 429 problem+json + Retry-After · ผู้ใช้อื่น/tenant อื่นไม่กระทบ', async () => {
     const a1 = await user(tA);
-    const started = performance.now();
-    const rs = await burst(STD.user.burst + 30, () => api(app, a1).get('/v1/customers'));
-    const elapsedS = (performance.now() - started) / 1000;
-    const tooMany = rs.filter((r) => r.status === 429);
-    expect(tooMany.length).toBeGreaterThan(0);
-    // ผ่านได้ไม่เกิน burst + ที่เติมระหว่างยิง (20/s)
-    expect(rs.filter((r) => r.status === 200).length).toBeLessThanOrEqual(
-      STD.user.burst + Math.ceil(elapsedS * STD.user.rate) + 1,
+    const rs = await frozen(() =>
+      burst(STD.user.burst + 30, () => api(app, a1).get('/v1/customers')),
     );
+    const tooMany = rs.filter((r) => r.status === 429);
+    // เวลาหยุด (ไม่มี token เติมระหว่างยิง) → ผ่าน = burst พอดี ที่เหลือ 429 ทั้งหมด
+    expect(rs.filter((r) => r.status === 200)).toHaveLength(STD.user.burst);
+    expect(tooMany).toHaveLength(30);
     const x = tooMany[0]!;
     expect(x.headers['content-type']).toMatch(/application\/problem\+json/);
     expect(x.body).toMatchObject({ status: 429, code: 'rate_limited', scope: 'user' });
@@ -219,14 +233,19 @@ describe('Rate limit ของ /v1 (ST7-T08)', () => {
 
   it('เพดานรวมของบริษัท (50/s burst 100) — หลายผู้ใช้รวมกันเกิน → 429 scope tenant · tenant อื่นไม่กระทบ', async () => {
     // ใช้โควตาบริษัทไป 95 จาก 100 (เหมือนผู้ใช้หลายคน/API key ยิงพร้อมกัน) แล้วผู้ใช้ใหม่ 3 คนยิงคนละ 10
-    await rl.take([{ ...gcra(`t:${tA}`, STD.tenant, 'tenant'), cost: 95 }], { failOpen: false });
+    // เวลาหยุดระหว่างตัด 95 → ยิง 30 (เดิมเวลาเดินจริง: สร้างผู้ใช้ + ยิงใต้โหลดนานเกิน 0.5 วิ = token เติมครบ 25 → ไม่มี 429)
     const users = await Promise.all([1, 2, 3].map(() => user(tA)));
-    const rs = await Promise.all(
-      users.map((u) => burst(10, () => api(app, u).get('/v1/customers'))),
-    );
-    const all = rs.flat();
+    const all = await frozen(async () => {
+      await rl.take([{ ...gcra(`t:${tA}`, STD.tenant, 'tenant'), cost: 95 }], { failOpen: false });
+      const rs = await Promise.all(
+        users.map((u) => burst(10, () => api(app, u).get('/v1/customers'))),
+      );
+      return rs.flat();
+    });
     const denied = all.filter((r) => r.status === 429);
-    expect(denied.length).toBeGreaterThan(0);
+    // เหลือโควตาบริษัท 5 → ผ่าน 5 พอดี อีก 25 ถูกตัด
+    expect(all.filter((r) => r.status === 200)).toHaveLength(100 - 95);
+    expect(denied).toHaveLength(30 - 5);
     // ผู้ใช้แต่ละคนยังไม่ถึงเพดานของตัวเอง (10 < 40) → ที่ถูกตัดคือเพดานบริษัท
     expect(denied.every((r) => r.body.scope === 'tenant')).toBe(true);
     const b = await api(app, await user(tB))
@@ -246,24 +265,23 @@ describe('Rate limit ของ /v1 (ST7-T08)', () => {
     const k1 = await mk('ERP หนึ่ง');
     const k2 = await mk('ERP สอง');
     await rl.reset();
-    const started = performance.now();
-    const rs = await Promise.all(
-      Array.from({ length: STD.key.burst + 14 }, () =>
-        request(srv()).get('/v1/customers').set(bearer(k1)),
+    const rs = await frozen(() =>
+      Promise.all(
+        Array.from({ length: STD.key.burst + 14 }, () =>
+          request(srv()).get('/v1/customers').set(bearer(k1)),
+        ),
       ),
     );
-    const elapsedS = (performance.now() - started) / 1000;
     expect(
       rs
         .filter((r) => r.status !== 200 && r.status !== 429)
         .map((r) => JSON.stringify(r.body))
         .slice(0, 2),
     ).toEqual([]);
-    const ok = rs.filter((r) => r.status === 200).length;
-    // ผ่านได้ไม่เกิน burst + ที่เติมระหว่างยิง (20/s)
-    expect(ok).toBeLessThanOrEqual(STD.key.burst + Math.ceil(elapsedS * STD.key.rate) + 1);
+    // เวลาหยุด → ผ่าน = burst ของ key พอดี
+    expect(rs.filter((r) => r.status === 200)).toHaveLength(STD.key.burst);
     const denied = rs.filter((r) => r.status === 429);
-    expect(denied.length).toBeGreaterThan(0);
+    expect(denied).toHaveLength(14);
     expect(denied[0]!.body.scope).toBe('key');
     expect(Number(denied[0]!.headers['retry-after'])).toBeGreaterThanOrEqual(1);
     const other = await request(srv()).get('/v1/customers').set(bearer(k2)).expect(200);
@@ -272,14 +290,13 @@ describe('Rate limit ของ /v1 (ST7-T08)', () => {
 
   it('คำขอหนัก (export) 5/s ต่อบริษัท → 429 scope endpoint · คำขอปกติของบริษัทเดียวกันยังผ่าน', async () => {
     const u = await user(tA);
-    const started = performance.now();
-    const rs = await burst(STD.heavy.burst + 10, () => api(app, u).get('/v1/customers/export'));
-    const elapsedS = (performance.now() - started) / 1000;
-    expect(rs.filter((r) => r.status === 200).length).toBeLessThanOrEqual(
-      STD.heavy.burst + Math.ceil(elapsedS * STD.heavy.rate) + 1,
+    const rs = await frozen(() =>
+      burst(STD.heavy.burst + 10, () => api(app, u).get('/v1/customers/export')),
     );
+    // เวลาหยุด → ผ่าน = burst ของคำขอหนักพอดี
+    expect(rs.filter((r) => r.status === 200)).toHaveLength(STD.heavy.burst);
     const denied = rs.filter((r) => r.status === 429);
-    expect(denied.length).toBeGreaterThan(0);
+    expect(denied).toHaveLength(10);
     expect(denied[0]!.body.scope).toBe('endpoint');
     await api(app, u).get('/v1/customers').expect(200);
   });
@@ -316,6 +333,38 @@ describe('Rate limit ของ /v1 (ST7-T08)', () => {
     try {
       const r = await api(app, u).get('/v1/customers').expect(200);
       expect(r.headers['ratelimit-limit']).toBeUndefined();
+    } finally {
+      rl.db = real;
+    }
+  });
+
+  it('error ของ Prisma ทุกรูปจากที่เก็บ (55P03 / 57014 / P2037 / P2024 / P1001) → /v1 ยังผ่าน 200 (ไม่หลุดเป็น 500)', async () => {
+    const u = await user(tA);
+    await api(app, u).get('/v1/customers').expect(200);
+    const known = (code: string, message: string, meta?: Record<string, unknown>) =>
+      new Prisma.PrismaClientKnownRequestError(message, { code, clientVersion: '6', meta });
+    const errors = [
+      known('P2010', 'Raw query failed. Code: `55P03`. Message: `lock timeout`', { code: '55P03' }),
+      known('P2010', 'Raw query failed. Code: `57014`. Message: `statement timeout`', {
+        code: '57014',
+      }),
+      known('P2037', 'Too many database connections opened: too many clients already'),
+      known('P2024', 'Timed out fetching a new connection from the connection pool.'),
+      new Prisma.PrismaClientInitializationError("Can't reach database server", '6', 'P1001'),
+    ];
+    const real = rl.db;
+    try {
+      for (const [i, e] of errors.entries()) {
+        await rl.reset(); // ล้าง "พัก bucket" ของรอบก่อน → รอบนี้ถามที่เก็บจริง (ได้ error ชนิดนี้)
+        rl.db = {
+          ...down,
+          $queryRaw: () => Promise.reject(e),
+        } as unknown as RateLimitService['db'];
+        const r = await api(app, u).get('/v1/customers');
+        expect(r.status, `error #${i}: ${e.message}`).toBe(200);
+        expect(r.headers['ratelimit-limit']).toBeUndefined();
+        rl.db = real;
+      }
     } finally {
       rl.db = real;
     }
@@ -459,7 +508,11 @@ describe('ST7-T08 แก้ตาม review/QA: แยก pool, สิทธิ�
       );
       expect(bMs).toBeLessThan(1000);
       expect(hMs).toBeLessThan(1000);
-      expect(rs.every((r) => r.status === 200)).toBe(true); // fail-open (lock_timeout 200 ms)
+      // fail-open (lock_timeout 200 ms) — แสดงสถานะ/รหัสที่ไม่ใช่ 200 ถ้าล้ม (เคยล้มเพราะ P2037 connection ของ PostgreSQL เต็ม
+      // จากคำสั่งของแอปเอง ไม่ใช่ของตัวจำกัด — ตัวจำกัด fail-open ทุกรูปแบบ ดู rate-limit.service.test.ts)
+      expect(rs.filter((r) => r.status !== 200).map((r) => `${r.status} ${r.body?.code}`)).toEqual(
+        [],
+      );
     } finally {
       release();
       await tx;

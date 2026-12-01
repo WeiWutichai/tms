@@ -140,6 +140,11 @@ export const TENANT_EXPORT_DATASETS: readonly {
   { table: 'settlement_line', group: 'finance' },
   { table: 'settlement_line_review', group: 'finance' },
   { table: 'settlement_line_dispute', group: 'finance' },
+  // P2D-ST5-T04 เงินเบิกคนขับ
+  { table: 'cash_advance', group: 'finance' },
+  { table: 'cash_advance_movement', group: 'finance' },
+  { table: 'cash_advance_expense', group: 'finance' },
+  { table: 'cash_advance_review', group: 'finance' },
   { table: 'doc_status_history', group: 'finance' },
   // ผู้ใช้และบทบาท
   { table: 'app_user', group: 'users' },

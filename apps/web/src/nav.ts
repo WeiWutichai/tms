@@ -164,6 +164,16 @@ export const NAV: NavGroup[] = [
         stage: 'ST6',
       },
       {
+        // P2D-ST5-T04 เงินเบิกคนขับ (ต้นแบบ v4 kid('adv') ต่อจาก Settlement) — ฟีเจอร์ `settle` (docs/02 แถว "จ่ายรถร่วม/คนขับ … เงินเบิกล่วงหน้า")
+        key: 'adv',
+        feature: 'settle',
+        perm: ['cash-advances:read'],
+        page: 'adv',
+        label: 'nav.acc.adv',
+        path: '/adv',
+        stage: 'P2D-ST5',
+      },
+      {
         // ST8-T12 คิวเชื่อมระบบบัญชี (ต้นแบบแสดงเมื่อเชื่อมระบบบัญชี — ที่นี่ตามแพ็กเกจ `conn` + สิทธิ์อ่านการเชื่อมต่อ;
         // role บัญชีไม่มีสิทธิ์อ่านรายการ connector จึงรู้ไม่ได้ว่าเชื่อมอยู่ไหม) [DECISION spec/12 §3 แถว ST8-T12]
         key: 'erp',

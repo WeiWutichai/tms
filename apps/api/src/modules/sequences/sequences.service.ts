@@ -30,6 +30,8 @@ export const DEFAULT_SERIES: Array<{
   { docType: 'WHT', prefix: 'WHT-{BR}-', resetPolicy: 'YEARLY', perBranch: true },
   // ST5-T13 เลขภายในของการรับชำระ (spec/05 §4 docNo series PAY) — ไม่ใช่ใบเสร็จ (D-56) จึงไม่แยกสาขา
   { docType: 'PAY', prefix: 'PAY-', resetPolicy: 'MONTHLY', perBranch: false },
+  // P2D-ST5-T04 เลขเงินเบิกคนขับ (ต้นแบบ v4 `adv` ADV-2611-0021) — เลขภายใน ไม่ใช่เอกสารภาษี
+  { docType: 'ADV', prefix: 'ADV-', resetPolicy: 'MONTHLY', perBranch: false },
 ];
 const ORDER = DEFAULT_SERIES.map((s) => s.docType as string);
 

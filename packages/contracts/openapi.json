@@ -47768,6 +47768,1719 @@
         ]
       }
     },
+    "/v1/cash-advances": {
+      "get": {
+        "operationId": "CashAdvances_list",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50,
+              "type": "number"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "ค่า nextCursor จากหน้าก่อน",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "required": false,
+            "in": "query",
+            "description": "ใหม่สุดก่อน (ค่าเดียว)",
+            "schema": {
+              "default": "-createdAt",
+              "type": "string",
+              "enum": [
+                "-createdAt"
+              ]
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "คั่นด้วย , (PAID, CLEARING, SUBMITTED, CLEARED, CANCELLED) — ไม่ส่ง = ทั้งหมด",
+            "schema": {
+              "example": "CLEARING,SUBMITTED",
+              "type": "string"
+            }
+          },
+          {
+            "name": "driverId",
+            "required": false,
+            "in": "query",
+            "description": "เฉพาะคนขับคนนี้",
+            "schema": {
+              "example": "drv_…",
+              "type": "string"
+            }
+          },
+          {
+            "name": "tripId",
+            "required": false,
+            "in": "query",
+            "description": "เฉพาะเที่ยวนี้",
+            "schema": {
+              "example": "trp_…",
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CashAdvancePageDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "ไม่มีสิทธิ์ (`cash-advances:read`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "permission_denied": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/permission_denied",
+                      "title": "ไม่มีสิทธิ์ทำรายการนี้",
+                      "status": 403,
+                      "code": "permission_denied",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…",
+                      "module": "cash-advances",
+                      "action": "read",
+                      "required": [
+                        "cash-advances:read"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "validation_failed": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/validation_failed",
+                      "title": "ข้อมูลไม่ถูกต้อง",
+                      "status": 422,
+                      "code": "validation_failed",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…",
+                      "errors": [
+                        {
+                          "field": "deliveryOrderIds[0]",
+                          "code": "invalid_reference",
+                          "message": "not found"
+                        },
+                        {
+                          "field": "plannedEndAt",
+                          "code": "outside_trip_date",
+                          "message": "must be on tripDate"
+                        }
+                      ]
+                    }
+                  },
+                  "idempotency_mismatch": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/idempotency_mismatch",
+                      "title": "Idempotency-Key นี้เคยใช้กับข้อมูลอื่น",
+                      "status": 422,
+                      "code": "idempotency_mismatch",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "รายการเงินเบิกคนขับ (ใหม่สุดก่อน) — กรองสถานะ/คนขับ/เที่ยว",
+        "tags": [
+          "cash-advances"
+        ],
+        "x-required-scopes": [
+          "cash-advances:read"
+        ]
+      },
+      "post": {
+        "description": "คนขับของบริษัทเท่านั้น (คนขับรถร่วม → 422 `driver_not_employee`) · ไม่หักค่าเที่ยว (DR-17)",
+        "operationId": "CashAdvances_create",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCashAdvanceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CashAdvanceDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "ไม่มีสิทธิ์ (`cash-advances:write`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "permission_denied": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/permission_denied",
+                      "title": "ไม่มีสิทธิ์ทำรายการนี้",
+                      "status": 403,
+                      "code": "permission_denied",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…",
+                      "module": "cash-advances",
+                      "action": "write",
+                      "required": [
+                        "cash-advances:write"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "validation_failed": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/validation_failed",
+                      "title": "ข้อมูลไม่ถูกต้อง",
+                      "status": 422,
+                      "code": "validation_failed",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…",
+                      "errors": [
+                        {
+                          "field": "deliveryOrderIds[0]",
+                          "code": "invalid_reference",
+                          "message": "not found"
+                        },
+                        {
+                          "field": "plannedEndAt",
+                          "code": "outside_trip_date",
+                          "message": "must be on tripDate"
+                        }
+                      ]
+                    }
+                  },
+                  "idempotency_mismatch": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/idempotency_mismatch",
+                      "title": "Idempotency-Key นี้เคยใช้กับข้อมูลอื่น",
+                      "status": 422,
+                      "code": "idempotency_mismatch",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "บันทึกเบิกเงิน = สร้างเงินเบิก + บันทึกจ่ายให้คนขับ → \"เบิกแล้ว\" (เลข ADV)",
+        "tags": [
+          "cash-advances"
+        ],
+        "x-required-scopes": [
+          "cash-advances:write"
+        ]
+      }
+    },
+    "/v1/cash-advances/summary": {
+      "get": {
+        "operationId": "CashAdvances_summary",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CashAdvanceSummaryDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "ไม่มีสิทธิ์ (`cash-advances:read`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "permission_denied": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/permission_denied",
+                      "title": "ไม่มีสิทธิ์ทำรายการนี้",
+                      "status": 403,
+                      "code": "permission_denied",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…",
+                      "module": "cash-advances",
+                      "action": "read",
+                      "required": [
+                        "cash-advances:read"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "จำนวนต่อสถานะ + ยอดเบิกค้าง (การ์ดสรุปหน้าเงินเบิกคนขับ)",
+        "tags": [
+          "cash-advances"
+        ],
+        "x-required-scopes": [
+          "cash-advances:read"
+        ]
+      }
+    },
+    "/v1/cash-advances/{id}": {
+      "get": {
+        "operationId": "CashAdvances_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CashAdvanceDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "ไม่มีสิทธิ์ (`cash-advances:read`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "permission_denied": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/permission_denied",
+                      "title": "ไม่มีสิทธิ์ทำรายการนี้",
+                      "status": 403,
+                      "code": "permission_denied",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…",
+                      "module": "cash-advances",
+                      "action": "read",
+                      "required": [
+                        "cash-advances:read"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ไม่พบเที่ยว (รวมของบริษัทอื่น)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/not_found",
+                      "title": "ไม่พบข้อมูล",
+                      "status": 404,
+                      "code": "not_found",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "cash-advances"
+        ],
+        "x-required-scopes": [
+          "cash-advances:read"
+        ]
+      }
+    },
+    "/v1/cash-advances/{id}/submit": {
+      "post": {
+        "description": "ส่งรายการค่าใช้จ่ายที่กรอกในเว็บทั้งชุด (มี id = แก้ · ไม่มี = เพิ่ม · รายการเดิมที่ไม่ส่งมา = ยกเลิกเก็บประวัติ) · ใบเสร็จไม่บังคับ (ไม่มี = ผู้อนุมัติยืนยันด้วยเหตุผล) · ต้องมีค่าใช้จ่ายอย่างน้อย 1 รายการ",
+        "operationId": "CashAdvances_submit",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag (version) — ไม่ตรง → 412",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SubmitCashAdvanceDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CashAdvanceDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "ไม่มีสิทธิ์ (`cash-advances:write`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "permission_denied": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/permission_denied",
+                      "title": "ไม่มีสิทธิ์ทำรายการนี้",
+                      "status": 403,
+                      "code": "permission_denied",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…",
+                      "module": "cash-advances",
+                      "action": "write",
+                      "required": [
+                        "cash-advances:write"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ไม่พบเที่ยว (รวมของบริษัทอื่น)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/not_found",
+                      "title": "ไม่พบข้อมูล",
+                      "status": 404,
+                      "code": "not_found",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "สถานะไม่ให้ทำรายการนี้ / ชนกับการแก้ไขพร้อมกัน",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "invalid_state_transition": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/invalid_state_transition",
+                      "title": "ทำรายการนี้ไม่ได้ในสถานะปัจจุบัน",
+                      "status": 409,
+                      "code": "invalid_state_transition",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  },
+                  "concurrent_update": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/concurrent_update",
+                      "title": "มีการแก้ไขข้อมูลเดียวกันพร้อมกัน กรุณาลองใหม่อีกครั้ง",
+                      "status": 409,
+                      "code": "concurrent_update",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  },
+                  "idempotency_in_progress": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/idempotency_in_progress",
+                      "title": "คำขอเดียวกันกำลังประมวลผลอยู่",
+                      "status": 409,
+                      "code": "idempotency_in_progress",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "If-Match ไม่ตรง version",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "precondition_failed": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/precondition_failed",
+                      "title": "ข้อมูลถูกแก้ไขโดยผู้อื่นแล้ว กรุณาโหลดใหม่",
+                      "status": 412,
+                      "code": "precondition_failed",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "validation_failed": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/validation_failed",
+                      "title": "ข้อมูลไม่ถูกต้อง",
+                      "status": 422,
+                      "code": "validation_failed",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…",
+                      "errors": [
+                        {
+                          "field": "deliveryOrderIds[0]",
+                          "code": "invalid_reference",
+                          "message": "not found"
+                        },
+                        {
+                          "field": "plannedEndAt",
+                          "code": "outside_trip_date",
+                          "message": "must be on tripDate"
+                        }
+                      ]
+                    }
+                  },
+                  "idempotency_mismatch": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/idempotency_mismatch",
+                      "title": "Idempotency-Key นี้เคยใช้กับข้อมูลอื่น",
+                      "status": 422,
+                      "code": "idempotency_mismatch",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ส่งเคลียร์ค่าใช้จ่าย (เบิกแล้ว/รอเคลียร์ → รออนุมัติ)",
+        "tags": [
+          "cash-advances"
+        ],
+        "x-required-scopes": [
+          "cash-advances:write"
+        ]
+      }
+    },
+    "/v1/cash-advances/{id}/approve": {
+      "post": {
+        "operationId": "CashAdvances_approve",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag (version) — ไม่ตรง → 412",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CashAdvanceReasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CashAdvanceDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "ไม่มีสิทธิ์ (`cash-advances:approve`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "permission_denied": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/permission_denied",
+                      "title": "ไม่มีสิทธิ์ทำรายการนี้",
+                      "status": 403,
+                      "code": "permission_denied",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…",
+                      "module": "cash-advances",
+                      "action": "approve",
+                      "required": [
+                        "cash-advances:approve"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ไม่พบเที่ยว (รวมของบริษัทอื่น)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/not_found",
+                      "title": "ไม่พบข้อมูล",
+                      "status": 404,
+                      "code": "not_found",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "สถานะไม่ให้ทำรายการนี้ / ชนกับการแก้ไขพร้อมกัน",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "invalid_state_transition": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/invalid_state_transition",
+                      "title": "ทำรายการนี้ไม่ได้ในสถานะปัจจุบัน",
+                      "status": 409,
+                      "code": "invalid_state_transition",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  },
+                  "concurrent_update": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/concurrent_update",
+                      "title": "มีการแก้ไขข้อมูลเดียวกันพร้อมกัน กรุณาลองใหม่อีกครั้ง",
+                      "status": 409,
+                      "code": "concurrent_update",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  },
+                  "idempotency_in_progress": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/idempotency_in_progress",
+                      "title": "คำขอเดียวกันกำลังประมวลผลอยู่",
+                      "status": 409,
+                      "code": "idempotency_in_progress",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "If-Match ไม่ตรง version",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "precondition_failed": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/precondition_failed",
+                      "title": "ข้อมูลถูกแก้ไขโดยผู้อื่นแล้ว กรุณาโหลดใหม่",
+                      "status": 412,
+                      "code": "precondition_failed",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "validation_failed": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/validation_failed",
+                      "title": "ข้อมูลไม่ถูกต้อง",
+                      "status": 422,
+                      "code": "validation_failed",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…",
+                      "errors": [
+                        {
+                          "field": "deliveryOrderIds[0]",
+                          "code": "invalid_reference",
+                          "message": "not found"
+                        },
+                        {
+                          "field": "plannedEndAt",
+                          "code": "outside_trip_date",
+                          "message": "must be on tripDate"
+                        }
+                      ]
+                    }
+                  },
+                  "idempotency_mismatch": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/idempotency_mismatch",
+                      "title": "Idempotency-Key นี้เคยใช้กับข้อมูลอื่น",
+                      "status": 422,
+                      "code": "idempotency_mismatch",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "อนุมัติการเคลียร์ (รออนุมัติ → เคลียร์แล้ว) — เหตุผล ≥ 10 ตัวอักษร · ผู้ส่งเคลียร์อนุมัติเองไม่ได้",
+        "tags": [
+          "cash-advances"
+        ],
+        "x-required-scopes": [
+          "cash-advances:approve"
+        ]
+      }
+    },
+    "/v1/cash-advances/{id}/return": {
+      "post": {
+        "operationId": "CashAdvances_returnBack",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag (version) — ไม่ตรง → 412",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CashAdvanceReasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CashAdvanceDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "ไม่มีสิทธิ์ (`cash-advances:approve`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "permission_denied": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/permission_denied",
+                      "title": "ไม่มีสิทธิ์ทำรายการนี้",
+                      "status": 403,
+                      "code": "permission_denied",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…",
+                      "module": "cash-advances",
+                      "action": "approve",
+                      "required": [
+                        "cash-advances:approve"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ไม่พบเที่ยว (รวมของบริษัทอื่น)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/not_found",
+                      "title": "ไม่พบข้อมูล",
+                      "status": 404,
+                      "code": "not_found",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "สถานะไม่ให้ทำรายการนี้ / ชนกับการแก้ไขพร้อมกัน",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "invalid_state_transition": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/invalid_state_transition",
+                      "title": "ทำรายการนี้ไม่ได้ในสถานะปัจจุบัน",
+                      "status": 409,
+                      "code": "invalid_state_transition",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  },
+                  "concurrent_update": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/concurrent_update",
+                      "title": "มีการแก้ไขข้อมูลเดียวกันพร้อมกัน กรุณาลองใหม่อีกครั้ง",
+                      "status": 409,
+                      "code": "concurrent_update",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  },
+                  "idempotency_in_progress": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/idempotency_in_progress",
+                      "title": "คำขอเดียวกันกำลังประมวลผลอยู่",
+                      "status": 409,
+                      "code": "idempotency_in_progress",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "If-Match ไม่ตรง version",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "precondition_failed": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/precondition_failed",
+                      "title": "ข้อมูลถูกแก้ไขโดยผู้อื่นแล้ว กรุณาโหลดใหม่",
+                      "status": 412,
+                      "code": "precondition_failed",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "validation_failed": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/validation_failed",
+                      "title": "ข้อมูลไม่ถูกต้อง",
+                      "status": 422,
+                      "code": "validation_failed",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…",
+                      "errors": [
+                        {
+                          "field": "deliveryOrderIds[0]",
+                          "code": "invalid_reference",
+                          "message": "not found"
+                        },
+                        {
+                          "field": "plannedEndAt",
+                          "code": "outside_trip_date",
+                          "message": "must be on tripDate"
+                        }
+                      ]
+                    }
+                  },
+                  "idempotency_mismatch": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/idempotency_mismatch",
+                      "title": "Idempotency-Key นี้เคยใช้กับข้อมูลอื่น",
+                      "status": 422,
+                      "code": "idempotency_mismatch",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ตีกลับให้แก้ (รออนุมัติ → รอเคลียร์) — เหตุผล ≥ 10 ตัวอักษร · ผู้ส่งเคลียร์ตีกลับเองไม่ได้",
+        "tags": [
+          "cash-advances"
+        ],
+        "x-required-scopes": [
+          "cash-advances:approve"
+        ]
+      }
+    },
+    "/v1/cash-advances/{id}/movements": {
+      "post": {
+        "description": "รับคืน ≤ ยอดที่คนขับต้องคืน (`amounts.refundDue`) · จ่ายเพิ่มหลังเคลียร์แล้ว ≤ `amounts.topUpDue` · เกิน → 422 พร้อม `due`",
+        "operationId": "CashAdvances_movement",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag (version) — ไม่ตรง → 412",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateCashAdvanceMovementDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CashAdvanceDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "ไม่มีสิทธิ์ (`cash-advances:write`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "permission_denied": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/permission_denied",
+                      "title": "ไม่มีสิทธิ์ทำรายการนี้",
+                      "status": 403,
+                      "code": "permission_denied",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…",
+                      "module": "cash-advances",
+                      "action": "write",
+                      "required": [
+                        "cash-advances:write"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ไม่พบเที่ยว (รวมของบริษัทอื่น)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/not_found",
+                      "title": "ไม่พบข้อมูล",
+                      "status": 404,
+                      "code": "not_found",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "สถานะไม่ให้ทำรายการนี้ / ชนกับการแก้ไขพร้อมกัน",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "invalid_state_transition": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/invalid_state_transition",
+                      "title": "ทำรายการนี้ไม่ได้ในสถานะปัจจุบัน",
+                      "status": 409,
+                      "code": "invalid_state_transition",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  },
+                  "concurrent_update": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/concurrent_update",
+                      "title": "มีการแก้ไขข้อมูลเดียวกันพร้อมกัน กรุณาลองใหม่อีกครั้ง",
+                      "status": 409,
+                      "code": "concurrent_update",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  },
+                  "idempotency_in_progress": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/idempotency_in_progress",
+                      "title": "คำขอเดียวกันกำลังประมวลผลอยู่",
+                      "status": 409,
+                      "code": "idempotency_in_progress",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "If-Match ไม่ตรง version",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "precondition_failed": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/precondition_failed",
+                      "title": "ข้อมูลถูกแก้ไขโดยผู้อื่นแล้ว กรุณาโหลดใหม่",
+                      "status": 412,
+                      "code": "precondition_failed",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "validation_failed": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/validation_failed",
+                      "title": "ข้อมูลไม่ถูกต้อง",
+                      "status": 422,
+                      "code": "validation_failed",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…",
+                      "errors": [
+                        {
+                          "field": "deliveryOrderIds[0]",
+                          "code": "invalid_reference",
+                          "message": "not found"
+                        },
+                        {
+                          "field": "plannedEndAt",
+                          "code": "outside_trip_date",
+                          "message": "must be on tripDate"
+                        }
+                      ]
+                    }
+                  },
+                  "idempotency_mismatch": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/idempotency_mismatch",
+                      "title": "Idempotency-Key นี้เคยใช้กับข้อมูลอื่น",
+                      "status": 422,
+                      "code": "idempotency_mismatch",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "บันทึกรับคืนจากคนขับ (REFUND — คืนบางส่วนได้) / จ่ายเพิ่มให้คนขับ (PAYOUT)",
+        "tags": [
+          "cash-advances"
+        ],
+        "x-required-scopes": [
+          "cash-advances:write"
+        ]
+      }
+    },
+    "/v1/cash-advances/{id}/cancel": {
+      "post": {
+        "operationId": "CashAdvances_cancel",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag (version) — ไม่ตรง → 412",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CashAdvanceReasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CashAdvanceDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "ไม่มีสิทธิ์ (`cash-advances:write`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "permission_denied": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/permission_denied",
+                      "title": "ไม่มีสิทธิ์ทำรายการนี้",
+                      "status": 403,
+                      "code": "permission_denied",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…",
+                      "module": "cash-advances",
+                      "action": "write",
+                      "required": [
+                        "cash-advances:write"
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ไม่พบเที่ยว (รวมของบริษัทอื่น)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/not_found",
+                      "title": "ไม่พบข้อมูล",
+                      "status": 404,
+                      "code": "not_found",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "สถานะไม่ให้ทำรายการนี้ / ชนกับการแก้ไขพร้อมกัน",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "invalid_state_transition": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/invalid_state_transition",
+                      "title": "ทำรายการนี้ไม่ได้ในสถานะปัจจุบัน",
+                      "status": 409,
+                      "code": "invalid_state_transition",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  },
+                  "concurrent_update": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/concurrent_update",
+                      "title": "มีการแก้ไขข้อมูลเดียวกันพร้อมกัน กรุณาลองใหม่อีกครั้ง",
+                      "status": 409,
+                      "code": "concurrent_update",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  },
+                  "idempotency_in_progress": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/idempotency_in_progress",
+                      "title": "คำขอเดียวกันกำลังประมวลผลอยู่",
+                      "status": 409,
+                      "code": "idempotency_in_progress",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "If-Match ไม่ตรง version",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "precondition_failed": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/precondition_failed",
+                      "title": "ข้อมูลถูกแก้ไขโดยผู้อื่นแล้ว กรุณาโหลดใหม่",
+                      "status": 412,
+                      "code": "precondition_failed",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "validation_failed": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/validation_failed",
+                      "title": "ข้อมูลไม่ถูกต้อง",
+                      "status": 422,
+                      "code": "validation_failed",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…",
+                      "errors": [
+                        {
+                          "field": "deliveryOrderIds[0]",
+                          "code": "invalid_reference",
+                          "message": "not found"
+                        },
+                        {
+                          "field": "plannedEndAt",
+                          "code": "outside_trip_date",
+                          "message": "must be on tripDate"
+                        }
+                      ]
+                    }
+                  },
+                  "idempotency_mismatch": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/idempotency_mismatch",
+                      "title": "Idempotency-Key นี้เคยใช้กับข้อมูลอื่น",
+                      "status": 422,
+                      "code": "idempotency_mismatch",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ยกเลิกเงินเบิกที่บันทึกผิด (เบิกแล้ว/รอเคลียร์ ที่ยังไม่มีค่าใช้จ่าย/การคืน/จ่ายเพิ่ม) — เหตุผล ≥ 10 ตัวอักษร",
+        "tags": [
+          "cash-advances"
+        ],
+        "x-required-scopes": [
+          "cash-advances:write"
+        ]
+      }
+    },
     "/v1/orders/{id}/revenue-lines": {
       "get": {
         "description": "ระบบสร้างจากราคาของใบสั่ง (`SO_CHARGE` — rate card snapshot / ราคาที่กำหนดเอง **แบ่งลงใบส่งของ** ตามปริมาณของใบ: ลูกค้าวางบิลตามยอดส่งจริง = ยอดส่งจริง (ยังไม่บันทึก = แผน `provisional`), ยังไม่มีใบส่งของ = ระดับใบสั่ง) และค่าใช้จ่ายหน้างานที่ยืนยันแล้ว (`DO_SURCHARGE`) · แก้ใบสั่ง → บรรทัดระบบคิดใหม่ บรรทัดที่คนเพิ่ม (`MANUAL`) คงไว้ · บรรทัดที่อยู่ในเอกสารที่ออกเลขแล้ว `locked` = ไม่เปลี่ยน · ไม่คำนวณภาษี (มีเฉพาะ vatType/whtRate ต่อบรรทัด) · รวมบรรทัดที่ยกเลิก (`status` VOIDED)",
@@ -79686,6 +81399,379 @@
         ]
       }
     },
+    "/v1/driver/today": {
+      "get": {
+        "description": "เที่ยวที่คนขับนี้เป็นคนขับหลักหรือคนขับสำรอง วันที่ เมื่อวาน/วันนี้/พรุ่งนี้ (เวลาไทย) สถานะตั้งแต่ ASSIGNED (รวมที่ถูกยกเลิก) · ในคำขอเดียว: จุดแวะ (สถานที่ พิกัด รัศมี geofence ผู้ติดต่อ) · DO + บรรทัดสินค้า · checklist POD ของลูกค้าต่อ DO · เบอร์ฝ่ายจัดรถ · เวลาเซิร์ฟเวอร์ · **ไม่มีราคาขาย/ราคาซื้อ/ต้นทุน และไม่มีที่อยู่ของลูกค้า/สถานที่นอกเที่ยว** · ETag ตามเนื้อหา (ไม่รวม `serverTime`) — ส่ง `If-None-Match` แล้วไม่เปลี่ยน → 304 ไม่มี body",
+        "operationId": "DriverToday_get",
+        "parameters": [
+          {
+            "name": "date",
+            "required": false,
+            "in": "query",
+            "description": "วันของเที่ยว (YYYY-MM-DD ตามเวลาไทย) — ได้เฉพาะ เมื่อวาน/วันนี้/พรุ่งนี้ (นอกช่วง → 422 `date` out_of_range) · ไม่ส่ง = เที่ยวของเมื่อวาน วันนี้ และพรุ่งนี้รวมกัน",
+            "schema": {
+              "example": "2026-11-30",
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-None-Match",
+            "in": "header",
+            "description": "ETag จากคำตอบก่อนหน้า",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "ETag": {
+                "description": "ETag ตามเนื้อหา"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            },
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverTodayDto"
+                }
+              }
+            }
+          },
+          "304": {
+            "description": "ไม่เปลี่ยนจาก `If-None-Match`"
+          },
+          "401": {
+            "description": "token หมดอายุ / เครื่องถูกเพิกถอน / คนขับถูกปิดใช้งาน",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "unauthorized": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/unauthorized",
+                      "title": "ต้องเข้าสู่ระบบ",
+                      "status": 401,
+                      "code": "unauthorized",
+                      "instance": "/v1/driver/today",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ไม่ใช่ token แอปคนขับ · บริษัทไม่ได้เปิดแอปคนขับ / ระงับ / หมดวันใช้งาน",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "permission_denied": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/permission_denied",
+                      "title": "ไม่มีสิทธิ์ทำรายการนี้",
+                      "status": 403,
+                      "code": "permission_denied",
+                      "instance": "/v1/driver/today",
+                      "requestId": "b6a1c2d3-…",
+                      "module": "driver",
+                      "action": "app",
+                      "required": [
+                        "driver"
+                      ]
+                    }
+                  },
+                  "driver_app_not_enabled": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/driver_app_not_enabled",
+                      "title": "บริษัทยังไม่ได้เปิดใช้แอปคนขับ ติดต่อฝ่ายจัดรถของบริษัท",
+                      "status": 403,
+                      "code": "driver_app_not_enabled",
+                      "instance": "/v1/driver/today",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "validation_failed": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/validation_failed",
+                      "title": "ข้อมูลไม่ถูกต้อง",
+                      "status": 422,
+                      "code": "validation_failed",
+                      "instance": "/v1/driver/today",
+                      "requestId": "b6a1c2d3-…",
+                      "errors": [
+                        {
+                          "field": "date",
+                          "code": "out_of_range",
+                          "message": "…"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "งานวันนี้ของคนขับ (เที่ยว + จุดแวะ + สถานที่ + DO + checklist POD) — cache ไว้ใช้ออฟไลน์",
+        "tags": [
+          "driver"
+        ],
+        "x-required-scopes": [
+          "driver"
+        ]
+      }
+    },
+    "/v1/driver/today/vehicle": {
+      "patch": {
+        "description": "เปลี่ยนรถของเที่ยว**วันนี้**ที่คนขับนี้เป็นคนขับหลักและยังไม่ปล่อยรถ (ASSIGNED) ผ่านการจัดรถเดิม (`/trips/{id}/assign` แบบเปลี่ยนรถ) — กฎเอกสารรถ/ใบขับขี่/รถซ้อนเวลา (D-07) บังคับเหมือนผู้จัดรถ และคนขับยกเว้นกฎไม่ได้ (409 `assignment_blocked`) · รถต้องอยู่ใน `vehicleOptions` (รถประจำ + รถของเที่ยวตัวเอง ±1 วัน, READY) · รถซ้อนเวลากับเที่ยวของคนขับอื่น = บล็อก (`vehicle_overlap`) · 409 `assignment_blocked` ของคนขับมีแค่ `blocks[].code` · ทุกเที่ยวเปลี่ยนพร้อมกัน (ไม่ผ่านเที่ยวใด = ไม่เปลี่ยนเลย) · เที่ยวที่ปล่อยรถแล้ว = `LOCKED` (docs/01 §4.2) · ไม่มีเที่ยวที่เปลี่ยนได้ / คนขับสำรองของเที่ยวใช้ไม่ได้แล้ว → 409 `driver_vehicle_change_unavailable` · audit `driver.vehicle_changed` + เหตุผลใน `trip.reassigned`",
+        "operationId": "DriverToday_changeVehicle",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DriverChangeVehicleDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverVehicleChangeResultDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "description": "token หมดอายุ / เครื่องถูกเพิกถอน / คนขับถูกปิดใช้งาน",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "unauthorized": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/unauthorized",
+                      "title": "ต้องเข้าสู่ระบบ",
+                      "status": 401,
+                      "code": "unauthorized",
+                      "instance": "/v1/driver/today",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ไม่ใช่ token แอปคนขับ · บริษัทไม่ได้เปิดแอปคนขับ / ระงับ / หมดวันใช้งาน",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "permission_denied": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/permission_denied",
+                      "title": "ไม่มีสิทธิ์ทำรายการนี้",
+                      "status": 403,
+                      "code": "permission_denied",
+                      "instance": "/v1/driver/today",
+                      "requestId": "b6a1c2d3-…",
+                      "module": "driver",
+                      "action": "app",
+                      "required": [
+                        "driver"
+                      ]
+                    }
+                  },
+                  "driver_app_not_enabled": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/driver_app_not_enabled",
+                      "title": "บริษัทยังไม่ได้เปิดใช้แอปคนขับ ติดต่อฝ่ายจัดรถของบริษัท",
+                      "status": 403,
+                      "code": "driver_app_not_enabled",
+                      "instance": "/v1/driver/today",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  },
+                  "driver_tenant_unavailable": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/driver_tenant_unavailable",
+                      "title": "ตอนนี้ใช้แอปคนขับกับบริษัทนี้ไม่ได้ ติดต่อฝ่ายจัดรถของบริษัท",
+                      "status": 403,
+                      "code": "driver_tenant_unavailable",
+                      "instance": "/v1/driver/today",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "ไม่มีเที่ยวที่เปลี่ยนรถได้ / ติดกฎการจัดรถ",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "driver_vehicle_change_unavailable": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/driver_vehicle_change_unavailable",
+                      "title": "ไม่มีงานวันนี้ที่เปลี่ยนรถได้ งานที่ปล่อยรถแล้วให้ฝ่ายจัดรถเปลี่ยนให้",
+                      "status": 409,
+                      "code": "driver_vehicle_change_unavailable",
+                      "instance": "/v1/driver/today",
+                      "requestId": "b6a1c2d3-…",
+                      "lockedTrips": [
+                        "trp_…"
+                      ]
+                    }
+                  },
+                  "assignment_blocked": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/assignment_blocked",
+                      "title": "รถหรือคนขับติดกฎห้ามจ่ายงาน — แก้เอกสารให้ครบ หรือให้ผู้จัดการยกเว้นพร้อมเหตุผล",
+                      "status": 409,
+                      "code": "assignment_blocked",
+                      "instance": "/v1/driver/today",
+                      "requestId": "b6a1c2d3-…",
+                      "blocks": [
+                        {
+                          "code": "vehicle_overlap"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "validation_failed": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/validation_failed",
+                      "title": "ข้อมูลไม่ถูกต้อง",
+                      "status": 422,
+                      "code": "validation_failed",
+                      "instance": "/v1/driver/today",
+                      "requestId": "b6a1c2d3-…",
+                      "errors": [
+                        {
+                          "field": "vehicleId",
+                          "code": "invalid_reference",
+                          "message": "…"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "เปลี่ยนรถของวันนี้ + เหตุผล",
+        "tags": [
+          "driver"
+        ],
+        "x-required-scopes": [
+          "driver"
+        ]
+      }
+    },
     "/v1/vehicles/{id}/documents": {
       "get": {
         "operationId": "VehicleDocuments_listForVehicle",
@@ -93186,12 +95272,13 @@
               "bill",
               "pay",
               "settle",
+              "adv",
               "sub",
               "erp",
               "fdoc",
               "rate"
             ],
-            "description": "เมนู: plan กระดานวางแผน (SO รอจัด) · exc ศูนย์ข้อยกเว้น (ธงรอตัดสิน) · so ใบสั่งขนส่ง (ค้าง: รอกำหนดเส้นทาง + ยังไม่จับคู่ลูกค้า) · bill วางบิล (DO พร้อมวางบิล) · pay รับชำระ (ใบแจ้งหนี้เกินกำหนด) · settle Settlement รถร่วม (รอตรวจ + รออนุมัติ) · sub จ่ายงานรถร่วม (รอตอบ — ต้นแบบ `counts().sub`; นิยามเดียวกับ `GET /subcon-offers/summary` `offered`) · erp คิวเชื่อมระบบบัญชี (ST8-T12: เนื้อหาเอกสารไม่ตรงที่ยังเปิด — ไม่ตรง + รออนุมัติ + รอส่งซ้ำ · PO #86 24 พ.ย. 2569: + แท็บล้มเหลวของคิว ST7-T19 ทุก connector ที่ยังเชื่อม) · fdoc เอกสารรถ (หมดอายุ/จะหมดใน 30 วัน) · rate Rate card (รออนุมัติ)"
+            "description": "เมนู: plan กระดานวางแผน (SO รอจัด) · exc ศูนย์ข้อยกเว้น (ธงรอตัดสิน) · so ใบสั่งขนส่ง (ค้าง: รอกำหนดเส้นทาง + ยังไม่จับคู่ลูกค้า) · bill วางบิล (DO พร้อมวางบิล) · pay รับชำระ (ใบแจ้งหนี้เกินกำหนด) · settle Settlement รถร่วม (รอตรวจ + รออนุมัติ) · adv เงินเบิกคนขับ (P2D-ST5-T04: รอเคลียร์ + รออนุมัติ — ต้นแบบ `counts().adv`) · sub จ่ายงานรถร่วม (รอตอบ — ต้นแบบ `counts().sub`; นิยามเดียวกับ `GET /subcon-offers/summary` `offered`) · erp คิวเชื่อมระบบบัญชี (ST8-T12: เนื้อหาเอกสารไม่ตรงที่ยังเปิด — ไม่ตรง + รออนุมัติ + รอส่งซ้ำ · PO #86 24 พ.ย. 2569: + แท็บล้มเหลวของคิว ST7-T19 ทุก connector ที่ยังเชื่อม) · fdoc เอกสารรถ (หมดอายุ/จะหมดใน 30 วัน) · rate Rate card (รออนุมัติ)"
           },
           "count": {
             "type": "number",
@@ -94342,7 +96429,8 @@
               "WHT",
               "WO",
               "INC",
-              "PAY"
+              "PAY",
+              "ADV"
             ]
           },
           "prefix": {
@@ -111460,6 +113548,736 @@
           "serviceItemId"
         ]
       },
+      "CashAdvanceAmountsDto": {
+        "type": "object",
+        "properties": {
+          "received": {
+            "type": "string",
+            "example": "3000.00",
+            "description": "รับ = Σ จ่ายให้คนขับ (เบิก + จ่ายเพิ่ม)"
+          },
+          "cleared": {
+            "type": "string",
+            "example": "2860.00",
+            "description": "เคลียร์แล้ว = Σ ค่าใช้จ่ายที่อนุมัติ"
+          },
+          "pending": {
+            "type": "string",
+            "example": "0.00",
+            "description": "รอตรวจ = Σ ค่าใช้จ่ายที่ส่งแล้วยังไม่อนุมัติ"
+          },
+          "refunded": {
+            "type": "string",
+            "example": "0.00",
+            "description": "คืน = Σ เงินที่คนขับคืน"
+          },
+          "used": {
+            "type": "string",
+            "example": "2860.00",
+            "description": "ใช้จริง = เคลียร์แล้ว + รอตรวจ"
+          },
+          "balance": {
+            "type": "string",
+            "example": "140.00",
+            "description": "ยอดคงเหลือ = รับ − เคลียร์แล้ว − คืน"
+          },
+          "diff": {
+            "type": "string",
+            "example": "140.00",
+            "description": "ส่วนต่าง = รับ − ใช้จริง − คืน (> 0 คนขับคืน · < 0 จ่ายเพิ่มให้คนขับ)"
+          },
+          "refundDue": {
+            "type": "string",
+            "example": "140.00"
+          },
+          "topUpDue": {
+            "type": "string",
+            "example": "0.00"
+          }
+        },
+        "required": [
+          "received",
+          "cleared",
+          "pending",
+          "refunded",
+          "used",
+          "balance",
+          "diff",
+          "refundDue",
+          "topUpDue"
+        ]
+      },
+      "CashAdvanceSummaryRowDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "cadv_…"
+          },
+          "advanceNo": {
+            "type": "string",
+            "example": "ADV-2611-0021"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PAID",
+              "CLEARING",
+              "SUBMITTED",
+              "CLEARED",
+              "CANCELLED"
+            ]
+          },
+          "driverId": {
+            "type": "string",
+            "example": "drv_…"
+          },
+          "driverName": {
+            "type": "string",
+            "example": "สมชาย ใจดี",
+            "description": "ชื่อคนขับ ณ วันเบิก"
+          },
+          "tripId": {
+            "type": "string",
+            "nullable": true,
+            "example": "trp_…"
+          },
+          "tripNo": {
+            "type": "string",
+            "nullable": true,
+            "example": "TRP-2611-0041"
+          },
+          "advanceDate": {
+            "type": "string",
+            "example": "2026-11-30"
+          },
+          "purpose": {
+            "type": "string",
+            "nullable": true
+          },
+          "amounts": {
+            "$ref": "#/components/schemas/CashAdvanceAmountsDto"
+          },
+          "missingReceipts": {
+            "type": "number",
+            "description": "จำนวนค่าใช้จ่ายที่ยังใช้อยู่ซึ่งไม่มีใบเสร็จ"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "advanceNo",
+          "status",
+          "driverId",
+          "driverName",
+          "tripId",
+          "tripNo",
+          "advanceDate",
+          "purpose",
+          "amounts",
+          "missingReceipts",
+          "createdAt",
+          "version"
+        ]
+      },
+      "CashAdvancePageDto": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CashAdvanceSummaryRowDto"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          },
+          "hasMore": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "nextCursor",
+          "hasMore"
+        ]
+      },
+      "CashAdvanceCountsDto": {
+        "type": "object",
+        "properties": {
+          "PAID": {
+            "type": "number",
+            "description": "เบิกแล้ว"
+          },
+          "CLEARING": {
+            "type": "number",
+            "description": "รอเคลียร์"
+          },
+          "SUBMITTED": {
+            "type": "number",
+            "description": "รออนุมัติ"
+          },
+          "CLEARED": {
+            "type": "number",
+            "description": "เคลียร์แล้ว"
+          },
+          "CANCELLED": {
+            "type": "number",
+            "description": "ยกเลิก"
+          }
+        },
+        "required": [
+          "PAID",
+          "CLEARING",
+          "SUBMITTED",
+          "CLEARED",
+          "CANCELLED"
+        ]
+      },
+      "CashAdvanceSummaryDto": {
+        "type": "object",
+        "properties": {
+          "counts": {
+            "description": "จำนวนต่อสถานะ (0 เมื่อไม่มี)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CashAdvanceCountsDto"
+              }
+            ]
+          },
+          "outstandingAmount": {
+            "type": "string",
+            "example": "17500.00",
+            "description": "ยอดเบิกค้าง (฿) = Σ ยอดรับของเงินเบิกที่ยังไม่เคลียร์ (เบิกแล้ว + รอเคลียร์ + รออนุมัติ)"
+          }
+        },
+        "required": [
+          "counts",
+          "outstandingAmount"
+        ]
+      },
+      "CreateCashAdvanceDto": {
+        "type": "object",
+        "properties": {
+          "driverId": {
+            "type": "string",
+            "example": "drv_…",
+            "description": "คนขับของบริษัท (ไม่ใช่คนขับรถร่วม) ที่ใช้งานอยู่"
+          },
+          "tripId": {
+            "type": "string",
+            "example": "trp_…",
+            "description": "เบิกต่อเที่ยว — ไม่ส่ง = เบิกต่อวัน · เที่ยวต้องยังไม่ยกเลิก"
+          },
+          "advanceDate": {
+            "type": "string",
+            "example": "2026-11-30",
+            "description": "วันที่เบิก (YYYY-MM-DD เวลาไทย)"
+          },
+          "amount": {
+            "type": "string",
+            "example": "3000.00",
+            "description": "ยอดเบิก (บาท ทศนิยม ≤ 2 ตำแหน่ง, > 0)"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "CASH",
+              "TRANSFER"
+            ],
+            "description": "วิธีจ่าย (เงินสด / โอน)"
+          },
+          "reference": {
+            "type": "string",
+            "maxLength": 100,
+            "description": "เลขอ้างอิงการโอน"
+          },
+          "purpose": {
+            "type": "string",
+            "maxLength": 200,
+            "example": "ค่าน้ำมัน + ทางด่วน เที่ยวชลบุรี"
+          }
+        },
+        "required": [
+          "driverId",
+          "advanceDate",
+          "amount",
+          "method"
+        ]
+      },
+      "CashAdvanceReceiptDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "doc_…"
+          },
+          "mime": {
+            "type": "string"
+          },
+          "filename": {
+            "type": "string",
+            "nullable": true
+          },
+          "downloadUrl": {
+            "type": "string",
+            "description": "ลิงก์ดาวน์โหลด (หมดอายุ 5 นาที)"
+          },
+          "urlExpiresAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "mime",
+          "filename",
+          "downloadUrl",
+          "urlExpiresAt"
+        ]
+      },
+      "CashAdvanceExpenseDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "cadx_…"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "FUEL",
+              "TOLL",
+              "PARKING",
+              "FINE",
+              "ALLOWANCE",
+              "OTHER"
+            ]
+          },
+          "amount": {
+            "type": "string",
+            "example": "420.00"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED",
+              "VOIDED"
+            ]
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "MANUAL",
+              "FUEL_LOG",
+              "DRIVER_APP"
+            ],
+            "description": "MANUAL = กรอกตอนเคลียร์ในเว็บ · FUEL_LOG / DRIVER_APP = ผูกจากบันทึกน้ำมัน/แอป (อนุมัติที่ต้นทาง)"
+          },
+          "receipt": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/CashAdvanceReceiptDto"
+              }
+            ]
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "voidedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "voidReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "decisionReason": {
+            "type": "string",
+            "nullable": true,
+            "description": "เหตุผลผลการตรวจจากต้นทาง (รายการที่ผูกจากบันทึกน้ำมัน/แอป)"
+          }
+        },
+        "required": [
+          "id",
+          "category",
+          "amount",
+          "status",
+          "source",
+          "receipt",
+          "note",
+          "createdAt",
+          "voidedAt",
+          "voidReason",
+          "decisionReason"
+        ]
+      },
+      "CashAdvanceMovementDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "cadm_…"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "PAYOUT",
+              "REFUND"
+            ]
+          },
+          "amount": {
+            "type": "string",
+            "example": "3000.00"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "CASH",
+              "TRANSFER"
+            ]
+          },
+          "paidAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "reference": {
+            "type": "string",
+            "nullable": true
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "MANUAL",
+              "DRIVER_APP"
+            ]
+          },
+          "createdByName": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "amount",
+          "method",
+          "paidAt",
+          "reference",
+          "note",
+          "source",
+          "createdByName",
+          "createdAt"
+        ]
+      },
+      "CashAdvanceReviewDto": {
+        "type": "object",
+        "properties": {
+          "decision": {
+            "type": "string",
+            "enum": [
+              "APPROVE",
+              "RETURN"
+            ]
+          },
+          "reason": {
+            "type": "string"
+          },
+          "decidedByName": {
+            "type": "string",
+            "nullable": true
+          },
+          "decidedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "decision",
+          "reason",
+          "decidedByName",
+          "decidedAt"
+        ]
+      },
+      "CashAdvanceDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "cadv_…"
+          },
+          "advanceNo": {
+            "type": "string",
+            "example": "ADV-2611-0021"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PAID",
+              "CLEARING",
+              "SUBMITTED",
+              "CLEARED",
+              "CANCELLED"
+            ]
+          },
+          "driverId": {
+            "type": "string",
+            "example": "drv_…"
+          },
+          "driverName": {
+            "type": "string",
+            "example": "สมชาย ใจดี",
+            "description": "ชื่อคนขับ ณ วันเบิก"
+          },
+          "tripId": {
+            "type": "string",
+            "nullable": true,
+            "example": "trp_…"
+          },
+          "tripNo": {
+            "type": "string",
+            "nullable": true,
+            "example": "TRP-2611-0041"
+          },
+          "advanceDate": {
+            "type": "string",
+            "example": "2026-11-30"
+          },
+          "purpose": {
+            "type": "string",
+            "nullable": true
+          },
+          "amounts": {
+            "$ref": "#/components/schemas/CashAdvanceAmountsDto"
+          },
+          "missingReceipts": {
+            "type": "number",
+            "description": "จำนวนค่าใช้จ่ายที่ยังใช้อยู่ซึ่งไม่มีใบเสร็จ"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "version": {
+            "type": "number"
+          },
+          "expenses": {
+            "description": "ค่าใช้จ่ายทั้งหมด (รวมที่ถูกแทนที่ VOIDED — เรียงตามเวลาสร้าง)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CashAdvanceExpenseDto"
+            }
+          },
+          "movements": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CashAdvanceMovementDto"
+            }
+          },
+          "reviews": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CashAdvanceReviewDto"
+            }
+          },
+          "createdByName": {
+            "type": "string",
+            "nullable": true
+          },
+          "submittedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "submittedByName": {
+            "type": "string",
+            "nullable": true
+          },
+          "submittedBySelf": {
+            "type": "boolean",
+            "description": "ผู้เรียกคือผู้ส่งเคลียร์รอบล่าสุด (รวม API key ของผู้นั้น) — อนุมัติ/ตีกลับไม่ได้ (maker-checker) · ใช้ซ่อนปุ่มในหน้าเว็บ"
+          },
+          "decidedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "decisionReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "cancelledAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "cancelReason": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "advanceNo",
+          "status",
+          "driverId",
+          "driverName",
+          "tripId",
+          "tripNo",
+          "advanceDate",
+          "purpose",
+          "amounts",
+          "missingReceipts",
+          "createdAt",
+          "version",
+          "expenses",
+          "movements",
+          "reviews",
+          "createdByName",
+          "submittedAt",
+          "submittedByName",
+          "submittedBySelf",
+          "decidedAt",
+          "decisionReason",
+          "cancelledAt",
+          "cancelReason"
+        ]
+      },
+      "CashAdvanceExpenseInput": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "cadx_…",
+            "description": "รายการเดิม (แก้ยอด/ใบเสร็จ) — ไม่ส่ง = รายการใหม่"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "FUEL",
+              "TOLL",
+              "PARKING",
+              "FINE",
+              "ALLOWANCE",
+              "OTHER"
+            ]
+          },
+          "amount": {
+            "type": "string",
+            "example": "420.00",
+            "description": "ยอดตามใบเสร็จ (> 0)"
+          },
+          "receiptDocumentId": {
+            "type": "string",
+            "example": "doc_…",
+            "description": "รูป/ไฟล์ใบเสร็จจาก POST /v1/documents (kind RECEIPT, อัปโหลดเสร็จแล้ว, ยังไม่ผูกกับรายการอื่น) — ไม่มี = \"ไม่มีใบเสร็จ\" (ผู้อนุมัติยืนยันด้วยเหตุผล)"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "category",
+          "amount"
+        ]
+      },
+      "SubmitCashAdvanceDto": {
+        "type": "object",
+        "properties": {
+          "expenses": {
+            "maxItems": 50,
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/CashAdvanceExpenseInput"
+            }
+          }
+        },
+        "required": [
+          "expenses"
+        ]
+      },
+      "CashAdvanceReasonDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 500,
+            "example": "ตรวจใบเสร็จครบ ยอดตรงกับที่เบิก"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "CreateCashAdvanceMovementDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "PAYOUT",
+              "REFUND"
+            ],
+            "description": "REFUND = คนขับคืนเงิน (คืนบางส่วนได้ ≤ ยอดที่ต้องคืน) · PAYOUT = จ่ายเพิ่มให้คนขับ (หลังเคลียร์แล้ว ≤ ยอดที่ต้องจ่ายเพิ่ม)"
+          },
+          "amount": {
+            "type": "string",
+            "example": "140.00"
+          },
+          "method": {
+            "type": "string",
+            "enum": [
+              "CASH",
+              "TRANSFER"
+            ]
+          },
+          "paidAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "เวลาที่จ่าย/รับเงินจริง — ไม่ส่ง = ตอนนี้ · อนาคตไม่ได้"
+          },
+          "reference": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 200
+          }
+        },
+        "required": [
+          "kind",
+          "amount",
+          "method"
+        ]
+      },
       "RevenueLineDto": {
         "type": "object",
         "properties": {
@@ -126179,6 +128997,650 @@
           "device"
         ]
       },
+      "DriverTodayVehicleDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "veh_0123456789abcdef0123456789abcdef"
+          },
+          "plate": {
+            "type": "string",
+            "example": "70-1234",
+            "description": "ทะเบียน (snapshot ของเที่ยว)"
+          },
+          "vehicleType": {
+            "type": "string",
+            "nullable": true,
+            "example": "10 ล้อ"
+          }
+        },
+        "required": [
+          "id",
+          "plate",
+          "vehicleType"
+        ]
+      },
+      "DriverTodayReasonDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "rsn_0123456789abcdef0123456789abcdef"
+          },
+          "label": {
+            "type": "string",
+            "example": "ฉุกเฉินของลูกค้า"
+          },
+          "requiresNote": {
+            "type": "boolean",
+            "description": "ต้องพิมพ์หมายเหตุ (`note`) ด้วย"
+          }
+        },
+        "required": [
+          "id",
+          "label",
+          "requiresNote"
+        ]
+      },
+      "DriverTodayTrailerDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "veh_0123456789abcdef0123456789abcdef"
+          },
+          "plate": {
+            "type": "string",
+            "example": "70-5678"
+          }
+        },
+        "required": [
+          "id",
+          "plate"
+        ]
+      },
+      "DriverTodayContactDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "example": "คุณวิไล"
+          },
+          "phone": {
+            "type": "string",
+            "nullable": true,
+            "example": "02-300-4100"
+          }
+        },
+        "required": [
+          "name",
+          "phone"
+        ]
+      },
+      "DriverTodaySiteDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "loc_0123456789abcdef0123456789abcdef"
+          },
+          "name": {
+            "type": "string",
+            "example": "โรงงานสยามพลาสติก ชลบุรี"
+          },
+          "address": {
+            "$ref": "#/components/schemas/SiteAddressDto"
+          },
+          "lat": {
+            "type": "number",
+            "nullable": true,
+            "example": 13.4291,
+            "description": "null = สถานที่ยังไม่มีพิกัด → นำทางด้วยที่อยู่ + ไม่มี geofence (spec/04 §9 ข้อ 8)"
+          },
+          "lng": {
+            "type": "number",
+            "nullable": true,
+            "example": 101.0198
+          },
+          "geofenceRadiusM": {
+            "type": "number",
+            "example": 200,
+            "description": "รัศมี geofence (เมตร) ของสถานที่"
+          },
+          "contact": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DriverTodayContactDto"
+              }
+            ]
+          },
+          "notes": {
+            "type": "string",
+            "nullable": true,
+            "example": "ลงของที่ dock 2 ต้องสวมหมวกนิรภัย",
+            "description": "หมายเหตุหน้างานของสถานที่"
+          },
+          "openTime": {
+            "type": "string",
+            "nullable": true,
+            "example": "08:00",
+            "description": "เวลาเปิดรับ"
+          },
+          "closeTime": {
+            "type": "string",
+            "nullable": true,
+            "example": "17:00"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "address",
+          "lat",
+          "lng",
+          "geofenceRadiusM",
+          "contact",
+          "notes",
+          "openTime",
+          "closeTime"
+        ]
+      },
+      "DriverTodayLineDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "dol_0123456789abcdef0123456789abcdef"
+          },
+          "lineNo": {
+            "type": "number",
+            "example": 1
+          },
+          "description": {
+            "type": "string",
+            "example": "เม็ดพลาสติก PP 1102K"
+          },
+          "unit": {
+            "type": "string",
+            "example": "ถุง",
+            "description": "ชื่อหน่วยที่แสดง"
+          },
+          "qtyPlanned": {
+            "type": "string",
+            "example": "120"
+          },
+          "qtyActual": {
+            "type": "string",
+            "nullable": true,
+            "example": "118",
+            "description": "ส่งจริงจาก POD ฉบับล่าสุด — null = ยังไม่บันทึก"
+          },
+          "weightKg": {
+            "type": "string",
+            "nullable": true,
+            "example": "2400"
+          }
+        },
+        "required": [
+          "id",
+          "lineNo",
+          "description",
+          "unit",
+          "qtyPlanned",
+          "qtyActual",
+          "weightKg"
+        ]
+      },
+      "DriverTodayPodRequirementsDto": {
+        "type": "object",
+        "properties": {
+          "success": {
+            "description": "ส่งสำเร็จ",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PodFieldDto"
+            }
+          },
+          "failure": {
+            "description": "ส่งไม่สำเร็จ",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PodFieldDto"
+            }
+          }
+        },
+        "required": [
+          "success",
+          "failure"
+        ]
+      },
+      "DriverTodayDeliveryOrderDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "do_0123456789abcdef0123456789abcdef"
+          },
+          "doNo": {
+            "type": "string",
+            "nullable": true,
+            "example": "DO-2611-00060"
+          },
+          "customerName": {
+            "type": "string",
+            "example": "บจก. สยามพลาสติก",
+            "description": "ชื่อลูกค้า (ไม่มีที่อยู่/เลขภาษี)"
+          },
+          "customerRef": {
+            "type": "string",
+            "nullable": true,
+            "example": "PO-88123",
+            "description": "เลขอ้างอิงของลูกค้า"
+          },
+          "status": {
+            "type": "string",
+            "example": "DISPATCHED"
+          },
+          "podStatus": {
+            "type": "string",
+            "enum": [
+              "NONE",
+              "PARTIAL",
+              "COMPLETE"
+            ]
+          },
+          "weightKg": {
+            "type": "string",
+            "nullable": true,
+            "example": "8600"
+          },
+          "cbm": {
+            "type": "string",
+            "nullable": true,
+            "example": "12.5"
+          },
+          "lines": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriverTodayLineDto"
+            }
+          },
+          "podRequirements": {
+            "nullable": true,
+            "description": "checklist POD ของลูกค้า — มีเฉพาะ DO ที่ส่งที่จุดนี้ (จุดรับ = null) · POD ทำแยกต่อ DO (DRV-160)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DriverTodayPodRequirementsDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "doNo",
+          "customerName",
+          "customerRef",
+          "status",
+          "podStatus",
+          "weightKg",
+          "cbm",
+          "lines",
+          "podRequirements"
+        ]
+      },
+      "DriverTodayStopDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "stp_0123456789abcdef0123456789abcdef"
+          },
+          "sequence": {
+            "type": "number",
+            "example": 1,
+            "description": "ลำดับจุดในเที่ยว"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "PICKUP",
+              "DELIVERY"
+            ]
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "ARRIVED",
+              "COMPLETED",
+              "FAILED",
+              "SKIPPED"
+            ]
+          },
+          "outcome": {
+            "type": "string",
+            "nullable": true,
+            "example": "DELIVERED"
+          },
+          "windowStart": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "description": "ช่วงเวลานัดของลูกค้า"
+          },
+          "windowEnd": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "plannedArrival": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "description": "เวลาถึงตามแผน"
+          },
+          "plannedDeparture": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "arrivedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "departedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "site": {
+            "$ref": "#/components/schemas/DriverTodaySiteDto"
+          },
+          "deliveryOrders": {
+            "description": "DO ที่ขึ้นของที่จุดนี้ (จุดรับ) หรือส่งที่จุดนี้ (จุดส่ง) — ไม่รวมใบที่ยกเลิก",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriverTodayDeliveryOrderDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "sequence",
+          "type",
+          "status",
+          "outcome",
+          "windowStart",
+          "windowEnd",
+          "plannedArrival",
+          "plannedDeparture",
+          "arrivedAt",
+          "departedAt",
+          "site",
+          "deliveryOrders"
+        ]
+      },
+      "DriverTodayTripDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "trp_0123456789abcdef0123456789abcdef"
+          },
+          "tripNo": {
+            "type": "string",
+            "nullable": true,
+            "example": "TRP-2611-0041"
+          },
+          "tripDate": {
+            "type": "string",
+            "example": "2026-11-30",
+            "format": "date"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "ASSIGNED",
+              "DISPATCHED",
+              "IN_PROGRESS",
+              "COMPLETED",
+              "COSTED",
+              "SETTLED",
+              "CANCELLED"
+            ],
+            "description": "ASSIGNED = จัดรถแล้วรอปล่อยรถ · CANCELLED = ฝ่ายจัดรถยกเลิก (แอปแสดงขีดฆ่า — spec/04 §9 ข้อ 8)"
+          },
+          "role": {
+            "type": "string",
+            "enum": [
+              "PRIMARY",
+              "RELIEF"
+            ],
+            "description": "PRIMARY = คนขับหลัก · RELIEF = คนขับสำรอง"
+          },
+          "plannedStartAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "plannedEndAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "dispatchedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "cancelledAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "vehicle": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DriverTodayVehicleDto"
+              }
+            ]
+          },
+          "trailer": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DriverTodayTrailerDto"
+              }
+            ]
+          },
+          "partnerName": {
+            "type": "string",
+            "nullable": true,
+            "example": "สมศักดิ์ ขยัน",
+            "description": "ชื่อคนขับอีกคนของเที่ยว (คนขับหลักเห็นคนขับสำรอง และกลับกัน) — ไม่มีเบอร์"
+          },
+          "vehicleChangeable": {
+            "type": "boolean",
+            "description": "เปลี่ยนรถของเที่ยวนี้ผ่าน `PATCH /v1/driver/today/vehicle` ได้ (คนขับหลัก + ยังไม่ปล่อยรถ — docs/01 §4.2)"
+          },
+          "stops": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriverTodayStopDto"
+            }
+          }
+        },
+        "required": [
+          "id",
+          "tripNo",
+          "tripDate",
+          "status",
+          "role",
+          "plannedStartAt",
+          "plannedEndAt",
+          "dispatchedAt",
+          "cancelledAt",
+          "vehicle",
+          "trailer",
+          "partnerName",
+          "vehicleChangeable",
+          "stops"
+        ]
+      },
+      "DriverTodayDto": {
+        "type": "object",
+        "properties": {
+          "serverTime": {
+            "type": "string",
+            "format": "date-time",
+            "description": "เวลาเซิร์ฟเวอร์ — แอปใช้วัด clock skew (ไม่รวมใน ETag)"
+          },
+          "today": {
+            "type": "string",
+            "example": "2026-11-30",
+            "format": "date",
+            "description": "วันนี้ตามเวลาไทย (ของเซิร์ฟเวอร์)"
+          },
+          "dates": {
+            "example": [
+              "2026-11-29",
+              "2026-11-30",
+              "2026-12-01"
+            ],
+            "description": "วันที่ที่อยู่ในคำตอบนี้",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "dispatcherPhone": {
+            "type": "string",
+            "nullable": true,
+            "example": "02-118-4400",
+            "description": "เบอร์ฝ่ายจัดรถ (ปุ่ม \"โทรฝ่ายจัดรถ\") — ตอนนี้ = ค่าตั้ง `tracking.contactPhone` (เบอร์บริษัท) · null = ไม่ตั้ง"
+          },
+          "defaultVehicle": {
+            "nullable": true,
+            "description": "รถประจำของคนขับ (ค่าเริ่มต้นตอนจัดรถ) — ไม่ใช่รถของเที่ยว",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DriverTodayVehicleDto"
+              }
+            ]
+          },
+          "vehicleOptions": {
+            "description": "รถที่เลือกใช้วันนี้ได้ (sheet \"เลือกรถวันนี้\") = รถประจำ + รถของเที่ยวตัวเองในช่วงนี้ — รถบริษัทที่พร้อมใช้ (READY) ไม่ใช่หาง · รถประจำอยู่ก่อน",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriverTodayVehicleDto"
+            }
+          },
+          "vehicleChangeReasons": {
+            "description": "เหตุผลที่เลือกได้เมื่อเปลี่ยนรถวันนี้ (reason master หมวด OVERRIDE ที่ใช้งานอยู่)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriverTodayReasonDto"
+            }
+          },
+          "trips": {
+            "description": "เที่ยวที่คนขับนี้เป็นคนขับหลักหรือคนขับสำรอง เรียงตามวัน → เวลาเริ่มตามแผน → เลขเที่ยว",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriverTodayTripDto"
+            }
+          }
+        },
+        "required": [
+          "serverTime",
+          "today",
+          "dates",
+          "dispatcherPhone",
+          "defaultVehicle",
+          "vehicleOptions",
+          "vehicleChangeReasons",
+          "trips"
+        ]
+      },
+      "DriverChangeVehicleDto": {
+        "type": "object",
+        "properties": {
+          "vehicleId": {
+            "type": "string",
+            "example": "veh_0123456789abcdef0123456789abcdef",
+            "description": "รถบริษัทคันที่ใช้วันนี้"
+          },
+          "reasonCodeId": {
+            "type": "string",
+            "example": "rsn_0123456789abcdef0123456789abcdef",
+            "description": "เหตุผล (จาก `vehicleChangeReasons` ของ `/driver/today`)"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500,
+            "description": "หมายเหตุ — บังคับเมื่อเหตุผล `requiresNote` (เช่น \"อื่นๆ\")"
+          }
+        },
+        "required": [
+          "vehicleId",
+          "reasonCodeId"
+        ]
+      },
+      "DriverVehicleChangeTripDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "trp_0123456789abcdef0123456789abcdef"
+          },
+          "tripNo": {
+            "type": "string",
+            "nullable": true,
+            "example": "TRP-2611-0041"
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "CHANGED",
+              "UNCHANGED",
+              "LOCKED"
+            ],
+            "description": "CHANGED = เปลี่ยนรถแล้ว · UNCHANGED = ใช้รถคันนี้อยู่แล้ว · LOCKED = ปล่อยรถแล้ว เปลี่ยนไม่ได้ (ให้ฝ่ายจัดรถจัดการ — docs/01 §4.2)"
+          }
+        },
+        "required": [
+          "id",
+          "tripNo",
+          "result"
+        ]
+      },
+      "DriverVehicleChangeResultDto": {
+        "type": "object",
+        "properties": {
+          "vehicle": {
+            "$ref": "#/components/schemas/DriverTodayVehicleDto"
+          },
+          "trips": {
+            "description": "เที่ยววันนี้ที่คนขับนี้เป็นคนขับหลัก",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriverVehicleChangeTripDto"
+            }
+          }
+        },
+        "required": [
+          "vehicle",
+          "trips"
+        ]
+      },
       "VehicleDocumentVehicleDto": {
         "type": "object",
         "properties": {
@@ -133690,6 +137152,11 @@
       "status": 403,
       "title": "ตอนนี้ใช้แอปคนขับกับบริษัทนี้ไม่ได้ ติดต่อฝ่ายจัดรถของบริษัท",
       "titleEn": "The driver app is not available for this company right now — contact your dispatcher"
+    },
+    "driver_vehicle_change_unavailable": {
+      "status": 409,
+      "title": "ไม่มีงานวันนี้ที่เปลี่ยนรถได้ งานที่ปล่อยรถแล้วให้ฝ่ายจัดรถเปลี่ยนให้",
+      "titleEn": "No trip today can change vehicle — ask your dispatcher for dispatched trips"
     },
     "duplicate": {
       "status": 409,
