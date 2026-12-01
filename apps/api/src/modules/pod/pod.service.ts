@@ -52,6 +52,8 @@ interface SubmitOptions {
    * (เช่น ผู้จัดรถกด "ใช้") ยังเป็นของคนขับ (`driver:{id}`) · audit ยังเป็นผู้เรียก
    */
   recordedBy?: string | null;
+  /** P2D-ST2-T04 event ของแอปที่สร้างฉบับนี้ (`delivery_order_pod.stop_event_id`) */
+  stopEventId?: string;
 }
 
 /**
@@ -475,6 +477,7 @@ export class PodService {
         reason: latest ? reason : null,
         lines: lines as unknown as Prisma.InputJsonValue,
         createdBy: opts.recordedBy !== undefined ? opts.recordedBy : (ctx.actorId ?? null),
+        stopEventId: opts.stopEventId ?? null,
       },
     });
     // ฉายยอดส่งจริงลงบรรทัด DO (ค่าปัจจุบันสำหรับวางบิล/ตีกลับ — ST5-T01, ST4-T11)

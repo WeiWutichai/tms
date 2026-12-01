@@ -112,7 +112,8 @@ export const MATRIX: Row[] = [
     g2: '#4',
     resource: 'documents',
     endpoints: [
-      E('post', '/v1/documents', 'documents:write'),
+      // P2D-ST2-T04 docs/01 §5.5 "`POST /documents` (เดิม, scope `driver` ใช้ได้)" — `@AllowDriverApp` (หลาย scope = ตัวใดก็ได้)
+      E('post', '/v1/documents', 'documents:write', 'driver'),
       E('get', '/v1/documents/{id}', 'documents:read'),
       E('put', '/v1/documents/{id}/content'),
       E('get', '/v1/documents/{id}/content'),

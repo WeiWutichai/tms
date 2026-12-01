@@ -86,7 +86,11 @@ export class StopEventFlagsController {
   @RequireScope('trips:read')
   @ApiOkResponse({ type: StopEventFlagPageDto })
   async list(@Query() q: StopEventFlagListQuery): Promise<StopEventFlagPageDto> {
-    const page = await this.events.listFlags({ ...q, resolvedToday: q.resolvedToday === 'true' });
+    const page = await this.events.listFlags({
+      ...q,
+      resolvedToday: q.resolvedToday === 'true',
+      attachmentsOverdue: q.attachmentsOverdue === 'true',
+    });
     const names = await this.events.userNames(actorsOf(page.rows));
     return {
       data: page.rows.map((r) => toFlagDto(r, names)),
