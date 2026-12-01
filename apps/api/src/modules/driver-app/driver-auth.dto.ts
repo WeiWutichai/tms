@@ -12,6 +12,7 @@ import {
   ValidateNested,
 } from 'class-validator';
 import { MasterReasonDto } from '../master/master-kit';
+import { CHANNEL_KEYS, type ChannelKey } from '../messaging/messaging.dto';
 
 /** P2-ST2-T01 DTO ของการเข้าสู่ระบบแอปคนขับ (docs/04 E2 M1 · spec/04 §8 DRV-M1) */
 
@@ -207,3 +208,10 @@ export class DriverDeviceListDto {
 
 /** เหตุผลบังคับ ≥ 10 ตัวอักษร (เหมือนการเปลี่ยนสถานะคนขับ — ลง audit log) */
 export class RevokeDriverDeviceDto extends MasterReasonDto {}
+
+/** P2D-ST2-T05 ส่งลิงก์ติดตั้งแอป — ช่องทาง (ผู้รับ = ช่องทางที่บันทึกของคนขับเท่านั้น) */
+export class SendDriverAppInstallDto {
+  @ApiProperty({ enum: CHANNEL_KEYS, description: 'ช่องทาง' })
+  @IsIn(CHANNEL_KEYS)
+  channel!: ChannelKey;
+}

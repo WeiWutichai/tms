@@ -13,7 +13,7 @@ import type {
   StopEventType,
   StopOutcome,
 } from '../api/types';
-import type { MessageKey } from '../i18n/th';
+import type { MessageKey } from '../i18n';
 import { getMeta, setMeta, type SqlDb } from './db';
 
 /**
@@ -237,7 +237,7 @@ function errOf(e: unknown): SyncError {
   if (e instanceof ApiProblemError)
     return { code: e.code, status: e.status, messageKey: e.messageKey };
   if (e instanceof NetworkError) return { code: 'network', status: null, messageKey: e.messageKey };
-  return { code: 'client_error', status: null, messageKey: 'problem.generic' };
+  return { code: 'client_error', status: null, messageKey: 'apiErr.generic' };
 }
 
 export function createSyncEngine(deps: SyncDeps) {
@@ -560,7 +560,7 @@ export function createSyncEngine(deps: SyncDeps) {
         JSON.stringify({
           code: 'event_failed',
           status: null,
-          messageKey: 'problem.generic',
+          messageKey: 'apiErr.generic',
         } satisfies SyncError),
       ],
     );

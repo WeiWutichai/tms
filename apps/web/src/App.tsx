@@ -45,6 +45,7 @@ import { CarrierPayLinkPage } from './public/CarrierPayLink';
 import { TrackingPage } from './public/Tracking';
 import { SettlePage } from './features/settlements/SettlePage';
 import { CashAdvancesPage } from './features/cash-advances/CashAdvancesPage';
+import { FuelPage } from './features/fuel/FuelPage';
 import { SubPage } from './features/sub/SubPage';
 import { ErpPage } from './features/erp/ErpPage';
 import { ConsoleApp } from './console/ConsoleApp';
@@ -85,6 +86,7 @@ const READY: Record<string, () => ReactNode> = {
   '/pay': () => <PayPage />,
   '/settle': () => <SettlePage />,
   '/adv': () => <CashAdvancesPage />,
+  '/fleet/fuel': () => <FuelPage />,
   '/erp': () => <ErpPage />,
   '/exceptions': () => <ExceptionsPage />,
   '/master/customers': () => <CustomersPage />,

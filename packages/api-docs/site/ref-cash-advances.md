@@ -482,6 +482,7 @@ const { data, error } = await tms.POST('/v1/cash-advances/{id}/cancel', {
 | `decisionReason` | ใช่ | `string` | null ได้ |   |   |
 | `cancelledAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
 | `cancelReason` | ใช่ | `string` | null ได้ |   |   |
+| `warnings` | ใช่ | `array<string>` |   | คำเตือน (ไม่บล็อก) — possible_duplicate_fuel = รายการเคลียร์ที่กรอกเองยอด/หมวดเดียวกับบันทึกน้ำมันที่ผูกอยู่ |   |
 
 ### CashAdvancePageDto {#schema-CashAdvancePageDto}
 

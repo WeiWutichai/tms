@@ -10,6 +10,7 @@ import { EntityAttachments } from '../master/EntityAttachments';
 import { fieldErrors, isStale, problemText } from '../master/problems';
 import { RefPicker, type RefOption } from '../master/RefPicker';
 import { vehPlate } from '../vehicles/useVehicles';
+import { DriverAppSection } from './DriverAppSection';
 import {
   EMPLOYMENT_TYPES,
   LICENCE_ALERT_DAYS,
@@ -582,6 +583,15 @@ export function DriverDrawer({
               </Fld>
             )}
           </div>
+          {d && (
+            // P2D-ST2-T05 เครื่องที่จำไว้ + ส่งลิงก์ติดตั้งแอป (DR-20 — ประกอบจากโครงสร้างต้นแบบ)
+            <DriverAppSection
+              driverId={d.id}
+              phone={d.phone}
+              inactive={d.status === 'inactive'}
+              canWrite={canWrite}
+            />
+          )}
         </>
       )}
       {tab === 'score' && (

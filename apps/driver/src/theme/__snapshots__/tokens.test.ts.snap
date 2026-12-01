@@ -1,0 +1,278 @@
+// Jest Snapshot v1, https://jestjs.io/docs/snapshot-testing
+
+exports[`design tokens (P2D-ST1-T02) snapshot ของ token — เปลี่ยนค่าต้องตั้งใจ (อัปเดต snapshot พร้อมอ้างที่มาในต้นแบบ) 1`] = `
+{
+  "color": {
+    "accent": "#2257C4",
+    "accentFocus": "#9DB6E3",
+    "accentHover": "#1B479F",
+    "accentSoft": "#E9F0FA",
+    "canvas": "#EBEDE8",
+    "chip": "#EEF0EC",
+    "err": "#B3322A",
+    "errSoft": "#FBE9E7",
+    "info": "#2257C4",
+    "infoSoft": "#E9F0FA",
+    "line": "#D9DCD4",
+    "lineSoft": "#E4E6E0",
+    "muted": "#C9CDC3",
+    "navy": "#13213F",
+    "off": "#3B424C",
+    "offSoft": "#EEF0EC",
+    "ok": "#17733F",
+    "okSoft": "#E6F4EC",
+    "onAccent": "#FFFFFF",
+    "screenBg": "#F4F5F2",
+    "scrim": "rgba(16,20,24,.4)",
+    "shadow": "#101418",
+    "surface": "#FFFFFF",
+    "text": "#101418",
+    "text2": "#3B424C",
+    "text3": "#59606B",
+    "warn": "#8F5500",
+    "warnSoft": "#FCF0DC",
+  },
+  "fontFamily": {
+    "medium": "IBMPlexSansThaiLooped_500Medium",
+    "regular": "IBMPlexSansThaiLooped_400Regular",
+    "semibold": "IBMPlexSansThaiLooped_600SemiBold",
+  },
+  "iconSize": {
+    "badge": 14,
+    "lg": 22,
+    "md": 20,
+    "xl": 24,
+  },
+  "radius": {
+    "dialog": 20,
+    "handle": 2,
+    "label": 8,
+    "lg": 16,
+    "md": 12,
+    "pill": 999,
+    "sheet": 28,
+    "sm": 10,
+    "xs": 6,
+  },
+  "shadow": {
+    "seg": {
+      "elevation": 1,
+      "shadowColor": "#101418",
+      "shadowOffset": {
+        "height": 1,
+        "width": 0,
+      },
+      "shadowOpacity": 0.16,
+      "shadowRadius": 1.5,
+    },
+    "toast": {
+      "elevation": 8,
+      "shadowColor": "#101418",
+      "shadowOffset": {
+        "height": 8,
+        "width": 0,
+      },
+      "shadowOpacity": 0.24,
+      "shadowRadius": 12,
+    },
+  },
+  "size": {
+    "appBar": 56,
+    "badge": 26,
+    "calloutAct": 40,
+    "count": 18,
+    "countRow": 22,
+    "focusRing": 3,
+    "frame": {
+      "h": 844,
+      "w": 390,
+    },
+    "handle": {
+      "h": 4,
+      "w": 36,
+    },
+    "iconBox": 40,
+    "input": 52,
+    "primary": 56,
+    "radio": 22,
+    "radioDot": 12,
+    "row": 56,
+    "rowTall": 64,
+    "seg": 42,
+    "segMin": 64,
+    "sheetMax": "86%",
+    "tab": 56,
+    "tabPill": {
+      "h": 32,
+      "w": 64,
+    },
+    "touch": 48,
+  },
+  "space": {
+    "10": 10,
+    "12": 12,
+    "14": 14,
+    "16": 16,
+    "2": 2,
+    "20": 20,
+    "24": 24,
+    "28": 28,
+    "3": 3,
+    "4": 4,
+    "5": 5,
+    "56": 56,
+    "6": 6,
+    "7": 7,
+    "8": 8,
+  },
+  "text": {
+    "appBar": {
+      "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
+      "fontSize": 18,
+      "lineHeight": 24.3,
+    },
+    "badge": {
+      "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
+      "fontSize": 13,
+    },
+    "body": {
+      "fontFamily": "IBMPlexSansThaiLooped_400Regular",
+      "fontSize": 16,
+      "lineHeight": 25.6,
+    },
+    "brand": {
+      "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
+      "fontSize": 17,
+    },
+    "button": {
+      "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
+      "fontSize": 16,
+    },
+    "calloutDesc": {
+      "fontFamily": "IBMPlexSansThaiLooped_400Regular",
+      "fontSize": 15,
+      "lineHeight": 22.5,
+    },
+    "calloutTitle": {
+      "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
+      "fontSize": 16,
+      "lineHeight": 24,
+    },
+    "caption": {
+      "fontFamily": "IBMPlexSansThaiLooped_400Regular",
+      "fontSize": 14,
+      "lineHeight": 22.400000000000002,
+    },
+    "count": {
+      "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
+      "fontSize": 12,
+    },
+    "galleryCode": {
+      "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
+      "fontSize": 14,
+    },
+    "galleryH2": {
+      "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
+      "fontSize": 15,
+    },
+    "galleryName": {
+      "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
+      "fontSize": 16,
+    },
+    "h1": {
+      "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
+      "fontSize": 22,
+      "lineHeight": 29.700000000000003,
+    },
+    "label": {
+      "fontFamily": "IBMPlexSansThaiLooped_500Medium",
+      "fontSize": 14,
+    },
+    "optDesc": {
+      "fontFamily": "IBMPlexSansThaiLooped_400Regular",
+      "fontSize": 14,
+      "lineHeight": 20.3,
+    },
+    "rowSub": {
+      "fontFamily": "IBMPlexSansThaiLooped_400Regular",
+      "fontSize": 14,
+      "lineHeight": 19.599999999999998,
+    },
+    "rowTitle": {
+      "fontFamily": "IBMPlexSansThaiLooped_500Medium",
+      "fontSize": 16,
+      "lineHeight": 23.2,
+    },
+    "section": {
+      "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
+      "fontSize": 14,
+    },
+    "seg": {
+      "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
+      "fontSize": 15,
+    },
+    "sheetSub": {
+      "fontFamily": "IBMPlexSansThaiLooped_400Regular",
+      "fontSize": 16,
+      "lineHeight": 24,
+    },
+    "sheetTitle": {
+      "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
+      "fontSize": 18,
+      "lineHeight": 24.3,
+    },
+    "tab": {
+      "fontFamily": "IBMPlexSansThaiLooped_500Medium",
+      "fontSize": 13,
+      "lineHeight": 20.8,
+    },
+    "tabOn": {
+      "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
+      "fontSize": 13,
+      "lineHeight": 20.8,
+    },
+    "textButton": {
+      "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
+      "fontSize": 15,
+    },
+    "title": {
+      "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
+      "fontSize": 17,
+      "lineHeight": 24.65,
+    },
+    "toast": {
+      "fontFamily": "IBMPlexSansThaiLooped_500Medium",
+      "fontSize": 16,
+      "lineHeight": 24,
+    },
+    "toastSub": {
+      "fontFamily": "IBMPlexSansThaiLooped_400Regular",
+      "fontSize": 14,
+      "lineHeight": 21,
+    },
+  },
+  "toastGap": 16,
+  "tone": {
+    "err": {
+      "bg": "#FBE9E7",
+      "c": "#B3322A",
+    },
+    "info": {
+      "bg": "#E9F0FA",
+      "c": "#2257C4",
+    },
+    "off": {
+      "bg": "#EEF0EC",
+      "c": "#3B424C",
+    },
+    "ok": {
+      "bg": "#E6F4EC",
+      "c": "#17733F",
+    },
+    "warn": {
+      "bg": "#FCF0DC",
+      "c": "#8F5500",
+    },
+  },
+}
+`;
