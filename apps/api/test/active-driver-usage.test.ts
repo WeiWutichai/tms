@@ -9,6 +9,7 @@ import { signPlatformToken } from '../src/auth/tokens';
 import { createApp } from '../src/bootstrap';
 import { DriverApp, DriverQueueFlush } from '../src/common/decorators';
 import { encodeId } from '../src/common/ids';
+import { isMeteredInMonth, meteredWhere } from '../src/modules/entitlements/add-ons';
 import { requestContext } from '../src/common/request-context';
 import { DbService } from '../src/db/db.service';
 import {
@@ -560,6 +561,20 @@ describe('P2-ST2-T07 คนขับ active + add-on Driver app', () => {
     const cur = list.find((a) => a.id !== first.body.id)!;
     expect([old.amount, old.meteredUnits]).toEqual([null, null]);
     expect([cur.amount, cur.meteredUnits]).toEqual(['160.00', 2]);
+    // นิยามกลาง: เงื่อนไขฐาน (meteredWhere) = ในหน่วยความจำ (isMeteredInMonth) ทุกเดือนรอบ ๆ
+    const all = await owner.subscriptionAddOn.findMany({ where: { billing: 'metered' } });
+    for (const p of ['2026-10', '2026-11', '2026-12', '2027-01', NOW_PERIOD()]) {
+      const viaDb = await owner.subscriptionAddOn.findMany({
+        where: meteredWhere(p),
+        select: { id: true },
+      });
+      expect(viaDb.map((r) => r.id).sort(), p).toEqual(
+        all
+          .filter((r) => isMeteredInMonth(r, p))
+          .map((r) => r.id)
+          .sort(),
+      );
+    }
   });
 
   it('review M1: คำขอที่ผ่านด้วยช่วงผ่อนผันไม่นับคนขับ active', async () => {

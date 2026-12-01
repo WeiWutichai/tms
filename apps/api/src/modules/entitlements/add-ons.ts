@@ -52,26 +52,60 @@ export function bangkokMonthRange(period: string): { start: Date; end: Date } {
   return { start, end };
 }
 
-/** เงื่อนไขแถว metered ที่มีผลอย่างน้อยหนึ่งช่วงในเดือน `period` (เวลาไทย) */
-export function meteredWhere(period: string): Prisma.SubscriptionAddOnWhereInput {
+/**
+ * P2-ST2-T07 นิยามกลาง "แถว metered ที่มีผลในเดือน `period` (เวลาไทย)": billing = metered · เดือนแรกที่คิดเงิน ≤ period ·
+ * เริ่มก่อนสิ้นเดือน · ยังไม่สิ้นสุด หรือสิ้นสุดหลังต้นเดือน (มีผลอย่างน้อยหนึ่งช่วง) — ใช้ร่วมทั้งเงื่อนไขฐาน (`meteredWhere`)
+ * และในหน่วยความจำ (`isMeteredInMonth`) ให้ตรงกันเสมอ
+ */
+function meteredWindow(period: string) {
   const { start, end } = bangkokMonthRange(period);
+  return { period, start, end };
+}
+
+/** เงื่อนไขฐานของนิยามกลาง (findMany) */
+export function meteredWhere(period: string): Prisma.SubscriptionAddOnWhereInput {
+  const w = meteredWindow(period);
   return {
     billing: 'metered',
-    period: { lte: period },
-    startAt: { lt: end },
-    OR: [{ endAt: null }, { endAt: { gt: start } }],
+    period: { lte: w.period },
+    startAt: { lt: w.end },
+    OR: [{ endAt: null }, { endAt: { gt: w.start } }],
   };
 }
 
+export interface MeteredRow {
+  id: string;
+  tenantId: string;
+  addOnId: string;
+  billing: string;
+  period: string;
+  startAt: Date;
+  endAt: Date | null;
+  createdAt: Date;
+}
+
+/** นิยามกลางในหน่วยความจำ (เท่ากับ `meteredWhere`) */
+export function isMeteredInMonth(
+  r: Pick<MeteredRow, 'billing' | 'period' | 'startAt' | 'endAt'>,
+  period: string,
+): boolean {
+  const w = meteredWindow(period);
+  return (
+    r.billing === 'metered' &&
+    r.period <= w.period &&
+    r.startAt < w.end &&
+    (r.endAt === null || r.endAt > w.start)
+  );
+}
+
 /**
- * P2-ST2-T07 (review B1) แถว metered ที่ใช้คิดเงินของเดือน: 1 แถวต่อบริษัท × add-on = แถวที่เริ่มล่าสุด (ราคาของแถวนั้น)
- * — ปิดแล้วเปิดใหม่ในเดือนเดียวกันมีหลายแถว แต่คิดครั้งเดียว (หน่วยที่ใช้จริงเป็นของทั้งเดือนอยู่แล้ว)
+ * P2-ST2-T07 (review B1) แถว metered ที่ใช้คิดเงินของเดือน `period`: กรองด้วยนิยามกลางแล้วเลือก 1 แถวต่อบริษัท × add-on =
+ * แถวที่เริ่มล่าสุด (ราคาของแถวนั้น) — ปิดแล้วเปิดใหม่ในเดือนเดียวกันมีหลายแถว แต่คิดครั้งเดียว (หน่วยที่ใช้จริงเป็นของทั้งเดือน)
  */
-export function meteredRowsOfMonth<
-  T extends { id: string; tenantId: string; addOnId: string; startAt: Date; createdAt: Date },
->(rows: T[]): T[] {
+export function meteredRowsOfMonth<T extends MeteredRow>(rows: T[], period: string): T[] {
   const best = new Map<string, T>();
   for (const r of rows) {
+    if (!isMeteredInMonth(r, period)) continue;
     const k = `${r.tenantId}|${r.addOnId}`;
     const cur = best.get(k);
     const later =
@@ -116,12 +150,17 @@ export async function addOnChargesFor(
       quantity: true,
       priceSnapshot: true,
       billing: true,
+      period: true,
       startAt: true,
+      endAt: true,
       createdAt: true,
       addOn: { select: { meter: true } },
     },
   });
-  const metered = meteredRowsOfMonth(rows.filter((r) => r.billing === 'metered'));
+  const metered = meteredRowsOfMonth(
+    rows.filter((r) => r.billing === 'metered'),
+    period,
+  );
   const drivers = await billableDriversFor(
     db,
     [...new Set(metered.map((r) => r.tenantId))],

@@ -21,7 +21,7 @@ import { requestContext } from '../common/request-context';
 import { PrismaService } from '../db/prisma.service';
 import { EntitlementService } from '../modules/entitlements/entitlement.service';
 import { meteredAddOnCharge } from '@tms/domain';
-import { bangkokMonthRange, meteredRowsOfMonth } from '../modules/entitlements/add-ons';
+import { meteredRowsOfMonth } from '../modules/entitlements/add-ons';
 import { billableDriversFor } from '../modules/usage/active-drivers';
 import { ACTIVE_VEHICLES_METRIC, bangkokPeriod } from '../modules/usage/active-vehicles';
 import { couponState, fieldError } from './platform-addons.controller';
@@ -168,18 +168,7 @@ export class PlatformTenantAddOnsController {
     const open = await this.firstOpenPeriod(this.prisma.platform, t.id);
     // P2-ST2-T07 (review B1) metered: ยอด/หน่วยเฉพาะแถวที่ใช้คิดเงินของเดือนปัจจุบัน (1 แถว/add-on — meteredRowsOfMonth) · แถวอื่น null
     const cur = bangkokPeriod(now);
-    const { start: mStart, end: mEnd } = bangkokMonthRange(cur);
-    const billed = new Set(
-      meteredRowsOfMonth(
-        rows.filter(
-          (r) =>
-            r.billing === 'metered' &&
-            r.period <= cur &&
-            r.startAt < mEnd &&
-            (!r.endAt || r.endAt > mStart),
-        ),
-      ).map((r) => r.id),
-    );
+    const billed = new Set(meteredRowsOfMonth(rows, cur).map((r) => r.id));
     const drivers = billed.size
       ? ((await billableDriversFor(this.prisma.platform, [t.id], cur)).get(t.id) ?? 0)
       : 0;
