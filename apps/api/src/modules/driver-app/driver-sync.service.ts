@@ -35,6 +35,15 @@ import { ReadOnlyTripGate } from '../tenants/read-only-gate';
 import { bangkokToday } from '../vehicle-documents/expiry';
 import { VehiclesService } from '../vehicles/vehicles.service';
 import { DriverScope } from './driver-scope';
+import {
+  CLIENT_DOC_REF,
+  docEventOf,
+  driverActor,
+  isPendingRef,
+  loadRefDocs,
+  lockDriverFiles,
+  podFileRefs,
+} from './driver-files';
 import { toDriverProblem } from './driver-session';
 import {
   DRIVER_SYNC_MAX_ITEMS,
@@ -180,6 +189,8 @@ export class DriverSyncService {
       );
     const appVersion = await this.appVersion(appHeader);
     const tx = this.db.tx;
+    // review P2D-ST2-T04: ทีละรายการกับการอัปโหลดไฟล์ของคนขับคนนี้ (ล็อกแรกของคำขอ — ก่อนล็อกเที่ยว)
+    await lockDriverFiles(tx, requestContext.require().tenantId!, this.scope.who().id);
     // checklist POD ของลูกค้า ฯลฯ ไม่เปลี่ยนระหว่าง sync — อ่านครั้งเดียวต่อคำขอ
     requestContext.require().readMemo ??= new Map();
     // ไล่ projection รวมต่อเที่ยว · การไล่รวมล้ม → ย้อนทั้งชุด แล้วไล่ทีละรายการ (ผลเท่ากัน ช้ากว่า)
@@ -500,6 +511,7 @@ export class DriverSyncService {
     }
     try {
       const tx = this.db.tx;
+      await lockDriverFiles(tx, requestContext.require().tenantId!, this.scope.who().id);
       const prior = await tx.stopEvent.findUnique({
         where: {
           tenantId_clientEventId: {
@@ -577,7 +589,7 @@ export class DriverSyncService {
       geofenceDistanceM: distance,
       outsideGeofence: outside,
       requireGeofenceReason: !opts.fromQueue,
-      attachmentsPending: dto.attachmentsPending ?? 0,
+      attachmentsPending: 0, // นับจากไฟล์ที่อ้างด้านล่าง (P2D-ST2-T04)
       withPods: !!dto.pods?.length,
     };
 
@@ -593,7 +605,13 @@ export class DriverSyncService {
           : undefined;
 
     // DO + ไฟล์ของหลักฐานต้องอยู่ที่จุดนี้/บริษัทนี้ (ไม่บอกใบ้ — not_found)
-    await this.checkPods(stop.id, stop.tripId, dto.pods ?? []);
+    // P2D-ST2-T04 ไฟล์ต้องเป็นของคนขับคนนี้ · ไฟล์ที่ยังไม่มา = `attachments_pending` (server นับเอง — docs/01 §3.9)
+    app.attachmentsPending = await this.checkPods(
+      stop.id,
+      stop.tripId,
+      dto.pods ?? [],
+      dto.clientEventId,
+    );
     const reasonCodeId = dto.reasonCodeId ? tryDecodeId('reasonCode', dto.reasonCodeId) : null;
     if (dto.reasonCodeId && !reasonCodeId)
       throw field422('reasonCodeId', 'not_found', 'reason not found');
@@ -644,6 +662,7 @@ export class DriverSyncService {
     // `/pod`: หลักฐานต้องบันทึกได้และครบ checklist (ไฟล์ค้าง = ยอมให้ไม่ครบ) — ไม่ผ่าน = ยกเลิกทั้งคำขอ (รวม event)
     const applied = opts.sink.get(out.event.id);
     if (applied && !applied.ok) throw applied.error;
+    // ไฟล์ที่อ้างแต่ยังไม่มา (server นับ — ค่าจากแอปไม่ใช้) = ยอมให้ไม่ครบ (docs/01 §5.5 `attachmentsPending > 0` → PARTIAL)
     if (applied?.ok && app.attachmentsPending === 0) {
       const missing = applied.results.flatMap((x, i) => x.pod.missing.map((m) => ({ i, m })));
       if (missing.length)
@@ -662,11 +681,18 @@ export class DriverSyncService {
   }
 
   /**
-   * หลักฐานในคำขอ: DO ต้องส่งที่จุดนี้ ไม่ซ้ำกัน · ไฟล์ที่อ้างต้องมีในบริษัทนี้ (สถานะ/ชนิดตรวจตอนบันทึกจริงที่ `PodService`)
+   * หลักฐานในคำขอ: DO ต้องส่งที่จุดนี้ ไม่ซ้ำกัน · ไฟล์ที่อ้าง (สถานะ/ชนิดตรวจตอนบันทึกจริงที่ `PodService`)
    * — ตรวจตั้งแต่รับ แม้การปิดงานยังไม่มีผล (หลักฐานรอใน payload)
+   * P2D-ST2-T04: ไฟล์ต้องเป็นของคนขับคนนี้ (จองด้วย token ของตน) และไม่ใช่หลักฐานของ event อื่น — ไม่ใช่ = `not_found` (ไม่บอกใบ้)
+   * · อ้างด้วย clientDocumentId ที่ยังไม่มีแถว = ไฟล์ตามมาทีหลัง · คืนจำนวนไฟล์ที่ยังไม่มา
    */
-  private async checkPods(stopId: string, tripId: string, pods: DriverPodDto[]) {
-    if (!pods.length) return;
+  private async checkPods(
+    stopId: string,
+    tripId: string,
+    pods: DriverPodDto[],
+    clientEventId: string,
+  ): Promise<number> {
+    if (!pods.length) return 0;
     const tx = this.db.tx;
     const ids = pods.map((p) => tryDecodeId('deliveryOrder', p.deliveryOrderId));
     const found = await tx.deliveryOrder.findMany({
@@ -688,32 +714,34 @@ export class DriverSyncService {
         errors.push({ field, code: 'duplicate', message: 'the same delivery order is sent twice' });
       if (id) seen.add(id);
     });
-    const docRefs = pods.flatMap((p, i) => [
-      ...(p.photoDocumentIds ?? []).map((d, k) => ({
-        d,
-        field: `pods.${i}.photoDocumentIds.${k}`,
-      })),
-      ...(p.fileDocumentIds ?? []).map((d, k) => ({ d, field: `pods.${i}.fileDocumentIds.${k}` })),
-      ...(p.signatureDocumentId
-        ? [{ d: p.signatureDocumentId, field: `pods.${i}.signatureDocumentId` }]
-        : []),
-    ]);
-    if (docRefs.length) {
-      const uuids = docRefs.map((r) => tryDecodeId('document', r.d));
-      const docs = new Set(
-        (
-          await tx.storedDocument.findMany({
-            where: { id: { in: uuids.filter((x): x is string => !!x) } },
-            select: { id: true },
-          })
-        ).map((d) => d.id),
+    const refs = podFileRefs(pods);
+    let pending = 0;
+    if (refs.length) {
+      const me = driverActor(this.scope.who().id);
+      const docs = await loadRefDocs(
+        tx,
+        refs.map((r) => r.ref),
       );
-      docRefs.forEach((r, k) => {
-        if (!uuids[k] || !docs.has(uuids[k]))
+      const used = new Set<string>();
+      for (const r of refs) {
+        const d = docs.get(r.ref);
+        const foreign =
+          !!d &&
+          (d.createdBy !== me || (docEventOf(d) !== null && docEventOf(d) !== clientEventId));
+        if ((!d && !CLIENT_DOC_REF.test(r.ref)) || foreign)
           errors.push({ field: r.field, code: 'not_found', message: 'document not found' });
-      });
+        else if (used.has(d?.id ?? r.ref))
+          errors.push({
+            field: r.field,
+            code: 'duplicate',
+            message: 'the same document is used more than once',
+          });
+        else if (isPendingRef(r.ref, d)) pending++;
+        used.add(d?.id ?? r.ref);
+      }
     }
     if (errors.length) throw new ProblemException('validation_failed', undefined, errors);
+    return pending;
   }
 
   // ---------------------------------------------------------------------------------------------
@@ -750,10 +778,12 @@ export class DriverSyncService {
       const doc = photo
         ? await tx.storedDocument.findFirst({
             where: { id: photo },
-            select: { kind: true, mimeType: true },
+            select: { kind: true, mimeType: true, createdBy: true },
           })
         : null;
-      if (!doc) throw field422('photoDocumentId', 'not_found', 'document not found');
+      // P2D-ST2-T04 รูปต้องเป็นของคนขับคนนี้
+      if (!doc || doc.createdBy !== driverActor(this.scope.who().id))
+        throw field422('photoDocumentId', 'not_found', 'document not found');
       if (!ODOMETER_PHOTO_KINDS.includes(doc.kind) || !IMAGE_MIME.includes(doc.mimeType))
         throw field422('photoDocumentId', 'invalid_kind', 'document must be an odometer photo');
     }

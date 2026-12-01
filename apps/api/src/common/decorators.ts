@@ -36,6 +36,13 @@ export const DRIVER_APP = 'tms:driverApp';
 export const DriverApp = () =>
   applyDecorators(SetMetadata(DRIVER_APP, true), RequireScope('driver'));
 
+/**
+ * P2D-ST2-T04 route เดิมที่ token แอปคนขับใช้ได้**ด้วย** (docs/01 §5.5 "`POST /documents` (เดิม, scope `driver` ใช้ได้)")
+ * — ผู้ใช้/API key ใช้ได้ตามเดิมด้วย scope ที่ระบุ · token แอปคนขับต้องมี scope `driver` · handler จำกัดสิ่งที่คนขับทำได้เอง
+ */
+export const AllowDriverApp = (...scopes: [string, ...string[]]) =>
+  applyDecorators(SetMetadata(DRIVER_APP, 'shared'), RequireScope(...scopes, 'driver'));
+
 export const DRIVER_QUEUE_FLUSH = 'tms:driverQueueFlush';
 /**
  * P2-ST2-T07 route ของแอปคนขับที่รับ "คิวค้าง" (events/POD/ไฟล์ที่บันทึกตอนออฟไลน์) — หลัง add-on Driver app สิ้นสุด
