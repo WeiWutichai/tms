@@ -1,7 +1,7 @@
 <!-- index.md -->
 # TMS API v1
 
-เอกสาร Open API ของ TMS — endpoint ชุดเดียวกับที่เว็บของ TMS ใช้ (API-first) · เวอร์ชันพฤติกรรมล่าสุด `2026-11-28` · 437 endpoint
+เอกสาร Open API ของ TMS — endpoint ชุดเดียวกับที่เว็บของ TMS ใช้ (API-first) · เวอร์ชันพฤติกรรมล่าสุด `2026-11-28` · 452 endpoint
 
 เริ่มที่ [Quickstart](quickstart.md) (สร้าง order แรกใน Sandbox ภายใน 15 นาที) · ดาวน์โหลด [Postman collection](tms-api.postman_collection.json) · [OpenAPI](openapi.json) · สำหรับ AI/LLM: [llms.txt](llms.txt), [llms-full.txt](llms-full.txt) · ทุกหน้ามีฉบับ Markdown (`<หน้า>.md`)
 
@@ -61,6 +61,8 @@
 - [OAuth และระบบ (auth)](ref-auth.md) — 4 endpoint: POST /v1/oauth/token, GET /v1/.well-known/jwks.json, POST /v1/oauth/revoke, GET /v1/health
 - [billing-account](ref-billing-account.md) — 5 endpoint: GET /v1/billing/summary, GET /v1/billing/invoices, GET /v1/billing/invoices/{id}/pdf, GET /v1/billing/contact, GET /v1/billing/plan-options
 - [billing-notes](ref-billing-notes.md) — 15 endpoint: GET /v1/billing-notes/summary, GET /v1/billing-notes/candidates, GET /v1/billing-notes, POST /v1/billing-notes, GET /v1/billing-notes/{id}, PATCH /v1/billing-notes/{id}, …
+- [cash-advances](ref-cash-advances.md) — 9 endpoint: GET /v1/cash-advances, POST /v1/cash-advances, GET /v1/cash-advances/summary, GET /v1/cash-advances/{id}, POST /v1/cash-advances/{id}/submit, POST /v1/cash-advances/{id}/approve, …
+- [fuel-logs](ref-fuel-logs.md) — 6 endpoint: GET /v1/fuel-logs, POST /v1/fuel-logs, GET /v1/fuel-logs/summary, GET /v1/fuel-logs/{id}, POST /v1/fuel-logs/{id}/approve, POST /v1/fuel-logs/{id}/reject
 - [invoices](ref-invoices.md) — 28 endpoint: GET /v1/invoices/queue, GET /v1/invoices/summary, POST /v1/invoices/preview, GET /v1/invoices, POST /v1/invoices, PUT /v1/invoices/external/{externalId}, …
 - [payments](ref-payments.md) — 9 endpoint: GET /v1/payments, POST /v1/payments, GET /v1/payments/summary, GET /v1/payments/aging, GET /v1/payments/{id}, PUT /v1/payments/external/{externalId}, …
 - [reports](ref-reports.md) — 2 endpoint: GET /v1/reports/revenue, GET /v1/reports/unbilled-delivery-orders
@@ -21754,7 +21756,7 @@ const { data, error } = await tms.GET('/v1/document-sequences/{id}', {
 | ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
 |---|---|---|---|---|---|
 | `id` | ใช่ | `string` |   |   | `seq_…` |
-| `docType` | ใช่ | `string` | ค่า: `SO`, `TRIP`, `DO`, `BN`, `INV`, `TXINV`, `RCP`, `CN`, `DN`, `STL`, `WHT`, `WO`, `INC`, `PAY` |   |   |
+| `docType` | ใช่ | `string` | ค่า: `SO`, `TRIP`, `DO`, `BN`, `INV`, `TXINV`, `RCP`, `CN`, `DN`, `STL`, `WHT`, `WO`, `INC`, `PAY`, `ADV`, `FX` |   |   |
 | `prefix` | ใช่ | `string` |   |   | `INV-{BR}` |
 | `resetPolicy` | ใช่ | `string` | ค่า: `monthly`, `yearly`, `never` |   |   |
 | `padding` | ใช่ | `number` |   |   |   |
@@ -23076,6 +23078,884 @@ const { data, error } = await tms.GET('/v1/billing-notes/{id}/emails', {
 |---|---|---|---|---|---|
 | `attachment` | ใช่ | `DocumentEmailAttachmentDto` |   |   |   |
 | `emails` | ใช่ | `array<DocumentEmailDto>` |   | 1 แถวต่อผู้รับ (สถานะเริ่ม QUEUED) |   |
+
+---
+
+<!-- ref-cash-advances.md -->
+# cash-advances
+
+9 endpoint · ทุกคำขอส่ง `Authorization: Bearer <API key>` — ดู [ยืนยันตัวตน](authentication.md) และ [แนวทางการใช้ API](conventions.md)
+
+| Endpoint | scope |
+|---|---|
+| [`GET /v1/cash-advances`](#get-cash-advances) | `cash-advances:read` |
+| [`POST /v1/cash-advances`](#post-cash-advances) | `cash-advances:write` |
+| [`GET /v1/cash-advances/summary`](#get-cash-advances-summary) | `cash-advances:read` |
+| [`GET /v1/cash-advances/{id}`](#get-cash-advances-id) | `cash-advances:read` |
+| [`POST /v1/cash-advances/{id}/submit`](#post-cash-advances-id-submit) | `cash-advances:write` |
+| [`POST /v1/cash-advances/{id}/approve`](#post-cash-advances-id-approve) | `cash-advances:approve` |
+| [`POST /v1/cash-advances/{id}/return`](#post-cash-advances-id-return) | `cash-advances:approve` |
+| [`POST /v1/cash-advances/{id}/movements`](#post-cash-advances-id-movements) | `cash-advances:write` |
+| [`POST /v1/cash-advances/{id}/cancel`](#post-cash-advances-id-cancel) | `cash-advances:write` |
+
+## รายการเงินเบิกคนขับ (ใหม่สุดก่อน) — กรองสถานะ/คนขับ/เที่ยว {#get-cash-advances}
+
+`GET /v1/cash-advances`
+
+scope: `cash-advances:read` · operationId: `CashAdvances_list`
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `limit` | query |   | `number` |   |
+| `cursor` | query |   | `string` | ค่า nextCursor จากหน้าก่อน |
+| `sort` | query |   | `string` ค่า: `-createdAt` | ใหม่สุดก่อน (ค่าเดียว) |
+| `status` | query |   | `string` | คั่นด้วย, (PAID, CLEARING, SUBMITTED, CLEARED, CANCELLED) — ไม่ส่ง = ทั้งหมด |
+| `driverId` | query |   | `string` | เฉพาะคนขับคนนี้ |
+| `tripId` | query |   | `string` | เฉพาะเที่ยวนี้ |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` |   | `CashAdvancePageDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`cash-advances:read`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `422` | ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง — [validation_failed](errors.md#validation_failed), [idempotency_mismatch](errors.md#idempotency_mismatch) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X GET "$TMS_BASE_URL/v1/cash-advances" \
+  -H "Authorization: Bearer $TMS_API_KEY"
+```
+
+```ts
+const { data, error } = await tms.GET('/v1/cash-advances');
+```
+
+## บันทึกเบิกเงิน = สร้างเงินเบิก + บันทึกจ่ายให้คนขับ → "เบิกแล้ว" (เลข ADV) {#post-cash-advances}
+
+`POST /v1/cash-advances`
+
+scope: `cash-advances:write` · operationId: `CashAdvances_create`
+
+คนขับของบริษัทเท่านั้น (คนขับรถร่วม → 422 `driver_not_employee`) · ไม่หักค่าเที่ยว (DR-17)
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `Idempotency-Key` | header |   | `string` |   |
+
+**Request body** `CreateCashAdvanceDto`
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `driverId` | ใช่ | `string` |   | คนขับของบริษัท (ไม่ใช่คนขับรถร่วม) ที่ใช้งานอยู่ | `drv_…` |
+| `tripId` |   | `string` |   | เบิกต่อเที่ยว — ไม่ส่ง = เบิกต่อวัน · เที่ยวต้องยังไม่ยกเลิก | `trp_…` |
+| `advanceDate` | ใช่ | `string` |   | วันที่เบิก (YYYY-MM-DD เวลาไทย) | `2026-11-30` |
+| `amount` | ใช่ | `string` |   | ยอดเบิก (บาท ทศนิยม ≤ 2 ตำแหน่ง, > 0) | `3000.00` |
+| `method` | ใช่ | `string` | ค่า: `CASH`, `TRANSFER` | วิธีจ่าย (เงินสด / โอน) |   |
+| `reference` |   | `string` | ยาว ≤ 100 | เลขอ้างอิงการโอน |   |
+| `purpose` |   | `string` | ยาว ≤ 200 |   | `ค่าน้ำมัน + ทางด่วน เที่ยวชลบุรี` |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `201` |   | `CashAdvanceDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`cash-advances:write`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `422` | ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง — [validation_failed](errors.md#validation_failed), [idempotency_mismatch](errors.md#idempotency_mismatch) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X POST "$TMS_BASE_URL/v1/cash-advances" \
+  -H "Authorization: Bearer $TMS_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"driverId":"drv_…","tripId":"trp_…","advanceDate":"2026-11-30","amount":"3000.00","method":"CASH","purpose":"ค่าน้ำมัน + ทางด่วน เที่ยวชลบุรี"}'
+```
+
+```ts
+const { data, error } = await tms.POST('/v1/cash-advances', {
+  body: {
+    "driverId": "drv_…",
+    "tripId": "trp_…",
+    "advanceDate": "2026-11-30",
+    "amount": "3000.00",
+    "method": "CASH",
+    "purpose": "ค่าน้ำมัน + ทางด่วน เที่ยวชลบุรี"
+  },
+});
+```
+
+## จำนวนต่อสถานะ + ยอดเบิกค้าง (การ์ดสรุปหน้าเงินเบิกคนขับ) {#get-cash-advances-summary}
+
+`GET /v1/cash-advances/summary`
+
+scope: `cash-advances:read` · operationId: `CashAdvances_summary`
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` |   | `CashAdvanceSummaryDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`cash-advances:read`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X GET "$TMS_BASE_URL/v1/cash-advances/summary" \
+  -H "Authorization: Bearer $TMS_API_KEY"
+```
+
+```ts
+const { data, error } = await tms.GET('/v1/cash-advances/summary');
+```
+
+## GET /v1/cash-advances/{id} {#get-cash-advances-id}
+
+`GET /v1/cash-advances/{id}`
+
+scope: `cash-advances:read` · operationId: `CashAdvances_get`
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `id` | path | ใช่ | `string` |   |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` |   | `CashAdvanceDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`cash-advances:read`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `404` | ไม่พบเที่ยว (รวมของบริษัทอื่น) — [not_found](errors.md#not_found) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X GET "$TMS_BASE_URL/v1/cash-advances/<id>" \
+  -H "Authorization: Bearer $TMS_API_KEY"
+```
+
+```ts
+const { data, error } = await tms.GET('/v1/cash-advances/{id}', {
+  params: { path: { id: "…" } },
+});
+```
+
+## ส่งเคลียร์ค่าใช้จ่าย (เบิกแล้ว/รอเคลียร์ → รออนุมัติ) {#post-cash-advances-id-submit}
+
+`POST /v1/cash-advances/{id}/submit`
+
+scope: `cash-advances:write` · operationId: `CashAdvances_submit`
+
+ส่งรายการค่าใช้จ่ายที่กรอกในเว็บทั้งชุด (มี id = แก้ · ไม่มี = เพิ่ม · รายการเดิมที่ไม่ส่งมา = ยกเลิกเก็บประวัติ) · ใบเสร็จไม่บังคับ (ไม่มี = ผู้อนุมัติยืนยันด้วยเหตุผล) · ต้องมีค่าใช้จ่ายอย่างน้อย 1 รายการ
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `id` | path | ใช่ | `string` |   |
+| `If-Match` | header |   | `string` | ETag (version) — ไม่ตรง → 412 |
+
+**Request body** `SubmitCashAdvanceDto`
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `expenses` | ใช่ | `array<CashAdvanceExpenseInput>` | ≤ 50 รายการ |   |   |
+| `expenses[].id` |   | `string` |   | รายการเดิม (แก้ยอด/ใบเสร็จ) — ไม่ส่ง = รายการใหม่ | `cadx_…` |
+| `expenses[].category` | ใช่ | `string` | ค่า: `FUEL`, `TOLL`, `PARKING`, `FINE`, `ALLOWANCE`, `OTHER` |   |   |
+| `expenses[].amount` | ใช่ | `string` |   | ยอดตามใบเสร็จ (> 0) | `420.00` |
+| `expenses[].receiptDocumentId` |   | `string` |   | รูป/ไฟล์ใบเสร็จจาก POST /v1/documents (kind RECEIPT, อัปโหลดเสร็จแล้ว, ยังไม่ผูกกับรายการอื่น) — ไม่มี = "ไม่มีใบเสร็จ" (ผู้อนุมัติยืนยันด้วยเหตุผล) | `doc_…` |
+| `expenses[].note` |   | `string` | ยาว ≤ 200 |   |   |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` |   | `CashAdvanceDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`cash-advances:write`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `404` | ไม่พบเที่ยว (รวมของบริษัทอื่น) — [not_found](errors.md#not_found) | `ProblemDto` |
+| `409` | สถานะไม่ให้ทำรายการนี้ / ชนกับการแก้ไขพร้อมกัน — [invalid_state_transition](errors.md#invalid_state_transition), [concurrent_update](errors.md#concurrent_update), [idempotency_in_progress](errors.md#idempotency_in_progress) | `ProblemDto` |
+| `412` | If-Match ไม่ตรง version — [precondition_failed](errors.md#precondition_failed) | `ProblemDto` |
+| `422` | ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง — [validation_failed](errors.md#validation_failed), [idempotency_mismatch](errors.md#idempotency_mismatch) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X POST "$TMS_BASE_URL/v1/cash-advances/<id>/submit" \
+  -H "Authorization: Bearer $TMS_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"expenses":[{"id":"cadx_…","category":"FUEL","amount":"420.00","receiptDocumentId":"doc_…"}]}'
+```
+
+```ts
+const { data, error } = await tms.POST('/v1/cash-advances/{id}/submit', {
+  params: { path: { id: "…" } },
+  body: {
+    "expenses": [
+      {
+        "id": "cadx_…",
+        "category": "FUEL",
+        "amount": "420.00",
+        "receiptDocumentId": "doc_…"
+      }
+    ]
+  },
+});
+```
+
+## อนุมัติการเคลียร์ (รออนุมัติ → เคลียร์แล้ว) — เหตุผล ≥ 10 ตัวอักษร · ผู้ส่งเคลียร์อนุมัติเองไม่ได้ {#post-cash-advances-id-approve}
+
+`POST /v1/cash-advances/{id}/approve`
+
+scope: `cash-advances:approve` · operationId: `CashAdvances_approve`
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `id` | path | ใช่ | `string` |   |
+| `If-Match` | header |   | `string` | ETag (version) — ไม่ตรง → 412 |
+
+**Request body** `CashAdvanceReasonDto`
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `reason` | ใช่ | `string` | ยาว ≤ 500 · ยาว ≥ 10 |   | `ตรวจใบเสร็จครบ ยอดตรงกับที่เบิก` |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` |   | `CashAdvanceDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`cash-advances:approve`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `404` | ไม่พบเที่ยว (รวมของบริษัทอื่น) — [not_found](errors.md#not_found) | `ProblemDto` |
+| `409` | สถานะไม่ให้ทำรายการนี้ / ชนกับการแก้ไขพร้อมกัน — [invalid_state_transition](errors.md#invalid_state_transition), [concurrent_update](errors.md#concurrent_update), [idempotency_in_progress](errors.md#idempotency_in_progress) | `ProblemDto` |
+| `412` | If-Match ไม่ตรง version — [precondition_failed](errors.md#precondition_failed) | `ProblemDto` |
+| `422` | ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง — [validation_failed](errors.md#validation_failed), [idempotency_mismatch](errors.md#idempotency_mismatch) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X POST "$TMS_BASE_URL/v1/cash-advances/<id>/approve" \
+  -H "Authorization: Bearer $TMS_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"reason":"ตรวจใบเสร็จครบ ยอดตรงกับที่เบิก"}'
+```
+
+```ts
+const { data, error } = await tms.POST('/v1/cash-advances/{id}/approve', {
+  params: { path: { id: "…" } },
+  body: {
+    "reason": "ตรวจใบเสร็จครบ ยอดตรงกับที่เบิก"
+  },
+});
+```
+
+## ตีกลับให้แก้ (รออนุมัติ → รอเคลียร์) — เหตุผล ≥ 10 ตัวอักษร · ผู้ส่งเคลียร์ตีกลับเองไม่ได้ {#post-cash-advances-id-return}
+
+`POST /v1/cash-advances/{id}/return`
+
+scope: `cash-advances:approve` · operationId: `CashAdvances_returnBack`
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `id` | path | ใช่ | `string` |   |
+| `If-Match` | header |   | `string` | ETag (version) — ไม่ตรง → 412 |
+
+**Request body** `CashAdvanceReasonDto`
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `reason` | ใช่ | `string` | ยาว ≤ 500 · ยาว ≥ 10 |   | `ตรวจใบเสร็จครบ ยอดตรงกับที่เบิก` |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` |   | `CashAdvanceDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`cash-advances:approve`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `404` | ไม่พบเที่ยว (รวมของบริษัทอื่น) — [not_found](errors.md#not_found) | `ProblemDto` |
+| `409` | สถานะไม่ให้ทำรายการนี้ / ชนกับการแก้ไขพร้อมกัน — [invalid_state_transition](errors.md#invalid_state_transition), [concurrent_update](errors.md#concurrent_update), [idempotency_in_progress](errors.md#idempotency_in_progress) | `ProblemDto` |
+| `412` | If-Match ไม่ตรง version — [precondition_failed](errors.md#precondition_failed) | `ProblemDto` |
+| `422` | ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง — [validation_failed](errors.md#validation_failed), [idempotency_mismatch](errors.md#idempotency_mismatch) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X POST "$TMS_BASE_URL/v1/cash-advances/<id>/return" \
+  -H "Authorization: Bearer $TMS_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"reason":"ตรวจใบเสร็จครบ ยอดตรงกับที่เบิก"}'
+```
+
+```ts
+const { data, error } = await tms.POST('/v1/cash-advances/{id}/return', {
+  params: { path: { id: "…" } },
+  body: {
+    "reason": "ตรวจใบเสร็จครบ ยอดตรงกับที่เบิก"
+  },
+});
+```
+
+## บันทึกรับคืนจากคนขับ (REFUND — คืนบางส่วนได้) / จ่ายเพิ่มให้คนขับ (PAYOUT) {#post-cash-advances-id-movements}
+
+`POST /v1/cash-advances/{id}/movements`
+
+scope: `cash-advances:write` · operationId: `CashAdvances_movement`
+
+รับคืน ≤ ยอดที่คนขับต้องคืน (`amounts.refundDue`) · จ่ายเพิ่มหลังเคลียร์แล้ว ≤ `amounts.topUpDue` · เกิน → 422 พร้อม `due`
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `id` | path | ใช่ | `string` |   |
+| `If-Match` | header |   | `string` | ETag (version) — ไม่ตรง → 412 |
+
+**Request body** `CreateCashAdvanceMovementDto`
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `kind` | ใช่ | `string` | ค่า: `PAYOUT`, `REFUND` | REFUND = คนขับคืนเงิน (คืนบางส่วนได้ ≤ ยอดที่ต้องคืน) · PAYOUT = จ่ายเพิ่มให้คนขับ (หลังเคลียร์แล้ว ≤ ยอดที่ต้องจ่ายเพิ่ม) |   |
+| `amount` | ใช่ | `string` |   |   | `140.00` |
+| `method` | ใช่ | `string` | ค่า: `CASH`, `TRANSFER` |   |   |
+| `paidAt` |   | `string (date-time)` |   | เวลาที่จ่าย/รับเงินจริง — ไม่ส่ง = ตอนนี้ · อนาคตไม่ได้ |   |
+| `reference` |   | `string` | ยาว ≤ 100 |   |   |
+| `note` |   | `string` | ยาว ≤ 200 |   |   |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` |   | `CashAdvanceDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`cash-advances:write`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `404` | ไม่พบเที่ยว (รวมของบริษัทอื่น) — [not_found](errors.md#not_found) | `ProblemDto` |
+| `409` | สถานะไม่ให้ทำรายการนี้ / ชนกับการแก้ไขพร้อมกัน — [invalid_state_transition](errors.md#invalid_state_transition), [concurrent_update](errors.md#concurrent_update), [idempotency_in_progress](errors.md#idempotency_in_progress) | `ProblemDto` |
+| `412` | If-Match ไม่ตรง version — [precondition_failed](errors.md#precondition_failed) | `ProblemDto` |
+| `422` | ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง — [validation_failed](errors.md#validation_failed), [idempotency_mismatch](errors.md#idempotency_mismatch) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X POST "$TMS_BASE_URL/v1/cash-advances/<id>/movements" \
+  -H "Authorization: Bearer $TMS_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"kind":"PAYOUT","amount":"140.00","method":"CASH"}'
+```
+
+```ts
+const { data, error } = await tms.POST('/v1/cash-advances/{id}/movements', {
+  params: { path: { id: "…" } },
+  body: {
+    "kind": "PAYOUT",
+    "amount": "140.00",
+    "method": "CASH"
+  },
+});
+```
+
+## ยกเลิกเงินเบิกที่บันทึกผิด (เบิกแล้ว/รอเคลียร์ ที่ยังไม่มีค่าใช้จ่าย/การคืน/จ่ายเพิ่ม) — เหตุผล ≥ 10 ตัวอักษร {#post-cash-advances-id-cancel}
+
+`POST /v1/cash-advances/{id}/cancel`
+
+scope: `cash-advances:write` · operationId: `CashAdvances_cancel`
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `id` | path | ใช่ | `string` |   |
+| `If-Match` | header |   | `string` | ETag (version) — ไม่ตรง → 412 |
+
+**Request body** `CashAdvanceReasonDto`
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `reason` | ใช่ | `string` | ยาว ≤ 500 · ยาว ≥ 10 |   | `ตรวจใบเสร็จครบ ยอดตรงกับที่เบิก` |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` |   | `CashAdvanceDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`cash-advances:write`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `404` | ไม่พบเที่ยว (รวมของบริษัทอื่น) — [not_found](errors.md#not_found) | `ProblemDto` |
+| `409` | สถานะไม่ให้ทำรายการนี้ / ชนกับการแก้ไขพร้อมกัน — [invalid_state_transition](errors.md#invalid_state_transition), [concurrent_update](errors.md#concurrent_update), [idempotency_in_progress](errors.md#idempotency_in_progress) | `ProblemDto` |
+| `412` | If-Match ไม่ตรง version — [precondition_failed](errors.md#precondition_failed) | `ProblemDto` |
+| `422` | ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง — [validation_failed](errors.md#validation_failed), [idempotency_mismatch](errors.md#idempotency_mismatch) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X POST "$TMS_BASE_URL/v1/cash-advances/<id>/cancel" \
+  -H "Authorization: Bearer $TMS_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"reason":"ตรวจใบเสร็จครบ ยอดตรงกับที่เบิก"}'
+```
+
+```ts
+const { data, error } = await tms.POST('/v1/cash-advances/{id}/cancel', {
+  params: { path: { id: "…" } },
+  body: {
+    "reason": "ตรวจใบเสร็จครบ ยอดตรงกับที่เบิก"
+  },
+});
+```
+
+## Schema ของ response {#schemas}
+
+### CashAdvanceDto {#schema-CashAdvanceDto}
+
+
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `id` | ใช่ | `string` |   |   | `cadv_…` |
+| `advanceNo` | ใช่ | `string` |   |   | `ADV-2611-0021` |
+| `status` | ใช่ | `string` | ค่า: `PAID`, `CLEARING`, `SUBMITTED`, `CLEARED`, `CANCELLED` |   |   |
+| `driverId` | ใช่ | `string` |   |   | `drv_…` |
+| `driverName` | ใช่ | `string` |   | ชื่อคนขับ ณ วันเบิก | `สมชาย ใจดี` |
+| `tripId` | ใช่ | `string` | null ได้ |   | `trp_…` |
+| `tripNo` | ใช่ | `string` | null ได้ |   | `TRP-2611-0041` |
+| `advanceDate` | ใช่ | `string` |   |   | `2026-11-30` |
+| `purpose` | ใช่ | `string` | null ได้ |   |   |
+| `amounts` | ใช่ | `CashAdvanceAmountsDto` |   |   |   |
+| `missingReceipts` | ใช่ | `number` |   | จำนวนค่าใช้จ่ายที่ยังใช้อยู่ซึ่งไม่มีใบเสร็จ |   |
+| `createdAt` | ใช่ | `string (date-time)` |   |   |   |
+| `version` | ใช่ | `number` |   |   |   |
+| `expenses` | ใช่ | `array<CashAdvanceExpenseDto>` |   | ค่าใช้จ่ายทั้งหมด (รวมที่ถูกแทนที่ VOIDED — เรียงตามเวลาสร้าง) |   |
+| `movements` | ใช่ | `array<CashAdvanceMovementDto>` |   |   |   |
+| `reviews` | ใช่ | `array<CashAdvanceReviewDto>` |   |   |   |
+| `createdByName` | ใช่ | `string` | null ได้ |   |   |
+| `submittedAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
+| `submittedByName` | ใช่ | `string` | null ได้ |   |   |
+| `submittedBySelf` | ใช่ | `boolean` |   | ผู้เรียกคือผู้ส่งเคลียร์รอบล่าสุด (รวม API key ของผู้นั้น) — อนุมัติ/ตีกลับไม่ได้ (maker-checker) · ใช้ซ่อนปุ่มในหน้าเว็บ |   |
+| `decidedAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
+| `decisionReason` | ใช่ | `string` | null ได้ |   |   |
+| `cancelledAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
+| `cancelReason` | ใช่ | `string` | null ได้ |   |   |
+| `warnings` | ใช่ | `array<string>` |   | คำเตือน (ไม่บล็อก) — possible_duplicate_fuel = รายการเคลียร์ที่กรอกเองยอด/หมวดเดียวกับบันทึกน้ำมันที่ผูกอยู่ |   |
+
+### CashAdvancePageDto {#schema-CashAdvancePageDto}
+
+
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `data` | ใช่ | `array<CashAdvanceSummaryRowDto>` |   |   |   |
+| `nextCursor` | ใช่ | `string` | null ได้ |   |   |
+| `hasMore` | ใช่ | `boolean` |   |   |   |
+
+### CashAdvanceSummaryDto {#schema-CashAdvanceSummaryDto}
+
+
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `counts` | ใช่ | `CashAdvanceCountsDto` |   | จำนวนต่อสถานะ (0 เมื่อไม่มี) |   |
+| `outstandingAmount` | ใช่ | `string` |   | ยอดเบิกค้าง (฿) = Σ ยอดรับของเงินเบิกที่ยังไม่เคลียร์ (เบิกแล้ว + รอเคลียร์ + รออนุมัติ) | `17500.00` |
+
+---
+
+<!-- ref-fuel-logs.md -->
+# fuel-logs
+
+6 endpoint · ทุกคำขอส่ง `Authorization: Bearer <API key>` — ดู [ยืนยันตัวตน](authentication.md) และ [แนวทางการใช้ API](conventions.md)
+
+| Endpoint | scope |
+|---|---|
+| [`GET /v1/fuel-logs`](#get-fuel-logs) | `fuel-logs:read` |
+| [`POST /v1/fuel-logs`](#post-fuel-logs) | `fuel-logs:write` |
+| [`GET /v1/fuel-logs/summary`](#get-fuel-logs-summary) | `fuel-logs:read` |
+| [`GET /v1/fuel-logs/{id}`](#get-fuel-logs-id) | `fuel-logs:read` |
+| [`POST /v1/fuel-logs/{id}/approve`](#post-fuel-logs-id-approve) | `fuel-logs:approve` |
+| [`POST /v1/fuel-logs/{id}/reject`](#post-fuel-logs-id-reject) | `fuel-logs:approve` |
+
+## รายการบันทึกน้ำมัน/ค่าใช้จ่ายเดินรถ (วันที่เติมใหม่สุดก่อน) — กรองประเภท/สถานะ/ที่มา/ผิดปกติ/ทะเบียน/คนขับ/ปั๊ม {#get-fuel-logs}
+
+`GET /v1/fuel-logs`
+
+scope: `fuel-logs:read` · operationId: `FuelLogs_list`
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `limit` | query |   | `number` |   |
+| `cursor` | query |   | `string` | ค่า nextCursor จากหน้าก่อน |
+| `sort` | query |   | `string` ค่า: `-filledAt` | วันที่เติมใหม่สุดก่อน (ค่าเดียว) |
+| `entryType` | query |   | `string` | ประเภท คั่นด้วย, (FUEL, TOLL, FINE, PARKING, OTHER) — แท็บของหน้า |
+| `status` | query |   | `string` | สถานะ คั่นด้วย, (PENDING, APPROVED, REJECTED) |
+| `source` | query |   | `string` | ที่มา คั่นด้วย, (MANUAL, DRIVER_APP, CASH_ADVANCE, …) |
+| `anomaly` | query |   | `string` | true = เฉพาะรายการผิดปกติ (ระบบตรวจพบ หรือถูกแจ้งผิดปกติ/ตีกลับ) |
+| `advance` | query |   | `string` | true = เฉพาะรายการที่เกี่ยวกับเงินเบิก (ผูกเงินเบิก หรือมาจากการเคลียร์ — ป้ายที่มา "เบิกเงิน") · false = ไม่เกี่ยว |
+| `plate` | query |   | `string` | ค้นทะเบียน (บางส่วน) |
+| `driver` | query |   | `string` | ค้นชื่อคนขับ (บางส่วน) |
+| `station` | query |   | `string` | ค้นปั๊ม / ผู้ขาย (บางส่วน) |
+| `filledFrom` | query |   | `string (date-time)` | เวลาที่เติมตั้งแต่ (รวม) — เช่น `from` ของ /fuel-logs/summary |
+| `filledTo` | query |   | `string (date-time)` | เวลาที่เติมก่อน (ไม่รวม) |
+| `vehicleId` | query |   | `string` |   |
+| `driverId` | query |   | `string` |   |
+| `cashAdvanceId` | query |   | `string` |   |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` |   | `FuelLogPageDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`fuel-logs:read`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `422` | ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง — [validation_failed](errors.md#validation_failed), [idempotency_mismatch](errors.md#idempotency_mismatch) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X GET "$TMS_BASE_URL/v1/fuel-logs" \
+  -H "Authorization: Bearer $TMS_API_KEY"
+```
+
+```ts
+const { data, error } = await tms.GET('/v1/fuel-logs');
+```
+
+## บันทึกเติมน้ำมัน / ค่าใช้จ่ายเดินรถด้วยมือ → "รอตรวจ" (เลข FX) {#post-fuel-logs}
+
+`POST /v1/fuel-logs`
+
+scope: `fuel-logs:write` · operationId: `FuelLogs_create`
+
+กม./ลิตร คิดเมื่อเต็มถังและมีเลขไมล์ (เทียบเต็มถังครั้งก่อน) · ผิดปกติ (ลิตรเกินถัง/เลขไมล์ถอยหลัง/ชนิดน้ำมันไม่ตรง/กม.ต่อลิตรเบี่ยง > 20%) = เตือน ไม่บล็อก · ระบุ `cashAdvanceId` = ผูกเป็นค่าใช้จ่ายของเงินเบิก (ยอดคงเหลือลดเมื่อตรวจแล้ว) · ยอดตามที่กรอก (ไม่แยก VAT)
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `Idempotency-Key` | header |   | `string` |   |
+
+**Request body** `CreateFuelLogDto`
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `vehicleId` | ใช่ | `string` |   |   | `veh_…` |
+| `driverId` |   | `string` |   | คนขับที่เติม/จ่าย | `drv_…` |
+| `tripId` |   | `string` |   | เที่ยวที่เกี่ยว (รถต้องตรงกับเที่ยว) | `trp_…` |
+| `entryType` | ใช่ | `string` | ค่า: `FUEL`, `TOLL`, `FINE`, `PARKING`, `OTHER` | รายการที่ไม่ใช่น้ำมันใช้แค่ amount |   |
+| `filledAt` | ใช่ | `string (date-time)` |   | เวลาที่เติม/จ่ายจริง — อนาคตไม่ได้ |   |
+| `liters` |   | `string` |   | ลิตร (เฉพาะน้ำมัน) | `62.00` |
+| `pricePerLiter` |   | `string` |   | บาท/ลิตร (เฉพาะน้ำมัน) | `31.94` |
+| `amount` | ใช่ | `string` |   | ยอดรวมตามใบเสร็จ (บังคับ — เก็บตามที่กรอก ไม่แยก VAT) | `1980.28` |
+| `fuelType` |   | `string` |   | ชนิดน้ำมัน (เฉพาะน้ำมัน) — ไม่ตรงกับรถ = เตือนผิดปกติ | `DIESEL` |
+| `odometerKm` |   | `number` |   | เลขไมล์ (กม.) | `125400` |
+| `isFullTank` |   | `boolean` |   | เติมเต็มถัง — ใช้คิด กม./ลิตร (เฉพาะน้ำมัน) |   |
+| `station` |   | `string` | ยาว ≤ 200 |   | `PTT สาขาบางนา กม.5` |
+| `receiptDocumentId` |   | `string` |   | รูปใบเสร็จ (POST /v1/documents kind RECEIPT) | `doc_…` |
+| `cashAdvanceId` |   | `string` |   | เงินเบิกที่ใช้จ่าย (ต้องเป็นของคนขับคนเดียวกัน · ยังไม่เคลียร์) — ผูกเป็นค่าใช้จ่ายของเงินเบิก | `cadv_…` |
+| `note` |   | `string` | ยาว ≤ 500 |   |   |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `201` |   | `FuelLogDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`fuel-logs:write`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `422` | ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง — [validation_failed](errors.md#validation_failed), [idempotency_mismatch](errors.md#idempotency_mismatch) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X POST "$TMS_BASE_URL/v1/fuel-logs" \
+  -H "Authorization: Bearer $TMS_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"vehicleId":"veh_…","driverId":"drv_…","tripId":"trp_…","entryType":"FUEL","filledAt":"2026-11-20T08:00:00+07:00","liters":"62.00","pricePerLiter":"31.94","amount":"1980.28","fuelType":"DIESEL","odometerKm":125400,"station":"PTT สาขาบางนา กม.5","receiptDocumentId":"doc_…","cashAdvanceId":"cadv_…"}'
+```
+
+```ts
+const { data, error } = await tms.POST('/v1/fuel-logs', {
+  body: {
+    "vehicleId": "veh_…",
+    "driverId": "drv_…",
+    "tripId": "trp_…",
+    "entryType": "FUEL",
+    "filledAt": "2026-11-20T08:00:00+07:00",
+    "liters": "62.00",
+    "pricePerLiter": "31.94",
+    "amount": "1980.28",
+    "fuelType": "DIESEL",
+    "odometerKm": 125400,
+    "station": "PTT สาขาบางนา กม.5",
+    "receiptDocumentId": "doc_…",
+    "cashAdvanceId": "cadv_…"
+  },
+});
+```
+
+## KPI เดือนนี้ (ลิตร / บาท / กม.ต่อลิตรเฉลี่ย) + รายการผิดปกติ + จำนวนต่อแท็บ {#get-fuel-logs-summary}
+
+`GET /v1/fuel-logs/summary`
+
+scope: `fuel-logs:read` · operationId: `FuelLogs_summary`
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` |   | `FuelLogSummaryDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`fuel-logs:read`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X GET "$TMS_BASE_URL/v1/fuel-logs/summary" \
+  -H "Authorization: Bearer $TMS_API_KEY"
+```
+
+```ts
+const { data, error } = await tms.GET('/v1/fuel-logs/summary');
+```
+
+## GET /v1/fuel-logs/{id} {#get-fuel-logs-id}
+
+`GET /v1/fuel-logs/{id}`
+
+scope: `fuel-logs:read` · operationId: `FuelLogs_get`
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `id` | path | ใช่ | `string` |   |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` |   | `FuelLogDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`fuel-logs:read`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `404` | ไม่พบเที่ยว (รวมของบริษัทอื่น) — [not_found](errors.md#not_found) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X GET "$TMS_BASE_URL/v1/fuel-logs/<id>" \
+  -H "Authorization: Bearer $TMS_API_KEY"
+```
+
+```ts
+const { data, error } = await tms.GET('/v1/fuel-logs/{id}', {
+  params: { path: { id: "…" } },
+});
+```
+
+## ตรวจแล้ว (รอตรวจ → อนุมัติ) — ลงต้นทุนรถ 1 แถว + เลขไมล์ · เหตุผล ≥ 10 ตัวอักษร {#post-fuel-logs-id-approve}
+
+`POST /v1/fuel-logs/{id}/approve`
+
+scope: `fuel-logs:approve` · operationId: `FuelLogs_approve`
+
+รถบริษัท → `vehicle_cost` หมวดตามประเภท (อนุมัติซ้ำ = 409 ไม่สร้างเพิ่ม) · เลขไมล์ลงประวัติ source FUEL_LOG (ผิดลำดับเวลา = ไม่ลง) · ผูกเงินเบิก = ค่าใช้จ่ายของเงินเบิกอนุมัติด้วย · ผู้บันทึกตรวจเองไม่ได้ (403 `self_approval_forbidden`)
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `id` | path | ใช่ | `string` |   |
+| `If-Match` | header |   | `string` | ETag (version) — ไม่ตรง → 412 |
+
+**Request body** `FuelLogReasonDto`
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `reason` | ใช่ | `string` | ยาว ≤ 500 · ยาว ≥ 10 |   | `ตรวจใบเสร็จแล้ว ยอดตรงกับลิตร` |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` |   | `FuelLogDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`fuel-logs:approve`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `404` | ไม่พบเที่ยว (รวมของบริษัทอื่น) — [not_found](errors.md#not_found) | `ProblemDto` |
+| `409` | สถานะไม่ให้ทำรายการนี้ / ชนกับการแก้ไขพร้อมกัน — [invalid_state_transition](errors.md#invalid_state_transition), [concurrent_update](errors.md#concurrent_update), [idempotency_in_progress](errors.md#idempotency_in_progress) | `ProblemDto` |
+| `412` | If-Match ไม่ตรง version — [precondition_failed](errors.md#precondition_failed) | `ProblemDto` |
+| `422` | ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง — [validation_failed](errors.md#validation_failed), [idempotency_mismatch](errors.md#idempotency_mismatch) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X POST "$TMS_BASE_URL/v1/fuel-logs/<id>/approve" \
+  -H "Authorization: Bearer $TMS_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"reason":"ตรวจใบเสร็จแล้ว ยอดตรงกับลิตร"}'
+```
+
+```ts
+const { data, error } = await tms.POST('/v1/fuel-logs/{id}/approve', {
+  params: { path: { id: "…" } },
+  body: {
+    "reason": "ตรวจใบเสร็จแล้ว ยอดตรงกับลิตร"
+  },
+});
+```
+
+## แจ้งผิดปกติ / ตีกลับ (รอตรวจ → ตีกลับ) — ไม่ลงต้นทุนรถ · เหตุผล ≥ 10 ตัวอักษร (ข้อความถึงคนขับ) {#post-fuel-logs-id-reject}
+
+`POST /v1/fuel-logs/{id}/reject`
+
+scope: `fuel-logs:approve` · operationId: `FuelLogs_reject`
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `id` | path | ใช่ | `string` |   |
+| `If-Match` | header |   | `string` | ETag (version) — ไม่ตรง → 412 |
+
+**Request body** `FuelLogReasonDto`
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `reason` | ใช่ | `string` | ยาว ≤ 500 · ยาว ≥ 10 |   | `ตรวจใบเสร็จแล้ว ยอดตรงกับลิตร` |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` |   | `FuelLogDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`fuel-logs:approve`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `404` | ไม่พบเที่ยว (รวมของบริษัทอื่น) — [not_found](errors.md#not_found) | `ProblemDto` |
+| `409` | สถานะไม่ให้ทำรายการนี้ / ชนกับการแก้ไขพร้อมกัน — [invalid_state_transition](errors.md#invalid_state_transition), [concurrent_update](errors.md#concurrent_update), [idempotency_in_progress](errors.md#idempotency_in_progress) | `ProblemDto` |
+| `412` | If-Match ไม่ตรง version — [precondition_failed](errors.md#precondition_failed) | `ProblemDto` |
+| `422` | ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง — [validation_failed](errors.md#validation_failed), [idempotency_mismatch](errors.md#idempotency_mismatch) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X POST "$TMS_BASE_URL/v1/fuel-logs/<id>/reject" \
+  -H "Authorization: Bearer $TMS_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"reason":"ตรวจใบเสร็จแล้ว ยอดตรงกับลิตร"}'
+```
+
+```ts
+const { data, error } = await tms.POST('/v1/fuel-logs/{id}/reject', {
+  params: { path: { id: "…" } },
+  body: {
+    "reason": "ตรวจใบเสร็จแล้ว ยอดตรงกับลิตร"
+  },
+});
+```
+
+## Schema ของ response {#schemas}
+
+### FuelLogDto {#schema-FuelLogDto}
+
+
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `id` | ใช่ | `string` |   |   | `fuel_…` |
+| `logNo` | ใช่ | `string` |   |   | `FX-2612-0001` |
+| `entryType` | ใช่ | `string` | ค่า: `FUEL`, `TOLL`, `FINE`, `PARKING`, `OTHER` |   |   |
+| `status` | ใช่ | `string` | ค่า: `PENDING`, `APPROVED`, `REJECTED` | PENDING รอตรวจ · APPROVED ตรวจแล้ว (ลงต้นทุนรถแล้ว) · REJECTED แจ้งผิดปกติ (ไม่ลงต้นทุน) |   |
+| `source` | ใช่ | `string` | ค่า: `MANUAL`, `DRIVER_APP`, `DRIVER_LINK`, `FLEET_CARD_IMPORT`, `CASH_ADVANCE`, `GPS_SENSOR` |   |   |
+| `vehicle` | ใช่ | `FuelLogVehicleDto` |   |   |   |
+| `driverId` | ใช่ | `string` | null ได้ |   | `drv_…` |
+| `driverName` | ใช่ | `string` | null ได้ |   |   |
+| `tripId` | ใช่ | `string` | null ได้ |   | `trp_…` |
+| `tripNo` | ใช่ | `string` | null ได้ |   |   |
+| `filledAt` | ใช่ | `string (date-time)` |   |   |   |
+| `liters` | ใช่ | `string` | null ได้ |   | `62.00` |
+| `pricePerLiter` | ใช่ | `string` | null ได้ |   | `31.94` |
+| `amount` | ใช่ | `string` |   |   | `1980.28` |
+| `fuelType` | ใช่ | `string` | null ได้ |   |   |
+| `odometerKm` | ใช่ | `number` | null ได้ |   | `125400` |
+| `isFullTank` | ใช่ | `boolean` |   |   |   |
+| `station` | ใช่ | `string` | null ได้ |   |   |
+| `kmPerLiter` | ใช่ | `string` | null ได้ | กม./ลิตร รอบนี้ (เต็มถัง → เต็มถัง) | `7.21` |
+| `vehicleAvgKmPerLiter` | ใช่ | `string` | null ได้ | ค่าเฉลี่ย กม./ลิตร ของรถคันนี้ ณ ตอนบันทึก (Σ ระยะ ÷ Σ ลิตร) — ค่าที่ใช้ตัดสิน KMPL_LOW/HIGH และ "ต่ำกว่าเฉลี่ย N%" | `7.40` |
+| `anomalyFlag` | ใช่ | `boolean` |   |   |   |
+| `anomalies` | ใช่ | `array<string>` |   |   |   |
+| `receipt` | ใช่ | `FuelLogReceiptDto` | null ได้ |   |   |
+| `cashAdvanceId` | ใช่ | `string` | null ได้ |   | `cadv_…` |
+| `cashAdvanceNo` | ใช่ | `string` | null ได้ |   | `ADV-2611-0021` |
+| `note` | ใช่ | `string` | null ได้ |   |   |
+| `createdByName` | ใช่ | `string` | null ได้ |   |   |
+| `createdAt` | ใช่ | `string (date-time)` |   | เวลาที่ระบบรับ (receivedAt) |   |
+| `decidedAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
+| `decidedByName` | ใช่ | `string` | null ได้ |   |   |
+| `decisionReason` | ใช่ | `string` | null ได้ |   |   |
+| `createdBySelf` | ใช่ | `boolean` |   | ผู้เรียกคือผู้บันทึก (รวม API key ของผู้นั้น) — ตรวจ/แจ้งผิดปกติไม่ได้ (maker-checker) |   |
+| `version` | ใช่ | `number` |   |   |   |
+
+### FuelLogPageDto {#schema-FuelLogPageDto}
+
+
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `data` | ใช่ | `array<FuelLogDto>` |   |   |   |
+| `nextCursor` | ใช่ | `string` | null ได้ |   |   |
+| `hasMore` | ใช่ | `boolean` |   |   |   |
+
+### FuelLogSummaryDto {#schema-FuelLogSummaryDto}
+
+
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `month` | ใช่ | `string` |   | เดือนของ KPI (เวลาไทย) | `2026-12` |
+| `from` | ใช่ | `string (date-time)` |   | ต้นเดือน (เวลาไทย) — ใช้กรองรายการ filledFrom |   |
+| `to` | ใช่ | `string (date-time)` |   | ต้นเดือนถัดไป — ใช้กรองรายการ filledTo |   |
+| `litersThisMonth` | ใช่ | `string` |   | ลิตรเดือนนี้ (น้ำมัน ไม่นับที่แจ้งผิดปกติ) | `1240.50` |
+| `amountThisMonth` | ใช่ | `string` |   | บาทเดือนนี้ (ทุกประเภท ไม่นับที่แจ้งผิดปกติ) | `48200.00` |
+| `avgKmPerLiter` | ใช่ | `string` | null ได้ | กม./ลิตร เฉลี่ยเดือนนี้ ถ่วงน้ำหนัก (Σ ระยะ ÷ Σ ลิตร ของรอบเต็มถัง) | `7.18` |
+| `anomalyCount` | ใช่ | `number` |   | รายการผิดปกติเดือนนี้ (ระบบตรวจพบ หรือแจ้งผิดปกติ) |   |
+| `counts` | ใช่ | `FuelLogTabCountsDto` |   | จำนวนต่อแท็บ (ทุกสถานะ) |   |
 
 ---
 
@@ -26662,7 +27542,7 @@ HTTP `401` · ไม่พบการสมัครนี้หรือหม
 
 HTTP `401` · ต้องเข้าสู่ระบบ
 
-พบใน: [`GET /v1/exports/tenant`](ref-exports.md#get-exports-tenant), [`POST /v1/exports/tenant`](ref-exports.md#post-exports-tenant), [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences`](ref-document-sequences.md#get-document-sequences), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs) และอีก 419 endpoint
+พบใน: [`GET /v1/exports/tenant`](ref-exports.md#get-exports-tenant), [`POST /v1/exports/tenant`](ref-exports.md#post-exports-tenant), [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences`](ref-document-sequences.md#get-document-sequences), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs) และอีก 434 endpoint
 
 ## api_disabled_by_platform {#api_disabled_by_platform}
 
@@ -26764,7 +27644,7 @@ HTTP `403` · ส่วนต่างเกินวงเงินที่ต
 
 HTTP `403` · ไม่มีสิทธิ์ทำรายการนี้
 
-พบใน: [`GET /v1/exports/tenant`](ref-exports.md#get-exports-tenant), [`POST /v1/exports/tenant`](ref-exports.md#post-exports-tenant), [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences`](ref-document-sequences.md#get-document-sequences), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs) และอีก 419 endpoint
+พบใน: [`GET /v1/exports/tenant`](ref-exports.md#get-exports-tenant), [`POST /v1/exports/tenant`](ref-exports.md#post-exports-tenant), [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences`](ref-document-sequences.md#get-document-sequences), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs) และอีก 434 endpoint
 
 ## sandbox_only {#sandbox_only}
 
@@ -26842,7 +27722,7 @@ HTTP `403` · บัญชีนี้ต้องตั้งการยืน
 
 HTTP `404` · ไม่พบข้อมูล
 
-พบใน: [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/documents/{id}`](ref-documents.md#get-documents-id), [`GET /v1/documents/{id}/content`](ref-documents.md#get-documents-id-content), [`PUT /v1/documents/{id}/content`](ref-documents.md#put-documents-id-content), [`GET /v1/jobs/{id}`](ref-jobs.md#get-jobs-id), [`PATCH /v1/customers/external/{externalId}`](ref-customers.md#patch-customers-external-externalId), [`GET /v1/customers/{id}`](ref-customers.md#get-customers-id), [`PATCH /v1/customers/{id}`](ref-customers.md#patch-customers-id), [`GET /v1/customers/{id}/history`](ref-customers.md#get-customers-id-history) และอีก 269 endpoint
+พบใน: [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/documents/{id}`](ref-documents.md#get-documents-id), [`GET /v1/documents/{id}/content`](ref-documents.md#get-documents-id-content), [`PUT /v1/documents/{id}/content`](ref-documents.md#put-documents-id-content), [`GET /v1/jobs/{id}`](ref-jobs.md#get-jobs-id), [`PATCH /v1/customers/external/{externalId}`](ref-customers.md#patch-customers-external-externalId), [`GET /v1/customers/{id}`](ref-customers.md#get-customers-id), [`PATCH /v1/customers/{id}`](ref-customers.md#patch-customers-id), [`GET /v1/customers/{id}/history`](ref-customers.md#get-customers-id-history) และอีก 278 endpoint
 
 ## method_not_allowed {#method_not_allowed}
 
@@ -26908,7 +27788,7 @@ HTTP `409` · บริษัทนี้ใช้ TMS อยู่แล้ว 
 
 HTTP `409` · มีการแก้ไขข้อมูลเดียวกันพร้อมกัน กรุณาลองใหม่อีกครั้ง
 
-พบใน: [`POST /v1/orders/{id}/lock`](ref-orders.md#post-orders-id-lock), [`PUT /v1/delivery-orders/{id}/pod`](ref-delivery-orders.md#put-delivery-orders-id-pod), [`POST /v1/trips`](ref-trips.md#post-trips), [`POST /v1/trips/{id}/schedule`](ref-trips.md#post-trips-id-schedule), [`POST /v1/trips/{id}/attach`](ref-trips.md#post-trips-id-attach), [`POST /v1/trips/{id}/detach`](ref-trips.md#post-trips-id-detach), [`POST /v1/trips/{id}/reorder-stops`](ref-trips.md#post-trips-id-reorder-stops), [`POST /v1/trips/{id}/assign`](ref-trips.md#post-trips-id-assign), [`POST /v1/trips/{id}/offer`](ref-trips.md#post-trips-id-offer), [`POST /v1/trips/{id}/dispatch`](ref-trips.md#post-trips-id-dispatch), [`POST /v1/trips/{id}/confirm-rules`](ref-trips.md#post-trips-id-confirm-rules), [`POST /v1/trips/{id}/complete`](ref-trips.md#post-trips-id-complete) และอีก 56 endpoint
+พบใน: [`POST /v1/orders/{id}/lock`](ref-orders.md#post-orders-id-lock), [`PUT /v1/delivery-orders/{id}/pod`](ref-delivery-orders.md#put-delivery-orders-id-pod), [`POST /v1/trips`](ref-trips.md#post-trips), [`POST /v1/trips/{id}/schedule`](ref-trips.md#post-trips-id-schedule), [`POST /v1/trips/{id}/attach`](ref-trips.md#post-trips-id-attach), [`POST /v1/trips/{id}/detach`](ref-trips.md#post-trips-id-detach), [`POST /v1/trips/{id}/reorder-stops`](ref-trips.md#post-trips-id-reorder-stops), [`POST /v1/trips/{id}/assign`](ref-trips.md#post-trips-id-assign), [`POST /v1/trips/{id}/offer`](ref-trips.md#post-trips-id-offer), [`POST /v1/trips/{id}/dispatch`](ref-trips.md#post-trips-id-dispatch), [`POST /v1/trips/{id}/confirm-rules`](ref-trips.md#post-trips-id-confirm-rules), [`POST /v1/trips/{id}/complete`](ref-trips.md#post-trips-id-complete) และอีก 63 endpoint
 
 ## conflict {#conflict}
 
@@ -26986,7 +27866,7 @@ HTTP `409` · เลขอ้างอิงต้นทางนี้ถูก
 
 HTTP `409` · คำขอเดียวกันกำลังประมวลผลอยู่
 
-พบใน: [`POST /v1/orders:bulk`](ref-orders.md#post-orders-bulk), [`POST /v1/orders`](ref-orders.md#post-orders), [`POST /v1/trips`](ref-trips.md#post-trips), [`POST /v1/trips/{id}/schedule`](ref-trips.md#post-trips-id-schedule), [`POST /v1/trips/{id}/attach`](ref-trips.md#post-trips-id-attach), [`POST /v1/trips/{id}/detach`](ref-trips.md#post-trips-id-detach), [`POST /v1/trips/{id}/reorder-stops`](ref-trips.md#post-trips-id-reorder-stops), [`POST /v1/trips/{id}/assign`](ref-trips.md#post-trips-id-assign), [`POST /v1/trips/{id}/offer`](ref-trips.md#post-trips-id-offer), [`POST /v1/trips/{id}/dispatch`](ref-trips.md#post-trips-id-dispatch), [`POST /v1/trips/{id}/confirm-rules`](ref-trips.md#post-trips-id-confirm-rules), [`POST /v1/trips/{id}/complete`](ref-trips.md#post-trips-id-complete) และอีก 56 endpoint
+พบใน: [`POST /v1/orders:bulk`](ref-orders.md#post-orders-bulk), [`POST /v1/orders`](ref-orders.md#post-orders), [`POST /v1/trips`](ref-trips.md#post-trips), [`POST /v1/trips/{id}/schedule`](ref-trips.md#post-trips-id-schedule), [`POST /v1/trips/{id}/attach`](ref-trips.md#post-trips-id-attach), [`POST /v1/trips/{id}/detach`](ref-trips.md#post-trips-id-detach), [`POST /v1/trips/{id}/reorder-stops`](ref-trips.md#post-trips-id-reorder-stops), [`POST /v1/trips/{id}/assign`](ref-trips.md#post-trips-id-assign), [`POST /v1/trips/{id}/offer`](ref-trips.md#post-trips-id-offer), [`POST /v1/trips/{id}/dispatch`](ref-trips.md#post-trips-id-dispatch), [`POST /v1/trips/{id}/confirm-rules`](ref-trips.md#post-trips-id-confirm-rules), [`POST /v1/trips/{id}/complete`](ref-trips.md#post-trips-id-complete) และอีก 63 endpoint
 
 ## import_expired {#import_expired}
 
@@ -27022,7 +27902,7 @@ HTTP `409` · ระบบบัญชีนี้ไม่รองรับก
 
 HTTP `409` · ทำรายการนี้ไม่ได้ในสถานะปัจจุบัน
 
-พบใน: [`PUT /v1/documents/{id}/content`](ref-documents.md#put-documents-id-content), [`POST /v1/orders`](ref-orders.md#post-orders), [`PUT /v1/orders/external/{externalId}`](ref-orders.md#put-orders-external-externalId), [`PATCH /v1/orders/external/{externalId}`](ref-orders.md#patch-orders-external-externalId), [`PATCH /v1/orders/{id}`](ref-orders.md#patch-orders-id), [`POST /v1/orders/{id}/cancel`](ref-orders.md#post-orders-id-cancel), [`POST /v1/orders/{id}/stops/{sequence}/map-site`](ref-orders.md#post-orders-id-stops-sequence-map-site), [`POST /v1/orders/{id}/reevaluate`](ref-orders.md#post-orders-id-reevaluate), [`POST /v1/orders/{id}/manual-price`](ref-orders.md#post-orders-id-manual-price), [`POST /v1/orders/{id}/resolve-source-error`](ref-orders.md#post-orders-id-resolve-source-error), [`POST /v1/orders/{id}/map-customer`](ref-orders.md#post-orders-id-map-customer), [`POST /v1/reconcile-results/{id}/acknowledge`](ref-connectors.md#post-reconcile-results-id-acknowledge) และอีก 72 endpoint
+พบใน: [`PUT /v1/documents/{id}/content`](ref-documents.md#put-documents-id-content), [`POST /v1/orders`](ref-orders.md#post-orders), [`PUT /v1/orders/external/{externalId}`](ref-orders.md#put-orders-external-externalId), [`PATCH /v1/orders/external/{externalId}`](ref-orders.md#patch-orders-external-externalId), [`PATCH /v1/orders/{id}`](ref-orders.md#patch-orders-id), [`POST /v1/orders/{id}/cancel`](ref-orders.md#post-orders-id-cancel), [`POST /v1/orders/{id}/stops/{sequence}/map-site`](ref-orders.md#post-orders-id-stops-sequence-map-site), [`POST /v1/orders/{id}/reevaluate`](ref-orders.md#post-orders-id-reevaluate), [`POST /v1/orders/{id}/manual-price`](ref-orders.md#post-orders-id-manual-price), [`POST /v1/orders/{id}/resolve-source-error`](ref-orders.md#post-orders-id-resolve-source-error), [`POST /v1/orders/{id}/map-customer`](ref-orders.md#post-orders-id-map-customer), [`POST /v1/reconcile-results/{id}/acknowledge`](ref-connectors.md#post-reconcile-results-id-acknowledge) และอีก 79 endpoint
 
 ## invoice_already_billed {#invoice_already_billed}
 
@@ -27436,7 +28316,7 @@ HTTP `409` · จำนวน webhook endpoint ครบตามแพ็กเ
 
 HTTP `412` · ข้อมูลถูกแก้ไขโดยผู้อื่นแล้ว กรุณาโหลดใหม่
 
-พบใน: [`PUT /v1/customers/external/{externalId}`](ref-customers.md#put-customers-external-externalId), [`PATCH /v1/customers/external/{externalId}`](ref-customers.md#patch-customers-external-externalId), [`PATCH /v1/customers/{id}`](ref-customers.md#patch-customers-id), [`POST /v1/customers/{id}/deactivate`](ref-customers.md#post-customers-id-deactivate), [`POST /v1/customers/{id}/activate`](ref-customers.md#post-customers-id-activate), [`POST /v1/customers/{id}/delete`](ref-customers.md#post-customers-id-delete), [`PUT /v1/orders/external/{externalId}`](ref-orders.md#put-orders-external-externalId), [`PATCH /v1/orders/external/{externalId}`](ref-orders.md#patch-orders-external-externalId), [`PATCH /v1/orders/{id}`](ref-orders.md#patch-orders-id), [`POST /v1/orders/{id}/cancel`](ref-orders.md#post-orders-id-cancel), [`POST /v1/orders/{id}/source-changes/{changeId}/accept`](ref-orders.md#post-orders-id-source-changes-changeId-accept), [`POST /v1/orders/{id}/source-changes/{changeId}/reject`](ref-orders.md#post-orders-id-source-changes-changeId-reject) และอีก 140 endpoint
+พบใน: [`PUT /v1/customers/external/{externalId}`](ref-customers.md#put-customers-external-externalId), [`PATCH /v1/customers/external/{externalId}`](ref-customers.md#patch-customers-external-externalId), [`PATCH /v1/customers/{id}`](ref-customers.md#patch-customers-id), [`POST /v1/customers/{id}/deactivate`](ref-customers.md#post-customers-id-deactivate), [`POST /v1/customers/{id}/activate`](ref-customers.md#post-customers-id-activate), [`POST /v1/customers/{id}/delete`](ref-customers.md#post-customers-id-delete), [`PUT /v1/orders/external/{externalId}`](ref-orders.md#put-orders-external-externalId), [`PATCH /v1/orders/external/{externalId}`](ref-orders.md#patch-orders-external-externalId), [`PATCH /v1/orders/{id}`](ref-orders.md#patch-orders-id), [`POST /v1/orders/{id}/cancel`](ref-orders.md#post-orders-id-cancel), [`POST /v1/orders/{id}/source-changes/{changeId}/accept`](ref-orders.md#post-orders-id-source-changes-changeId-accept), [`POST /v1/orders/{id}/source-changes/{changeId}/reject`](ref-orders.md#post-orders-id-source-changes-changeId-reject) และอีก 147 endpoint
 
 ## payload_too_large {#payload_too_large}
 
@@ -27478,7 +28358,7 @@ HTTP `422` · ไฟล์ใหญ่เกินกว่าจะส่งท
 
 HTTP `422` · Idempotency-Key นี้เคยใช้กับข้อมูลอื่น
 
-พบใน: [`POST /v1/orders:bulk`](ref-orders.md#post-orders-bulk), [`GET /v1/orders`](ref-orders.md#get-orders), [`POST /v1/orders`](ref-orders.md#post-orders), [`PUT /v1/orders/external/{externalId}`](ref-orders.md#put-orders-external-externalId), [`PATCH /v1/orders/external/{externalId}`](ref-orders.md#patch-orders-external-externalId), [`PATCH /v1/orders/{id}`](ref-orders.md#patch-orders-id), [`POST /v1/orders/{id}/stops/{sequence}/map-site`](ref-orders.md#post-orders-id-stops-sequence-map-site), [`POST /v1/orders/{id}/manual-price`](ref-orders.md#post-orders-id-manual-price), [`POST /v1/orders/{id}/resolve-source-error`](ref-orders.md#post-orders-id-resolve-source-error), [`POST /v1/orders/{id}/map-customer`](ref-orders.md#post-orders-id-map-customer), [`POST /v1/delivery-orders/{id}/revert-delivery`](ref-delivery-orders.md#post-delivery-orders-id-revert-delivery), [`GET /v1/trips`](ref-trips.md#get-trips) และอีก 91 endpoint
+พบใน: [`POST /v1/orders:bulk`](ref-orders.md#post-orders-bulk), [`GET /v1/orders`](ref-orders.md#get-orders), [`POST /v1/orders`](ref-orders.md#post-orders), [`PUT /v1/orders/external/{externalId}`](ref-orders.md#put-orders-external-externalId), [`PATCH /v1/orders/external/{externalId}`](ref-orders.md#patch-orders-external-externalId), [`PATCH /v1/orders/{id}`](ref-orders.md#patch-orders-id), [`POST /v1/orders/{id}/stops/{sequence}/map-site`](ref-orders.md#post-orders-id-stops-sequence-map-site), [`POST /v1/orders/{id}/manual-price`](ref-orders.md#post-orders-id-manual-price), [`POST /v1/orders/{id}/resolve-source-error`](ref-orders.md#post-orders-id-resolve-source-error), [`POST /v1/orders/{id}/map-customer`](ref-orders.md#post-orders-id-map-customer), [`POST /v1/delivery-orders/{id}/revert-delivery`](ref-delivery-orders.md#post-delivery-orders-id-revert-delivery), [`GET /v1/trips`](ref-trips.md#get-trips) และอีก 102 endpoint
 
 ## otp_expired {#otp_expired}
 
@@ -27532,7 +28412,7 @@ HTTP `422` · ลำดับจุดไม่ถูกต้อง — จุ�
 
 HTTP `422` · ข้อมูลไม่ถูกต้อง
 
-พบใน: [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs), [`POST /v1/documents`](ref-documents.md#post-documents), [`PUT /v1/documents/{id}/content`](ref-documents.md#put-documents-id-content), [`GET /v1/customers`](ref-customers.md#get-customers), [`POST /v1/customers`](ref-customers.md#post-customers), [`GET /v1/customers/export`](ref-customers.md#get-customers-export), [`PUT /v1/customers/external/{externalId}`](ref-customers.md#put-customers-external-externalId), [`PATCH /v1/customers/external/{externalId}`](ref-customers.md#patch-customers-external-externalId) และอีก 297 endpoint
+พบใน: [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs), [`POST /v1/documents`](ref-documents.md#post-documents), [`PUT /v1/documents/{id}/content`](ref-documents.md#put-documents-id-content), [`GET /v1/customers`](ref-customers.md#get-customers), [`POST /v1/customers`](ref-customers.md#post-customers), [`GET /v1/customers/export`](ref-customers.md#get-customers-export), [`PUT /v1/customers/external/{externalId}`](ref-customers.md#put-customers-external-externalId), [`PATCH /v1/customers/external/{externalId}`](ref-customers.md#patch-customers-external-externalId) และอีก 308 endpoint
 
 ## webhook_event_expired {#webhook_event_expired}
 

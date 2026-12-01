@@ -41,6 +41,8 @@ export class SequenceDto {
       'WO',
       'INC',
       'PAY',
+      'ADV',
+      'FX',
     ],
   })
   docType!: string;

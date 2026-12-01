@@ -254,6 +254,8 @@ describe('องค์กร: นิติบุคคล สาขา เลข
         'STL',
         'WHT',
         'PAY',
+        'ADV',
+        'FX',
       ]);
       const so = list[0];
       expect(so.pattern).toBe('{YYMM}-{NNNN}');

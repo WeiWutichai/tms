@@ -1,0 +1,238 @@
+/**
+ * type ของ endpoint ฝั่งคนขับ (scope `driver` — docs/01 §5.5)
+ *
+ * [DECISION — lead 30 พ.ย. 2569, ย้อนได้] ตอนนี้ `/v1/oauth/otp`, `/v1/driver/*` ยังไม่อยู่ใน packages/contracts/openapi.json
+ * ของ main (อยู่บน branch p2/st1-t01-driver-otp-login, p2/st2-t02-driver-today, p2/st2-t03-driver-sync)
+ * จึงคัด type จาก OpenAPI ของ branch เหล่านั้นมาไว้ที่นี่ชั่วคราว — ชื่อเดียวกับ schema (ตัด `Dto`)
+ * เมื่อ merge แล้วให้เปลี่ยนเป็น `components['schemas']['…Dto']` จาก @tms/contracts แล้วลบไฟล์นี้
+ * (test `client.test.ts` ตรวจว่าทุก path เป็น /v1 ชุดเดียวกับเว็บ — ไม่มี endpoint ลับ)
+ */
+
+/** RFC 9457 problem+json ของทุก endpoint (ProblemDto) */
+export interface Problem {
+  type: string;
+  title: string;
+  status: number;
+  code: string;
+  detail?: string;
+  requestId?: string;
+  errors?: { field: string; code: string; message: string }[];
+  retryAfter?: number;
+  [extra: string]: unknown;
+}
+
+// ---------- OTP login (P2D-ST2-T01) ----------
+export interface DriverOtpRequestResult {
+  accepted: boolean;
+  expiresAt: string;
+  resendAvailableAt: string;
+}
+
+export type EmploymentType = 'EMPLOYEE_SALARIED' | 'EMPLOYEE_PER_TRIP' | 'CARRIER_DRIVER';
+
+export interface DriverTenantChoice {
+  id: string;
+  name: string;
+  tenantId: string;
+  employmentType: EmploymentType;
+  defaultVehiclePlate: string | null;
+}
+
+export interface DriverProfile {
+  id: string;
+  code: string;
+  name: string;
+  phone: string;
+  employmentType: EmploymentType;
+  status: 'active' | 'on_leave';
+  licenceClass: 'PERSONAL' | 'T1' | 'T2' | 'T3' | 'T4' | null;
+  licenceExpiresOn: string | null;
+  defaultVehiclePlate: string | null;
+}
+
+/** TokenDto (เฉพาะ field ที่ grant otp / refresh_token ของคนขับตอบ) */
+export interface DriverToken {
+  accessToken: string;
+  tokenType: string;
+  expiresIn: number;
+  scope?: string;
+  refreshToken?: string;
+  refreshExpiresAt?: string;
+  device?: { id: string; remembered: boolean; trustedUntil: string };
+  driver?: DriverProfile;
+  tenant?: { id: string; name: string };
+}
+
+// ---------- งานวันนี้ (P2D-ST2-T02) ----------
+export interface DriverTodayVehicle {
+  id: string;
+  plate: string;
+  vehicleType: string | null;
+}
+
+export type TripStatus =
+  'ASSIGNED' | 'DISPATCHED' | 'IN_PROGRESS' | 'COMPLETED' | 'COSTED' | 'SETTLED' | 'CANCELLED';
+
+export interface DriverTodayLine {
+  id: string;
+  lineNo: number;
+  description: string;
+  unit: string;
+  qtyPlanned: string;
+  qtyActual: string | null;
+  weightKg: string | null;
+}
+
+export interface DriverTodayDeliveryOrder {
+  id: string;
+  doNo: string | null;
+  customerName: string;
+  customerRef: string | null;
+  status: string;
+  podStatus: 'NONE' | 'PARTIAL' | 'COMPLETE';
+  weightKg: string | null;
+  cbm: string | null;
+  lines: DriverTodayLine[];
+  podRequirements: { success: unknown[]; failure: unknown[] } | null;
+}
+
+export interface DriverTodayStop {
+  id: string;
+  sequence: number;
+  type: 'PICKUP' | 'DELIVERY';
+  status: 'PENDING' | 'ARRIVED' | 'COMPLETED' | 'FAILED' | 'SKIPPED';
+  outcome: string | null;
+  windowStart: string | null;
+  windowEnd: string | null;
+  plannedArrival: string | null;
+  plannedDeparture: string | null;
+  arrivedAt: string | null;
+  departedAt: string | null;
+  site: {
+    id: string;
+    name: string;
+    address: unknown;
+    lat: number | null;
+    lng: number | null;
+    geofenceRadiusM: number;
+    contact: { name: string; phone: string | null } | null;
+    notes: string | null;
+    openTime: string | null;
+    closeTime: string | null;
+  };
+  deliveryOrders: DriverTodayDeliveryOrder[];
+}
+
+export interface DriverTodayTrip {
+  id: string;
+  tripNo: string | null;
+  tripDate: string;
+  status: TripStatus;
+  role: 'PRIMARY' | 'RELIEF';
+  plannedStartAt: string | null;
+  plannedEndAt: string | null;
+  dispatchedAt: string | null;
+  cancelledAt: string | null;
+  vehicle: DriverTodayVehicle | null;
+  trailer: { id: string; plate: string } | null;
+  partnerName: string | null;
+  vehicleChangeable: boolean;
+  stops: DriverTodayStop[];
+}
+
+export interface DriverToday {
+  serverTime: string;
+  today: string;
+  dates: string[];
+  dispatcherPhone: string | null;
+  defaultVehicle: DriverTodayVehicle | null;
+  vehicleOptions: DriverTodayVehicle[];
+  vehicleChangeReasons: { id: string; label: string; requiresNote: boolean }[];
+  trips: DriverTodayTrip[];
+}
+
+// ---------- sync batch (P2D-ST2-T03) ----------
+export type StopEventType = 'ARRIVE' | 'DEPART' | 'LOADED' | 'COMPLETE' | 'FAIL' | 'DELAY' | 'NOTE';
+export type StopOutcome = 'DELIVERED' | 'PARTIAL' | 'FAILED' | 'UNDELIVERED_RETAIN';
+
+export interface DriverPodLine {
+  lineNo?: number;
+  doLineId?: string;
+  qtyActual: string;
+  rejectQty?: string | null;
+  rejectReasonCodeId?: string | null;
+  note?: string | null;
+}
+
+export interface DriverPod {
+  deliveryOrderId: string;
+  receiverName?: string | null;
+  receiverRelation?: 'SELF' | 'SECURITY' | 'STAFF' | 'OTHER' | null;
+  signatureDocumentId?: string | null;
+  photoDocumentIds?: string[];
+  fileDocumentIds?: string[];
+  weighedKg?: string | null;
+  customerRef?: string | null;
+  note?: string | null;
+  checks?: Record<string, boolean>;
+  choices?: Record<string, string>;
+  barcodes?: string[];
+  pin?: string | null;
+  rating?: number | null;
+  lines?: DriverPodLine[];
+}
+
+export interface DriverBatchEvent {
+  clientEventId: string;
+  tripStopId: string;
+  type: StopEventType;
+  occurredAt: string;
+  lat: number | null;
+  lng: number | null;
+  accuracyM: number | null;
+  outcome?: StopOutcome | null;
+  reasonCodeId?: string | null;
+  note?: string | null;
+  attachmentsPending?: number;
+  deviceClockOffsetMs?: number | null;
+  payload?: { etaMinutes?: number | null; marker?: 'WORK_START' | 'WORK_FINISH' | null } | null;
+  pods?: DriverPod[];
+}
+
+export interface DriverOdometerReading {
+  clientEventId: string;
+  vehicleId: string;
+  tripId: string;
+  readingKm: number;
+  occurredAt: string;
+  photoDocumentId?: string | null;
+}
+
+export interface DriverSyncBatch {
+  events?: DriverBatchEvent[];
+  odometerReadings?: DriverOdometerReading[];
+}
+
+export type SyncItemStatus = 'applied' | 'duplicate' | 'conflict' | 'rejected';
+
+export interface DriverSyncResult {
+  kind: 'event' | 'odometerReading';
+  clientEventId: string | null;
+  status: SyncItemStatus;
+  serverId: string | null;
+  flags?: string[];
+  geofenceDistanceM?: number | null;
+  pods?: unknown[];
+  error?: {
+    code: string;
+    status: number;
+    title: string;
+    errors?: { field: string; code: string; message: string }[];
+    missing?: unknown[];
+  };
+}
+
+export interface DriverSyncBatchResult {
+  results: DriverSyncResult[];
+  serverTime: string;
+}

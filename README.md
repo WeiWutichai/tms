@@ -66,4 +66,4 @@ pnpm --filter @tms/api dev                   # API http://localhost:4410/v1  (op
 pnpm --filter @tms/web dev   # Web http://localhost:4420 — login: owner@demo-a.test / demo-password-2569 (seed)
 ```
 
-โครง: `apps/api` (NestJS + Prisma, worker อยู่ใน `src/worker.ts`) · `apps/web` (React + Vite) · `packages/domain` (เงิน/ภาษี/state machine ไม่มี I/O) · `packages/ui` (design system จากต้นแบบ) · `packages/contracts` (OpenAPI + client ที่ generate) · `infra/` (docker compose + role ฐานข้อมูล) — รายละเอียดคำสั่งใน `CLAUDE.md`
+โครง: `apps/api` (NestJS + Prisma, worker อยู่ใน `src/worker.ts`) · `apps/web` (React + Vite) · `apps/driver` (แอปคนขับ React Native + Expo — เฟส 2) · `packages/domain` (เงิน/ภาษี/state machine ไม่มี I/O) · `packages/ui` (design system จากต้นแบบ) · `packages/contracts` (OpenAPI + client ที่ generate) · `infra/` (docker compose + role ฐานข้อมูล) — รายละเอียดคำสั่งใน `CLAUDE.md`
