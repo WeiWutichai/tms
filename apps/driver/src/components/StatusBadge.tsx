@@ -27,9 +27,16 @@ export const BADGES = {
   expiresIn: { tone: 'warn', icon: 'alarm-clock', label: 'badge.expiresIn' },
   accepted: { tone: 'ok', icon: 'check', label: 'badge.accepted' },
   awaitReply: { tone: 'warn', icon: 'timer', label: 'badge.awaitReply' },
+  // P2D-ST3-T03 (ต้นแบบไม่มี — ประกอบจาก BM เดิม: spec/04 §9 ข้อ 8 งานยกเลิก · DRV-070 งานถูกแก้ · จุดที่ฝ่ายจัดรถข้าม)
+  cancelled: { tone: 'err', icon: 'x', label: 'badge.cancelled' },
+  changed: { tone: 'warn', icon: 'circle-alert', label: 'badge.changed' },
+  skipped: { tone: 'off', icon: 'x', label: 'badge.skipped' },
 } as const satisfies Record<string, { tone: Tone; icon: IconName; label: MessageKey }>;
 
 export type BadgeKey = keyof typeof BADGES;
+
+/** ป้ายที่ต้นแบบไม่มี (ประกอบจากโทน/ไอคอนของ BM — spec/12 §3 P2D-ST3-T03) — test เทียบ BM ข้ามรายการนี้ */
+export const COMPOSED_BADGES: readonly BadgeKey[] = ['cancelled', 'changed', 'skipped'];
 
 /** ป้ายสถานะ: สูง 26 · padding 0 10 · มุม 999 · ไอคอน 14 + ข้อความ 13/600 · สีตามโทน */
 export function StatusBadge({ k, params }: { k: BadgeKey; params?: Params }) {

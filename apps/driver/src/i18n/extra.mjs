@@ -28,4 +28,7 @@ export const EXTRA = {
   'badge.awaitReply': { en: 'Awaiting reply', zh: '待回复' },
   // M2 แถบหัว (P2D-ST3-T02) — พจนานุกรมมี 2 คำแปล
   'home.title': { en: "Today's jobs" },
+  // M2/M3 (P2D-ST3-T03) — พจนานุกรมมีหลายคำแปล
+  'home.section': { en: "Today's jobs" },
+  'common.note': { en: 'Note' },
 };

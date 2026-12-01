@@ -39,6 +39,7 @@ exports[`design tokens (P2D-ST1-T02) snapshot ของ token — เปลี�
   },
   "iconSize": {
     "badge": 14,
+    "empty": 40,
     "lg": 22,
     "md": 20,
     "sm": 18,
@@ -105,6 +106,10 @@ exports[`design tokens (P2D-ST1-T02) snapshot ของ token — เปลี�
     "seg": 42,
     "segMin": 64,
     "sheetMax": "86%",
+    "stepCol": 32,
+    "stepDot": 28,
+    "stepLine": 2,
+    "stepLineMin": 12,
     "tab": 56,
     "tabPill": {
       "h": 32,
@@ -132,6 +137,16 @@ exports[`design tokens (P2D-ST1-T02) snapshot ของ token — เปลี�
     "8": 8,
   },
   "text": {
+    "addr": {
+      "fontFamily": "IBMPlexSansThaiLooped_400Regular",
+      "fontSize": 15,
+      "lineHeight": 24,
+    },
+    "addrStrong": {
+      "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
+      "fontSize": 15,
+      "lineHeight": 24,
+    },
     "appBar": {
       "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
       "fontSize": 18,
@@ -169,6 +184,11 @@ exports[`design tokens (P2D-ST1-T02) snapshot ของ token — เปลี�
       "fontSize": 14,
       "lineHeight": 22.400000000000002,
     },
+    "cardNo": {
+      "fontFamily": "IBMPlexSansThaiLooped_500Medium",
+      "fontSize": 16,
+      "lineHeight": 25.6,
+    },
     "checkLabel": {
       "fontFamily": "IBMPlexSansThaiLooped_400Regular",
       "fontSize": 16,
@@ -195,6 +215,11 @@ exports[`design tokens (P2D-ST1-T02) snapshot ของ token — เปลี�
       "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
       "fontSize": 17,
       "lineHeight": 22.950000000000003,
+    },
+    "emptyTitle": {
+      "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
+      "fontSize": 17,
+      "lineHeight": 27.200000000000003,
     },
     "galleryCode": {
       "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
@@ -226,6 +251,11 @@ exports[`design tokens (P2D-ST1-T02) snapshot ของ token — เปลี�
       "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
       "fontSize": 22,
     },
+    "plate": {
+      "fontFamily": "IBMPlexSansThaiLooped_500Medium",
+      "fontSize": 17,
+      "lineHeight": 24.65,
+    },
     "rowSub": {
       "fontFamily": "IBMPlexSansThaiLooped_400Regular",
       "fontSize": 14,
@@ -253,6 +283,11 @@ exports[`design tokens (P2D-ST1-T02) snapshot ของ token — เปลี�
       "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
       "fontSize": 18,
       "lineHeight": 24.3,
+    },
+    "stopName": {
+      "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
+      "fontSize": 17,
+      "lineHeight": 22.950000000000003,
     },
     "tab": {
       "fontFamily": "IBMPlexSansThaiLooped_500Medium",

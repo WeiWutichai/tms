@@ -99,6 +99,11 @@ export const size = {
   sheetMax: '86%', // max-height ของ bottom sheet
   focusRing: 3, // box-shadow 0 0 0 3px accentFocus
   frame: { w: 390, h: 844 }, // กรอบจอในต้นแบบ
+  // stepper จุดใน M3 (jb.stops): คอลัมน์ 32 · วงจุด 28 กรอบ 2 · เส้นเชื่อม กว้าง 2 สูงอย่างน้อย 12
+  stepCol: 32,
+  stepDot: 28,
+  stepLine: 2,
+  stepLineMin: 12,
 } as const;
 
 /**
@@ -149,6 +154,13 @@ export const text = {
   galleryH2: { fontSize: 15, fontFamily: fontFamily.semibold }, // หัวกลุ่มในโหมด gallery
   galleryName: { fontSize: 16, fontFamily: fontFamily.semibold },
   galleryCode: { fontSize: 14, fontFamily: fontFamily.semibold },
+  // M2/M3 (P2D-ST3-T03) — การ์ดงาน (hm.cards) / stepper จุด (jb.stops) / S1 (hm.empty) / แถวรถวันนี้
+  cardNo: { fontSize: 16, lineHeight: 16 * 1.6, fontFamily: fontFamily.medium }, // เลขงาน accent / เส้นทาง a → b (500)
+  plate: { fontSize: 17, lineHeight: 17 * 1.45, fontFamily: fontFamily.medium }, // ทะเบียนรถวันนี้ (17/500)
+  stopName: { fontSize: 17, lineHeight: 17 * 1.35, fontFamily: fontFamily.semibold }, // ชื่อจุด (17/600 1.35)
+  addr: { fontSize: 15, lineHeight: 15 * 1.6, fontFamily: fontFamily.regular }, // ที่อยู่ / รายการสินค้า / ผู้ติดต่อ
+  addrStrong: { fontSize: 15, lineHeight: 15 * 1.6, fontFamily: fontFamily.semibold }, // จำนวนสินค้า (600)
+  emptyTitle: { fontSize: 17, lineHeight: 17 * 1.6, fontFamily: fontFamily.semibold }, // S1 "ไม่มีงานวันนี้"
 } as const;
 
 /** ขนาดไอคอน lucide ที่ต้นแบบใช้ (`<lu-i s="…">`) */
@@ -159,6 +171,7 @@ export const iconSize = {
   md: 20, // ในปุ่ม / ลูกศรท้ายแถว
   lg: 22, // แถบหัว / แท็บ / callout / วงไอคอน
   xl: 24, // ปุ่มย้อนกลับ
+  empty: 40, // ไอคอน empty state (S1 calendar-check)
 } as const;
 
 /** ตัวเลขที่ต้นแบบใช้คำนวณตำแหน่ง toast (`toastB`): 16 + แถบปุ่มล่าง + แท็บล่าง */

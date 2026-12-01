@@ -6,7 +6,10 @@ import {
   openTenantDb,
   wipeDeviceTenantDb,
 } from '../offline/device';
+import { Linking } from 'react-native';
+import { deviceLocation } from '../jobs/deviceLocation';
 import { createSyncEngine } from '../offline/sync';
+import { createTodayCache } from '../offline/todayCache';
 import { createAppController } from './controller';
 import { devicePermissions } from './devicePermissions';
 import { createPrefs } from './prefs';
@@ -18,6 +21,9 @@ export function createDeviceApp() {
     api,
     prefs: createPrefs(secureKv),
     permissions: devicePermissions,
+    location: deviceLocation,
+    newId: randomUUID,
+    openUrl: (url) => Linking.openURL(url),
     async openEngine(tenantId, driverId) {
       // ยังไม่แจ้งคนขับเมื่อ open คืน recovery (ฐานเดิมเปิดไม่ได้) — OPEN ใน spec/12 §3 P2D-ST3-T02
       const { db } = await openTenantDb(tenantId);
@@ -35,9 +41,18 @@ export function createDeviceApp() {
         tenantId,
         sessionTenant: () => api.sessionTenant(),
         driverId,
+        location: deviceLocation, // พิกัดแนบทุก event แม้ไม่ได้ส่งมาเอง (docs/04 E2.2)
+      });
+      const today = createTodayCache({
+        db,
+        api,
+        clock: { now: Date.now },
+        onTrips: (trips) => engine.observeTrips(trips),
       });
       return {
         engine,
+        today,
+        db,
         close: () => db.closeAsync(),
         wipe: () => wipeDeviceTenantDb(tenantId),
       };

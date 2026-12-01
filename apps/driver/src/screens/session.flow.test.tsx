@@ -23,6 +23,8 @@ function server(o: { reloginDriver?: string; upgradeAfterLogin?: boolean } = {})
   let loggedIn = false;
   const applied = new Set<string>();
   const handler = (r: Seen) => {
+    // M2 ดึงงานวันนี้เองตอนเปิด (P2D-ST3-T03) — test นี้ดู outbox: ให้ /today ต่อไม่ได้ (ไม่ทำให้เกิด S5 ก่อนเวลา)
+    if (r.path === '/v1/driver/today') throw new TypeError('offline');
     if (r.path === '/v1/oauth/otp') return otpAccepted();
     if (r.path === '/v1/oauth/revoke') return json(200, {});
     if (r.path === '/v1/oauth/token') {

@@ -2,20 +2,18 @@ import { NavigationContainer, DefaultTheme, type Theme } from '@react-navigation
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import type { ComponentType } from 'react';
 import { StyleSheet, View } from 'react-native';
+import { JobsProvider } from '../jobs/context';
 import { HomeScreen } from '../screens/HomeScreen';
+import { JobScreen } from '../screens/JobScreen';
 import { LoginScreen } from '../screens/LoginScreen';
 import { PermScreen } from '../screens/PermScreen';
 import { SessionOverlay } from '../screens/SessionOverlay';
+import { SoonScreen } from '../screens/SoonScreen';
 import { useApp } from '../session/context';
 import { color } from '../theme';
+import type { RootStackParamList } from './types';
 
-/** รายชื่อจอ (M1–M18 ตามต้นแบบ — เพิ่มทีละงานใน backlog เฟส 2) */
-export type RootStackParamList = {
-  Login: undefined;
-  Perm: undefined;
-  Home: undefined;
-  Gallery: undefined;
-};
+export type { RootStackParamList } from './types';
 
 /** จอ gallery ของ component (P2D-ST1-T02) — dev เท่านั้น: `EXPO_PUBLIC_DRIVER_GALLERY=1 pnpm --filter @tms/driver start` */
 export function galleryEnabled(
@@ -56,21 +54,29 @@ export function RootNavigator({ gallery = galleryEnabled() }: { gallery?: boolea
   const { snap } = useApp();
   const showGallery = gallery && GalleryScreen !== null;
   if (snap.phase === 'booting' && !showGallery) return <View style={s.boot} testID="screen-boot" />;
+  const nav = (
+    <NavigationContainer theme={theme}>
+      <Stack.Navigator screenOptions={{ headerShown: false }}>
+        {showGallery && GalleryScreen ? (
+          <Stack.Screen name="Gallery" component={GalleryScreen} />
+        ) : snap.phase === 'ready' ? (
+          <>
+            <Stack.Screen name="Home" component={HomeScreen} />
+            <Stack.Screen name="Job" component={JobScreen} />
+            <Stack.Screen name="Soon" component={SoonScreen} />
+          </>
+        ) : snap.phase === 'perm' ? (
+          <Stack.Screen name="Perm" component={PermScreen} />
+        ) : (
+          <Stack.Screen name="Login" component={LoginScreen} />
+        )}
+      </Stack.Navigator>
+    </NavigationContainer>
+  );
   return (
     <View style={s.root}>
-      <NavigationContainer theme={theme}>
-        <Stack.Navigator screenOptions={{ headerShown: false }}>
-          {showGallery && GalleryScreen ? (
-            <Stack.Screen name="Gallery" component={GalleryScreen} />
-          ) : snap.phase === 'ready' ? (
-            <Stack.Screen name="Home" component={HomeScreen} />
-          ) : snap.phase === 'perm' ? (
-            <Stack.Screen name="Perm" component={PermScreen} />
-          ) : (
-            <Stack.Screen name="Login" component={LoginScreen} />
-          )}
-        </Stack.Navigator>
-      </NavigationContainer>
+      {/* M2/M3 ใช้ข้อมูลงานชุดเดียวกัน (store ต่อ session) — มีเฉพาะชุดจอ "ready" */}
+      {snap.phase === 'ready' && !showGallery ? <JobsProvider>{nav}</JobsProvider> : nav}
       <SessionOverlay />
     </View>
   );

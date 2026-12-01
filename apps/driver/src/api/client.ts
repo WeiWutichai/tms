@@ -10,6 +10,7 @@ import {
 import type { DriverSession, TokenStore } from './session';
 import type {
   DriverBatchEvent,
+  DriverChangeVehicle,
   DriverOtpRequestResult,
   DriverSyncBatch,
   DriverSyncBatchResult,
@@ -17,6 +18,7 @@ import type {
   DriverTenantChoice,
   DriverToday,
   DriverToken,
+  DriverVehicleChangeResult,
 } from './types';
 
 /**
@@ -436,6 +438,22 @@ export function createDriverApi(opts: DriverApiOptions) {
       const etag = r.headers.get('ETag');
       if (r.status === 304) return { notModified: true, etag: etag ?? o.etag ?? null };
       return { notModified: false, etag, data: r.data };
+    },
+
+    /**
+     * `PATCH /v1/driver/today/vehicle` — เปลี่ยนรถของเที่ยววันนี้ (คนขับหลัก + ยังไม่ปล่อยรถ) + เหตุผลหมวด OVERRIDE
+     * ต้องออนไลน์ (กฎจัดรถ D-07 ตรวจที่ server ตอนนั้น — ไม่เข้า outbox: spec/12 §3 P2D-ST3-T03)
+     */
+    async changeVehicle(
+      body: DriverChangeVehicle,
+      idempotencyKey?: string,
+    ): Promise<DriverVehicleChangeResult> {
+      return (
+        await call<DriverVehicleChangeResult>('PATCH', '/v1/driver/today/vehicle', {
+          body,
+          ...(idempotencyKey ? { idempotencyKey } : {}),
+        })
+      ).data;
     },
 
     // ---------- outbox ----------

@@ -2,7 +2,11 @@ import type { DriverApi, LoginResult } from '../api/client';
 import { SessionExpiredError } from '../api/errors';
 import type { DriverSession } from '../api/session';
 import type { DriverOtpRequestResult } from '../api/types';
+import type { SqlDb } from '../offline/db';
 import type { SignOutCheck, SyncEngine } from '../offline/sync';
+import type { TodayCache } from '../offline/todayCache';
+import { noLocation, type LocationGateway } from '../jobs/location';
+import type { Workspace } from '../jobs/store';
 import type { PermissionGateway } from './permissions';
 import { PRIVACY_NOTICE_VERSION, permDone, type PermRecord, type Prefs } from './prefs';
 
@@ -34,6 +38,10 @@ export interface AppSnapshot {
 /** engine ของ tenant + คนขับหนึ่งคน พร้อมปิด/ลบฐาน */
 export interface EngineHandle {
   engine: SyncEngine;
+  /** cache งานวันนี้ (ฐานเดียวกับ outbox) — M2/M3 อ่านได้ออฟไลน์ (P2D-ST3-T03) */
+  today?: TodayCache;
+  /** ฐานของ tenant (meta ของจอ เช่น งานยกเลิกที่รับทราบแล้ว) */
+  db?: SqlDb;
   /** ปิด handle ของฐาน (ต้องปิดก่อนเปิดตัวใหม่บนไฟล์เดียวกัน) */
   close(): Promise<void>;
   /** ลบฐาน + กุญแจของ tenant (เรียกหลัง close — ออกจากระบบสำเร็จ DRV-246) */
@@ -47,6 +55,17 @@ export interface AppDeps {
   /** เปิดฐาน + outbox ของ tenant สำหรับคนขับ (ไม่ส่ง = ไม่มีคิว เช่น test จอ) */
   openEngine?: (tenantId: string, driverId: string) => Promise<EngineHandle>;
   now?: () => number;
+  /** ตำแหน่งของเครื่อง (S2 GPS ปิด / geofence ถึงจุด — P2D-ST3-T03) */
+  location?: LocationGateway;
+  /** เปิด URL นอกแอป: Google Maps (นำทาง) / dialer (โทร) */
+  openUrl?: (url: string) => Promise<void>;
+  /**
+   * ค่าตั้งของบริษัทที่ /driver/today ยังไม่ส่งมา — hook ไว้ก่อน (ค่าเริ่ม false)
+   * `hideContactPhone` = DRV-114 ซ่อนเบอร์ผู้ติดต่อ แสดงแค่ปุ่มโทร ([OPEN] spec/12 §3 P2D-ST3-T03)
+   */
+  flags?: { hideContactPhone?: boolean };
+  /** UUIDv4 (Idempotency-Key ของคำขอที่จอสร้างเอง เช่น เปลี่ยนรถ) */
+  newId?: () => string;
   /** error ที่กลืนไว้ไม่ให้แอปค้าง (log) */
   onError?: (e: unknown) => void;
 }
@@ -162,8 +181,19 @@ export function createAppController(deps: AppDeps) {
       return () => listeners.delete(cb);
     },
     permissions: deps.permissions,
+    api: deps.api,
+    location: deps.location ?? noLocation,
+    openUrl: deps.openUrl ?? (async () => undefined),
+    flags: deps.flags ?? {},
+    onError: (e: unknown) => deps.onError?.(e),
+    newId: deps.newId,
     /** outbox ของคนขับปัจจุบัน — null = ไม่มีคิวให้ใช้ (ยังไม่ login / เปิดฐานไม่ได้ / คิวค้างของคนอื่น) */
     engine: (): SyncEngine | null => (cur?.usable ? cur.h.engine : null),
+    /** outbox + cache งานวันนี้ + ฐาน ของคนขับปัจจุบัน (M2/M3) — null เมื่อ engine() เป็น null */
+    workspace: (): Workspace | null =>
+      cur?.usable
+        ? { engine: cur.h.engine, today: cur.h.today ?? null, db: cur.h.db ?? null }
+        : null,
 
     /** เปิดแอป: มี token ในเครื่อง = เข้าใช้ต่อได้ทันที (ไม่ต้องต่อเน็ต — offline-first) · ล้มผิดคาด = M1 */
     async boot(): Promise<void> {

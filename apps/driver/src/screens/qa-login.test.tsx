@@ -330,10 +330,7 @@ describe('QA M1 flow', () => {
       { session: session(), permDone: true, lastPhone: '+66898765432' },
     );
     await render(<App app={t.app} />);
-    await screen.findByTestId('screen-home');
-    await act(async () => {
-      await t.api.today().catch((e: unknown) => t.app.noteError(e));
-    });
+    // M2 ดึงงานวันนี้เองตอนเปิด (P2D-ST3-T03) → 401 + refresh ไม่ผ่าน → S5 (ไม่ต้องเรียก API เอง)
     expect(await screen.findByTestId('dialog-sess')).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('dialog-sess-login'));
     expect(await screen.findByText('ส่งรหัสไปที่ +66 89 876 5432')).toBeOnTheScreen();
@@ -349,10 +346,7 @@ describe('QA M1 flow', () => {
       { session: session(), permDone: true },
     );
     await render(<App app={t.app} />);
-    await screen.findByTestId('screen-home');
-    await act(async () => {
-      await t.api.today().catch((e: unknown) => t.app.noteError(e));
-    });
+    // M2 ดึงงานวันนี้เองตอนเปิด (P2D-ST3-T03) → 401 + refresh ไม่ผ่าน → S5 (ไม่ต้องเรียก API เอง)
     await fireEvent.press(await screen.findByTestId('dialog-sess-login'));
     expect(await screen.findByText('เบอร์โทรศัพท์มือถือ')).toBeOnTheScreen();
     expect(otpCalls(t.seen)).toHaveLength(0);

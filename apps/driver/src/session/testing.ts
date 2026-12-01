@@ -8,6 +8,8 @@ import type { DriverSession } from '../api/session';
 import { fakeFetch, json, seqUuid, type Route } from '../api/testing';
 import { migrate } from '../offline/db';
 import { createSyncEngine } from '../offline/sync';
+import { createTodayCache } from '../offline/todayCache';
+import { fakeLocation } from '../jobs/location';
 import { fakeClock, fakeNetwork, fakeScheduler, nodeSqlite } from '../offline/testing';
 import type { SqlDb } from '../offline/db';
 import { createAppController } from './controller';
@@ -73,6 +75,9 @@ export function testApp(
     device?: { kv: ReturnType<typeof memoryKv>; dbs: Map<string, SqlDb> };
     /** เปิดฐานไม่ได้ (เช่น build ไม่มี SQLCipher) */
     openFails?: boolean;
+    /** ตำแหน่งของเครื่อง (ค่าเริ่ม: เปิด GPS แต่ไม่มีพิกัด) */
+    location?: ReturnType<typeof fakeLocation>;
+    hideContactPhone?: boolean;
   } = {},
 ) {
   const kv = o.device?.kv ?? memoryKv();
@@ -101,12 +106,20 @@ export function testApp(
   const scheduler = fakeScheduler(clock);
   const opened: { tenantId: string; driverId: string; closed: boolean }[] = [];
   const errors: unknown[] = [];
+  const location = o.location ?? fakeLocation();
+  const urls: string[] = [];
   const app = createAppController({
     api,
     prefs: createPrefs(kv),
     permissions: perms,
     now: () => clock.now(),
     onError: (e) => errors.push(e),
+    location,
+    newId: seqUuid,
+    openUrl: async (u: string) => {
+      urls.push(u);
+    },
+    flags: { hideContactPhone: o.hideContactPhone ?? false },
     ...(o.withEngine
       ? {
           async openEngine(tenantId: string, driverId: string) {
@@ -134,9 +147,18 @@ export function testApp(
               tenantId,
               sessionTenant: () => api.sessionTenant(),
               driverId,
+              location: { current: () => location.current() },
+            });
+            const today = createTodayCache({
+              db,
+              api,
+              clock,
+              onTrips: (trips) => engine.observeTrips(trips),
             });
             return {
               engine,
+              today,
+              db,
               close: async () => {
                 rec.closed = true;
               },
@@ -148,7 +170,21 @@ export function testApp(
         }
       : {}),
   });
-  return { app, api, kv, dbs, seen: f.seen, perms, clock, network, scheduler, opened, errors };
+  return {
+    app,
+    api,
+    kv,
+    dbs,
+    seen: f.seen,
+    perms,
+    clock,
+    network,
+    scheduler,
+    opened,
+    errors,
+    location,
+    urls,
+  };
 }
 
 /** event ถึงจุด 1 รายการ (outbox) */

@@ -12,7 +12,7 @@ import { BottomTabs, TABS } from './BottomTabs';
 import { Callout, calloutIcon } from './Callout';
 import { ListGroup, ListRow, SectionLabel } from './ListRow';
 import { Segmented } from './Segmented';
-import { BADGES, StatusBadge } from './StatusBadge';
+import { BADGES, COMPOSED_BADGES, StatusBadge, type BadgeKey } from './StatusBadge';
 import { TextField } from './TextField';
 import { Toast, useToast } from './Toast';
 
@@ -191,7 +191,9 @@ describe('แถวรายการ / callout / ป้ายสถานะ', 
 
   it('ป้ายสถานะครบตาม BM ของต้นแบบ: ข้อความ โทน และไอคอนเดียวกัน', async () => {
     const BM = protoObj('BM');
-    const ours = Object.values(BADGES).map((b) => [t(b.label, { n: 25 }), [b.tone, b.icon]]);
+    const ours = Object.entries(BADGES)
+      .filter(([k]) => !COMPOSED_BADGES.includes(k as BadgeKey))
+      .map(([, b]) => [t(b.label, { n: 25 }), [b.tone, b.icon]]);
     expect(Object.fromEntries(ours)).toEqual(BM);
     await render(<StatusBadge k="failed" />);
     expect(screen.getByTestId('badge-failed')).toHaveStyle({
