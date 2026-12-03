@@ -30,6 +30,8 @@ export const STATUS_BADGES: Record<string, [Tone, string]> = {
   รอตอบ: ['warn', 'clock'],
   รับงาน: ['ok', 'check'],
   ปฏิเสธ: ['err', 'x'],
+  // P2D-ST5-T01 ใบสั่งซ่อมไม่อนุมัติ (ต้นแบบไม่มีสถานะนี้ — ป้ายแบบ "ปฏิเสธ")
+  ไม่อนุมัติ: ['err', 'x'],
   หมดเวลา: ['off', 'timer-off'],
   ยกเลิก: ['off', 'ban'],
   ปิดแล้ว: ['ok', 'circle-check'],

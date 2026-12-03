@@ -62,6 +62,7 @@ const CATEGORY_TH: Record<ReasonCategoryApi, string> = {
   SETTLEMENT_DISPUTE: 'ข้อโต้แย้ง',
   CANCEL: 'ยกเลิก',
   OVERRIDE: 'ยกเว้นกฎ',
+  WORK_ORDER_REJECT: 'ไม่อนุมัติใบสั่งซ่อม',
 };
 const yes = (b: boolean) => (b ? 'ใช่' : '');
 

@@ -37,6 +37,7 @@
 | [`trip.dispatched`](#trip-dispatched) | ใช้งาน | `TripDto` | ปล่อยเที่ยววิ่งให้คนขับ |
 | [`trip.started`](#trip-started) | ใช้งาน | `TripDto` | คนขับเริ่มเที่ยววิ่ง |
 | [`wht_certificate.issued`](#wht_certificate-issued) | ยังไม่ส่ง (จองชื่อไว้) |   | ออกหนังสือรับรองการหักภาษี ณ ที่จ่ายแล้ว |
+| [`work_order.status_changed`](#work_order-status_changed) | ใช้งาน | `WorkOrderDto` | สถานะใบสั่งซ่อมเปลี่ยน (อนุมัติ / ไม่อนุมัติ / เริ่มซ่อม / ซ่อมเสร็จ / ส่งกลับซ่อมต่อ / ปิดงาน / ยกเลิก) |
 
 ## connector.health_changed {#connector-health_changed}
 
@@ -929,3 +930,43 @@
 > ยังไม่ส่ง — ชื่อและ schema จองไว้ (สมัครรับล่วงหน้าได้)
 
 `data.object` = 
+
+## work_order.status_changed {#work_order-status_changed}
+
+สถานะใบสั่งซ่อมเปลี่ยน (อนุมัติ / ไม่อนุมัติ / เริ่มซ่อม / ซ่อมเสร็จ / ส่งกลับซ่อมต่อ / ปิดงาน / ยกเลิก)
+
+`data.object` = `WorkOrderDto`
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `id` | ใช่ | `string` |   |   | `wo_…` |
+| `woNo` | ใช่ | `string` |   |   | `WO-2611-0012` |
+| `vehicle` | ใช่ | `WorkOrderVehicleDto` |   |   |   |
+| `status` | ใช่ | `string` | ค่า: `REPORTED`, `APPROVED`, `IN_PROGRESS`, `DONE`, `CLOSED`, `REJECTED`, `CANCELLED` |   |   |
+| `origin` | ใช่ | `string` | ค่า: `PM`, `DRIVER_REPORT`, `INCIDENT`, `DVIR`, `MANUAL` |   |   |
+| `workType` | ใช่ | `string` | ค่า: `BREAKDOWN`, `PM`, `ACCIDENT`, `INSPECTION`, `OTHER` |   |   |
+| `priority` | ใช่ | `string` | ค่า: `LOW`, `NORMAL`, `URGENT` |   |   |
+| `symptom` | ใช่ | `string` |   |   |   |
+| `photos` | ใช่ | `array<WorkOrderFileDto>` |   | รูปอาการ (จากคนขับ/ผู้แจ้ง) |   |
+| `reportedVia` | ใช่ | `string` | ค่า: `APP`, `LINK`, `WEB` · null ได้ |   |   |
+| `reportedAt` | ใช่ | `string (date-time)` |   |   |   |
+| `reportedBy` | ใช่ | `WorkOrderPersonDto` | null ได้ | ผู้แจ้ง (ผู้ใช้) |   |
+| `reportedByDriver` | ใช่ | `WorkOrderPersonDto` | null ได้ | คนขับที่แจ้ง (แอป/ลิงก์) |   |
+| `workshopType` | ใช่ | `string` | ค่า: `INTERNAL`, `EXTERNAL` · null ได้ |   |   |
+| `workshopName` | ใช่ | `string` | null ได้ |   |   |
+| `odometerKm` | ใช่ | `number` | null ได้ | เลขไมล์ ณ วันแจ้ง (กม.) |   |
+| `actualInAt` | ใช่ | `string (date-time)` | null ได้ | รถเข้าอู่ (เริ่มซ่อม) |   |
+| `actualOutAt` | ใช่ | `string (date-time)` | null ได้ | ซ่อมเสร็จ (ออกจากอู่) |   |
+| `approvedBy` | ใช่ | `WorkOrderPersonDto` | null ได้ |   |   |
+| `approvedAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
+| `approvalNote` | ใช่ | `string` | null ได้ | เหตุผลอนุมัติ |   |
+| `rejectReason` | ใช่ | `WorkOrderRejectReasonDto` | null ได้ | เหตุผลไม่อนุมัติ (reason_code WORK_ORDER_REJECT — snapshot ณ เวลาเลือก) |   |
+| `cancelledReason` | ใช่ | `string` | null ได้ |   |   |
+| `vendorInvoiceNo` | ใช่ | `string` | null ได้ |   |   |
+| `vendorInvoice` | ใช่ | `WorkOrderFileDto` | null ได้ | ใบเสร็จ/ใบแจ้งหนี้อู่ |   |
+| `closedBy` | ใช่ | `WorkOrderPersonDto` | null ได้ |   |   |
+| `closedAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
+| `actions` | ใช่ | `array<string>` |   | การกระทำที่สถานะนี้ทำได้ — สิทธิ์ของผู้เรียกตรวจแยก |   |
+| `version` | ใช่ | `number` |   |   |   |
+| `createdAt` | ใช่ | `string (date-time)` |   |   |   |
+| `updatedAt` | ใช่ | `string (date-time)` |   |   |   |

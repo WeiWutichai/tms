@@ -294,11 +294,21 @@ export function VehiclesPage() {
                 {t('veh.add')}
               </Button>
             )}
-            {/* นำเข้า Excel (ST2-T23) · ใบสั่งซ่อม = P1 — แสดงตามต้นแบบแต่ยังกดไม่ได้ [OPEN spec/12 §3] */}
+            {/* นำเข้า Excel (ST2-T23) · ใบสั่งซ่อม (P2D-ST5-T01) → ฟอร์มเปิดใบในหน้าใบสั่งซ่อม */}
             <ImportExcelButton kind="vehicle" label={t('veh.import')} onDone={setToast} />
-            <Button variant="secondary" icon="wrench" disabled title={t('veh.woSoon')}>
-              {t('veh.newWo')}
-            </Button>
+            {can(scopes, 'work-orders:write') ? (
+              <Button
+                variant="secondary"
+                icon="wrench"
+                onClick={() => navigate('/fleet/work-orders?new=1')}
+              >
+                {t('veh.newWo')}
+              </Button>
+            ) : (
+              <Button variant="secondary" icon="wrench" disabled title={t('veh.woNoPerm')}>
+                {t('veh.newWo')}
+              </Button>
+            )}
           </>
         }
       />

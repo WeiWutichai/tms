@@ -97,6 +97,7 @@ export const TENANT_EXPORT_DATASETS: readonly {
   // P2D-ST5-T06 น้ำมัน/ค่าใช้จ่ายเดินรถ
   { table: 'fuel_log', group: 'master' },
   { table: 'vehicle_odometer_reading', group: 'master' },
+  { table: 'work_order', group: 'master' },
   { table: 'driver', group: 'master' },
   { table: 'route', group: 'master' },
   { table: 'unit', group: 'master' },

@@ -35,6 +35,7 @@ export * from './thai-tax-id';
 export * from './connector-guides';
 export * from './billing-estimate';
 export * from './plan-change';
+export * from './work-order';
 export * from './cash-advance';
 export * from './fuel-log';
 export * from './vehicle-cost';

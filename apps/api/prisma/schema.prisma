@@ -906,6 +906,7 @@ model Vehicle {
   trips              Trip[]                   @relation("TripVehicle")
   trailerTrips       Trip[]                   @relation("TripTrailer")
   acceptedOffers     SubconOffer[]            @relation("SubconOfferVehicle")
+  workOrders         WorkOrder[]
 
   @@unique([tenantId, externalId])
   @@index([tenantId, updatedAt, id])
@@ -965,39 +966,40 @@ enum DriverStatus {
 
 /// คนขับ (ST2-T08; docs/01 §3.2, docs/04 B คนขับ, spec/06 FLT-P) — ไม่ใช่ผู้ใช้/seat (แอปคนขับ = เฟส 2)
 model Driver {
-  id                String                 @id @default(uuid()) @db.Uuid
-  tenantId          String                 @map("tenant_id") @db.Uuid
-  code              String /// DRV-0001 (MD-002) — เก็บตัวใหญ่, unique ต่อ tenant
-  name              String
-  phone             String /// เบอร์ตามที่กรอก (ใช้ login แอปคนขับภายหลัง — M1)
-  phoneNorm         String                 @map("phone_norm") /// 0XXXXXXXXX (ตัด +66/ขีด/ช่องว่าง) — ห้ามซ้ำในคนขับที่ยังไม่ปิดใช้งาน
-  nationalIdEnc     String?                @map("national_id_enc") /// เลขบัตรประชาชน → FieldCipher (docs/04 B "บัตรประชาชน (เข้ารหัส)")
-  nationalIdLast4   String?                @map("national_id_last4") @db.Char(4)
-  nationalIdHash    String?                @map("national_id_hash") /// blind index (HMAC — BLIND_INDEX_KEY) กันคนขับซ้ำ
-  licenceNo         String?                @map("licence_no")
-  licenceClass      String?                @map("licence_class") /// PERSONAL / T1–T4 (ท.1–ท.4) — ชุดเดียวกับ vehicle_type.min_licence_class
-  licenceExpiresAt  DateTime?              @map("licence_expires_at") @db.Date
-  employmentType    EmploymentType         @map("employment_type")
-  carrierId         String?                @map("carrier_id") @db.Uuid /// บังคับเมื่อ CARRIER_DRIVER (CHECK ทั้งสองทาง)
-  carrier           Carrier?               @relation(fields: [carrierId], references: [id], onDelete: Restrict)
-  defaultVehicleId  String?                @map("default_vehicle_id") @db.Uuid /// รถประจำ = ค่าเริ่มต้นตอนจัดรถเท่านั้น (เที่ยวเก็บ snapshot เอง — FLT-305)
-  defaultVehicle    Vehicle?               @relation("DriverDefaultVehicle", fields: [defaultVehicleId], references: [id], onDelete: Restrict)
-  status            DriverStatus           @default(ACTIVE)
-  statusReason      String?                @map("status_reason")
-  externalId        String?                @map("external_id")
-  deletedExternalId String?                @map("deleted_external_id")
-  deletedAt         DateTime?              @map("deleted_at") @db.Timestamptz(6) /// soft delete เฉพาะที่ไม่เคยถูกอ้างอิง (MD-004)
-  version           Int                    @default(1)
-  createdAt         DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt         DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
-  docSubmissions    CarrierDocSubmission[]
-  trips             Trip[]                 @relation("TripDriver")
-  reliefTrips       Trip[]                 @relation("TripReliefDriver")
-  acceptedOffers    SubconOffer[]          @relation("SubconOfferDriver")
-  scheduleEntries   ScheduleEntry[]
-  cashAdvances      CashAdvance[]
-  fuelLogs          FuelLog[]
-  devices           DriverDevice[]
+  id                 String                 @id @default(uuid()) @db.Uuid
+  tenantId           String                 @map("tenant_id") @db.Uuid
+  code               String /// DRV-0001 (MD-002) — เก็บตัวใหญ่, unique ต่อ tenant
+  name               String
+  phone              String /// เบอร์ตามที่กรอก (ใช้ login แอปคนขับภายหลัง — M1)
+  phoneNorm          String                 @map("phone_norm") /// 0XXXXXXXXX (ตัด +66/ขีด/ช่องว่าง) — ห้ามซ้ำในคนขับที่ยังไม่ปิดใช้งาน
+  nationalIdEnc      String?                @map("national_id_enc") /// เลขบัตรประชาชน → FieldCipher (docs/04 B "บัตรประชาชน (เข้ารหัส)")
+  nationalIdLast4    String?                @map("national_id_last4") @db.Char(4)
+  nationalIdHash     String?                @map("national_id_hash") /// blind index (HMAC — BLIND_INDEX_KEY) กันคนขับซ้ำ
+  licenceNo          String?                @map("licence_no")
+  licenceClass       String?                @map("licence_class") /// PERSONAL / T1–T4 (ท.1–ท.4) — ชุดเดียวกับ vehicle_type.min_licence_class
+  licenceExpiresAt   DateTime?              @map("licence_expires_at") @db.Date
+  employmentType     EmploymentType         @map("employment_type")
+  carrierId          String?                @map("carrier_id") @db.Uuid /// บังคับเมื่อ CARRIER_DRIVER (CHECK ทั้งสองทาง)
+  carrier            Carrier?               @relation(fields: [carrierId], references: [id], onDelete: Restrict)
+  defaultVehicleId   String?                @map("default_vehicle_id") @db.Uuid /// รถประจำ = ค่าเริ่มต้นตอนจัดรถเท่านั้น (เที่ยวเก็บ snapshot เอง — FLT-305)
+  defaultVehicle     Vehicle?               @relation("DriverDefaultVehicle", fields: [defaultVehicleId], references: [id], onDelete: Restrict)
+  status             DriverStatus           @default(ACTIVE)
+  statusReason       String?                @map("status_reason")
+  externalId         String?                @map("external_id")
+  deletedExternalId  String?                @map("deleted_external_id")
+  deletedAt          DateTime?              @map("deleted_at") @db.Timestamptz(6) /// soft delete เฉพาะที่ไม่เคยถูกอ้างอิง (MD-004)
+  version            Int                    @default(1)
+  createdAt          DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  docSubmissions     CarrierDocSubmission[]
+  trips              Trip[]                 @relation("TripDriver")
+  reliefTrips        Trip[]                 @relation("TripReliefDriver")
+  acceptedOffers     SubconOffer[]          @relation("SubconOfferDriver")
+  scheduleEntries    ScheduleEntry[]
+  reportedWorkOrders WorkOrder[]
+  cashAdvances       CashAdvance[]
+  fuelLogs           FuelLog[]
+  devices            DriverDevice[]
   stopEvents        StopEvent[]
 
   @@unique([tenantId, externalId])
@@ -1159,6 +1161,77 @@ model VehicleCost {
   @@index([tenantId, vehicleId, occurredOn])
   @@index([tenantId, sourceType, sourceId])
   @@map("vehicle_cost")
+}
+
+/// สถานะใบสั่งซ่อม (docs/01 §4.6 — P2D-ST5-T01)
+enum WorkOrderStatus {
+  REPORTED
+  APPROVED
+  IN_PROGRESS
+  DONE
+  CLOSED
+  REJECTED
+  CANCELLED
+
+  @@map("work_order_status")
+}
+
+/// ใบสั่งซ่อม (P2D-ST5-T01; docs/01 §3.8 `work_order` + §4.6, docs/04 B2 ส่วน 4, spec/06 FLT-E)
+/// ส่วนที่แอปคนขับต้องใช้ (DR-23): ยังไม่มีรายการงาน/อะไหล่/ค่าแรง (`work_order_line`), วงเงินอนุมัติ, PM, ผู้ขาย (vendor), AP
+/// ไม่มี hard delete (REVOKE DELETE) · ปิดแล้วแก้ไม่ได้ (CLOSED immutable — แก้ด้วยใบใหม่/แถวกลับรายการใน vehicle_cost)
+model WorkOrder {
+  id                      String          @id @default(uuid()) @db.Uuid
+  tenantId                String          @map("tenant_id") @db.Uuid
+  woNo                    String          @map("wo_no") /// ชุดเลข WO (document_series) ออกตอนสร้าง
+  vehicleId               String          @map("vehicle_id") @db.Uuid
+  vehicle                 Vehicle         @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  origin                  String /// PM / DRIVER_REPORT / INCIDENT / DVIR / MANUAL (docs/01 §3.8)
+  workType                String          @map("work_type") /// BREAKDOWN / PM / ACCIDENT / INSPECTION / OTHER (spec/06 FLT-E type)
+  incidentId              String?         @map("incident_id") @db.Uuid /// origin INCIDENT — FK เมื่อมีตาราง incident (P2D-ST5-T02)
+  reportedByDriverId      String?         @map("reported_by_driver_id") @db.Uuid
+  reportedByDriver        Driver?         @relation(fields: [reportedByDriverId], references: [id], onDelete: Restrict)
+  reportedVia             String?         @map("reported_via") /// APP / LINK / WEB
+  reportedBy              String?         @map("reported_by") /// ผู้แจ้ง (actor id — ผู้ใช้/คนขับ) ใช้ตรวจ "ผู้อนุมัติ ≠ ผู้แจ้ง"
+  reportedAt              DateTime        @default(now()) @map("reported_at") @db.Timestamptz(3) /// occurredAt (เวลาที่แจ้งจริง — อุปกรณ์ส่งมาได้) · ms = ใช้เป็น cursor ได้ตรง
+  clientEventId           String?         @map("client_event_id") /// id ฝั่งอุปกรณ์ (แจ้งจากแอปซ้ำ = ใบเดิม — P2D-ST5-T03)
+  symptom                 String
+  symptomPhotoDocumentIds String[]        @default([]) @map("symptom_photo_document_ids") @db.Uuid
+  priority                String          @default("NORMAL") /// LOW / NORMAL / URGENT (รถวิ่งไม่ได้)
+  workshopType            String?         @map("workshop_type") /// INTERNAL / EXTERNAL — เลือกตอนเปิดใบหรืออนุมัติ
+  workshopName            String?         @map("workshop_name") /// ชื่ออู่ภายนอก (ยังไม่มีทะเบียนผู้ขาย — vendor_id ภายหลัง)
+  odometerKm              Decimal?        @map("odometer_km") @db.Decimal(10, 1) /// เลขไมล์ ณ วันแจ้ง/เข้าซ่อม (snapshot)
+  estimatedAmount         Decimal?        @map("estimated_amount") @db.Decimal(14, 2) /// ยอดประเมิน (ไม่แยก VAT — OPEN)
+  totalAmount             Decimal?        @map("total_amount") @db.Decimal(14, 2) /// ยอดจริงรวมตอนปิด → vehicle_cost REPAIR
+  scheduledInAt           DateTime?       @map("scheduled_in_at") @db.Timestamptz(6)
+  actualInAt              DateTime?       @map("actual_in_at") @db.Timestamptz(6)
+  expectedOutAt           DateTime?       @map("expected_out_at") @db.Timestamptz(6)
+  actualOutAt             DateTime?       @map("actual_out_at") @db.Timestamptz(6)
+  approvedBy              String?         @map("approved_by")
+  approvedAt              DateTime?       @map("approved_at") @db.Timestamptz(6)
+  approvalNote            String?         @map("approval_note")
+  rejectedReasonCodeId    String?         @map("rejected_reason_code_id") @db.Uuid /// docs/01 §4.6 reason_code WORK_ORDER_REJECT
+  rejectedReasonCode      ReasonCode?     @relation(fields: [rejectedReasonCodeId], references: [id], onDelete: Restrict)
+  rejectedReasonSnapshot  Json?           @map("rejected_reason_snapshot") /// snapshot ของเหตุผล ณ เวลาเลือก (reason-codes/snapshot.ts)
+  rejectedReason          String?         @map("rejected_reason") /// รายละเอียดเพิ่ม (ข้อความอิสระ)
+  cancelledReason         String?         @map("cancelled_reason")
+  vendorInvoiceNo         String?         @map("vendor_invoice_no")
+  vendorInvoiceDocumentId String?         @map("vendor_invoice_document_id") @db.Uuid
+  vehicleStatusBefore     VehicleStatus?  @map("vehicle_status_before") /// สถานะรถก่อนเข้าซ่อม (คืนค่าเมื่อซ่อมเสร็จ)
+  status                  WorkOrderStatus @default(REPORTED)
+  closedBy                String?         @map("closed_by")
+  closedAt                DateTime?       @map("closed_at") @db.Timestamptz(6)
+  createdBy               String?         @map("created_by")
+  version                 Int             @default(1)
+  createdAt               DateTime        @default(now()) @map("created_at") @db.Timestamptz(6) /// receivedAt
+  updatedAt               DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([tenantId, woNo])
+  @@unique([tenantId, clientEventId])
+  @@index([tenantId, status, reportedAt])
+  @@index([tenantId, vehicleId, status])
+  @@index([tenantId, reportedAt, id])
+  @@index([tenantId, id])
+  @@map("work_order")
 }
 
 enum VatType {
@@ -1338,6 +1411,7 @@ enum ReasonCategory {
   OVERRIDE
   CANCEL
   DELAY /// ล่าช้า (docs/04 B Reason master, docs/01 §3.9 stop_event) — ST2-T12
+  WORK_ORDER_REJECT /// ไม่อนุมัติใบสั่งซ่อม (docs/01 §4.6 reason_code WORK_ORDER_REJECT) — P2D-ST5-T01
 
   @@map("reason_category")
 }
@@ -1367,11 +1441,12 @@ model ReasonCode {
   createdAt         DateTime       @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  heldOrders    SalesOrder[]
-  doLineRejects DeliveryOrderLine[]
-  tripCancels   Trip[]              @relation("TripCancelReason")
-  stopFailures  TripStop[]
-  stopEvents    StopEvent[]
+  heldOrders       SalesOrder[]
+  doLineRejects    DeliveryOrderLine[]
+  tripCancels      Trip[]              @relation("TripCancelReason")
+  stopFailures     TripStop[]
+  stopEvents       StopEvent[]
+  workOrderRejects WorkOrder[]
 
   @@unique([tenantId, category, code])
   @@unique([tenantId, externalId])

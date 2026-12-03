@@ -233,6 +233,41 @@ export class NotificationEvents implements OnModuleInit {
   }
 
   /**
+   * P2D-ST5-T01 ใบสั่งซ่อมใหม่ (REPORTED — docs/01 §4.6 "แจ้ง dispatcher/fleet manager") → ผู้จ่ายงาน (`trips:dispatch`)
+   * + ผู้อนุมัติใบสั่งซ่อม (`work-orders:approve`) ยกเว้นผู้เปิดใบเอง · หมวด "ขออนุมัติ" · ลิงก์เปิด drawer ของใบ
+   */
+  async workOrderReported(
+    tx: Tx,
+    input: {
+      tenantId: string;
+      workOrderId: string;
+      woNo: string;
+      plate: string;
+      symptom: string;
+      driver: string | null;
+      urgent: boolean;
+    },
+  ): Promise<void> {
+    const id = encodeId('workOrder', input.workOrderId);
+    await this.safely(tx, 'work_order.reported', () =>
+      this.notifications.notify(tx, {
+        tenantId: input.tenantId,
+        to: { permissions: ['trips:dispatch', 'work-orders:approve'], exclude: selfExclude() },
+        template: 'work_order.reported',
+        vars: {
+          woNo: input.woNo,
+          plate: input.plate,
+          symptom: input.symptom,
+          driver: input.driver,
+          urgent: input.urgent,
+        },
+        link: `/fleet/work-orders?wo=${id}`,
+        entity: { type: 'work_order', id },
+      }),
+    );
+  }
+
+  /**
    * ST6-T06 ใบสำคัญจ่ายรถร่วมเข้า DISPUTED (docs/04 I "dispute") → ผู้เตรียมใบ (`settlements:create`) ยกเว้นผู้ทำเอง ·
    * ไม่ใส่ยอดเงิน (สิทธิ์เห็นราคาซื้อแยก) · ยังไม่มีหน้า settle — ไม่มีลิงก์ในแจ้งเตือน (spec/12 §3 แถว ST6-T07)
    */

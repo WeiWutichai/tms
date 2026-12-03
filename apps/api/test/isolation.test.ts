@@ -493,6 +493,34 @@ const FIXTURES: Record<string, (db: PrismaClient, tenantId: string, n: number) =
       });
       return encodeId('vehicleDocument', d.id);
     },
+    // P2D-ST5-T01 ใบสั่งซ่อม
+    workOrder: async (db, tenantId, n) => {
+      const vt = await db.vehicleType.create({
+        data: { tenantId, code: `ISOW-${n}`, nameTh: `Type w${n}`, vehicleClass: '6W' },
+      });
+      const v = await db.vehicle.create({
+        data: {
+          tenantId,
+          plate: `72-${1000 + n}`,
+          plateProvince: 'TH-10',
+          plateKey: `72${1000 + n}|TH-10`,
+          plateNorm: `72${1000 + n}`,
+          vehicleTypeId: vt.id,
+          ownership: 'OWN',
+        },
+      });
+      const w = await db.workOrder.create({
+        data: {
+          tenantId,
+          woNo: `WO-ISO-${n}`,
+          vehicleId: v.id,
+          origin: 'MANUAL',
+          workType: 'BREAKDOWN',
+          symptom: 'เบรกมีเสียงดัง',
+        },
+      });
+      return encodeId('workOrder', w.id);
+    },
     // ST3-T19 ตารางรถ/คนขับรายวัน (วันลาคนขับ)
     scheduleEntry: async (db, tenantId, n) => {
       const d = await db.driver.create({
@@ -1177,6 +1205,7 @@ const BODY_FOR_SUFFIX: Record<string, object> = {
     clientEventId: '00000000-0000-4000-8000-00000000a003',
     occurredAt: '2026-11-17T09:00:00+07:00',
   },
+  rework: { reason: 'isolation test reason' }, // P2D-ST5-T01 /work-orders/:id/rework
   approve: { reason: 'isolation test reason' }, // ST2-T13 /rate-cards/:id/approve (+ ST8-T12 overwrite-request/approve)
 
   confirm: { reason: 'isolation test reason' }, // ST4-T13 /do-surcharges|trip-costs/:id/confirm
@@ -1210,6 +1239,9 @@ const BODY_FOR_SUFFIX: Record<string, object> = {
 
 /** body เฉพาะ route (suffix เดียวกันแต่ validation ต่างกัน) — มาก่อน BODY_FOR_SUFFIX */
 const BODY_FOR_PATH: Record<string, object> = {
+  // P2D-ST5-T01 ปิดงานใบสั่งซ่อม (body ผ่าน validation → ไปถึงการตรวจ tenant)
+  '/v1/work-orders/:id/close': { totalAmount: '1.00' },
+  '/v1/work-orders/:id/reject': { reasonCodeId: `rsn_${'0'.repeat(32)}` },
   // P2D-ST2-T03 แอปคนขับ: event / ปิดงานพร้อมหลักฐาน (token คนขับของ tenant B — body ผ่าน validation → ไปถึงการตรวจขอบเขต)
   '/v1/driver/stops/:id/events': {
     clientEventId: '6f1d3c1e-8a7b-4c2d-9e0f-1a2b3c4d5e6f',

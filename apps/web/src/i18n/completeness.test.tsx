@@ -47,6 +47,9 @@ const ENUM_LABELS: Array<{ prefix: string; from: string; suffix?: string; except
   { prefix: 'veh.st.', from: 'VehicleDto.status' },
   { prefix: 'veh.fuel.', from: 'VehicleDto.fuelType' },
   { prefix: 'vdoc.type.', from: 'VehicleDocumentDto.docType' },
+  // P2D-ST5-T01 ใบสั่งซ่อม
+  { prefix: 'wo.st.', from: 'WorkOrderDto.status' },
+  { prefix: 'wo.type.', from: 'WorkOrderDto.workType' },
   { prefix: 'vt.vc.', from: 'VehicleTypeDto.vehicleClass' },
   { prefix: 'loc.vc.', from: 'SiteDto.maxVehicleClass' },
   { prefix: 'loc.k.', from: 'SiteDto.kind' },

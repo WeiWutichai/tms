@@ -33,6 +33,7 @@ export const REASON_CATEGORIES = [
   'SETTLEMENT_DISPUTE',
   'CANCEL',
   'OVERRIDE',
+  'WORK_ORDER_REJECT',
 ] as const;
 export type ReasonCategoryApi = (typeof REASON_CATEGORIES)[number];
 

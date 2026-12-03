@@ -57,7 +57,8 @@ export const EVENT_CATALOGUE: Record<NotificationEvent, EventDefinition> = {
   },
   // ค่าใช้จ่ายหน้างานรอยืนยัน (ST4-T13) · settlement/ใบลดหนี้รออนุมัติมากับ ST6/ST5
   'approval.requested': {
-    templates: ['field_charge.pending'],
+    // P2D-ST5-T01 ใบสั่งซ่อมใหม่ (REPORTED = รออนุมัติ) → ผู้จ่ายงาน + ผู้อนุมัติใบสั่งซ่อม
+    templates: ['field_charge.pending', 'work_order.reported'],
     defaults: { in_app: true, email: true },
     pending: null,
   },

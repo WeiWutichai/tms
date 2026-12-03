@@ -109,6 +109,18 @@ export const PERMISSIONS = [
    */
   'billing:read',
   'billing:write',
+  /**
+   * P2D-ST5-T01 ใบสั่งซ่อม (spec/06 FLT-E `work_order.view|create|edit|approve|close|cancel`; docs/04 A3 ไม่มีแถว fleet)
+   * [DECISION — lead 30 พ.ย. 2569, ย้อนได้ spec/12 §3]
+   * - `work-orders:read` = ทุก role ที่ดูข้อมูลหลักได้ (`master:read`)
+   * - `work-orders:write` (เปิดใบ · เริ่มซ่อม · ซ่อมเสร็จ · ส่งกลับซ่อมต่อ · ปิดงาน · ยกเลิก) = owner, admin, manager, planner, dispatcher
+   *   (spec "fleet/ช่าง" — ยังไม่มี role fleet; ผู้จ่ายงานรับแจ้งเสียจากคนขับ docs/01 §4.6)
+   * - `work-orders:approve` (อนุมัติ / ไม่อนุมัติ) = owner, admin, manager, approver (spec "หัวหน้าช่าง/manager/owner")
+   *   ผู้อนุมัติ ≠ ผู้แจ้ง (docs/01 §4.6 — 403 `self_approval_forbidden`)
+   */
+  'work-orders:read',
+  'work-orders:write',
+  'work-orders:approve',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -186,6 +198,9 @@ export const SYSTEM_ROLES: Record<RoleCode, { th: string; en: string; permission
         'reports.ops:read',
         'export:run',
         'audit:read',
+        'work-orders:read',
+        'work-orders:write',
+        'work-orders:approve',
       ],
     },
     planner: {
@@ -206,6 +221,8 @@ export const SYSTEM_ROLES: Record<RoleCode, { th: string; en: string; permission
         'fuel-logs:write',
         'reports.ops:read',
         'export:run',
+        'work-orders:read',
+        'work-orders:write',
       ],
     },
     dispatcher: {
@@ -226,6 +243,8 @@ export const SYSTEM_ROLES: Record<RoleCode, { th: string; en: string; permission
         'fuel-logs:read',
         'fuel-logs:write',
         'reports.ops:read',
+        'work-orders:read',
+        'work-orders:write',
       ],
     },
     invoicer: {
@@ -252,6 +271,7 @@ export const SYSTEM_ROLES: Record<RoleCode, { th: string; en: string; permission
         'reports.finance:read',
         'reports.ops:read',
         'export:run',
+        'work-orders:read',
       ],
     },
     accounting: {
@@ -290,6 +310,7 @@ export const SYSTEM_ROLES: Record<RoleCode, { th: string; en: string; permission
         'pii.national_id:read',
         // P1-ST3-T03 spec/01 §8: billing.view ค่าเริ่มต้น owner, admin, accounting
         'billing:read',
+        'work-orders:read',
       ],
     },
     approver: {
@@ -315,6 +336,8 @@ export const SYSTEM_ROLES: Record<RoleCode, { th: string; en: string; permission
         'integrations:retry',
         'reports.finance:read',
         'reports.ops:read',
+        'work-orders:read',
+        'work-orders:approve',
       ],
     },
     viewer: {
@@ -331,6 +354,7 @@ export const SYSTEM_ROLES: Record<RoleCode, { th: string; en: string; permission
         'fuel-logs:read',
         'integrations:read',
         'reports.ops:read',
+        'work-orders:read',
       ],
     },
   };

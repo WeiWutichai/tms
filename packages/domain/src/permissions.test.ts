@@ -177,6 +177,32 @@ const A3: Array<[string, string, RoleCode[]]> = [
   ['Audit log ของบัญชี', 'audit.accounting:read', ['owner', 'admin', 'accounting']],
   // D-73: เลขบัตรประชาชนเต็มของรถร่วมบุคคลในไฟล์ส่งออกให้นักบัญชี — owner + accounting เท่านั้น
   ['เลขบัตรประชาชนเต็ม (ส่งออกให้นักบัญชี)', 'pii.national_id:read', ['owner', 'accounting']],
+  // P2D-ST5-T01 ใบสั่งซ่อม (spec/06 FLT-E; A3 ไม่มีแถว) [DECISION — lead 30 พ.ย. 2569, ย้อนได้]
+  [
+    'ใบสั่งซ่อม: ดู',
+    'work-orders:read',
+    [
+      'owner',
+      'admin',
+      'manager',
+      'planner',
+      'dispatcher',
+      'invoicer',
+      'accounting',
+      'approver',
+      'viewer',
+    ],
+  ],
+  [
+    'ใบสั่งซ่อม: เปิด/ดำเนินการ/ปิด/ยกเลิก',
+    'work-orders:write',
+    ['owner', 'admin', 'manager', 'planner', 'dispatcher'],
+  ],
+  [
+    'ใบสั่งซ่อม: อนุมัติ/ไม่อนุมัติ',
+    'work-orders:approve',
+    ['owner', 'admin', 'manager', 'approver'],
+  ],
 ];
 
 describe('A3 role × permission', () => {
