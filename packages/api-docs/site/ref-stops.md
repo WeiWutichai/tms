@@ -376,6 +376,7 @@ scope: `trips:read` · operationId: `StopEventFlags_list`
 | `status` | query |   | `string` ค่า: `open`, `resolved`, `all` |   |
 | `flag` | query |   | `string` ค่า: `LATE`, `SEQUENCE_CONFLICT`, `PICKUP_NOT_DONE`, `CLOCK_SKEW`, `OUTCOME_MISMATCH` |   |
 | `resolvedToday` | query |   | `string` | true = เฉพาะที่ตัดสินวันนี้ (เวลาไทย) — การ์ด "ปิดแล้ววันนี้" |
+| `attachmentsOverdue` | query |   | `string` | P2D- true = event จากแอปที่ไฟล์หลักฐานค้างเกิน 24 ชม. (ไม่ขึ้นกับธง/การตัดสิน — `status`/`flag` ไม่ใช้) |
 | `q` | query |   | `string` | ค้นเลขเที่ยว / ทะเบียนรถ / ชื่อจุด / เลข DO / ชื่อลูกค้า |
 
 **Responses**
@@ -535,7 +536,9 @@ const { data, error } = await tms.POST('/v1/stop-event-flags/{id}/resolve', {
 | `flags` | ใช่ | `array<string>` |   | ธงที่รอผู้จัดรถตัดสิน (หน้า ศูนย์ข้อยกเว้น) — ว่าง = ปกติ |   |
 | `geofenceWarning` |   | `boolean` |   | P2D- แอปคนขับ: กดนอกรัศมี geofence ของสถานที่ (เตือนไม่บล็อก — นับผลตามปกติ · `geofenceDistanceM` = ระยะ) |   |
 | `geofenceDistanceM` |   | `number` | null ได้ | ระยะจากพิกัดสถานที่ (เมตร) |   |
-| `podsState` |   | `string` | ค่า: `PENDING`, `APPLIED`, `FAILED` · null ได้ | P2D- หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล ("ใช้" ในศูนย์ข้อยกเว้น = บันทึกให้ แม้เที่ยวจบแล้ว) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ หรือ "ไม่ใช้" event (เติมในเว็บ) · null = ไม่มี |   |
+| `podsState` |   | `string` | ค่า: `PENDING`, `WAITING`, `APPLIED`, `FAILED` · null ได้ | P2D- หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล ("ใช้" ในศูนย์ข้อยกเว้น = บันทึกให้ แม้เที่ยวจบแล้ว) · WAITING = บันทึกด้วยไฟล์ที่มาแล้ว รอไฟล์ที่เหลือจากแอป · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ หรือ "ไม่ใช้" event (เติมในเว็บ) · null = ไม่มี |   |
+| `attachmentsPending` |   | `number` | ≥ 0 | P2D- แอปคนขับ: จำนวนไฟล์ที่หลักฐานอ้างแต่ยังอัปโหลดไม่เสร็จ — 0 = ครบ |   |
+| `attachmentsOverdue` |   | `boolean` |   | P2D- ธงให้ผู้จัดรถ: ไฟล์ค้าง (`attachmentsPending > 0` และหลักฐานยัง PENDING/WAITING) เกิน 24 ชม. นับจากรับ event — ติดตามคนขับ/เติมหลักฐานในเว็บ (ระบบไม่ตัดเป็นบันทึกไม่ได้เอง) |   |
 
 ### StopEventFlagDto {#schema-StopEventFlagDto}
 
@@ -581,6 +584,7 @@ const { data, error } = await tms.POST('/v1/stop-event-flags/{id}/resolve', {
 | `open` | ใช่ | `number` |   | ยังไม่ตัดสิน (ใหม่) |   |
 | `resolved` | ใช่ | `number` |   | ตัดสินแล้วทั้งหมด |   |
 | `resolvedToday` | ใช่ | `number` |   | ตัดสินแล้ววันนี้ (เวลาไทย) |   |
+| `attachmentsOverdue` | ใช่ | `number` |   | P2D- event จากแอปที่ไฟล์หลักฐานค้าง (`attachmentsPending > 0`) เกิน 24 ชม. — รายการ: `GET /v1/stop-event-flags?attachmentsOverdue=true` |   |
 
 ### StopEventSequenceDto {#schema-StopEventSequenceDto}
 

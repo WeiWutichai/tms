@@ -1370,7 +1370,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/Forbidden_documents.write"
+            "$ref": "#/components/responses/Forbidden_documents.write_driver"
           },
           "409": {
             "description": "`clientDocumentId` นี้ถูกใช้แล้ว (คนอื่น/ชนิดอื่น/ขนาดอื่น)",
@@ -1436,7 +1436,8 @@
           "documents"
         ],
         "x-required-scopes": [
-          "documents:write"
+          "documents:write",
+          "driver"
         ]
       }
     },
@@ -52434,6 +52435,15 @@
             }
           },
           {
+            "name": "attachmentsOverdue",
+            "required": false,
+            "in": "query",
+            "description": "P2D- true = event จากแอปที่ไฟล์หลักฐานค้างเกิน 24 ชม. (ไม่ขึ้นกับธง/การตัดสิน — `status`/`flag` ไม่ใช้)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "q",
             "required": false,
             "in": "query",
@@ -76006,7 +76016,10 @@
               "WHT_CERT",
               "CONTRACT",
               "IMPORT",
-              "OTHER"
+              "OTHER",
+              "ISSUE_PHOTO",
+              "DVIR_PHOTO",
+              "ODOMETER_PHOTO"
             ]
           },
           "mime": {
@@ -76038,6 +76051,19 @@
           "entityType": {
             "type": "string",
             "example": "trip_stop"
+          },
+          "exif": {
+            "description": "P2D- **token แอปคนขับเท่านั้น** (อื่น ๆ ไม่มีผล) — EXIF ของรูป (เวลาถ่าย/พิกัด) เก็บใน metadata ของไฟล์ · ตัวไฟล์ไม่ถูกแก้ (EXIF ในไฟล์คงอยู่)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DocumentExifDto"
+              }
+            ]
+          },
+          "clientEventId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "P2D- **token แอปคนขับเท่านั้น** (อื่น ๆ ไม่มีผล · บังคับสำหรับ `POD_PHOTO`/`POD_SIGNATURE`): `clientEventId` ของ event (หรือเลขไมล์ปิดเที่ยว) ที่ไฟล์นี้เป็นหลักฐาน — ต้องเป็นของคนขับคนนี้และ sync แล้ว (ไฟล์ส่งหลัง event เสมอ) ไม่ใช่ = 404 · หลักฐานส่ง (`pods[]`) อ้างไฟล์ด้วย `clientDocumentId` (UUID) ได้ก่อนไฟล์มา"
           }
         },
         "required": [
@@ -79547,6 +79573,30 @@
           "attachment",
           "emails"
         ]
+      },
+      "DocumentExifDto": {
+        "type": "object",
+        "properties": {
+          "takenAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "example": "2026-12-01T09:14:05+07:00",
+            "description": "DateTimeOriginal ของรูป (เวลาเครื่อง)"
+          },
+          "lat": {
+            "type": "number",
+            "nullable": true,
+            "minimum": -90,
+            "maximum": 90
+          },
+          "lng": {
+            "type": "number",
+            "nullable": true,
+            "minimum": -180,
+            "maximum": 180
+          }
+        }
       },
       "DocumentSyncDto": {
         "type": "object",
@@ -92541,11 +92591,21 @@
             "type": "string",
             "enum": [
               "PENDING",
+              "WAITING",
               "APPLIED",
               "FAILED"
             ],
             "nullable": true,
-            "description": "P2D- หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล (\"ใช้\" ในศูนย์ข้อยกเว้น = บันทึกให้ แม้เที่ยวจบแล้ว) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ หรือ \"ไม่ใช้\" event (เติมในเว็บ) · null = ไม่มี"
+            "description": "P2D- หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล (\"ใช้\" ในศูนย์ข้อยกเว้น = บันทึกให้ แม้เที่ยวจบแล้ว) · WAITING = บันทึกด้วยไฟล์ที่มาแล้ว รอไฟล์ที่เหลือจากแอป · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ หรือ \"ไม่ใช้\" event (เติมในเว็บ) · null = ไม่มี"
+          },
+          "attachmentsPending": {
+            "type": "number",
+            "minimum": 0,
+            "description": "P2D- แอปคนขับ: จำนวนไฟล์ที่หลักฐานอ้างแต่ยังอัปโหลดไม่เสร็จ — 0 = ครบ"
+          },
+          "attachmentsOverdue": {
+            "type": "boolean",
+            "description": "P2D- ธงให้ผู้จัดรถ: ไฟล์ค้าง (`attachmentsPending > 0` และหลักฐานยัง PENDING/WAITING) เกิน 24 ชม. นับจากรับ event — ติดตามคนขับ/เติมหลักฐานในเว็บ (ระบบไม่ตัดเป็นบันทึกไม่ได้เอง)"
           },
           "seqStatus": {
             "type": "string",
@@ -95306,11 +95366,21 @@
             "type": "string",
             "enum": [
               "PENDING",
+              "WAITING",
               "APPLIED",
               "FAILED"
             ],
             "nullable": true,
-            "description": "P2D- หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล (\"ใช้\" ในศูนย์ข้อยกเว้น = บันทึกให้ แม้เที่ยวจบแล้ว) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ หรือ \"ไม่ใช้\" event (เติมในเว็บ) · null = ไม่มี"
+            "description": "P2D- หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล (\"ใช้\" ในศูนย์ข้อยกเว้น = บันทึกให้ แม้เที่ยวจบแล้ว) · WAITING = บันทึกด้วยไฟล์ที่มาแล้ว รอไฟล์ที่เหลือจากแอป · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ หรือ \"ไม่ใช้\" event (เติมในเว็บ) · null = ไม่มี"
+          },
+          "attachmentsPending": {
+            "type": "number",
+            "minimum": 0,
+            "description": "P2D- แอปคนขับ: จำนวนไฟล์ที่หลักฐานอ้างแต่ยังอัปโหลดไม่เสร็จ — 0 = ครบ"
+          },
+          "attachmentsOverdue": {
+            "type": "boolean",
+            "description": "P2D- ธงให้ผู้จัดรถ: ไฟล์ค้าง (`attachmentsPending > 0` และหลักฐานยัง PENDING/WAITING) เกิน 24 ชม. นับจากรับ event — ติดตามคนขับ/เติมหลักฐานในเว็บ (ระบบไม่ตัดเป็นบันทึกไม่ได้เอง)"
           }
         },
         "required": [
@@ -95512,12 +95582,17 @@
           "resolvedToday": {
             "type": "number",
             "description": "ตัดสินแล้ววันนี้ (เวลาไทย)"
+          },
+          "attachmentsOverdue": {
+            "type": "number",
+            "description": "P2D- event จากแอปที่ไฟล์หลักฐานค้าง (`attachmentsPending > 0`) เกิน 24 ชม. — รายการ: `GET /v1/stop-event-flags?attachmentsOverdue=true`"
           }
         },
         "required": [
           "open",
           "resolved",
-          "resolvedToday"
+          "resolvedToday",
+          "attachmentsOverdue"
         ]
       },
       "StopEventReasonDto": {
@@ -98025,11 +98100,21 @@
             "type": "string",
             "enum": [
               "PENDING",
+              "WAITING",
               "APPLIED",
               "FAILED"
             ],
             "nullable": true,
-            "description": "P2D- หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล (\"ใช้\" ในศูนย์ข้อยกเว้น = บันทึกให้ แม้เที่ยวจบแล้ว) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ หรือ \"ไม่ใช้\" event (เติมในเว็บ) · null = ไม่มี"
+            "description": "P2D- หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล (\"ใช้\" ในศูนย์ข้อยกเว้น = บันทึกให้ แม้เที่ยวจบแล้ว) · WAITING = บันทึกด้วยไฟล์ที่มาแล้ว รอไฟล์ที่เหลือจากแอป · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ หรือ \"ไม่ใช้\" event (เติมในเว็บ) · null = ไม่มี"
+          },
+          "attachmentsPending": {
+            "type": "number",
+            "minimum": 0,
+            "description": "P2D- แอปคนขับ: จำนวนไฟล์ที่หลักฐานอ้างแต่ยังอัปโหลดไม่เสร็จ — 0 = ครบ"
+          },
+          "attachmentsOverdue": {
+            "type": "boolean",
+            "description": "P2D- ธงให้ผู้จัดรถ: ไฟล์ค้าง (`attachmentsPending > 0` และหลักฐานยัง PENDING/WAITING) เกิน 24 ชม. นับจากรับ event — ติดตามคนขับ/เติมหลักฐานในเว็บ (ระบบไม่ตัดเป็นบันทึกไม่ได้เอง)"
           },
           "seqStatus": {
             "type": "string",
@@ -108833,8 +108918,8 @@
           }
         }
       },
-      "Forbidden_documents.write": {
-        "description": "ไม่มีสิทธิ์ (`documents:write`)",
+      "Forbidden_documents.write_driver": {
+        "description": "ไม่มีสิทธิ์ (`documents:write` / `driver` — มีตัวใดตัวหนึ่งก็พอ)",
         "content": {
           "application/problem+json": {
             "schema": {
@@ -108852,7 +108937,8 @@
                   "module": "documents",
                   "action": "write",
                   "required": [
-                    "documents:write"
+                    "documents:write",
+                    "driver"
                   ]
                 }
               }

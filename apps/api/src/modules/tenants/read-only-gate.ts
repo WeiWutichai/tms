@@ -5,7 +5,8 @@ import { PrismaService } from '../../db/prisma.service';
 import { SEQ_EVENT_TYPES } from '../stops/stop-event-seq';
 
 /** ไฟล์ที่แอปคนขับจองได้ระหว่าง read_only (review S1 — หลักฐานส่ง: รูป/ลายเซ็น) */
-export const READ_ONLY_DOCUMENT_KINDS = ['POD_PHOTO', 'POD_SIGNATURE'] as const;
+/** P2D-ST2-T04 + รูปหน้าปัดเลขไมล์ปิดเที่ยว (คนขับปิดเที่ยวที่ออกวิ่งแล้ว — DR-25) [DECISION — lead 1 ธ.ค. 2569, ย้อนได้] */
+export const READ_ONLY_DOCUMENT_KINDS = ['POD_PHOTO', 'POD_SIGNATURE', 'ODOMETER_PHOTO'] as const;
 
 /**
  * P1-ST1-T03 (review S1 · spec/01 ตาราง 1.6 "แอปคนขับปิดงานที่จ่ายไปแล้ว + POD: read_only ✓ (งานที่ออกวิ่งก่อนเปลี่ยนสถานะ)")

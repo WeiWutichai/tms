@@ -2240,8 +2240,12 @@ model DeliveryOrderPod {
   createdBy           String?       @map("created_by")
   createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
 
+  /// P2D-ST2-T04 event ของแอปที่สร้างฉบับนี้ (ไฟล์มาครบภายหลัง → เติมได้เฉพาะเมื่อฉบับล่าสุดยังเป็นของ event นี้)
+  stopEventId         String?       @map("stop_event_id") @db.Uuid
+
   @@unique([tenantId, deliveryOrderId, version])
   @@index([tenantId, tripStopId])
+  @@index([tenantId, stopEventId])
   @@map("delivery_order_pod")
 }
 
@@ -2674,7 +2678,7 @@ model StopEvent {
   deviceClockOffsetMs BigInt?               @map("device_clock_offset_ms")
   /// docs/01 §3.9 เกินรัศมี geofence ของสถานที่ (เตือนไม่บล็อก — นับผลตามปกติ)
   geofenceWarning     Boolean               @default(false) @map("geofence_warning")
-  /// หลักฐานส่งใน payload.pods: PENDING รอการปิดงานมีผล · APPLIED บันทึกแล้ว · FAILED บันทึกไม่ได้ (projection แก้ได้)
+  /// หลักฐานส่งใน payload.pods: PENDING รอการปิดงานมีผล · WAITING บันทึกแล้วบางส่วน รอไฟล์ (P2D-ST2-T04) · APPLIED บันทึกแล้ว · FAILED บันทึกไม่ได้ (projection แก้ได้)
   podsState           String?               @map("pods_state") @db.VarChar(10)
 
   @@unique([tenantId, clientEventId])

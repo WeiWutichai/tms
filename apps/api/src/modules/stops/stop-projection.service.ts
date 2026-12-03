@@ -38,6 +38,7 @@ import { TripService } from '../trips/trip.service';
 import { VehiclesService } from '../vehicles/vehicles.service';
 import { readSettings } from '../settings/settings.service';
 import { bangkokToday } from '../vehicle-documents/expiry';
+import { resolvePodFiles } from '../driver-app/driver-files';
 import { SEQ_EVENT_TYPES, toSeqEvent, type StopEventWithResolution } from './stop-event-seq';
 
 /** ช่อง projection ของ trip_stop ที่ติดตาม (เทียบก่อนเขียน — ไม่เปลี่ยน = ไม่เขียน ไม่ออก event) */
@@ -399,19 +400,29 @@ export class StopProjectionService {
     }
   }
 
-  /** หลักฐานจาก payload.pods ของ event เดียว → DO (SAVEPOINT) · ตั้ง `pods_state` APPLIED / FAILED */
+  /**
+   * หลักฐานจาก payload.pods ของ event เดียว → DO (SAVEPOINT) · ตั้ง `pods_state`
+   * - P2D-ST2-T04 ไฟล์ที่อ้างแต่ยังไม่มา (แอปส่ง event ก่อนไฟล์) → บันทึกด้วยไฟล์ที่มาแล้ว (ไม่ครบ = PARTIAL) แล้วตั้ง **WAITING**
+   *   · บันทึกไม่ได้ขณะไฟล์ยังไม่ครบ (เช่น เหตุผลบังคับรูปแต่รูปยังไม่มา) → WAITING โดยยังไม่บันทึก (ลองใหม่เมื่อไฟล์ครบ)
+   * - ไฟล์ครบแล้ว = APPLIED · บันทึกไม่ได้ = FAILED + audit `pod.app_failed`
+   * - `complete` (ไฟล์มาครบภายหลัง — `completeWaitingPods`): DO ที่ยังไม่มีหลักฐาน = ฉบับแรก · ฉบับล่าสุดเป็นของคนขับคนนี้จากแอป
+   *   = ฉบับใหม่ (เหตุผลอัตโนมัติ) · ฉบับล่าสุดเป็นของคนอื่น (ผู้จัดรถแก้ในเว็บแล้ว) = ไม่ทับ → FAILED `pod_exists`
+   *   [DECISION — lead 1 ธ.ค. 2569, ย้อนได้]
+   */
   private async applyOnePods(
     tx: Tx,
     r: Pick<StopEvent, 'id' | 'payload' | 'tripStopId' | 'actor'>,
     dos: TripDo[],
     moved: Set<string>,
     sink?: PodApplySink,
+    opts: { complete?: boolean } = {},
   ): Promise<void> {
-    const list = ((r.payload as { pods?: Record<string, unknown>[] } | null)?.pods ?? []).map(
+    const raw = ((r.payload as { pods?: Record<string, unknown>[] } | null)?.pods ?? []).map(
       podFromEvidence,
     );
+    const { pods: list, pending } = await resolvePodFiles(tx, raw, r.actor);
     await tx.$executeRawUnsafe('SAVEPOINT tms_app_pod');
-    let state: 'APPLIED' | 'FAILED';
+    let state: 'APPLIED' | 'FAILED' | 'WAITING';
     try {
       const results: { deliveryOrderId: string; pod: DeliveryOrderPodDto }[] = [];
       for (const [i, p] of list.entries()) {
@@ -426,13 +437,35 @@ export class StopProjectionService {
             },
           ]);
         const { deliveryOrderId, ...input } = p;
+        let expectedVersion = 0;
+        if (opts.complete) {
+          // เติมได้เฉพาะเมื่อฉบับล่าสุดยังเป็นฉบับที่ event นี้สร้าง (ไม่มีฉบับของ event = DO ต้องยังไม่มีหลักฐาน) — อื่น ๆ ไม่ทับ
+          const [latest, mine] = await Promise.all([
+            tx.deliveryOrderPod.findFirst({
+              where: { deliveryOrderId: d.id },
+              orderBy: { version: 'desc' },
+              select: { id: true, version: true },
+            }),
+            tx.deliveryOrderPod.findFirst({
+              where: { deliveryOrderId: d.id, stopEventId: r.id },
+              orderBy: { version: 'desc' },
+              select: { id: true },
+            }),
+          ]);
+          if (mine ? latest?.id !== mine.id : !!latest) throw new ProblemException('pod_exists');
+          if (latest) {
+            expectedVersion = latest.version;
+            input.reason = APP_FILES_REASON;
+          }
+        }
         try {
           results.push({
             deliveryOrderId,
             pod: await this.pods.submit(d.id, input, {
               source: 'APP',
-              expectedVersion: 0,
+              expectedVersion,
               recordedBy: r.actor,
+              stopEventId: r.id,
             }),
           });
         } catch (e) {
@@ -450,22 +483,104 @@ export class StopProjectionService {
         moved.add(d.salesOrderId);
       }
       await tx.$executeRawUnsafe('RELEASE SAVEPOINT tms_app_pod');
-      state = 'APPLIED';
+      state = pending ? 'WAITING' : 'APPLIED';
       sink?.set(r.id, { ok: true, results });
     } catch (e) {
       await tx.$executeRawUnsafe('ROLLBACK TO SAVEPOINT tms_app_pod');
       await tx.$executeRawUnsafe('RELEASE SAVEPOINT tms_app_pod');
       if (!(e instanceof ProblemException)) throw e;
-      state = 'FAILED';
-      sink?.set(r.id, { ok: false, error: e });
-      await this.audit.record({
-        action: 'pod.app_failed',
-        entityType: 'stop_event',
-        entityId: r.id,
-        after: { code: e.code, errors: e.errors ?? [] },
-      });
+      if (pending && !opts.complete) {
+        // ไฟล์ยังไม่ครบ — ยังไม่ตัดสินว่าบันทึกไม่ได้ (ลองใหม่ทั้งชุดเมื่อไฟล์ครบ)
+        state = 'WAITING';
+        sink?.set(r.id, { ok: true, results: [] });
+      } else {
+        state = 'FAILED';
+        sink?.set(r.id, { ok: false, error: e });
+        await this.failAppPods(tx, r, e.code, e.errors ?? []);
+        await tx.stopEvent.update({
+          where: { id: r.id },
+          data: { podsState: state, attachmentsPending: pending },
+        });
+        return;
+      }
     }
-    await tx.stopEvent.update({ where: { id: r.id }, data: { podsState: state } });
+    // นับไฟล์ที่ยังไม่มาใหม่ด้วย (ค่าที่เก็บไม่ค้างค่าเก่า — QA BUG-2)
+    await tx.stopEvent.update({
+      where: { id: r.id },
+      data: { podsState: state, attachmentsPending: pending },
+    });
+  }
+
+  /**
+   * หลักฐานจากแอปบันทึกไม่ได้ → audit `pod.app_failed` (เหตุผล + ไฟล์ของ event ที่อัปโหลดแล้วแต่ไม่ได้ผูกกับ DO — ผู้จัดรถใช้เติมในเว็บ
+   * — OBS-2: แสดงในหน้าเว็บ = OPEN)
+   */
+  private async failAppPods(
+    tx: Tx,
+    r: Pick<StopEvent, 'id' | 'payload' | 'actor'>,
+    code: string,
+    errors: unknown[],
+  ): Promise<void> {
+    const raw = ((r.payload as { pods?: Record<string, unknown>[] } | null)?.pods ?? []).map(
+      podFromEvidence,
+    );
+    const { pods } = await resolvePodFiles(tx, raw, r.actor);
+    const documentIds = [
+      ...new Set(
+        pods.flatMap((p) => [
+          ...(p.photoDocumentIds ?? []),
+          ...(p.fileDocumentIds ?? []),
+          ...(p.signatureDocumentId ? [p.signatureDocumentId] : []),
+        ]),
+      ),
+    ];
+    await this.audit.record({
+      action: 'pod.app_failed',
+      entityType: 'stop_event',
+      entityId: r.id,
+      after: { code, errors, ...(documentIds.length ? { documentIds } : {}) },
+    });
+  }
+
+  /**
+   * P2D-ST2-T04 ไฟล์ที่ event (`pods_state = WAITING`) อ้างมาครบแล้ว → บันทึกหลักฐานฉบับที่มีไฟล์ครบ (pod_status คำนวณใหม่ —
+   * docs/01 §3.9 "0 = ครบ → `delivery_order.pod_status` คำนวณใหม่") · ผู้เรียกต้องถือ `lockTrip` ของเที่ยวแล้ว
+   */
+  async completeWaitingPods(tx: Tx, eventId: string): Promise<void> {
+    const r = await tx.stopEvent.findUniqueOrThrow({
+      where: { id: eventId },
+      include: { resolution: { select: { decision: true } } },
+    });
+    if (r.podsState !== 'WAITING') return;
+    // review M1: event ไม่มีผลแล้ว (ผู้จัดรถ "ไม่ใช้" / ลำดับเปลี่ยนจนไม่นับ) → ไม่เติม = FAILED
+    // คำนวณลำดับของจุดสด ๆ (เที่ยวที่จบแล้ว projection ไม่ไล่ — `applied_at` ไม่อัปเดต)
+    const stopEvents = await tx.stopEvent.findMany({
+      where: { tripStopId: r.tripStopId, type: SEQ_EVENT_TYPES },
+      include: { resolutions: { orderBy: { createdAt: 'asc' } } },
+    });
+    const seq = effectiveStopSequence(stopEvents.map(toSeqEvent));
+    const counted = seq.events.find((x) => x.id === r.id)?.counted ?? false;
+    if (r.resolution?.decision === 'IGNORE' || !counted) {
+      await tx.stopEvent.update({ where: { id: r.id }, data: { podsState: 'FAILED' } });
+      await this.failAppPods(tx, r, 'pod_event_ignored', []);
+      return;
+    }
+    const moved = new Set<string>();
+    const dos = await tx.deliveryOrder.findMany({
+      where: { tripId: r.tripId },
+      select: {
+        id: true,
+        status: true,
+        version: true,
+        salesOrderId: true,
+        tripStopId: true,
+        pickupTripStopId: true,
+        rescheduleCount: true,
+      },
+      orderBy: { id: 'asc' },
+    });
+    await this.applyOnePods(tx, r, dos, moved, undefined, { complete: true });
+    if (moved.size) await this.orderState.syncFromDeliveryOrders(tx, [...moved]);
   }
 
   /**
@@ -475,15 +590,16 @@ export class StopProjectionService {
    */
   async settleEventPods(tx: Tx, eventId: string, decision: 'ACCEPT' | 'IGNORE'): Promise<void> {
     const r = await tx.stopEvent.findUniqueOrThrow({ where: { id: eventId } });
+    // review M1: WAITING (บันทึกบางส่วนแล้ว รอไฟล์) + "ไม่ใช้" = หยุดเติม → FAILED
+    if (r.podsState === 'WAITING' && decision === 'IGNORE') {
+      await tx.stopEvent.update({ where: { id: r.id }, data: { podsState: 'FAILED' } });
+      await this.failAppPods(tx, r, 'pod_event_ignored', []);
+      return;
+    }
     if (r.podsState !== 'PENDING') return;
     if (decision === 'IGNORE') {
       await tx.stopEvent.update({ where: { id: r.id }, data: { podsState: 'FAILED' } });
-      await this.audit.record({
-        action: 'pod.app_failed',
-        entityType: 'stop_event',
-        entityId: r.id,
-        after: { code: 'pod_event_ignored', errors: [] },
-      });
+      await this.failAppPods(tx, r, 'pod_event_ignored', []);
       return;
     }
     const moved = new Set<string>();
@@ -770,6 +886,10 @@ function stopWithoutActiveDo(
 /**
  * หลักฐานใน `payload.pods` (รูปเดียวกับ body ของแอป ไม่มี PIN ดิบ — `pinEnc` เข้ารหัสด้วย FieldCipher) → อินพุตของ `PodService.submit`
  */
+/** เหตุผลของฉบับที่บันทึกเมื่อไฟล์จากแอปมาครบ (ฉบับแก้ต้องมีเหตุผล ≥ 10 ตัว — spec/04 DRV-164) */
+export const APP_FILES_REASON =
+  'ไฟล์หลักฐานจากแอปคนขับอัปโหลดครบ — บันทึกฉบับที่มีไฟล์ครบอัตโนมัติ';
+
 function podFromEvidence(e: Record<string, unknown>): SubmitPodDto & { deliveryOrderId: string } {
   const {
     pinEnc,
