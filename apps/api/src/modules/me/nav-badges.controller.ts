@@ -34,6 +34,7 @@ export const NAV_BADGE_KEYS = [
   'erp',
   'fdoc',
   'wo',
+  'acc',
   'rate',
 ] as const;
 export type NavBadgeKey = (typeof NAV_BADGE_KEYS)[number];
@@ -51,6 +52,7 @@ const ACCESS: Record<NavBadgeKey, { perm: string[]; feature?: string }> = {
   erp: { perm: ['integrations:read'], feature: 'conn' },
   fdoc: { perm: ['master:read'], feature: 'fleet' },
   wo: { perm: ['work-orders:read'], feature: 'fleet' },
+  acc: { perm: ['incidents:read'], feature: 'fleet' },
   rate: { perm: ['master:read'] },
 };
 
@@ -58,7 +60,7 @@ export class NavBadgeDto {
   @ApiProperty({
     enum: NAV_BADGE_KEYS,
     description:
-      'เมนู: plan กระดานวางแผน (SO รอจัด) · exc ศูนย์ข้อยกเว้น (ธงรอตัดสิน) · so ใบสั่งขนส่ง (ค้าง: รอกำหนดเส้นทาง + ยังไม่จับคู่ลูกค้า) · bill วางบิล (DO พร้อมวางบิล) · pay รับชำระ (ใบแจ้งหนี้เกินกำหนด) · settle Settlement รถร่วม (รอตรวจ + รออนุมัติ) · adv เงินเบิกคนขับ (P2D-ST5-T04: รอเคลียร์ + รออนุมัติ — ต้นแบบ `counts().adv`) · sub จ่ายงานรถร่วม (รอตอบ — ต้นแบบ `counts().sub`; นิยามเดียวกับ `GET /subcon-offers/summary` `offered`) · erp คิวเชื่อมระบบบัญชี (ST8-T12: เนื้อหาเอกสารไม่ตรงที่ยังเปิด — ไม่ตรง + รออนุมัติ + รอส่งซ้ำ · PO #86 24 พ.ย. 2569: + แท็บล้มเหลวของคิว ST7-T19 ทุก connector ที่ยังเชื่อม) · fdoc เอกสารรถ (หมดอายุ/จะหมดใน 30 วัน) · wo ใบสั่งซ่อม (รออนุมัติ = REPORTED — P2D-ST5-T01) · rate Rate card (รออนุมัติ)',
+      'เมนู: plan กระดานวางแผน (SO รอจัด) · exc ศูนย์ข้อยกเว้น (ธงรอตัดสิน) · so ใบสั่งขนส่ง (ค้าง: รอกำหนดเส้นทาง + ยังไม่จับคู่ลูกค้า) · bill วางบิล (DO พร้อมวางบิล) · pay รับชำระ (ใบแจ้งหนี้เกินกำหนด) · settle Settlement รถร่วม (รอตรวจ + รออนุมัติ) · adv เงินเบิกคนขับ (P2D-ST5-T04: รอเคลียร์ + รออนุมัติ — ต้นแบบ `counts().adv`) · sub จ่ายงานรถร่วม (รอตอบ — ต้นแบบ `counts().sub`; นิยามเดียวกับ `GET /subcon-offers/summary` `offered`) · erp คิวเชื่อมระบบบัญชี (ST8-T12: เนื้อหาเอกสารไม่ตรงที่ยังเปิด — ไม่ตรง + รออนุมัติ + รอส่งซ้ำ · PO #86 24 พ.ย. 2569: + แท็บล้มเหลวของคิว ST7-T19 ทุก connector ที่ยังเชื่อม) · fdoc เอกสารรถ (หมดอายุ/จะหมดใน 30 วัน) · wo ใบสั่งซ่อม (รออนุมัติ = REPORTED — P2D-ST5-T01) · acc อุบัติเหตุและเคลม (เคสเปิดอยู่ = ยังไม่ปิด — P2D-ST5-T02) · rate Rate card (รออนุมัติ)',
   })
   key!: NavBadgeKey;
   @ApiProperty({ example: 3, description: 'จำนวนงานค้าง (0 = ไม่แสดง badge)' }) count!: number;
@@ -119,6 +121,9 @@ export class NavBadgesService {
       case 'wo':
         // ต้นแบบ counts().wo = ใบ "รออนุมัติ" (docs/01 §4.6 REPORTED)
         return tx.workOrder.count({ where: { status: 'REPORTED' } });
+      case 'acc':
+        // ต้นแบบ counts().acc = เคสที่ยังไม่ปิด
+        return tx.incident.count({ where: { status: { not: 'CLOSED' } } });
       case 'rate':
         // สถานะ "รออนุมัติ" ของหน้า Rate card (ร่าง + ส่งขออนุมัติ) ทั้งขาขายและขาซื้อ
         return tx.rateCard.count({

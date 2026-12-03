@@ -24,7 +24,8 @@ export type HistoryPath =
   | '/v1/api-keys/{id}/history'
   | '/v1/webhooks/{id}/history'
   | '/v1/connectors/{id}/history'
-  | '/v1/work-orders/{id}/history';
+  | '/v1/work-orders/{id}/history'
+  | '/v1/incidents/{id}/history';
 
 const VERB: Record<
   string,

@@ -307,6 +307,8 @@ import {
   WorkOrdersController,
 } from './modules/work-orders/work-orders.controller';
 import { WorkOrdersService } from './modules/work-orders/work-orders.service';
+import { IncidentsController } from './modules/incidents/incidents.controller';
+import { IncidentsService } from './modules/incidents/incidents.service';
 import { Clock } from './common/clock';
 import { SubconTimeoutService } from './modules/trips/subcon-timeout.service';
 import { DepreciationService } from './modules/depreciation/depreciation.service';
@@ -503,6 +505,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     VehicleDocumentsController,
     WorkOrdersController,
     VehicleWorkOrdersController,
+    IncidentsController,
     CarrierDocsController,
     CarrierDocsPublicController,
     MessagesController,
@@ -677,6 +680,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     RetentionService,
     VehicleDocumentsService,
     WorkOrdersService,
+    IncidentsService,
     Clock,
     MonitorCollector,
     AlertEvaluator,

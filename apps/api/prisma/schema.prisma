@@ -907,6 +907,7 @@ model Vehicle {
   trailerTrips       Trip[]                   @relation("TripTrailer")
   acceptedOffers     SubconOffer[]            @relation("SubconOfferVehicle")
   workOrders         WorkOrder[]
+  incidents          Incident[]
 
   @@unique([tenantId, externalId])
   @@index([tenantId, updatedAt, id])
@@ -997,6 +998,7 @@ model Driver {
   acceptedOffers     SubconOffer[]          @relation("SubconOfferDriver")
   scheduleEntries    ScheduleEntry[]
   reportedWorkOrders WorkOrder[]
+  incidents          Incident[]
   cashAdvances       CashAdvance[]
   fuelLogs           FuelLog[]
   devices            DriverDevice[]
@@ -1093,6 +1095,8 @@ model VehicleDocument {
   createdAt             DateTime          @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt             DateTime          @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  incidents Incident[]
+
   @@index([tenantId, vehicleId, docType, expiresOn])
   @@index([tenantId, expiresOn, id])
   @@map("vehicle_document")
@@ -1187,7 +1191,8 @@ model WorkOrder {
   vehicle                 Vehicle         @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
   origin                  String /// PM / DRIVER_REPORT / INCIDENT / DVIR / MANUAL (docs/01 §3.8)
   workType                String          @map("work_type") /// BREAKDOWN / PM / ACCIDENT / INSPECTION / OTHER (spec/06 FLT-E type)
-  incidentId              String?         @map("incident_id") @db.Uuid /// origin INCIDENT — FK เมื่อมีตาราง incident (P2D-ST5-T02)
+  incidentId              String?         @map("incident_id") @db.Uuid /// เคสอุบัติเหตุที่ผูก (P2D-ST5-T02 — เปิดจากเคส origin INCIDENT หรือผูกใบที่มีอยู่)
+  incident                Incident?       @relation(fields: [incidentId], references: [id], onDelete: Restrict)
   reportedByDriverId      String?         @map("reported_by_driver_id") @db.Uuid
   reportedByDriver        Driver?         @relation(fields: [reportedByDriverId], references: [id], onDelete: Restrict)
   reportedVia             String?         @map("reported_via") /// APP / LINK / WEB
@@ -1231,7 +1236,97 @@ model WorkOrder {
   @@index([tenantId, vehicleId, status])
   @@index([tenantId, reportedAt, id])
   @@index([tenantId, id])
+  @@index([tenantId, incidentId])
   @@map("work_order")
+}
+
+/// สถานะเคสอุบัติเหตุ (docs/01 §3.8 `incident.status` — P2D-ST5-T02)
+enum IncidentStatus {
+  OPEN
+  CLAIMING
+  CLOSED
+
+  @@map("incident_status")
+}
+
+/// สถานะเคลม (docs/01 §3.8 `incident.claim_status`)
+enum IncidentClaimStatus {
+  NONE
+  FILED
+  UNDER_REVIEW
+  APPROVED
+  PAID
+  REJECTED
+
+  @@map("incident_claim_status")
+}
+
+/// อุบัติเหตุ / เคลมประกัน (P2D-ST5-T02; docs/01 §3.8 `incident`, docs/04 B2 ส่วน 8, spec/06 FLT-K · plan/14 DR-23 "ส่วนที่แอปต้องใช้")
+/// เคลมเดียวต่อเคส (ตาม docs — หลายเคลม/หักเงินคนขับ/สัญญาณ GPS = OPEN) · เงิน numeric(14,2) เก็บได้ ไม่คำนวณเคลม
+/// ไม่มี hard delete (REVOKE DELETE) · ปิดแล้วแก้ไม่ได้ (trigger) · ปิดเคส → ส่วนที่เราจ่ายเอง ลง vehicle_cost INCIDENT 1 แถว
+model Incident {
+  id                     String              @id @default(uuid()) @db.Uuid
+  tenantId               String              @map("tenant_id") @db.Uuid
+  incidentNo             String              @map("incident_no") /// ชุดเลข INC (`ACC-YYMM-NNNN` ตามต้นแบบ) ออกตอนสร้าง
+  vehicleId              String              @map("vehicle_id") @db.Uuid
+  vehicle                Vehicle             @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  driverId               String?             @map("driver_id") @db.Uuid
+  driver                 Driver?             @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  tripId                 String?             @map("trip_id") @db.Uuid
+  trip                   Trip?               @relation(fields: [tripId], references: [id], onDelete: Restrict)
+  tripStopId             String?             @map("trip_stop_id") @db.Uuid
+  tripStop               TripStop?           @relation(fields: [tripStopId], references: [id], onDelete: Restrict)
+  source                 String /// WEB / DRIVER_APP / WORK_ORDER / DVIR (docs/01 §3.9)
+  occurredAt             DateTime            @map("occurred_at") @db.Timestamptz(3) /// occurredAt (เวลาเกิดเหตุจริง — อุปกรณ์ส่งมาได้) · ms = cursor
+  locationText           String              @map("location_text")
+  lat                    Decimal?            @db.Decimal(9, 6)
+  lng                    Decimal?            @db.Decimal(9, 6)
+  incidentType           String              @map("incident_type") /// COLLISION / THEFT / CARGO_DAMAGE / BREAKDOWN / OTHER
+  severity               String? /// MINOR / MODERATE / SEVERE / INJURY (ต้นแบบ "ความรุนแรง" — docs ไม่มี)
+  description            String
+  photoDocumentIds       String[]            @default([]) @map("photo_document_ids") @db.Uuid
+  policeReportNo         String?             @map("police_report_no")
+  policeStation          String?             @map("police_station") /// ต้นแบบ "สถานีตำรวจ" (docs ไม่มี)
+  policeReportDocumentId String?             @map("police_report_document_id") @db.Uuid
+  thirdParty             Json?               @map("third_party") /// {name, phone, plate, insurer, policyNo} คู่กรณี (docs: 1 ราย)
+  atFault                String?             @map("at_fault") /// US / THIRD_PARTY / SHARED / UNKNOWN
+  insuranceDocumentId    String?             @map("insurance_document_id") @db.Uuid
+  insuranceDocument      VehicleDocument?    @relation(fields: [insuranceDocumentId], references: [id], onDelete: Restrict)
+  claimType              String?             @map("claim_type") /// OWN_POLICY / THIRD_PARTY / CARGO (ต้นแบบ ประเภทเคลม)
+  claimInsurer           String?             @map("claim_insurer") /// บริษัทประกัน (ข้อความ — ยังไม่มีทะเบียนผู้ขาย)
+  claimPolicyNo          String?             @map("claim_policy_no")
+  claimNo                String?             @map("claim_no")
+  claimStatus            IncidentClaimStatus @default(NONE) @map("claim_status")
+  claimFiledOn           DateTime?           @map("claim_filed_on") @db.Date
+  claimAmount            Decimal?            @map("claim_amount") @db.Decimal(14, 2) /// ยอดเรียกร้อง (spec/06 claimedAmount)
+  claimDocumentIds       String[]            @default([]) @map("claim_document_ids") @db.Uuid /// ใบเคลม/ใบเสนอราคาอู่
+  insurerApprovedAmount  Decimal?            @map("insurer_approved_amount") @db.Decimal(14, 2) /// spec/06 approvedAmount
+  claimRejectedReason    String?             @map("claim_rejected_reason")
+  insurerPaidAmount      Decimal?            @map("insurer_paid_amount") @db.Decimal(14, 2)
+  claimPaidOn            DateTime?           @map("claim_paid_on") @db.Date
+  claimPaidRef           String?             @map("claim_paid_ref")
+  estimatedDamage        Decimal?            @map("estimated_damage") @db.Decimal(14, 2)
+  ownExpenseAmount       Decimal?            @map("own_expense_amount") @db.Decimal(14, 2) /// ส่วนที่เราจ่ายเอง → vehicle_cost INCIDENT (+ deductible)
+  deductibleAmount       Decimal?            @map("deductible_amount") @db.Decimal(14, 2) /// ค่าเสียหายส่วนแรก
+  status                 IncidentStatus      @default(OPEN)
+  reportedBy             String?             @map("reported_by") /// ผู้บันทึก (actor id — ผู้ใช้/คนขับ)
+  clientEventId          String?             @map("client_event_id") /// id ฝั่งอุปกรณ์ (แจ้งจากแอปซ้ำ = เคสเดิม — P2D-ST5-T03)
+  closedBy               String?             @map("closed_by")
+  closedAt               DateTime?           @map("closed_at") @db.Timestamptz(6)
+  closeNote              String?             @map("close_note")
+  createdBy              String?             @map("created_by")
+  version                Int                 @default(1)
+  createdAt              DateTime            @default(now()) @map("created_at") @db.Timestamptz(6) /// receivedAt
+  updatedAt              DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  workOrders             WorkOrder[]
+
+  @@unique([tenantId, incidentNo])
+  @@unique([tenantId, clientEventId])
+  @@index([tenantId, status, occurredAt])
+  @@index([tenantId, vehicleId, occurredAt])
+  @@index([tenantId, occurredAt, id])
+  @@index([tenantId, id])
+  @@map("incident")
 }
 
 enum VatType {
@@ -1908,6 +2003,7 @@ model Trip {
 
   deliveryOrders       DeliveryOrder[]
   stops                TripStop[]
+  incidents            Incident[]
   subconOffers         SubconOffer[]
   stopEvents           StopEvent[]
   stopEventResolutions StopEventResolution[]
@@ -1979,6 +2075,7 @@ model TripStop {
   pickupOrders   DeliveryOrder[]    @relation("DoPickupStop")
   events         StopEvent[]
   pods           DeliveryOrderPod[]
+  incidents      Incident[]
 
   /// เป้าของ FK คู่ (จุด, เที่ยว) — migration 0064 (DO) / 0082 (stop_event)
   @@unique([id, tripId], map: "trip_stop_id_trip_id_key")

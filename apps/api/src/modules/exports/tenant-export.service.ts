@@ -98,6 +98,7 @@ export const TENANT_EXPORT_DATASETS: readonly {
   { table: 'fuel_log', group: 'master' },
   { table: 'vehicle_odometer_reading', group: 'master' },
   { table: 'work_order', group: 'master' },
+  { table: 'incident', group: 'master' },
   { table: 'driver', group: 'master' },
   { table: 'route', group: 'master' },
   { table: 'unit', group: 'master' },

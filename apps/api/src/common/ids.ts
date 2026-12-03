@@ -113,6 +113,8 @@ export const ID_PREFIX = {
   subscriptionCoupon: 'scpn',
   /** P2D-ST5-T01 ใบสั่งซ่อม (work_order — docs/01 §3.8 `wo_`) */
   workOrder: 'wo',
+  /** P2D-ST5-T02 เคสอุบัติเหตุ (incident — docs/01 §3.8 `inc_`) */
+  incident: 'inc',
   /** P2D-ST5-T04 เงินเบิกคนขับ (cash_advance — docs ไม่ได้ระบุ prefix) */
   cashAdvance: 'cadv',
   /** P2D-ST5-T04 ค่าใช้จ่ายที่เคลียร์เงินเบิก (cash_advance_expense) */

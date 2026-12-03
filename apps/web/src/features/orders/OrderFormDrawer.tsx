@@ -77,8 +77,8 @@ function msg(t: T, code: string | undefined): string | undefined {
   return t(k) === k ? undefined : t(k);
 }
 
-/** ช่องวันที่แบบต้นแบบ (ไอคอนปฏิทิน + วันที่ไทย, input date โปร่งใสทับ) */
-function DateBox({
+/** ช่องวันที่แบบต้นแบบ (ไอคอนปฏิทิน + วันที่ไทย, input date โปร่งใสทับ) — ใช้ร่วมกับฟอร์มอุบัติเหตุ (P2D-ST5-T02) */
+export function DateBox({
   id,
   value,
   onChange,
@@ -87,6 +87,7 @@ function DateBox({
   disabled,
   name,
   placeholder,
+  max = '2100-12-31',
 }: {
   id: string;
   value: string;
@@ -97,6 +98,8 @@ function DateBox({
   disabled?: boolean;
   name?: string;
   placeholder?: string;
+  /** วันสูงสุดที่เลือกได้ (YYYY-MM-DD) */
+  max?: string;
 }) {
   const { t } = useI18n();
   const dateText = useDateText();
@@ -136,7 +139,7 @@ function DateBox({
         name={name}
         type="date"
         min="1980-01-01"
-        max="2100-12-31"
+        max={max}
         value={value}
         disabled={disabled}
         aria-invalid={invalid}

@@ -108,6 +108,8 @@ export function WorkOrderDrawer({
           .join(' · ') || '—',
     },
     { k: t('wo.kv.reported'), v: dt(w.reportedAt) },
+    // เคสอุบัติเหตุที่ผูก (docs/01 §3.8 `incident_id` — P2D-ST5-T02)
+    ...(w.incidentNo ? [{ k: t('wo.kv.acc'), v: w.incidentNo }] : []),
     ...(w.vendorInvoiceNo ? [{ k: t('wo.kv.invNo'), v: w.vendorInvoiceNo }] : []),
     ...(w.rejectReason
       ? [

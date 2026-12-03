@@ -44,8 +44,16 @@ import type {
   WorkOrderSummaryDto,
 } from './work-order.dto';
 
-type Row = WorkOrder & { vehicle: Vehicle; reportedByDriver: Driver | null };
-const INCLUDE = { vehicle: true, reportedByDriver: true } as const;
+type Row = WorkOrder & {
+  vehicle: Vehicle;
+  reportedByDriver: Driver | null;
+  incident: { id: string; incidentNo: string } | null;
+};
+const INCLUDE = {
+  vehicle: true,
+  reportedByDriver: true,
+  incident: { select: { id: true, incidentNo: true } },
+} as const;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const PHOTO_MIME = ['image/png', 'image/jpeg', 'image/webp'];
 const RECEIPT_MIME = ['application/pdf', ...PHOTO_MIME];
@@ -90,6 +98,8 @@ export interface ReportWorkOrderInput {
   workshopType?: WorkshopType | null;
   workshopName?: string | null;
   estimatedAmount?: string | null;
+  /** เปิดจากเคสอุบัติเหตุ (origin INCIDENT — P2D-ST5-T02 · docs/01 §3.8 `incident_id`) */
+  incidentId?: string | null;
 }
 
 /** ค่าที่ลง audit */
@@ -110,6 +120,7 @@ function auditView(w: WorkOrder): Record<string, unknown> {
     actualOutAt: iso(w.actualOutAt),
     vendorInvoiceNo: w.vendorInvoiceNo,
     vendorInvoiceDocumentId: w.vendorInvoiceDocumentId,
+    incidentId: w.incidentId,
   };
 }
 
@@ -193,6 +204,8 @@ export class WorkOrdersService {
       status: w.status,
       origin: w.origin as WorkOrderOrigin,
       workType: w.workType as WorkOrderType,
+      incidentId: w.incident ? encodeId('incident', w.incident.id) : null,
+      incidentNo: w.incident?.incidentNo ?? null,
       priority: w.priority as WorkOrderPriority,
       symptom: w.symptom,
       photos: w.symptomPhotoDocumentIds.flatMap((id) => {
@@ -247,6 +260,13 @@ export class WorkOrdersService {
       const vid = tryDecodeId('vehicle', q.vehicleId);
       and.push({ vehicleId: vid ?? '00000000-0000-0000-0000-000000000000' });
     }
+    if (q.incidentId)
+      and.push({
+        incidentId:
+          q.incidentId === 'none'
+            ? null
+            : (tryDecodeId('incident', q.incidentId) ?? '00000000-0000-0000-0000-000000000000'),
+      });
     if (q.woNo?.trim())
       and.push({ woNo: { contains: likeEscape(q.woNo.trim()), mode: 'insensitive' } });
     if (q.symptom?.trim())
@@ -470,6 +490,7 @@ export class WorkOrdersService {
         vehicleId: v.id,
         origin: input.origin,
         workType: input.workType,
+        incidentId: input.incidentId ?? null,
         reportedByDriverId: input.reportedByDriverId ?? null,
         reportedVia: input.reportedVia,
         reportedBy: ctx.actorId ?? null,

@@ -56,6 +56,8 @@ const base = (over: Partial<WorkOrder> = {}): WorkOrder => ({
   status: 'REPORTED',
   origin: 'DRIVER_REPORT',
   workType: 'BREAKDOWN',
+  incidentId: null,
+  incidentNo: null,
   priority: 'NORMAL',
   symptom: 'แอร์ไม่เย็น',
   photos: [

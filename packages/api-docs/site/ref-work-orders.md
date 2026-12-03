@@ -38,6 +38,7 @@ scope: `work-orders:read` · operationId: `WorkOrders_list`
 | `plate` | query |   | `string` | ค้นทะเบียน (บางส่วน) |
 | `symptom` | query |   | `string` | ค้นอาการ/งาน (บางส่วน) |
 | `workshop` | query |   | `string` | ค้นชื่ออู่ (บางส่วน · "ภายใน" = อู่ภายใน) |
+| `incidentId` | query |   | `string` | เคสอุบัติเหตุที่ผูก (`inc_…`) · `none` = ใบที่ยังไม่ผูกเคส |
 | `period` | query |   | `string` ค่า: `done_month`, `cost_month` | การ์ดของหน้า: done_month = ซ่อมเสร็จเดือนนี้ (DONE/CLOSED ที่ออกจากอู่เดือนนี้ เวลาไทย) · cost_month = ปิดงานเดือนนี้ (ค่าซ่อมเดือนนี้) |
 
 **Responses**
@@ -579,6 +580,7 @@ scope: `work-orders:read` · operationId: `VehicleWorkOrders_list`
 | `plate` | query |   | `string` | ค้นทะเบียน (บางส่วน) |
 | `symptom` | query |   | `string` | ค้นอาการ/งาน (บางส่วน) |
 | `workshop` | query |   | `string` | ค้นชื่ออู่ (บางส่วน · "ภายใน" = อู่ภายใน) |
+| `incidentId` | query |   | `string` | เคสอุบัติเหตุที่ผูก (`inc_…`) · `none` = ใบที่ยังไม่ผูกเคส |
 | `period` | query |   | `string` ค่า: `done_month`, `cost_month` | การ์ดของหน้า: done_month = ซ่อมเสร็จเดือนนี้ (DONE/CLOSED ที่ออกจากอู่เดือนนี้ เวลาไทย) · cost_month = ปิดงานเดือนนี้ (ค่าซ่อมเดือนนี้) |
 
 **Responses**
@@ -629,6 +631,8 @@ const { data, error } = await tms.GET('/v1/vehicles/{id}/work-orders', {
 | `status` | ใช่ | `string` | ค่า: `REPORTED`, `APPROVED`, `IN_PROGRESS`, `DONE`, `CLOSED`, `REJECTED`, `CANCELLED` |   |   |
 | `origin` | ใช่ | `string` | ค่า: `PM`, `DRIVER_REPORT`, `INCIDENT`, `DVIR`, `MANUAL` |   |   |
 | `workType` | ใช่ | `string` | ค่า: `BREAKDOWN`, `PM`, `ACCIDENT`, `INSPECTION`, `OTHER` |   |   |
+| `incidentId` | ใช่ | `string` | null ได้ | เคสอุบัติเหตุที่ผูก | `inc_…` |
+| `incidentNo` | ใช่ | `string` | null ได้ |   | `ACC-2611-0007` |
 | `priority` | ใช่ | `string` | ค่า: `LOW`, `NORMAL`, `URGENT` |   |   |
 | `symptom` | ใช่ | `string` |   |   |   |
 | `photos` | ใช่ | `array<WorkOrderFileDto>` |   | รูปอาการ (จากคนขับ/ผู้แจ้ง) |   |
