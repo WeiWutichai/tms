@@ -231,6 +231,16 @@ export const NAV: NavGroup[] = [
         stage: 'ST2',
       },
       {
+        // P2D-ST7-T01 ผลตรวจรถก่อนออก (ต้นแบบ vNav kid('dvr') — ต่อจากเอกสารรถ ก่อนอุบัติเหตุ; ยางยังไม่มี)
+        key: 'dvr',
+        feature: 'fleet',
+        perm: ['work-orders:read'],
+        page: 'dvr',
+        label: 'nav.fleet.dvr',
+        path: '/fleet/dvir',
+        stage: 'P2D-ST7',
+      },
+      {
         // P2D-ST5-T02 อุบัติเหตุและเคลม (ต้นแบบ vNav kid('acc') — ต่อจากเอกสารรถ; ผลตรวจรถ/ยางยังไม่มี)
         key: 'acc',
         feature: 'fleet',

@@ -528,7 +528,7 @@ scope: `settings:write` หรือ `webhooks:manage` · operationId: `Webhooks
 
 | ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
 |---|---|---|---|---|---|
-| `eventType` |   | `string` | ค่า: `order.created`, `order.updated`, `order.held`, `order.released`, `order.cancelled`, `trip.assigned`, `trip.dispatched`, `trip.started`, `trip.completed`, `trip.cancelled`, `stop.arrived`, `stop.departed`, `stop.completed`, `stop.failed`, `delivery_order.status_changed`, `pod.captured`, `invoice.finalized`, `invoice.adjusted`, `invoice.paid`, `invoice.voided`, `credit_note.finalized`, `debit_note.finalized`, `payment.recorded`, `payment.reversed`, `receipt.issued`, `settlement.approved`, `settlement.paid`, `wht_certificate.issued`, `connector.health_changed`, `reconcile.mismatch_found`, `job.completed`, `work_order.status_changed` | event ตัวอย่างใน payload ของ `webhook.test` |   |
+| `eventType` |   | `string` | ค่า: `order.created`, `order.updated`, `order.held`, `order.released`, `order.cancelled`, `trip.assigned`, `trip.dispatched`, `trip.started`, `trip.completed`, `trip.cancelled`, `stop.arrived`, `stop.departed`, `stop.completed`, `stop.failed`, `delivery_order.status_changed`, `pod.captured`, `invoice.finalized`, `invoice.adjusted`, `invoice.paid`, `invoice.voided`, `credit_note.finalized`, `debit_note.finalized`, `payment.recorded`, `payment.reversed`, `receipt.issued`, `settlement.approved`, `settlement.paid`, `wht_certificate.issued`, `connector.health_changed`, `reconcile.mismatch_found`, `job.completed`, `work_order.status_changed`, `dvir.submitted` | event ตัวอย่างใน payload ของ `webhook.test` |   |
 
 **Responses**
 

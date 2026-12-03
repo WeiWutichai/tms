@@ -111,6 +111,20 @@ const JOB = shape('JobDto');
 export const WORK_ORDER_EVENT_OMIT = ['estimatedAmount', 'totalAmount'] as const;
 const WORK_ORDER = shape('WorkOrderDto', { omit: WORK_ORDER_EVENT_OMIT });
 /**
+ * P2D-ST7-T01 ใบตรวจรถก่อนออก = `GET /v1/dvir-reports/{id}` ณ เวลาส่ง − id ฝั่งอุปกรณ์ / ผู้บันทึก / ผู้อนุมัติออกรถ / เหตุผล /
+ * พิกัด / actions (ตามผู้เรียก) · หมายเหตุรายข้อ (`items[].note`) ส่งเป็น null
+ */
+export const DVIR_EVENT_OMIT = [
+  'clientEventId',
+  'overriddenBy',
+  'recordedBy',
+  'overrideReason',
+  'actions',
+  'lat',
+  'lng',
+] as const;
+const DVIR = shape('DvirReportDto', { omit: DVIR_EVENT_OMIT });
+/**
  * invoice (ST5-T09; D-54 ใบแจ้งหนี้ ไม่ใช่ใบกำกับภาษี): `GET /v1/invoices/{id}` − บรรทัด (`lines`/`printLines` — ดูผ่าน REST) − id ผู้ใช้ −
  * ข้อความอิสระ (`note`, `cancelReason`) − `pdf` (render หลัง commit) · ยอด `sell*` ตัดอัตโนมัติ (ดูยอดผ่าน REST ด้วย `prices.sell:read`)
  */
@@ -319,6 +333,12 @@ const DEFS: Record<WebhookEventType, Omit<EventDefinition, 'type'>> = {
     'สถานะใบสั่งซ่อมเปลี่ยน (อนุมัติ / ไม่อนุมัติ / เริ่มซ่อม / ซ่อมเสร็จ / ส่งกลับซ่อมต่อ / ปิดงาน / ยกเลิก)',
     'WorkOrdersService (ทุก transition ผ่าน StateService — docs/01 §4.6)',
     WORK_ORDER,
+  ),
+  'dvir.submitted': active(
+    'dvir',
+    'ส่งผลตรวจรถก่อนออก (แอปคนขับ / บันทึกแทนคนขับบนเว็บ) — ข้อวิกฤตไม่ผ่านจะมี workOrder ที่เปิดอัตโนมัติ',
+    'DvirService.submit (ใบใหม่เท่านั้น — ส่งซ้ำด้วย clientEventId เดิมไม่ยิง)',
+    DVIR,
   ),
 };
 

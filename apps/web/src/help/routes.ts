@@ -41,6 +41,8 @@ export const HELP_ROUTES: Record<string, HelpTarget> = {
   wo: { slug: 'index' },
   // P2D-ST5-T02 อุบัติเหตุและเคลม — ยังไม่มีบทความ (คู่มือผู้ดูแลแอปคนขับ = P2D-ST8-T04)
   acc: { slug: 'index' },
+  // P2D-ST7-T01 ผลตรวจรถก่อนออก — ยังไม่มีบทความ (คู่มือผู้ดูแลแอปคนขับ = P2D-ST8-T04)
+  dvr: { slug: 'index' },
   fdoc: { slug: 'import-data' },
   veh: { slug: 'import-data' },
   // รายงาน — ยังไม่มีบทความ

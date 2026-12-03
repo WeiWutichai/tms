@@ -1,6 +1,7 @@
 import { Badge, Drawer, DrawerFooterButtons, EmptyState, Icon, statusOf } from '@tms/ui';
 import { formatDate, formatMoney, type T, useI18n } from '../../i18n';
 import type { MessageKey } from '../../i18n/th';
+import { useNavigate } from 'react-router-dom';
 import { useMe } from '../../shell/AppShell';
 import { KvSection, Step } from '../erp/ErpDrawer';
 import { HistoryTab } from '../master/HistoryTab';
@@ -77,6 +78,7 @@ export function WorkOrderDrawer({
   onVehicle: () => void;
 }) {
   const { t } = useI18n();
+  const navigate = useNavigate();
   const dt = useWoDate();
   const plate = vehPlate(t, w.vehicle);
   const shop = shopText(t, w);
@@ -214,7 +216,19 @@ export function WorkOrderDrawer({
       title={w.woNo}
       badge={<WoBadge w={w} />}
       subtitle={shop ?? t('wo.noShop')}
-      menu={[{ label: t('wo.act.vehicle'), icon: 'truck', onClick: onVehicle }]}
+      menu={[
+        { label: t('wo.act.vehicle'), icon: 'truck', onClick: onVehicle },
+        // P2D-ST7-T01 ใบที่เปิดจากผลตรวจรถก่อนออก → ลิงก์กลับใบตรวจ
+        ...(w.dvirReportId
+          ? [
+              {
+                label: t('wo.act.dvir'),
+                icon: 'clipboard-check',
+                onClick: () => navigate(`/fleet/dvir?dvr=${w.dvirReportId}`),
+              },
+            ]
+          : []),
+      ]}
       tabs={[
         { key: 'sum', label: t('wo.tab.sum') },
         { key: 'docs', label: t('wo.tab.docs') },

@@ -115,6 +115,8 @@ export const ID_PREFIX = {
   workOrder: 'wo',
   /** P2D-ST5-T02 เคสอุบัติเหตุ (incident — docs/01 §3.8 `inc_`) */
   incident: 'inc',
+  /** P2D-ST7-T01 ใบตรวจรถก่อนออก (dvir_report — docs/01 §3.9 `dvir_`) */
+  dvirReport: 'dvir',
   /** P2D-ST5-T04 เงินเบิกคนขับ (cash_advance — docs ไม่ได้ระบุ prefix) */
   cashAdvance: 'cadv',
   /** P2D-ST5-T04 ค่าใช้จ่ายที่เคลียร์เงินเบิก (cash_advance_expense) */

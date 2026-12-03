@@ -10,6 +10,7 @@
 | [`credit_note.finalized`](#credit_note-finalized) | ยังไม่ส่ง (จองชื่อไว้) |   | ออกเลขใบลดหนี้แล้ว |
 | [`debit_note.finalized`](#debit_note-finalized) | ยังไม่ส่ง (จองชื่อไว้) |   | ออกเลขใบเพิ่มหนี้แล้ว |
 | [`delivery_order.status_changed`](#delivery_order-status_changed) | ใช้งาน | `DeliveryOrderDto` | สถานะใบส่งของ (DO) เปลี่ยน |
+| [`dvir.submitted`](#dvir-submitted) | ใช้งาน | `DvirReportDto` | ส่งผลตรวจรถก่อนออก (แอปคนขับ / บันทึกแทนคนขับบนเว็บ) — ข้อวิกฤตไม่ผ่านจะมี workOrder ที่เปิดอัตโนมัติ |
 | [`invoice.adjusted`](#invoice-adjusted) | ยังไม่ส่ง (จองชื่อไว้) |   | ปรับยอดใบแจ้งหนี้ด้วยใบลดหนี้/เพิ่มหนี้ |
 | [`invoice.finalized`](#invoice-finalized) | ใช้งาน | `InvoiceDto` | ออกเอกสารใบแจ้งหนี้แล้ว |
 | [`invoice.paid`](#invoice-paid) | ใช้งาน | `InvoiceDto` | ใบแจ้งหนี้ได้รับชำระครบ (ยอดตัดรวม WHT ที่ถูกหัก = ยอดรวม) — `data.object` = ใบหลังชำระ (`status` PAID) · `previousAttributes` = { status, version } ก่อนชำระ · ยิงทุกครั้งที่ใบเปลี่ยนเป็น PAID — กลับรายการ (`payment.reversed`) แล้วรับชำระครบอีกครั้ง = ยิงอีกครั้ง · สถานะชำระจากระบบบัญชี ยิงผ่านทางเดียวกัน |
@@ -138,6 +139,40 @@
 | `version` | ใช่ | `number` |   |   |   |
 | `createdAt` | ใช่ | `string` |   |   |   |
 | `updatedAt` | ใช่ | `string` |   |   |   |
+
+## dvir.submitted {#dvir-submitted}
+
+ส่งผลตรวจรถก่อนออก (แอปคนขับ / บันทึกแทนคนขับบนเว็บ) — ข้อวิกฤตไม่ผ่านจะมี workOrder ที่เปิดอัตโนมัติ
+
+`data.object` = `DvirReportDto`
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `id` | ใช่ | `string` |   |   | `dvir_…` |
+| `vehicle` | ใช่ | `DvirVehicleDto` |   |   |   |
+| `driver` | ใช่ | `DvirRefDto` |   |   |   |
+| `tripId` | ใช่ | `string` | null ได้ |   | `trp_…` |
+| `inspectionType` | ใช่ | `string` | ค่า: `PRE_TRIP`, `POST_TRIP` |   |   |
+| `inspectedAt` | ใช่ | `string (date-time)` |   | เวลาตรวจ (occurredAt — เวลาเครื่อง) |   |
+| `receivedAt` | ใช่ | `string (date-time)` |   | เวลาที่ระบบรับ (receivedAt) |   |
+| `odometerKm` | ใช่ | `number` |   |   | `182450` |
+| `odometerFlag` | ใช่ | `string` | ค่า: `BACKWARDS`, `AFTER_LATER` · null ได้ | ธงเลขไมล์: BACKWARDS = น้อยกว่าค่าก่อนหน้า · AFTER_LATER = มากกว่าค่าที่อ่านหลังจากนั้น — ใบถูกเก็บแต่ไม่ลงประวัติเลขไมล์/ไม่อัปเดตรถ |   |
+| `attachmentsPending` | ใช่ | `number` |   | รูปที่อ้างแต่ยังไม่มา (แอปอัปโหลดตามหลัง) — 0 = ครบ |   |
+| `warnings` | ใช่ | `array<DvirWarningDto>` |   | คำเตือน (บันทึกได้ ไม่บล็อก) |   |
+| `result` | ใช่ | `string` | ค่า: `PASS`, `PASS_WITH_DEFECTS`, `FAIL` |   |   |
+| `defectCount` | ใช่ | `number` |   |   |   |
+| `criticalDefectCount` | ใช่ | `number` |   |   |   |
+| `defectsOpen` | ใช่ | `boolean` |   | ข้อบกพร่องค้าง = มีข้อไม่ผ่าน และยังไม่มีใบสั่งซ่อม หรือใบยังไม่ซ่อมเสร็จ |   |
+| `photoCount` | ใช่ | `number` |   |   |   |
+| `items` | ใช่ | `array<DvirItemDto>` |   |   |   |
+| `workOrder` | ใช่ | `DvirWorkOrderRefDto` | null ได้ |   |   |
+| `overriddenAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
+| `signatureDocumentId` | ใช่ | `string` | null ได้ |   | `doc_…` |
+| `templateVersion` | ใช่ | `string` |   |   |   |
+| `recordedVia` | ใช่ | `string` | ค่า: `APP`, `WEB` | APP = แอปคนขับ · WEB = บันทึกแทนคนขับ |   |
+| `version` | ใช่ | `number` |   |   |   |
+| `createdAt` | ใช่ | `string (date-time)` |   |   |   |
+| `updatedAt` | ใช่ | `string (date-time)` |   |   |   |
 
 ## invoice.adjusted {#invoice-adjusted}
 
@@ -947,6 +982,7 @@
 | `workType` | ใช่ | `string` | ค่า: `BREAKDOWN`, `PM`, `ACCIDENT`, `INSPECTION`, `OTHER` |   |   |
 | `incidentId` | ใช่ | `string` | null ได้ | เคสอุบัติเหตุที่ผูก | `inc_…` |
 | `incidentNo` | ใช่ | `string` | null ได้ |   | `ACC-2611-0007` |
+| `dvirReportId` | ใช่ | `string` | null ได้ | ใบตรวจรถก่อนออกใบแรกที่ผูกกับใบนี้ · รูปข้อบกพร่องที่อัปโหลดเสร็จของทุกใบตรวจที่ผูกรวมอยู่ใน `photos` | `dvir_…` |
 | `priority` | ใช่ | `string` | ค่า: `LOW`, `NORMAL`, `URGENT` |   |   |
 | `symptom` | ใช่ | `string` |   |   |   |
 | `photos` | ใช่ | `array<WorkOrderFileDto>` |   | รูปอาการ (จากคนขับ/ผู้แจ้ง) |   |

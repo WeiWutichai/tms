@@ -48,11 +48,17 @@ type Row = WorkOrder & {
   vehicle: Vehicle;
   reportedByDriver: Driver | null;
   incident: { id: string; incidentNo: string } | null;
+  dvirReports: { id: string; items: { photoDocumentIds: string[] }[] }[];
 };
 const INCLUDE = {
   vehicle: true,
   reportedByDriver: true,
   incident: { select: { id: true, incidentNo: true } },
+  // P2D-ST7-T01 ใบตรวจรถก่อนออกที่เปิด/ผูกใบนี้ — ลิงก์กลับ + รูปข้อบกพร่อง (อ่านจากใบตรวจ ไม่คัดลอกไฟล์)
+  dvirReports: {
+    select: { id: true, items: { where: { status: 'FAIL' }, select: { photoDocumentIds: true } } },
+    orderBy: { inspectedAt: 'asc' },
+  },
 } as const;
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const PHOTO_MIME = ['image/png', 'image/jpeg', 'image/webp'];
@@ -100,6 +106,10 @@ export interface ReportWorkOrderInput {
   estimatedAmount?: string | null;
   /** เปิดจากเคสอุบัติเหตุ (origin INCIDENT — P2D-ST5-T02 · docs/01 §3.8 `incident_id`) */
   incidentId?: string | null;
+  /**
+   * P2D-ST7-T01 เลขไมล์เป็นค่าบันทึกของใบเท่านั้น — ไม่ลงประวัติเลขไมล์ซ้ำ (ใบตรวจรถลงประวัติแหล่ง DVIR เองแล้ว)
+   */
+  odometerSnapshotOnly?: boolean;
 }
 
 /** ค่าที่ลง audit */
@@ -159,6 +169,7 @@ export class WorkOrdersService {
       ...new Set(
         rows.flatMap((r) => [
           ...r.symptomPhotoDocumentIds,
+          ...r.dvirReports.flatMap((d) => d.items.flatMap((i) => i.photoDocumentIds)),
           ...(r.vendorInvoiceDocumentId ? [r.vendorInvoiceDocumentId] : []),
         ]),
       ),
@@ -208,10 +219,17 @@ export class WorkOrdersService {
       incidentNo: w.incident?.incidentNo ?? null,
       priority: w.priority as WorkOrderPriority,
       symptom: w.symptom,
-      photos: w.symptomPhotoDocumentIds.flatMap((id) => {
+      photos: [
+        ...w.symptomPhotoDocumentIds,
+        // รูปจากใบตรวจ: เฉพาะที่อัปโหลดเสร็จ (แอปอาจยังส่งไม่ครบ)
+        ...w.dvirReports
+          .flatMap((d) => d.items.flatMap((i) => i.photoDocumentIds))
+          .filter((id) => files.get(id)?.status === 'READY'),
+      ].flatMap((id) => {
         const f = file(id);
         return f ? [f] : [];
       }),
+      dvirReportId: w.dvirReports[0] ? encodeId('dvirReport', w.dvirReports[0].id) : null,
       reportedVia: w.reportedVia as WorkOrderDto['reportedVia'],
       reportedAt: w.reportedAt.toISOString(),
       reportedBy: w.reportedByDriverId ? null : person(w.reportedBy),
@@ -513,7 +531,7 @@ export class WorkOrdersService {
     });
     await this.link(photoIds, created.id, 'photoDocumentIds');
     // docs/01 §3.8: เลขไมล์ของใบ → vehicle.odometer_km (ประวัติเลขไมล์แหล่ง WORK_ORDER — กฎไม่ถอยหลังเดียวกับบันทึกมือ)
-    if (input.odometerKm !== undefined && input.odometerKm !== null)
+    if (input.odometerKm !== undefined && input.odometerKm !== null && !input.odometerSnapshotOnly)
       await this.vehicles.recordFromWorkOrder(v.id, input.odometerKm, reportedAt, woNo);
     await this.audit.record({
       action: 'work_order.created',

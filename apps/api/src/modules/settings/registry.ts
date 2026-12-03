@@ -13,6 +13,9 @@ import {
   DEFAULT_MAX_AUTO_RESCHEDULES,
   DEFAULT_POD_REQUIREMENTS,
   DEFAULT_WHT_MINIMUM_BAHT,
+  dvirTemplateErrors,
+  normalizeDvirTemplate,
+  type DvirTemplateSetting,
   MAX_AUTO_RESCHEDULES_LIMIT,
   parsePodRequirements,
 } from '@tms/domain';
@@ -68,7 +71,9 @@ export type SettingType =
   /** เบอร์โทร (ST4-T14 เบอร์บริษัทบนหน้าติดตาม) — null = ไม่ตั้ง */
   | { kind: 'phone'; nullable: true }
   /** แจ้งเตือนเอกสารรถ/ใบขับขี่ (#40) — ตรวจด้วย `expiryAlertsError` */
-  | { kind: 'expiryAlerts' };
+  | { kind: 'expiryAlerts' }
+  /** checklist ตรวจรถก่อนออกต่อประเภทรถ (P2D-ST7-T01) — ตรวจด้วย `dvirTemplateErrors` ของ @tms/domain */
+  | { kind: 'dvirTemplate' };
 
 export interface SettingDef {
   type: SettingType;
@@ -243,6 +248,21 @@ export const SETTINGS = {
       'POD checklist ค่าเริ่มต้นของลูกค้าทุกราย (docs/04 E2) — ชุด success/failure; ชนิด PHOTO/SIGNATURE/NOTE/BARCODE/PIN/RATING/BOOLEAN/SINGLE_CHOICE ตั้ง DISABLED/ENABLED/REQUIRED; ลูกค้า override ได้ที่ `podRequirements` (แยกต่อชุด)',
   },
   // #40 (PO 24 พ.ย. 2569 ประกอบจากโครงสร้างต้นแบบ `docalert`): ระดับ/ช่องทางเตือนต่อประเภทเอกสารรถ + ใบขับขี่
+  // P2D-ST7-T01 ตรวจรถก่อนออก (docs/01 §3.9 tenant_settings `dvir_required`, `dvir_template`)
+  'dvir.required': {
+    group: 'dispatch',
+    type: { kind: 'bool' },
+    default: false,
+    description:
+      'บังคับคนขับตรวจรถก่อนออก (DVIR) ก่อนงานแรกของวัน ต่อรถต่อคนขับ (docs/04 E2 M7) — ผลไม่ผ่านไม่บล็อกการเริ่มงาน แต่ต้องระบุเหตุผล · ค่าเริ่ม ปิด',
+  },
+  'dvir.template': {
+    group: 'dispatch',
+    type: { kind: 'dvirTemplate' },
+    default: {},
+    description:
+      'checklist ตรวจรถก่อนออกต่อประเภทรถ: `{ "default": [...], "vty_…": [...] }` แต่ละข้อ `{code, label, critical}` (1–30 ข้อ) · ไม่ตั้ง = ชุดของระบบ 10 ข้อ (ยาง ไฟ เบรก = ข้อวิกฤต — docs/01 §3.9) · ข้อวิกฤตไม่ผ่าน → เปิดใบสั่งซ่อมอัตโนมัติ',
+  },
   'reminders.expiryAlerts': {
     group: 'reminders',
     type: { kind: 'expiryAlerts' },
@@ -506,6 +526,10 @@ export function validateSetting(key: SettingKey, value: unknown): string | null 
     }
     case 'expiryAlerts':
       return expiryAlertsError(value);
+    case 'dvirTemplate': {
+      const errs = dvirTemplateErrors(value);
+      return errs.length ? errs.map((e) => `${e.path}: ${e.message}`).join('; ') : null;
+    }
     case 'podRequirements': {
       const errs = settingFieldErrors(key, value);
       return errs.length ? errs.map((e) => `${e.path}: ${e.message}`).join('; ') : null;
@@ -538,6 +562,7 @@ export function normalizeSetting(key: SettingKey, value: unknown): unknown {
   const t: SettingType = SETTINGS[key].type;
   if (t.kind === 'podRequirements') return parsePodRequirements(value, true).value;
   if (t.kind === 'expiryAlerts') return normalizeExpiryAlerts(value as ExpiryAlerts);
+  if (t.kind === 'dvirTemplate') return normalizeDvirTemplate(value as DvirTemplateSetting);
   return typeof value === 'string' ? value.trim() : value;
 }
 

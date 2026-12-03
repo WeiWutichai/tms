@@ -64,6 +64,8 @@
 | 50 | ประกาศความเป็นส่วนตัว: ชื่อ DPO (DRV-241) | `driverApp.privacyDpoName` | แอปคนขับ | UI | P2D-ST2-T05 · [DECISION — lead 1 ธ.ค. 2569, ย้อนได้] ประกอบจากโครงสร้างหน้าตั้งค่าต้นแบบ v4 (DR-20, D-83) · แอปอ่านผ่าน `GET /v1/driver/today` `appSettings` |
 | 51 | ประกาศความเป็นส่วนตัว: ช่องทางติดต่อ DPO (DRV-241) | `driverApp.privacyDpoContact` | แอปคนขับ | UI | P2D-ST2-T05 · [DECISION — lead 1 ธ.ค. 2569, ย้อนได้] ประกอบจากโครงสร้างหน้าตั้งค่าต้นแบบ v4 (DR-20, D-83) · แอปอ่านผ่าน `GET /v1/driver/today` `appSettings` |
 | 52 | ประกาศความเป็นส่วนตัว: ระยะเวลาเก็บ (DRV-241) | `driverApp.privacyRetention` | แอปคนขับ | UI | P2D-ST2-T05 · [DECISION — lead 1 ธ.ค. 2569, ย้อนได้] ประกอบจากโครงสร้างหน้าตั้งค่าต้นแบบ v4 (DR-20, D-83) · แอปอ่านผ่าน `GET /v1/driver/today` `appSettings` |
+| 53 | บังคับตรวจรถก่อนออก DVIR (docs `dvir_required`, E2 M7) | `dvir.required` | — | API-only | P2D-ST7-T01 · ต้นแบบยังไม่มีช่องในหน้าตั้งค่า — ตั้งผ่าน `PATCH /v1/settings` · แอปอ่านผ่าน `GET /v1/driver/dvir/template` |
+| 54 | checklist ตรวจรถต่อประเภทรถ (docs `dvir_template`) | `dvir.template` | — | API-only | P2D-ST7-T01 · ต้นแบบยังไม่มีหน้าแก้ checklist — ตั้งผ่าน `PATCH /v1/settings` · ไม่ตั้ง = ชุดของระบบ 10 ข้อ |
 
 ## 2. ค่าตั้งองค์กรที่เป็น resource แยก (ไม่อยู่ใน registry)
 

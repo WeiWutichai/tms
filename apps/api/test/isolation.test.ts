@@ -551,6 +551,63 @@ const FIXTURES: Record<string, (db: PrismaClient, tenantId: string, n: number) =
       });
       return encodeId('incident', i.id);
     },
+    // P2D-ST7-T01 ใบตรวจรถก่อนออก
+    dvirReport: async (db, tenantId, n) => {
+      const vt = await db.vehicleType.create({
+        data: { tenantId, code: `ISODV-${n}`, nameTh: `Type dv${n}`, vehicleClass: '6W' },
+      });
+      const v = await db.vehicle.create({
+        data: {
+          tenantId,
+          plate: `74-${1000 + n}`,
+          plateProvince: 'TH-10',
+          plateKey: `74${1000 + n}|TH-10`,
+          plateNorm: `74${1000 + n}`,
+          vehicleTypeId: vt.id,
+          ownership: 'OWN',
+        },
+      });
+      const d = await db.driver.create({
+        data: {
+          tenantId,
+          code: `DRV-DV${n}`,
+          name: `Driver dv${n}`,
+          phone: `08${String(30_000_000 + n).padStart(8, '0')}`,
+          phoneNorm: `08${String(30_000_000 + n).padStart(8, '0')}`,
+          employmentType: 'EMPLOYEE_SALARIED',
+        },
+      });
+      const r = await db.dvirReport.create({
+        data: {
+          tenantId,
+          clientEventId: randomUUID(),
+          vehicleId: v.id,
+          driverId: d.id,
+          inspectionType: 'PRE_TRIP',
+          inspectedAt: new Date('2026-11-01T00:30:00Z'),
+          odometerKm: 1000,
+          result: 'PASS_WITH_DEFECTS',
+          defectCount: 1,
+          criticalDefectCount: 0,
+          templateVersion: 'v-iso',
+          recordedVia: 'WEB',
+          items: {
+            create: [
+              {
+                tenantId,
+                sequence: 1,
+                itemCode: 'HORN',
+                labelSnapshot: 'แตร',
+                isCritical: false,
+                status: 'FAIL',
+                note: 'แตรไม่ดัง',
+              },
+            ],
+          },
+        },
+      });
+      return encodeId('dvirReport', r.id);
+    },
     // ST3-T19 ตารางรถ/คนขับรายวัน (วันลาคนขับ)
     scheduleEntry: async (db, tenantId, n) => {
       const d = await db.driver.create({
@@ -1285,6 +1342,9 @@ const BODY_FOR_PATH: Record<string, object> = {
   '/v1/incidents/:id/claim-pay': { paidAmount: '1.00', paidOn: '2026-11-01' },
   '/v1/incidents/:id/summarize': { atFault: 'UNKNOWN' },
   '/v1/incidents/:id/close': { atFault: 'UNKNOWN' },
+  // P2D-ST7-T01 ใบตรวจรถก่อนออก
+  '/v1/dvir-reports/:id/override': { reason: 'isolation test reason' },
+  '/v1/dvir-reports/:id/work-order': {},
   // P2D-ST2-T03 แอปคนขับ: event / ปิดงานพร้อมหลักฐาน (token คนขับของ tenant B — body ผ่าน validation → ไปถึงการตรวจขอบเขต)
   '/v1/driver/stops/:id/events': {
     clientEventId: '6f1d3c1e-8a7b-4c2d-9e0f-1a2b3c4d5e6f',
