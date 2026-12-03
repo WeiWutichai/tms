@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import { ipKey, RateLimitService, slidingWindow } from '../../http/rate-limit/rate-limit.service';
 import {
   Body,
@@ -22,10 +23,31 @@ import {
   ApiTags,
 } from '@nestjs/swagger';
 import type { StoredDocument } from '@prisma/client';
-import { IsIn, IsInt, IsOptional, IsString, Matches, Max, MaxLength, Min } from 'class-validator';
+import { Type } from 'class-transformer';
+import {
+  IsIn,
+  IsInt,
+  IsISO8601,
+  IsNumber,
+  IsOptional,
+  IsString,
+  IsUUID,
+  Matches,
+  Max,
+  MaxLength,
+  Min,
+  ValidateNested,
+} from 'class-validator';
 import type { Request, Response } from 'express';
 import { scopeAllows } from '@tms/domain';
-import { Public, RequireScope, TenantResource, AllowReadOnlyTenant } from '../../common/decorators';
+import {
+  AllowDriverApp,
+  DriverQueueFlush,
+  AllowReadOnlyTenant,
+  Public,
+  RequireScope,
+  TenantResource,
+} from '../../common/decorators';
 import { decodeIdOr404, encodeId, tryDecodeId } from '../../common/ids';
 import { PROBLEMS, ProblemException, type ProblemCode } from '../../common/problem';
 import { assertAttachmentAccess } from '../attachments/attachment-access';
@@ -55,6 +77,23 @@ import {
   verifyDocumentUrl,
 } from './signed-url';
 import { ReadOnlyTripGate } from '../tenants/read-only-gate';
+import { ActiveDriverMeter, inDriverQueueGrace } from '../driver-app/active-driver-meter';
+import { DriverScope } from '../driver-app/driver-scope';
+import {
+  CLIENT_DOC_REF,
+  DRIVER_ACTOR_PREFIX,
+  driverActor,
+  lockDriverFiles,
+} from '../driver-app/driver-files';
+import {
+  assertDriverSession,
+  DRIVER_APP_FEATURE,
+  driverTenantProblem,
+} from '../driver-app/driver-session';
+import type { AccessClaims } from '../../auth/tokens';
+import { PrismaService } from '../../db/prisma.service';
+import { DriverFilesService } from '../driver-app/driver-files.service';
+import { IsNullable, lockKey } from '../master/master-kit';
 
 /** docs/04 I "10 MB/ไฟล์" (POD ของแอปคนขับมีเพดานเล็กกว่า — กำหนดตอน ST4) */
 export const MAX_BYTES = 10 * 1024 * 1024;
@@ -72,7 +111,65 @@ export const DOCUMENT_KINDS = [
   'CONTRACT',
   'IMPORT',
   'OTHER',
+  /** P2D-ST2-T04 ไฟล์จากแอปคนขับ (docs/01 §5.5) — รูปแจ้งปัญหา (M8) / ตรวจรถ (M5) / หน้าปัดเลขไมล์ (M16) */
+  'ISSUE_PHOTO',
+  'DVIR_PHOTO',
+  'ODOMETER_PHOTO',
 ] as const;
+
+/**
+ * P2D-ST2-T04 ไฟล์ที่ token แอปคนขับจองได้ + เพดานขนาด (docs/01 §5.5 "≤ 1 MB (POD) / 2 MB (ใบเสร็จ)" · docs/04 E2.2 "รูป ≤ 1 MB/ใบ")
+ * · ลายเซ็นผู้รับ = `POD_SIGNATURE` (ชนิดเดิมของ POD — docs เรียก "SIGNATURE"; ชนิด `SIGNATURE` เดิมเป็นลายเซ็นของบริษัทบนเอกสาร
+ *   คนขับจองไม่ได้) [DECISION — lead 1 ธ.ค. 2569, ย้อนได้]
+ * · รูปอื่นจากแอป (แจ้งปัญหา/ตรวจรถ/เลขไมล์) ใช้เพดานรูป 1 MB ตาม docs/04 E2.2
+ */
+export const DRIVER_DOCUMENT_MAX_BYTES: Record<string, number> = {
+  POD_PHOTO: 1024 * 1024,
+  POD_SIGNATURE: 1024 * 1024,
+  ISSUE_PHOTO: 1024 * 1024,
+  DVIR_PHOTO: 1024 * 1024,
+  ODOMETER_PHOTO: 1024 * 1024,
+  RECEIPT: 2 * 1024 * 1024,
+};
+/** หลักฐานส่งจากแอป — ต้องมี `clientEventId` (review MINOR 6) */
+const POD_KINDS_NEED_EVENT = ['POD_PHOTO', 'POD_SIGNATURE'];
+/** แอปคนขับส่งได้เฉพาะรูป (ถ่ายจากกล้อง → JPEG · ลายเซ็นบนจอ → PNG — DRV-064) */
+export const DRIVER_DOCUMENT_MIME: readonly AllowedMime[] = [
+  'image/jpeg',
+  'image/png',
+  'image/webp',
+];
+
+/** EXIF ที่แอปอ่านจากรูป (docs/01 §5.5 `exif:{takenAt, lat, lng}`) — เก็บใน `stored_document.metadata.exif` */
+export class DocumentExifDto {
+  @ApiPropertyOptional({
+    type: String,
+    nullable: true,
+    format: 'date-time',
+    example: '2026-12-01T09:14:05+07:00',
+    description: 'DateTimeOriginal ของรูป (เวลาเครื่อง)',
+  })
+  @IsOptional()
+  @IsNullable()
+  @IsISO8601({ strict: true })
+  takenAt?: string | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true, minimum: -90, maximum: 90 })
+  @IsOptional()
+  @IsNullable()
+  @IsNumber({ allowNaN: false, allowInfinity: false })
+  @Min(-90)
+  @Max(90)
+  lat?: number | null;
+
+  @ApiPropertyOptional({ type: Number, nullable: true, minimum: -180, maximum: 180 })
+  @IsOptional()
+  @IsNullable()
+  @IsNumber({ allowNaN: false, allowInfinity: false })
+  @Min(-180)
+  @Max(180)
+  lng?: number | null;
+}
 
 export class CreateDocumentDto {
   @ApiProperty({ enum: DOCUMENT_KINDS }) @IsIn([...DOCUMENT_KINDS]) kind!: string;
@@ -104,6 +201,24 @@ export class CreateDocumentDto {
   @IsOptional()
   @Matches(/^[a-z_]{1,40}$/)
   entityType?: string;
+  @ApiPropertyOptional({
+    type: DocumentExifDto,
+    description:
+      'P2D-ST2-T04 **token แอปคนขับเท่านั้น** (อื่น ๆ ไม่มีผล) — EXIF ของรูป (เวลาถ่าย/พิกัด) เก็บใน metadata ของไฟล์ (docs/01 §5.5 · docs/04 E2.2) · ตัวไฟล์ไม่ถูกแก้ (EXIF ในไฟล์คงอยู่)',
+  })
+  @IsOptional()
+  @ValidateNested()
+  @Type(() => DocumentExifDto)
+  exif?: DocumentExifDto;
+  @ApiPropertyOptional({
+    format: 'uuid',
+    description:
+      'P2D-ST2-T04 **token แอปคนขับเท่านั้น** (อื่น ๆ ไม่มีผล · บังคับสำหรับ `POD_PHOTO`/`POD_SIGNATURE`): `clientEventId` ของ event (หรือเลขไมล์ปิดเที่ยว) ที่ไฟล์นี้เป็นหลักฐาน — ต้องเป็นของคนขับคนนี้และ sync แล้ว ' +
+      '(ไฟล์ส่งหลัง event เสมอ) ไม่ใช่ = 404 · หลักฐานส่ง (`pods[]`) อ้างไฟล์ด้วย `clientDocumentId` (UUID) ได้ก่อนไฟล์มา',
+  })
+  @IsOptional()
+  @IsUUID()
+  clientEventId?: string;
 }
 
 export class DocumentDto {
@@ -235,7 +350,102 @@ export class DocumentsController {
     private readonly importSpecs: ImportRegistry,
     @Optional() private readonly entitlements?: EntitlementService,
     @Optional() private readonly readOnly?: ReadOnlyTripGate,
+    @Optional() private readonly driverScope?: DriverScope,
+    @Optional() private readonly driverFiles?: DriverFilesService,
+    @Optional() private readonly prisma?: PrismaService,
+    @Optional() private readonly driverMeter?: ActiveDriverMeter,
   ) {}
+
+  /**
+   * P2D-ST2-T04 ข้อจำกัดของ token แอปคนขับ (docs/01 §5.5): ชนิด/MIME/ขนาดตาม `DRIVER_DOCUMENT_*` · ต้องมี `clientDocumentId` (UUID — กันซ้ำ
+   * และใช้อ้างในหลักฐานก่อนไฟล์มา) · `clientEventId` ต้องเป็น event/เลขไมล์ของตนเอง (เที่ยวของคนอื่น = 404 เหมือนไม่มี)
+   * คืน metadata ที่จะเก็บ
+   */
+  private async driverUpload(body: CreateDocumentDto): Promise<Record<string, unknown>> {
+    const bad = (field: string, code: string, message: string) =>
+      new ProblemException('validation_failed', undefined, [{ field, code, message }]);
+    const max = DRIVER_DOCUMENT_MAX_BYTES[body.kind];
+    if (max === undefined)
+      throw bad('kind', 'kind_not_allowed', 'kind is not allowed for the driver app');
+    if (!DRIVER_DOCUMENT_MIME.includes(body.mime))
+      throw bad('mime', 'mime_not_allowed', 'mime is not allowed for this kind');
+    if (body.bytes > max) throw bad('bytes', 'file_too_large', `file must be at most ${max} bytes`);
+    if (!body.clientDocumentId || !CLIENT_DOC_REF.test(body.clientDocumentId))
+      throw bad(
+        'clientDocumentId',
+        'required',
+        'clientDocumentId (UUID) is required for the driver app',
+      );
+    // review MINOR 6: หลักฐานส่ง (รูป/ลายเซ็น) ต้องบอก event ที่เป็นหลักฐาน
+    if (POD_KINDS_NEED_EVENT.includes(body.kind) && !body.clientEventId)
+      throw bad(
+        'clientEventId',
+        'required',
+        'clientEventId is required for proof of delivery files',
+      );
+    const me = this.driverScope!.who();
+    // เครื่องที่จอง — ตรวจ session ซ้ำตอนอัปโหลด (PUT ใช้ URL ลายเซ็น ไม่มี token)
+    const meta: Record<string, unknown> = { source: 'APP', deviceId: me.deviceId };
+    if (body.exif) {
+      const { takenAt, lat, lng } = body.exif;
+      meta.exif = {
+        ...(takenAt != null ? { takenAt } : {}),
+        ...(lat != null ? { lat } : {}),
+        ...(lng != null ? { lng } : {}),
+      };
+    }
+    if (body.clientEventId) {
+      const tx = this.db.tx;
+      const ev = await tx.stopEvent.findFirst({
+        where: { clientEventId: body.clientEventId },
+        select: { driverId: true },
+      });
+      if (ev) {
+        if (ev.driverId !== me.id) throw new ProblemException('not_found');
+      } else {
+        const odo = await tx.vehicleOdometerReading.findFirst({
+          where: { clientEventId: body.clientEventId },
+          select: { tripId: true, createdBy: true },
+        });
+        // review MINOR 5: เลขไมล์ต้องบันทึกโดยคนขับคนนี้
+        if (!odo?.tripId || odo.createdBy !== driverActor(me.id))
+          throw new ProblemException('not_found');
+        await this.driverScope!.requireEventTrip(odo.tripId); // ไม่เคยเป็นคนขับของเที่ยวนี้ = 404
+      }
+      meta.clientEventId = body.clientEventId;
+    }
+    return meta;
+  }
+
+  /**
+   * review MINOR 4: อัปโหลดไฟล์ที่คนขับจอง — เครื่องยังไม่ถูกเพิกถอน/คนขับยังใช้งาน + บริษัทยังใช้แอปคนขับได้ (เหมือนทุกคำขอของแอป)
+   * (หรืออยู่ในช่วงผ่อนผันคิวค้างหลัง add-on สิ้นสุด — P2-ST2-T07)
+   * ไม่ผ่าน = 404 (เหมือนลิงก์ที่ถูกเพิกถอน — ไม่บอกเหตุผล)
+   */
+  private async assertDriverUpload(tenantId: string, driverId: string, metadata: unknown) {
+    if (!this.prisma) return;
+    const deviceId = (metadata as { deviceId?: unknown } | null)?.deviceId;
+    if (typeof deviceId !== 'string') throw new ProblemException('not_found');
+    const now = new Date();
+    try {
+      await assertDriverSession(
+        this.prisma.platform,
+        { tid: tenantId, sub: driverId, dev: deviceId } as AccessClaims,
+        now,
+      );
+    } catch {
+      throw new ProblemException('not_found');
+    }
+    if (await driverTenantProblem(this.prisma.platform, tenantId, now))
+      throw new ProblemException('not_found');
+    // P2-ST2-T07 add-on สิ้นสุด: ไฟล์ในคิวค้างจากเครื่องที่จำไว้ก่อนสิ้นสุดยังอัปโหลดได้ในช่วงผ่อนผัน (เหมือน `@DriverQueueFlush` ตอนจอง)
+    if (
+      this.entitlements &&
+      !(await this.entitlements.enabled(tenantId, DRIVER_APP_FEATURE)) &&
+      !(await inDriverQueueGrace(this.prisma.platform, { tenantId, deviceRowId: deviceId }, now))
+    )
+      throw new ProblemException('not_found');
+  }
 
   /**
    * ไฟล์ต้นฉบับที่นำเข้า (kind IMPORT) อาจมีข้อมูลส่วนบุคคลเต็ม (เลขบัตรคนขับ เบอร์โทร ฯลฯ — ST9-T16 R-1)
@@ -278,13 +488,18 @@ export class DocumentsController {
   @AllowReadOnlyTenant() // P1-ST1-T03 review S1 — read_only จองได้เฉพาะรูป/ลายเซ็น POD (ตรวจใน handler)
   @Post()
   @ApiBearerAuth()
-  @RequireScope('documents:write')
+  @AllowDriverApp('documents:write') // P2D-ST2-T04 docs/01 §5.5 — token แอปคนขับใช้ได้ (จำกัดชนิด/ขนาดใน handler)
+  // P2-ST2-T07 ไฟล์ในคิวค้างของแอป: หลัง add-on สิ้นสุด เครื่องที่จำไว้ก่อนสิ้นสุดยังจองอัปโหลดได้ในช่วงผ่อนผัน (เฉพาะ token คนขับ)
+  @DriverQueueFlush()
   @ApiProblems(D_CREATE_409, D_CREATE_422)
   @ApiCreatedResponse({ type: DocumentDto })
   async create(@Body() body: CreateDocumentDto, @Req() req: Request): Promise<DocumentDto> {
     const ctx = requestContext.require();
     await this.readOnly?.assertDocumentKind(body.kind);
     const tx = this.db.tx;
+    const driverMeta = ctx.principalType === 'driver' ? await this.driverUpload(body) : null;
+    // `exif` / `clientEventId` ใช้กับแอปคนขับเท่านั้น — ผู้ใช้/API key ส่งมา = ไม่มีผล (review MINOR 7)
+    const metadata = driverMeta;
     // ไฟล์ตาราง (.xlsx/.csv) ใช้ได้กับ kind IMPORT เท่านั้น และ IMPORT รับแค่ไฟล์ตาราง (ST1-T19)
     if ((body.kind === 'IMPORT') !== IMPORT_MIME.includes(body.mime))
       throw new ProblemException('validation_failed', undefined, [
@@ -304,6 +519,8 @@ export class DocumentsController {
           message: `logo must be at most ${logoMax} bytes`,
         },
       ]);
+    // review MINOR 3: จองซ้ำพร้อมกันด้วย clientDocumentId เดียวกัน → ทีละคำขอ (ตัวหลังเห็นแถวของตัวแรก — ไม่ชน unique)
+    if (body.clientDocumentId) await lockKey(tx, `document.client:${body.clientDocumentId}`);
     const existing = body.clientDocumentId
       ? await tx.storedDocument.findFirst({ where: { clientDocumentId: body.clientDocumentId } })
       : null;
@@ -318,8 +535,24 @@ export class DocumentsController {
       throw new ProblemException('duplicate', undefined, [
         { field: 'clientDocumentId', code: 'duplicate', message: 'clientDocumentId already used' },
       ]);
+    // review: จองซ้ำจากเครื่องใหม่ของคนขับคนเดิม (เครื่องเดิมถูกเพิกถอนแล้ว login ใหม่) → อัปโหลดด้วยเครื่องปัจจุบันได้ (ไม่ค้างตลอด)
+    let current = existing;
+    if (
+      existing?.status === 'PENDING' &&
+      driverMeta &&
+      (existing.metadata as { deviceId?: unknown } | null)?.deviceId !== driverMeta.deviceId
+    )
+      current = await tx.storedDocument.update({
+        where: { id: existing.id },
+        data: {
+          metadata: {
+            ...((existing.metadata as Record<string, unknown> | null) ?? {}),
+            deviceId: driverMeta.deviceId,
+          } as object,
+        },
+      });
     const doc =
-      existing ??
+      current ??
       (await tx.storedDocument.create({
         data: {
           tenantId: ctx.tenantId!,
@@ -331,8 +564,15 @@ export class DocumentsController {
           clientDocumentId: body.clientDocumentId ?? null,
           entityType: body.entityType ?? null,
           createdBy: ctx.actorId ?? null,
+          ...(metadata ? { metadata: JSON.parse(JSON.stringify(metadata)) as object } : {}),
         },
       }));
+    // DR-18 กติกา `app_sync`: ส่งไฟล์จากแอปสำเร็จ = sync → นับคนขับ active ของเดือน (ช่วงผ่อนผันคิวค้าง = ไม่นับ — meter ตรวจเอง)
+    if (driverMeta && ctx.driver)
+      await this.driverMeter?.record(
+        { tenantId: ctx.tenantId!, driverId: ctx.driver.id, deviceRowId: ctx.driver.deviceId },
+        'app_sync',
+      );
     return this.withUrl(doc, req);
   }
 
@@ -377,6 +617,18 @@ export class DocumentsController {
     if (!docId || !tenantId) return this.badSignature(req);
     const data = Buffer.isBuffer(req.body) ? (req.body as Buffer) : Buffer.alloc(0);
     return this.db.withTenant(tenantId, async (tx) => {
+      // ไฟล์จากแอปคนขับ (P2D-ST2-T04): ล็อกงานไฟล์ของคนขับก่อน (ลำดับ คนขับ → แถวไฟล์ → เที่ยว เดียวกับ sync — QA BUG-1/2)
+      const owner = await tx.storedDocument.findUnique({
+        where: { id: docId },
+        select: { createdBy: true, metadata: true },
+      });
+      const driverId = owner?.createdBy?.startsWith(DRIVER_ACTOR_PREFIX)
+        ? owner.createdBy.slice(DRIVER_ACTOR_PREFIX.length)
+        : null;
+      if (driverId) {
+        await lockDriverFiles(tx, tenantId, driverId);
+        await this.assertDriverUpload(tenantId, driverId, owner!.metadata);
+      }
       // ล็อกแถว — อัปโหลดซ้ำพร้อมกันได้ผลเดียว
       await tx.$queryRaw`SELECT id FROM stored_document WHERE id = ${docId}::uuid FOR UPDATE`;
       const doc = await tx.storedDocument.findUnique({ where: { id: docId } });
@@ -426,6 +678,19 @@ export class DocumentsController {
         where: { id: docId },
         data: { status: 'READY', fileKey: f.key, sha256: f.sha256, sizeBytes: f.size },
       });
+      // P2D-ST2-T04 ไฟล์จากแอปคนขับ: event ที่รอไฟล์นี้นับใหม่ → ครบ = บันทึกหลักฐานฉบับที่มีไฟล์ครบ (ผู้กระทำ = คนขับที่จองไฟล์)
+      if (doc.createdBy?.startsWith('driver:') && this.driverFiles) {
+        const outer = requestContext.get();
+        await requestContext.run(
+          {
+            ...(outer ?? { requestId: randomUUID(), locale: 'th' }),
+            tenantId,
+            actorId: doc.createdBy,
+            tx,
+          },
+          () => this.driverFiles!.onReady(tx, doc),
+        );
+      }
       return toDto(ready);
     });
   }
@@ -483,7 +748,8 @@ export class DocumentsController {
     const canUpload =
       ctx.principalType !== 'imp' &&
       doc.createdBy === (ctx.actorId ?? null) &&
-      scopeAllows(ctx.scopes ?? [], 'documents:write');
+      // P2D-ST2-T04 token แอปคนขับ (scope `driver`) อัปโหลดไฟล์ที่ตนจองได้
+      (scopeAllows(ctx.scopes ?? [], 'documents:write') || ctx.principalType === 'driver');
     if (doc.status === 'PENDING') {
       // URL อัปโหลดให้เฉพาะผู้จองที่มีสิทธิ์เขียน (review T08 B1 — Viewer/คนอื่นอ่านได้แต่เขียนทับไม่ได้)
       if (!canUpload) return dto;

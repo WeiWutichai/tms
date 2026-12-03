@@ -14313,7 +14313,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "$ref": "#/components/responses/Forbidden_documents.write"
+            "$ref": "#/components/responses/Forbidden_documents.write_driver"
           },
           "409": {
             "description": "`clientDocumentId` นี้ถูกใช้แล้ว (คนอื่น/ชนิดอื่น/ขนาดอื่น)",
@@ -14379,7 +14379,8 @@
           "documents"
         ],
         "x-required-scopes": [
-          "documents:write"
+          "documents:write",
+          "driver"
         ]
       }
     },
@@ -69118,6 +69119,15 @@
             }
           },
           {
+            "name": "attachmentsOverdue",
+            "required": false,
+            "in": "query",
+            "description": "P2D-ST2-T04 true = event จากแอปที่ไฟล์หลักฐานค้างเกิน 24 ชม. (ไม่ขึ้นกับธง/การตัดสิน — `status`/`flag` ไม่ใช้)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "q",
             "required": false,
             "in": "query",
@@ -104126,6 +104136,30 @@
           "hasMore"
         ]
       },
+      "DocumentExifDto": {
+        "type": "object",
+        "properties": {
+          "takenAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "example": "2026-12-01T09:14:05+07:00",
+            "description": "DateTimeOriginal ของรูป (เวลาเครื่อง)"
+          },
+          "lat": {
+            "type": "number",
+            "nullable": true,
+            "minimum": -90,
+            "maximum": 90
+          },
+          "lng": {
+            "type": "number",
+            "nullable": true,
+            "minimum": -180,
+            "maximum": 180
+          }
+        }
+      },
       "CreateDocumentDto": {
         "type": "object",
         "properties": {
@@ -104143,7 +104177,10 @@
               "WHT_CERT",
               "CONTRACT",
               "IMPORT",
-              "OTHER"
+              "OTHER",
+              "ISSUE_PHOTO",
+              "DVIR_PHOTO",
+              "ODOMETER_PHOTO"
             ]
           },
           "mime": {
@@ -104175,6 +104212,19 @@
           "entityType": {
             "type": "string",
             "example": "trip_stop"
+          },
+          "exif": {
+            "description": "P2D-ST2-T04 **token แอปคนขับเท่านั้น** (อื่น ๆ ไม่มีผล) — EXIF ของรูป (เวลาถ่าย/พิกัด) เก็บใน metadata ของไฟล์ (docs/01 §5.5 · docs/04 E2.2) · ตัวไฟล์ไม่ถูกแก้ (EXIF ในไฟล์คงอยู่)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DocumentExifDto"
+              }
+            ]
+          },
+          "clientEventId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "P2D-ST2-T04 **token แอปคนขับเท่านั้น** (อื่น ๆ ไม่มีผล · บังคับสำหรับ `POD_PHOTO`/`POD_SIGNATURE`): `clientEventId` ของ event (หรือเลขไมล์ปิดเที่ยว) ที่ไฟล์นี้เป็นหลักฐาน — ต้องเป็นของคนขับคนนี้และ sync แล้ว (ไฟล์ส่งหลัง event เสมอ) ไม่ใช่ = 404 · หลักฐานส่ง (`pods[]`) อ้างไฟล์ด้วย `clientDocumentId` (UUID) ได้ก่อนไฟล์มา"
           }
         },
         "required": [
@@ -107813,11 +107863,21 @@
             "type": "string",
             "enum": [
               "PENDING",
+              "WAITING",
               "APPLIED",
               "FAILED"
             ],
             "nullable": true,
-            "description": "P2D-ST2-T03 หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล (\"ใช้\" ในศูนย์ข้อยกเว้น = บันทึกให้ แม้เที่ยวจบแล้ว) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ หรือ \"ไม่ใช้\" event (เติมในเว็บ) · null = ไม่มี"
+            "description": "P2D-ST2-T03 หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล (\"ใช้\" ในศูนย์ข้อยกเว้น = บันทึกให้ แม้เที่ยวจบแล้ว) · WAITING = บันทึกด้วยไฟล์ที่มาแล้ว รอไฟล์ที่เหลือจากแอป (P2D-ST2-T04) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ หรือ \"ไม่ใช้\" event (เติมในเว็บ) · null = ไม่มี"
+          },
+          "attachmentsPending": {
+            "type": "number",
+            "minimum": 0,
+            "description": "P2D-ST2-T04 แอปคนขับ: จำนวนไฟล์ที่หลักฐานอ้างแต่ยังอัปโหลดไม่เสร็จ (docs/01 §3.9 `attachments_pending`) — 0 = ครบ"
+          },
+          "attachmentsOverdue": {
+            "type": "boolean",
+            "description": "P2D-ST2-T04 ธงให้ผู้จัดรถ: ไฟล์ค้าง (`attachmentsPending > 0` และหลักฐานยัง PENDING/WAITING) เกิน 24 ชม. นับจากรับ event — ติดตามคนขับ/เติมหลักฐานในเว็บ (ระบบไม่ตัดเป็นบันทึกไม่ได้เอง)"
           }
         },
         "required": [
@@ -128337,11 +128397,21 @@
             "type": "string",
             "enum": [
               "PENDING",
+              "WAITING",
               "APPLIED",
               "FAILED"
             ],
             "nullable": true,
-            "description": "P2D-ST2-T03 หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล (\"ใช้\" ในศูนย์ข้อยกเว้น = บันทึกให้ แม้เที่ยวจบแล้ว) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ หรือ \"ไม่ใช้\" event (เติมในเว็บ) · null = ไม่มี"
+            "description": "P2D-ST2-T03 หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล (\"ใช้\" ในศูนย์ข้อยกเว้น = บันทึกให้ แม้เที่ยวจบแล้ว) · WAITING = บันทึกด้วยไฟล์ที่มาแล้ว รอไฟล์ที่เหลือจากแอป (P2D-ST2-T04) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ หรือ \"ไม่ใช้\" event (เติมในเว็บ) · null = ไม่มี"
+          },
+          "attachmentsPending": {
+            "type": "number",
+            "minimum": 0,
+            "description": "P2D-ST2-T04 แอปคนขับ: จำนวนไฟล์ที่หลักฐานอ้างแต่ยังอัปโหลดไม่เสร็จ (docs/01 §3.9 `attachments_pending`) — 0 = ครบ"
+          },
+          "attachmentsOverdue": {
+            "type": "boolean",
+            "description": "P2D-ST2-T04 ธงให้ผู้จัดรถ: ไฟล์ค้าง (`attachmentsPending > 0` และหลักฐานยัง PENDING/WAITING) เกิน 24 ชม. นับจากรับ event — ติดตามคนขับ/เติมหลักฐานในเว็บ (ระบบไม่ตัดเป็นบันทึกไม่ได้เอง)"
           },
           "seqStatus": {
             "type": "string",
@@ -128867,11 +128937,21 @@
             "type": "string",
             "enum": [
               "PENDING",
+              "WAITING",
               "APPLIED",
               "FAILED"
             ],
             "nullable": true,
-            "description": "P2D-ST2-T03 หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล (\"ใช้\" ในศูนย์ข้อยกเว้น = บันทึกให้ แม้เที่ยวจบแล้ว) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ หรือ \"ไม่ใช้\" event (เติมในเว็บ) · null = ไม่มี"
+            "description": "P2D-ST2-T03 หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล (\"ใช้\" ในศูนย์ข้อยกเว้น = บันทึกให้ แม้เที่ยวจบแล้ว) · WAITING = บันทึกด้วยไฟล์ที่มาแล้ว รอไฟล์ที่เหลือจากแอป (P2D-ST2-T04) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ หรือ \"ไม่ใช้\" event (เติมในเว็บ) · null = ไม่มี"
+          },
+          "attachmentsPending": {
+            "type": "number",
+            "minimum": 0,
+            "description": "P2D-ST2-T04 แอปคนขับ: จำนวนไฟล์ที่หลักฐานอ้างแต่ยังอัปโหลดไม่เสร็จ (docs/01 §3.9 `attachments_pending`) — 0 = ครบ"
+          },
+          "attachmentsOverdue": {
+            "type": "boolean",
+            "description": "P2D-ST2-T04 ธงให้ผู้จัดรถ: ไฟล์ค้าง (`attachmentsPending > 0` และหลักฐานยัง PENDING/WAITING) เกิน 24 ชม. นับจากรับ event — ติดตามคนขับ/เติมหลักฐานในเว็บ (ระบบไม่ตัดเป็นบันทึกไม่ได้เอง)"
           },
           "seqStatus": {
             "type": "string",
@@ -129130,12 +129210,17 @@
           "resolvedToday": {
             "type": "number",
             "description": "ตัดสินแล้ววันนี้ (เวลาไทย)"
+          },
+          "attachmentsOverdue": {
+            "type": "number",
+            "description": "P2D-ST2-T04 event จากแอปที่ไฟล์หลักฐานค้าง (`attachmentsPending > 0`) เกิน 24 ชม. — รายการ: `GET /v1/stop-event-flags?attachmentsOverdue=true`"
           }
         },
         "required": [
           "open",
           "resolved",
-          "resolvedToday"
+          "resolvedToday",
+          "attachmentsOverdue"
         ]
       },
       "ResolveStopEventFlagDto": {
@@ -137999,28 +138084,6 @@
             "nullable": true,
             "description": "ความสัมพันธ์ของผู้รับ: SELF = ผู้รับเอง · SECURITY = รปภ. · STAFF = พนักงาน · OTHER = อื่น ๆ"
           },
-          "signatureDocumentId": {
-            "type": "string",
-            "nullable": true,
-            "example": "doc_3f2a…",
-            "description": "ลายเซ็นผู้รับ — เอกสาร kind `POD_SIGNATURE` (PNG/JPEG/WebP) ที่อัปโหลดเสร็จแล้ว"
-          },
-          "photoDocumentIds": {
-            "maxItems": 20,
-            "description": "รูปหลักฐานส่ง — เอกสาร kind `POD_PHOTO` (รูป) ไม่เกิน 20 ใบ ไม่ซ้ำ · นับกับ \"รูปขั้นต่ำ\" ของ checklist",
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
-          "fileDocumentIds": {
-            "maxItems": 10,
-            "description": "ไฟล์อื่น (เช่น ใบส่งของที่เซ็นแล้ว ใบชั่ง) — เอกสาร kind `POD_FILE` (PDF/รูป) ไม่เกิน 10 ไฟล์ · ไม่นับเป็นรูปของ checklist",
-            "type": "array",
-            "items": {
-              "type": "string"
-            }
-          },
           "weighedKg": {
             "type": "string",
             "nullable": true,
@@ -138092,6 +138155,28 @@
             "type": "string",
             "example": "do_0123456789abcdef0123456789abcdef",
             "description": "DO ที่ส่งที่จุดนี้"
+          },
+          "signatureDocumentId": {
+            "type": "string",
+            "nullable": true,
+            "example": "0b8f3c52-6a1e-4f7d-9c2b-5e4a3d2c1b0a",
+            "description": "ลายเซ็นผู้รับ — kind `POD_SIGNATURE` · อ้างด้วย id ของไฟล์ (`doc_…`) หรือ `clientDocumentId` (UUID) ของไฟล์ที่จะอัปโหลดตามมา (P2D-ST2-T04 — ไฟล์ส่งหลัง event) · ไฟล์ต้องเป็นของคนขับคนนี้ · ไฟล์ยังไม่มา = นับใน `attachmentsPending` (หลักฐานบันทึกเป็น PARTIAL แล้วบันทึกฉบับที่มีไฟล์ครบเมื่อไฟล์มาครบ)"
+          },
+          "photoDocumentIds": {
+            "maxItems": 20,
+            "description": "รูปหลักฐานส่ง — kind `POD_PHOTO` ไม่เกิน 20 ใบ ไม่ซ้ำ · อ้างด้วย id ของไฟล์ (`doc_…`) หรือ `clientDocumentId` (UUID) ของไฟล์ที่จะอัปโหลดตามมา (P2D-ST2-T04 — ไฟล์ส่งหลัง event) · ไฟล์ต้องเป็นของคนขับคนนี้ · ไฟล์ยังไม่มา = นับใน `attachmentsPending` (หลักฐานบันทึกเป็น PARTIAL แล้วบันทึกฉบับที่มีไฟล์ครบเมื่อไฟล์มาครบ)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "fileDocumentIds": {
+            "maxItems": 10,
+            "description": "ไฟล์อื่น — kind `POD_FILE` ไม่เกิน 10 ไฟล์ · อ้างด้วย id ของไฟล์ (`doc_…`) หรือ `clientDocumentId` (UUID) ของไฟล์ที่จะอัปโหลดตามมา (P2D-ST2-T04 — ไฟล์ส่งหลัง event) · ไฟล์ต้องเป็นของคนขับคนนี้ · ไฟล์ยังไม่มา = นับใน `attachmentsPending` (หลักฐานบันทึกเป็น PARTIAL แล้วบันทึกฉบับที่มีไฟล์ครบเมื่อไฟล์มาครบ)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         },
         "required": [
@@ -138177,7 +138262,8 @@
             "minimum": 0,
             "maximum": 50,
             "default": 0,
-            "description": "จำนวนไฟล์ที่อ้างแต่ยังอัปโหลดไม่เสร็จ (แอปส่ง event ก่อน ไฟล์ตามมา) — `/pod`: > 0 = ยอมให้หลักฐานยังไม่ครบ (PARTIAL)"
+            "description": "**ไม่ใช้แล้ว (deprecated — P2D-ST2-T04)** รับไว้เพื่อแอปรุ่นเก่า · server นับเองจากไฟล์ที่ `pods[]` อ้างแต่ยังไม่มา (อ้างด้วย `clientDocumentId`) → `attachments_pending` · `/pod` ยอมให้หลักฐานไม่ครบ (PARTIAL) เฉพาะเมื่อ server นับได้ > 0",
+            "deprecated": true
           },
           "deviceClockOffsetMs": {
             "type": "number",
@@ -138422,10 +138508,11 @@
             "type": "string",
             "enum": [
               "PENDING",
+              "WAITING",
               "APPLIED",
               "FAILED"
             ],
-            "description": "หลักฐานส่งที่แนบมา: PENDING = รอการปิดงานมีผล (บันทึกให้อัตโนมัติเมื่อมีผล หรือเมื่อผู้จัดรถ \"ใช้\" แม้เที่ยวจบแล้ว) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ (`podsError`) หรือผู้จัดรถ \"ไม่ใช้\" event — ผู้จัดรถเติมในเว็บ"
+            "description": "หลักฐานส่งที่แนบมา: PENDING = รอการปิดงานมีผล (บันทึกให้อัตโนมัติเมื่อมีผล หรือเมื่อผู้จัดรถ \"ใช้\" แม้เที่ยวจบแล้ว) · WAITING = บันทึกด้วยไฟล์ที่มาแล้ว รอไฟล์ที่อ้างด้วย `clientDocumentId` (ไฟล์ครบ → บันทึกฉบับที่มีไฟล์ครบอัตโนมัติ → APPLIED — P2D-ST2-T04) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ (`podsError`) หรือผู้จัดรถ \"ไม่ใช้\" event — ผู้จัดรถเติมในเว็บ"
           },
           "pods": {
             "type": "array",
@@ -138551,7 +138638,8 @@
             "minimum": 0,
             "maximum": 50,
             "default": 0,
-            "description": "จำนวนไฟล์ที่อ้างแต่ยังอัปโหลดไม่เสร็จ (แอปส่ง event ก่อน ไฟล์ตามมา) — `/pod`: > 0 = ยอมให้หลักฐานยังไม่ครบ (PARTIAL)"
+            "description": "**ไม่ใช้แล้ว (deprecated — P2D-ST2-T04)** รับไว้เพื่อแอปรุ่นเก่า · server นับเองจากไฟล์ที่ `pods[]` อ้างแต่ยังไม่มา (อ้างด้วย `clientDocumentId`) → `attachments_pending` · `/pod` ยอมให้หลักฐานไม่ครบ (PARTIAL) เฉพาะเมื่อ server นับได้ > 0",
+            "deprecated": true
           },
           "deviceClockOffsetMs": {
             "type": "number",
@@ -147470,8 +147558,8 @@
           }
         }
       },
-      "Forbidden_documents.write": {
-        "description": "ไม่มีสิทธิ์ (`documents:write`)",
+      "Forbidden_documents.write_driver": {
+        "description": "ไม่มีสิทธิ์ (`documents:write` / `driver` — มีตัวใดตัวหนึ่งก็พอ)",
         "content": {
           "application/problem+json": {
             "schema": {
@@ -147489,7 +147577,8 @@
                   "module": "documents",
                   "action": "write",
                   "required": [
-                    "documents:write"
+                    "documents:write",
+                    "driver"
                   ]
                 }
               }

@@ -4141,6 +4141,12 @@
                   "disabled": true
                 },
                 {
+                  "key": "attachmentsOverdue",
+                  "value": "",
+                  "description": "P2D- true = event จากแอปที่ไฟล์หลักฐานค้างเกิน 24 ชม. (ไม่ขึ้นกับธง/การตัดสิน — `status`/`flag` ไม่ใช้)",
+                  "disabled": true
+                },
+                {
                   "key": "q",
                   "value": "",
                   "description": "ค้นเลขเที่ยว / ทะเบียนรถ / ชื่อจุด / เลข DO / ชื่อลูกค้า",
@@ -5138,7 +5144,7 @@
                 "documents"
               ]
             },
-            "description": "scope: documents:write",
+            "description": "scope: documents:write | driver",
             "body": {
               "mode": "raw",
               "raw": "{\n  \"kind\": \"POD_PHOTO\",\n  \"mime\": \"application/pdf\",\n  \"bytes\": 182044,\n  \"filename\": \"pod-SO-2611-0001.jpg\",\n  \"entityType\": \"trip_stop\"\n}",

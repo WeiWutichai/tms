@@ -5557,6 +5557,7 @@ scope: `trips:read` · operationId: `StopEventFlags_list`
 | `status` | query |   | `string` ค่า: `open`, `resolved`, `all` |   |
 | `flag` | query |   | `string` ค่า: `LATE`, `SEQUENCE_CONFLICT`, `PICKUP_NOT_DONE`, `CLOCK_SKEW`, `OUTCOME_MISMATCH` |   |
 | `resolvedToday` | query |   | `string` | true = เฉพาะที่ตัดสินวันนี้ (เวลาไทย) — การ์ด "ปิดแล้ววันนี้" |
+| `attachmentsOverdue` | query |   | `string` | P2D- true = event จากแอปที่ไฟล์หลักฐานค้างเกิน 24 ชม. (ไม่ขึ้นกับธง/การตัดสิน — `status`/`flag` ไม่ใช้) |
 | `q` | query |   | `string` | ค้นเลขเที่ยว / ทะเบียนรถ / ชื่อจุด / เลข DO / ชื่อลูกค้า |
 
 **Responses**
@@ -5716,7 +5717,9 @@ const { data, error } = await tms.POST('/v1/stop-event-flags/{id}/resolve', {
 | `flags` | ใช่ | `array<string>` |   | ธงที่รอผู้จัดรถตัดสิน (หน้า ศูนย์ข้อยกเว้น) — ว่าง = ปกติ |   |
 | `geofenceWarning` |   | `boolean` |   | P2D- แอปคนขับ: กดนอกรัศมี geofence ของสถานที่ (เตือนไม่บล็อก — นับผลตามปกติ · `geofenceDistanceM` = ระยะ) |   |
 | `geofenceDistanceM` |   | `number` | null ได้ | ระยะจากพิกัดสถานที่ (เมตร) |   |
-| `podsState` |   | `string` | ค่า: `PENDING`, `APPLIED`, `FAILED` · null ได้ | P2D- หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล ("ใช้" ในศูนย์ข้อยกเว้น = บันทึกให้ แม้เที่ยวจบแล้ว) · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ หรือ "ไม่ใช้" event (เติมในเว็บ) · null = ไม่มี |   |
+| `podsState` |   | `string` | ค่า: `PENDING`, `WAITING`, `APPLIED`, `FAILED` · null ได้ | P2D- หลักฐานส่งที่แอปแนบกับการปิดงานนี้: PENDING = รอการปิดงานมีผล ("ใช้" ในศูนย์ข้อยกเว้น = บันทึกให้ แม้เที่ยวจบแล้ว) · WAITING = บันทึกด้วยไฟล์ที่มาแล้ว รอไฟล์ที่เหลือจากแอป · APPLIED = บันทึกลง DO แล้ว · FAILED = บันทึกไม่ได้ หรือ "ไม่ใช้" event (เติมในเว็บ) · null = ไม่มี |   |
+| `attachmentsPending` |   | `number` | ≥ 0 | P2D- แอปคนขับ: จำนวนไฟล์ที่หลักฐานอ้างแต่ยังอัปโหลดไม่เสร็จ — 0 = ครบ |   |
+| `attachmentsOverdue` |   | `boolean` |   | P2D- ธงให้ผู้จัดรถ: ไฟล์ค้าง (`attachmentsPending > 0` และหลักฐานยัง PENDING/WAITING) เกิน 24 ชม. นับจากรับ event — ติดตามคนขับ/เติมหลักฐานในเว็บ (ระบบไม่ตัดเป็นบันทึกไม่ได้เอง) |   |
 
 ### StopEventFlagDto {#schema-StopEventFlagDto}
 
@@ -5762,6 +5765,7 @@ const { data, error } = await tms.POST('/v1/stop-event-flags/{id}/resolve', {
 | `open` | ใช่ | `number` |   | ยังไม่ตัดสิน (ใหม่) |   |
 | `resolved` | ใช่ | `number` |   | ตัดสินแล้วทั้งหมด |   |
 | `resolvedToday` | ใช่ | `number` |   | ตัดสินแล้ววันนี้ (เวลาไทย) |   |
+| `attachmentsOverdue` | ใช่ | `number` |   | P2D- event จากแอปที่ไฟล์หลักฐานค้าง (`attachmentsPending > 0`) เกิน 24 ชม. — รายการ: `GET /v1/stop-event-flags?attachmentsOverdue=true` |   |
 
 ### StopEventSequenceDto {#schema-StopEventSequenceDto}
 
@@ -6798,7 +6802,7 @@ const { data, error } = await tms.POST('/v1/carriers/{id}/pay-link', {
 
 | Endpoint | scope |
 |---|---|
-| [`POST /v1/documents`](#post-documents) | `documents:write` |
+| [`POST /v1/documents`](#post-documents) | `documents:write` / `driver` |
 | [`GET /v1/documents/{id}`](#get-documents-id) | `documents:read` |
 | [`GET /v1/documents/{id}/content`](#get-documents-id-content) |   |
 | [`PUT /v1/documents/{id}/content`](#put-documents-id-content) |   |
@@ -6807,18 +6811,23 @@ const { data, error } = await tms.POST('/v1/carriers/{id}/pay-link', {
 
 `POST /v1/documents`
 
-scope: `documents:write` · operationId: `Documents_create`
+scope: `documents:write` หรือ `driver` · operationId: `Documents_create`
 
 **Request body** `CreateDocumentDto`
 
 | ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
 |---|---|---|---|---|---|
-| `kind` | ใช่ | `string` | ค่า: `POD_PHOTO`, `POD_SIGNATURE`, `POD_FILE`, `SIGNATURE`, `LOGO`, `PDF`, `VEHICLE_DOC`, `RECEIPT`, `WHT_CERT`, `CONTRACT`, `IMPORT`, `OTHER` |   |   |
+| `kind` | ใช่ | `string` | ค่า: `POD_PHOTO`, `POD_SIGNATURE`, `POD_FILE`, `SIGNATURE`, `LOGO`, `PDF`, `VEHICLE_DOC`, `RECEIPT`, `WHT_CERT`, `CONTRACT`, `IMPORT`, `OTHER`, `ISSUE_PHOTO`, `DVIR_PHOTO`, `ODOMETER_PHOTO` |   |   |
 | `mime` | ใช่ | `string` | ค่า: `application/pdf`, `image/png`, `image/jpeg`, `image/webp`, `application/vnd.openxmlformats-officedocument.spreadsheetml.sheet`, `text/csv`, `image/svg+xml` | ชนิดที่จะอัปโหลด — server ตรวจกับเนื้อไฟล์จริง · kind `LOGO` = `image/png` ≤ 2 MB หรือ `image/svg+xml` ≤ 512 KB (SVG ใช้ได้กับ LOGO เท่านั้น และถูกล้าง script/event handler/อ้างของภายนอก/foreignObject ก่อนเก็บ) |   |
 | `bytes` | ใช่ | `number` |   | ขนาดไฟล์ (byte) ไม่เกิน 10485760 | `182044` |
 | `filename` |   | `string` |   |   | `pod-SO-2611-0001.jpg` |
 | `clientDocumentId` |   | `string` |   | id ฝั่ง client (อุปกรณ์) — ส่งซ้ำได้ ไม่สร้างแถวใหม่ |   |
 | `entityType` |   | `string` |   |   | `trip_stop` |
+| `exif` |   | `DocumentExifDto` |   | P2D- **token แอปคนขับเท่านั้น** (อื่น ๆ ไม่มีผล) — EXIF ของรูป (เวลาถ่าย/พิกัด) เก็บใน metadata ของไฟล์ · ตัวไฟล์ไม่ถูกแก้ (EXIF ในไฟล์คงอยู่) |   |
+| `exif.takenAt` |   | `string (date-time)` | null ได้ | DateTimeOriginal ของรูป (เวลาเครื่อง) | `2026-12-01T09:14:05+07:00` |
+| `exif.lat` |   | `number` | ≥ -90 · ≤ 90 · null ได้ |   |   |
+| `exif.lng` |   | `number` | ≥ -180 · ≤ 180 · null ได้ |   |   |
+| `clientEventId` |   | `string (uuid)` |   | P2D- **token แอปคนขับเท่านั้น** (อื่น ๆ ไม่มีผล · บังคับสำหรับ `POD_PHOTO`/`POD_SIGNATURE`): `clientEventId` ของ event (หรือเลขไมล์ปิดเที่ยว) ที่ไฟล์นี้เป็นหลักฐาน — ต้องเป็นของคนขับคนนี้และ sync แล้ว (ไฟล์ส่งหลัง event เสมอ) ไม่ใช่ = 404 · หลักฐานส่ง (`pods[]`) อ้างไฟล์ด้วย `clientDocumentId` (UUID) ได้ก่อนไฟล์มา |   |
 
 **Responses**
 
@@ -6826,7 +6835,7 @@ scope: `documents:write` · operationId: `Documents_create`
 |---|---|---|
 | `201` |   | `DocumentDto` |
 | `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
-| `403` | ไม่มีสิทธิ์ (`documents:write`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`documents:write` / `driver` — มีตัวใดตัวหนึ่งก็พอ) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
 | `409` | `clientDocumentId` นี้ถูกใช้แล้ว (คนอื่น/ชนิดอื่น/ขนาดอื่น) — [duplicate](errors.md#duplicate) | `ProblemDto` |
 | `422` | ชนิด/ขนาดไม่ถูกต้อง — `errors[]` รายช่อง — [validation_failed](errors.md#validation_failed) | `ProblemDto` |
 | `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |

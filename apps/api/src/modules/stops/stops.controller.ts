@@ -1,3 +1,4 @@
+import { attachmentsOverdue } from '../driver-app/driver-files';
 import { Body, Controller, Get, HttpCode, Param, Post, Res } from '@nestjs/common';
 import {
   ApiBearerAuth,
@@ -67,6 +68,8 @@ export function toStopEventDto(e: StopEvent): StopEventDto {
           geofenceWarning: e.geofenceWarning,
           geofenceDistanceM: num(e.geofenceDistanceM),
           podsState: e.podsState,
+          attachmentsPending: e.attachmentsPending,
+          attachmentsOverdue: attachmentsOverdue(e, new Date()),
         }
       : {}),
     flags: flagsOf(e),
