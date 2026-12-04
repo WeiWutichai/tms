@@ -9,6 +9,7 @@ import { useReasonCodes } from '../settings/useReasonCodes';
 import { Dialog, Fld } from '../vehicles/VehicleDocsTab';
 import { DOC_FILE_MAX, DOC_FILE_MIME } from '../vehicles/useVehicleDocs';
 import { vehPlate } from '../vehicles/useVehicles';
+import { useWorkshopVendors, type Vendor } from '../vendors/useVendors';
 import { useWoDate } from './WorkOrderDrawer';
 import {
   typeKey,
@@ -31,8 +32,8 @@ interface CreateForm {
   vehicleId: string;
   workType: (typeof WO_TYPES)[number];
   symptom: string;
-  shop: 'INTERNAL' | 'EXTERNAL' | '';
-  shopName: string;
+  /** '' = ยังไม่ระบุ · INTERNAL = ภายใน · `ven_…` = อู่ภายนอกจากทะเบียนผู้ขาย */
+  shop: string;
   est: string;
   odo: string;
   urgent: boolean;
@@ -42,36 +43,65 @@ function validateCreate(f: CreateForm, t: T): Record<string, string> {
   const e: Record<string, string> = {};
   if (!f.vehicleId) e.vehicleId = t('field.required');
   if (f.symptom.trim().length < 5) e.symptom = t('wo.v.symptom');
-  if (f.shop === 'EXTERNAL' && !f.shopName.trim()) e.workshopName = t('field.required');
   if (f.est && !MONEY_RE.test(moneyIn(f.est))) e.estimatedAmount = t('wo.v.money');
   if (f.odo && !/^\d{1,8}(\.\d)?$/.test(moneyIn(f.odo))) e.odometerKm = t('wo.v.odo');
   return e;
 }
 
+/** ตัวเลือก "อู่ (จากผู้ขาย / อู่ซ่อม)" ตามต้นแบบ: ภายใน + ผู้ขายประเภทอู่/ร้านยาง/ร้านอะไหล่ ที่ใช้งานอยู่ (MD-180) */
+export function ShopOptions({ vendors }: { vendors: Vendor[] }) {
+  const { t } = useI18n();
+  return (
+    <>
+      <option value="">{t('wo.noShop')}</option>
+      <option value="INTERNAL">{t('wo.shop.inside')}</option>
+      {vendors.map((v) => (
+        <option key={v.id} value={v.id}>
+          {v.name}
+        </option>
+      ))}
+    </>
+  );
+}
+/** ค่า select → body ของ API (อู่ภายใน / ผู้ขาย) */
+const shopBody = (shop: string) =>
+  shop === 'INTERNAL'
+    ? { workshopType: 'INTERNAL' as const }
+    : shop
+      ? { workshopType: 'EXTERNAL' as const, vendorId: shop }
+      : {};
+/** ค่าเริ่มของ select จากใบ: ผู้ขายของใบ → ภายใน → ยังไม่ระบุ (ใบเดิมที่พิมพ์ชื่ออู่เองต้องเลือกผู้ขายใหม่) */
+const shopOf = (w: WorkOrder) =>
+  w.vendor ? w.vendor.id : w.workshopType === 'INTERNAL' ? 'INTERNAL' : '';
+
 /**
  * "เปิดใบสั่งซ่อม" — ต้นแบบ newWo() เปิดใบร่างแล้วกรอกในฟอร์มของ drawer (ทะเบียนรถ · ประเภท · อาการ/งาน · อู่)
  * docs/01 §4.6 ไม่มีร่าง: ใบที่สร้างคือ REPORTED (รออนุมัติ) ทันที → กรอกในฟอร์มก่อนสร้าง (FormDrawer เดียวกับ "เพิ่มรถ")
- * ช่องเพิ่มจากต้นแบบ: ชื่ออู่ภายนอก (ยังไม่มีทะเบียนผู้ขาย) · ประเมินค่าใช้จ่าย · ด่วน (docs `priority`) [DECISION spec/12 §3]
+ * อู่ = ต้นแบบ "อู่ (จากผู้ขาย / อู่ซ่อม)": ภายใน หรือผู้ขายในทะเบียน (PLAN §11.1 — แทนช่องชื่ออู่ที่พิมพ์เอง)
+ * ช่องเพิ่มจากต้นแบบ: ประเมินค่าใช้จ่าย · ด่วน (docs `priority`) [DECISION spec/12 §3]
+ * `pm` = เปิดจากปฏิทินซ่อมบำรุง (ต้นแบบ newWo(p, { type: 'PM', job, pm })) → ประเภท PM + งานตามแผน + ผูกกำหนดการ (origin PM)
  */
 export function CreateWorkOrderDrawer({
   open,
   vehicleId,
   onClose,
   onSaved,
+  pm,
 }: {
   open: boolean;
   vehicleId?: string | null;
   onClose: () => void;
   onSaved: (w: WorkOrder) => void;
+  pm?: { planId: string; name: string } | null;
 }) {
   const { t } = useI18n();
   const create = useCreateWorkOrder();
+  const vendors = useWorkshopVendors(open);
   const empty: CreateForm = {
     vehicleId: vehicleId ?? '',
-    workType: 'BREAKDOWN',
-    symptom: '',
+    workType: pm ? 'PM' : 'BREAKDOWN',
+    symptom: pm?.name ?? '',
     shop: '',
-    shopName: '',
     est: '',
     odo: '',
     urgent: false,
@@ -127,8 +157,8 @@ export function CreateWorkOrderDrawer({
           workType: f.workType,
           symptom: f.symptom.trim(),
           priority: f.urgent ? 'URGENT' : 'NORMAL',
-          ...(f.shop ? { workshopType: f.shop } : {}),
-          ...(f.shop === 'EXTERNAL' ? { workshopName: f.shopName.trim() } : {}),
+          ...shopBody(f.shop),
+          ...(pm ? { maintenancePlanId: pm.planId } : {}),
           ...(f.est ? { estimatedAmount: moneyIn(f.est) } : {}),
           ...(f.odo ? { odometerKm: Number(moneyIn(f.odo)) } : {}),
         },
@@ -198,6 +228,7 @@ export function CreateWorkOrderDrawer({
                 {...p}
                 name="workType"
                 className="tms-select"
+                disabled={!!pm}
                 value={f.workType}
                 onChange={(e) => set('workType', e.target.value as CreateForm['workType'])}
               >
@@ -221,37 +252,23 @@ export function CreateWorkOrderDrawer({
               />
             )}
           </FormField>
-          <FormField label={t('wo.f.shop')} error={errs.workshopType}>
+          <FormField
+            label={t('wo.f.shop')}
+            error={errs.vendorId ?? errs.workshopType ?? errs.workshopName}
+          >
             {(p) => (
               <select
                 {...p}
-                name="workshopType"
+                name="vendorId"
                 className="tms-select"
                 value={f.shop}
-                onChange={(e) => set('shop', e.target.value as CreateForm['shop'])}
+                onChange={(e) => set('shop', e.target.value)}
               >
-                <option value="">{t('wo.noShop')}</option>
-                <option value="INTERNAL">{t('wo.shop.inside')}</option>
-                <option value="EXTERNAL">{t('wo.shop.EXTERNAL')}</option>
+                <ShopOptions vendors={vendors.data?.data ?? []} />
               </select>
             )}
           </FormField>
-          {f.shop === 'EXTERNAL' ? (
-            <FormField label={t('wo.f.shopName')} required error={errs.workshopName}>
-              {(p) => (
-                <input
-                  {...p}
-                  name="workshopName"
-                  className="tms-input"
-                  maxLength={120}
-                  value={f.shopName}
-                  onChange={(e) => set('shopName', e.target.value)}
-                />
-              )}
-            </FormField>
-          ) : (
-            <span />
-          )}
+          <span />
           <FormField label={t('wo.f.est')} error={errs.estimatedAmount} hint={t('wo.f.estHint')}>
             {(p) => (
               <input
@@ -324,10 +341,10 @@ export function ApproveDialog({
 }) {
   const { t } = useI18n();
   const [reason, setReason] = useState('');
-  const [shop, setShop] = useState<'INTERNAL' | 'EXTERNAL' | ''>(w.workshopType ?? '');
-  const [name, setName] = useState(w.workshopName ?? '');
+  const [shop, setShop] = useState(shopOf(w));
+  const vendors = useWorkshopVendors();
   const n = reason.trim().length;
-  const ok = n >= 5 && !!shop && (shop !== 'EXTERNAL' || !!name.trim()) && !busy;
+  const ok = n >= 5 && !!shop && !busy;
   const err = error ? problemText(error, t) : null;
   return (
     <Dialog
@@ -362,8 +379,7 @@ export function ApproveDialog({
             onClick={() =>
               onOk({
                 reason: reason.trim(),
-                workshopType: shop as 'INTERNAL' | 'EXTERNAL',
-                ...(shop === 'EXTERNAL' ? { workshopName: name.trim() } : {}),
+                ...shopBody(shop),
               })
             }
           >
@@ -396,27 +412,12 @@ export function ApproveDialog({
             id={id}
             className="tms-select"
             value={shop}
-            onChange={(e) => setShop(e.target.value as typeof shop)}
+            onChange={(e) => setShop(e.target.value)}
           >
-            <option value="">{t('wo.noShop')}</option>
-            <option value="INTERNAL">{t('wo.shop.inside')}</option>
-            <option value="EXTERNAL">{t('wo.shop.EXTERNAL')}</option>
+            <ShopOptions vendors={vendors.data?.data ?? []} />
           </select>
         )}
       </Fld>
-      {shop === 'EXTERNAL' && (
-        <Fld label={t('wo.f.shopName')} req>
-          {(id) => (
-            <input
-              id={id}
-              className="tms-input"
-              maxLength={120}
-              value={name}
-              onChange={(e) => setName(e.target.value)}
-            />
-          )}
-        </Fld>
-      )}
       <Fld label={t('wo.reason')} req>
         {(id) => (
           <textarea

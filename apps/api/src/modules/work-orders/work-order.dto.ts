@@ -25,6 +25,7 @@ import { CleanText, IsNullable, IsOptionalNotNull } from '../master/master-kit';
 
 const MONEY_RE = /^\d{1,12}(\.\d{1,2})?$/;
 const DOC_ID_RE = /^doc_[0-9a-f]{32}$/;
+const VENDOR_ID_RE = /^ven_[0-9a-f]{32}$/;
 const csv = (values: readonly string[]) =>
   new RegExp(`^(${values.join('|')})(,(${values.join('|')}))*$`);
 
@@ -79,12 +80,36 @@ export class CreateWorkOrderDto {
     nullable: true,
     type: String,
     maxLength: 120,
-    description: 'ชื่ออู่ภายนอก — บังคับเมื่อ EXTERNAL (ยังไม่มีทะเบียนผู้ขาย)',
+    deprecated: true,
+    description:
+      'เลิกใช้ — ใช้ `vendorId` (ทะเบียนผู้ขาย) · ยังรับชื่ออู่ภายนอกแบบพิมพ์เองเพื่อ client เดิม (ไม่ผูกผู้ขาย)',
   })
   @IsNullable()
   @CleanText()
   @IsText(1, 120)
   workshopName?: string | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    example: 'ven_…',
+    description:
+      'อู่ภายนอกจากทะเบียนผู้ขาย (`GET /v1/vendors?workshop=true` — อู่/ร้านยาง/ร้านอะไหล่ ที่ใช้งานอยู่) — ส่ง = อู่ภายนอก (MD-180)',
+  })
+  @IsNullable()
+  @Matches(VENDOR_ID_RE)
+  vendorId?: string | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    example: 'mpl_…',
+    description:
+      'เปิดจาก PM ครบกำหนด (งานในแผน PM ของประเภทรถคันนี้) → ที่มา PM · ประเภทงานต้องเป็น PM · รอบนี้มีใบที่ยังไม่ปิดอยู่แล้ว → 409 `pm_already_scheduled`',
+  })
+  @IsNullable()
+  @Matches(/^mpl_[0-9a-f]{32}$/)
+  maintenancePlanId?: string | null;
 
   @ApiPropertyOptional({
     nullable: true,
@@ -139,12 +164,24 @@ export class ApproveWorkOrderDto {
     nullable: true,
     type: String,
     maxLength: 120,
-    description: 'ชื่ออู่ภายนอก — บังคับเมื่อ EXTERNAL',
+    deprecated: true,
+    description: 'เลิกใช้ — ใช้ `vendorId` · ยังรับชื่ออู่ภายนอกแบบพิมพ์เองเพื่อ client เดิม',
   })
   @IsNullable()
   @CleanText()
   @IsText(1, 120)
   workshopName?: string | null;
+
+  @ApiPropertyOptional({
+    nullable: true,
+    type: String,
+    example: 'ven_…',
+    description:
+      'อู่ภายนอกจากทะเบียนผู้ขาย (`GET /v1/vendors?workshop=true` — อู่/ร้านยาง/ร้านอะไหล่ ที่ใช้งานอยู่) — ส่ง = อู่ภายนอก (MD-180)',
+  })
+  @IsNullable()
+  @Matches(VENDOR_ID_RE)
+  vendorId?: string | null;
 
   @ApiPropertyOptional({ nullable: true, type: String, example: '4500.00' })
   @IsNullable()
@@ -250,6 +287,11 @@ export class WorkOrderListQuery {
   @MaxLength(80)
   vehicleId?: string;
 
+  @ApiPropertyOptional({ description: 'ผู้ขาย / อู่ (`ven_…`)' })
+  @IsOptional()
+  @Matches(VENDOR_ID_RE)
+  vendorId?: string;
+
   @ApiPropertyOptional({ description: 'ค้นเลข WO (บางส่วน)' })
   @IsOptional()
   @IsString()
@@ -314,6 +356,18 @@ export class WorkOrderPersonDto {
   @ApiProperty({ nullable: true, type: String }) name!: string | null;
 }
 
+export class WorkOrderVendorDto {
+  @ApiProperty({ example: 'ven_…' }) id!: string;
+  @ApiProperty({ example: 'VEN-0001' }) code!: string;
+  @ApiProperty({ example: 'อู่ ช.เจริญการช่าง', description: 'ชื่อปัจจุบันในทะเบียนผู้ขาย' })
+  name!: string;
+}
+
+export class WorkOrderPmPlanDto {
+  @ApiProperty({ example: 'mpl_…' }) id!: string;
+  @ApiProperty({ example: 'เปลี่ยนน้ำมันเครื่อง' }) name!: string;
+}
+
 export class WorkOrderRejectReasonDto {
   @ApiProperty({ example: 'rsn_…' }) reasonCodeId!: string;
   @ApiProperty({ example: 'NOT_NEEDED' }) code!: string;
@@ -363,7 +417,25 @@ export class WorkOrderDto {
   reportedByDriver!: WorkOrderPersonDto | null;
   @ApiProperty({ nullable: true, enum: WORKSHOP_TYPES })
   workshopType!: (typeof WORKSHOP_TYPES)[number] | null;
-  @ApiProperty({ nullable: true, type: String }) workshopName!: string | null;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    description: 'ชื่ออู่ภายนอก ณ เวลาเลือก (snapshot) — ใบก่อนมีทะเบียนผู้ขาย = ชื่อที่พิมพ์เอง',
+  })
+  workshopName!: string | null;
+  @ApiProperty({
+    type: WorkOrderVendorDto,
+    nullable: true,
+    description:
+      'ผู้ขาย / อู่ภายนอก (docs/01 §3.8 `vendor_id`) — null = อู่ภายใน/ยังไม่เลือก/ใบเดิมที่พิมพ์ชื่อเอง',
+  })
+  vendor!: WorkOrderVendorDto | null;
+  @ApiProperty({
+    type: WorkOrderPmPlanDto,
+    nullable: true,
+    description: 'งานในแผน PM ที่เปิดใบนี้ (origin PM — docs/01 §3.8 `maintenance_schedule_id`)',
+  })
+  maintenancePlan!: WorkOrderPmPlanDto | null;
   @ApiProperty({ nullable: true, type: Number, description: 'เลขไมล์ ณ วันแจ้ง (กม.)' })
   odometerKm!: number | null;
   @ApiProperty({ nullable: true, type: String, example: '4500.00' }) estimatedAmount!:

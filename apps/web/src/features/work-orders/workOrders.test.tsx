@@ -35,6 +35,13 @@ vi.mock('../settings/useReasonCodes', () => ({
     ],
   }),
 }));
+// PLAN §11.1 อู่ภายนอกเลือกจากทะเบียนผู้ขาย
+vi.mock('../vendors/useVendors', async (orig) => ({
+  ...(await orig<typeof import('../vendors/useVendors')>()),
+  useWorkshopVendors: () => ({
+    data: { data: [{ id: 'ven_1', name: 'อู่ ช.ทวีการช่าง', kinds: ['GARAGE'] }] },
+  }),
+}));
 const { woQuery } = await import('./useWorkOrders');
 const { WorkOrderDrawer } = await import('./WorkOrderDrawer');
 const { ApproveDialog, CloseDialog, RejectDialog } = await import('./WorkOrderDialogs');
@@ -71,6 +78,8 @@ const base = (over: Partial<WorkOrder> = {}): WorkOrder => ({
   reportedByDriver: { id: 'drv_1', name: 'สมชาย ขับดี' },
   workshopType: null,
   workshopName: null,
+  vendor: null,
+  maintenancePlan: null,
   odometerKm: 182340,
   estimatedAmount: '4500.00',
   totalAmount: null,
@@ -235,7 +244,7 @@ describe('ใบสั่งซ่อม — dialog', () => {
     expect(reportedByMe(base(), '00000000-0000-4000-8000-000000000a01')).toBe(false);
   });
 
-  it('อนุมัติ: ยอดประเมิน · ต้องเลือกอู่ + เหตุผล ≥ 5 · อู่ภายนอกต้องมีชื่อ', () => {
+  it('อนุมัติ: ยอดประเมิน · ต้องเลือกอู่ (ภายใน หรือผู้ขายในทะเบียน) + เหตุผล ≥ 5', () => {
     const ok = vi.fn();
     wrap(<ApproveDialog w={base()} busy={false} error={null} onClose={() => {}} onOk={ok} />);
     expect(screen.getByText('฿4,500.00')).toBeTruthy();
@@ -243,17 +252,46 @@ describe('ใบสั่งซ่อม — dialog', () => {
     expect(btn.disabled).toBe(true);
     fireEvent.change(screen.getByRole('textbox'), { target: { value: 'ตรวจแล้ว' } });
     expect(btn.disabled).toBe(true);
-    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'EXTERNAL' } });
-    expect(btn.disabled).toBe(true);
-    const name = screen.getAllByRole('textbox')[0]!;
-    fireEvent.change(name, { target: { value: 'อู่ ช.ทวีการช่าง' } });
+    // ตัวเลือกอู่ = ยังไม่ระบุ · ภายใน · ผู้ขาย (ไม่มีช่องพิมพ์ชื่ออู่เองแล้ว)
+    const sel = screen.getByRole('combobox') as HTMLSelectElement;
+    expect([...sel.options].map((o) => o.textContent)).toEqual([
+      'ยังไม่ระบุ',
+      'ภายใน',
+      'อู่ ช.ทวีการช่าง',
+    ]);
+    fireEvent.change(sel, { target: { value: 'ven_1' } });
+    expect(screen.getAllByRole('textbox')).toHaveLength(1);
     expect(btn.disabled).toBe(false);
     fireEvent.click(btn);
     expect(ok).toHaveBeenCalledWith({
       reason: 'ตรวจแล้ว',
       workshopType: 'EXTERNAL',
-      workshopName: 'อู่ ช.ทวีการช่าง',
+      vendorId: 'ven_1',
     });
+  });
+
+  it('อนุมัติใบที่เลือกผู้ขายไว้แล้ว → ค่าเริ่ม = ผู้ขายนั้น · อู่ภายใน = ไม่ส่งผู้ขาย', () => {
+    const ok = vi.fn();
+    const r = wrap(
+      <ApproveDialog
+        w={base({
+          workshopType: 'EXTERNAL',
+          workshopName: 'อู่ ช.ทวีการช่าง',
+          vendor: { id: 'ven_1', code: 'VEN-0001', name: 'อู่ ช.ทวีการช่าง' },
+        })}
+        busy={false}
+        error={null}
+        onClose={() => {}}
+        onOk={ok}
+      />,
+    );
+    expect((screen.getByRole('combobox') as HTMLSelectElement).value).toBe('ven_1');
+    r.unmount();
+    wrap(<ApproveDialog w={base()} busy={false} error={null} onClose={() => {}} onOk={ok} />);
+    fireEvent.change(screen.getByRole('textbox'), { target: { value: 'ซ่อมเองได้' } });
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'INTERNAL' } });
+    fireEvent.click(screen.getAllByText('อนุมัติ').at(-1)!.closest('button')!);
+    expect(ok).toHaveBeenCalledWith({ reason: 'ซ่อมเองได้', workshopType: 'INTERNAL' });
   });
 
   it('ปิดงาน: อู่ภายนอกต้องมีเลขที่ + ไฟล์ · อู่ภายในกรอกยอดอย่างเดียว · ยอดเงินผิดรูปแบบกดไม่ได้', () => {

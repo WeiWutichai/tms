@@ -84661,6 +84661,15 @@
             }
           },
           {
+            "name": "vendorId",
+            "required": false,
+            "in": "query",
+            "description": "ผู้ขาย / อู่ (`ven_…`)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "woNo",
             "required": false,
             "in": "query",
@@ -86750,6 +86759,15 @@
             }
           },
           {
+            "name": "vendorId",
+            "required": false,
+            "in": "query",
+            "description": "ผู้ขาย / อู่ (`ven_…`)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
             "name": "woNo",
             "required": false,
             "in": "query",
@@ -86874,6 +86892,1432 @@
         ],
         "tags": [
           "work-orders"
+        ],
+        "x-required-scopes": [
+          "work-orders:read"
+        ]
+      }
+    },
+    "/v1/vendors": {
+      "get": {
+        "operationId": "Vendors_list",
+        "parameters": [
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50,
+              "type": "number"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "ค่า nextCursor จากหน้าก่อน (ใช้กับ sort เดิมเท่านั้น)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "updatedAfter",
+            "required": false,
+            "in": "query",
+            "description": "คืนเฉพาะแถวที่ updatedAt > ค่านี้ (incremental pull — ใช้คู่ includeDeleted=true เพื่อรับรายการที่ถูกลบ)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "required": false,
+            "in": "query",
+            "description": "code = เรียงตามรหัส (ค่าเริ่มต้นของหน้าจอ) · updatedAt/-updatedAt สำหรับ sync",
+            "schema": {
+              "default": "code",
+              "type": "string",
+              "enum": [
+                "code",
+                "updatedAt",
+                "-updatedAt"
+              ]
+            }
+          },
+          {
+            "name": "fields",
+            "required": false,
+            "in": "query",
+            "description": "รายชื่อ field คั่นด้วย , เช่น id,legalName",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "ค้นหา — รหัส ชื่อ เลขผู้เสียภาษี หรือ externalId (ไม่สนตัวพิมพ์)",
+            "schema": {
+              "maxLength": 100,
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "คั่นด้วย , เช่น active,inactive",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "externalId",
+            "required": false,
+            "in": "query",
+            "description": "externalId ตรงตัว (ใช้ตรวจว่ามีในระบบแล้วหรือยัง)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "includeDeleted",
+            "required": false,
+            "in": "query",
+            "description": "true = รวมรายการที่ถูกลบ (tombstone มี `deletedAt`) — ให้ระบบที่ดึงแบบ incremental รู้ว่ารายการถูกลบ",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "kind",
+            "required": false,
+            "in": "query",
+            "description": "มีประเภทนี้",
+            "schema": {
+              "type": "string",
+              "enum": [
+                "GARAGE",
+                "TYRE_SHOP",
+                "PARTS_SHOP",
+                "FUEL_STATION",
+                "INSURER",
+                "TOWING",
+                "OTHER"
+              ]
+            }
+          },
+          {
+            "name": "workshop",
+            "required": false,
+            "in": "query",
+            "description": "ผู้ขายที่เลือกเป็นอู่ของใบสั่งซ่อมได้ (อู่ / ร้านยาง / ร้านอะไหล่) — true = เฉพาะกลุ่มนี้",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "name",
+            "required": false,
+            "in": "query",
+            "description": "ชื่อมีคำนี้",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "เรียงตามรหัส · รวมที่ปิดใช้ (กรองด้วย status)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorPageDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_master.read"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "vendors"
+        ],
+        "x-required-scopes": [
+          "master:read"
+        ]
+      },
+      "post": {
+        "description": "ชื่อห้ามซ้ำ (ไม่สนตัวพิมพ์ → 409 `duplicate`) · เลขผู้เสียภาษี + สาขา ห้ามซ้ำ · รหัสไม่ส่ง = VEN-0001",
+        "operationId": "Vendors_create",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateVendorDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_master.write"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "เพิ่มผู้ขาย / อู่ซ่อม",
+        "tags": [
+          "vendors"
+        ],
+        "x-required-scopes": [
+          "master:write"
+        ]
+      }
+    },
+    "/v1/vendors/summary": {
+      "get": {
+        "operationId": "Vendors_summary",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorSummaryDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_master.read"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "vendors"
+        ],
+        "x-required-scopes": [
+          "master:read"
+        ]
+      }
+    },
+    "/v1/vendors/{id}": {
+      "get": {
+        "operationId": "Vendors_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_master.read"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "vendors"
+        ],
+        "x-required-scopes": [
+          "master:read"
+        ]
+      },
+      "patch": {
+        "operationId": "Vendors_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag จาก GET — ไม่ตรง → 412",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateVendorDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_master.write"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "vendors"
+        ],
+        "x-required-scopes": [
+          "master:write"
+        ]
+      }
+    },
+    "/v1/vendors/{id}/history": {
+      "get": {
+        "operationId": "Vendors_history",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "type": "number"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "ค่า nextCursor จากหน้าก่อน",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "ประวัติการแก้จาก audit log ใหม่สุดก่อน",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditPageDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_master.read"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "vendors"
+        ],
+        "x-required-scopes": [
+          "master:read"
+        ]
+      }
+    },
+    "/v1/vendors/{id}/deactivate": {
+      "post": {
+        "operationId": "Vendors_deactivate",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag จาก GET — ไม่ตรง → 412",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MasterReasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_master.write"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "vendors"
+        ],
+        "x-required-scopes": [
+          "master:write"
+        ]
+      }
+    },
+    "/v1/vendors/{id}/activate": {
+      "post": {
+        "operationId": "Vendors_activate",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag จาก GET — ไม่ตรง → 412",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MasterOptionalReasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/VendorDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_master.write"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "vendors"
+        ],
+        "x-required-scopes": [
+          "master:write"
+        ]
+      }
+    },
+    "/v1/maintenance-plans": {
+      "get": {
+        "operationId": "MaintenancePlans_list",
+        "parameters": [
+          {
+            "name": "vehicleTypeId",
+            "required": false,
+            "in": "query",
+            "description": "ประเภทรถ (`vty_…`) — รวมแผนที่ใช้กับทุกประเภท",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "คั่นด้วย , (active,inactive) · ไม่ส่ง = เฉพาะ active",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "เรียงตามลำดับในตาราง",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenancePlanListDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_work-orders.read"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "maintenance"
+        ],
+        "x-required-scopes": [
+          "work-orders:read"
+        ]
+      },
+      "post": {
+        "description": "อย่างน้อยหนึ่งในสอง: ทุก N กม. (500–500,000) / ทุก N วัน (7–1,825) — เงื่อนไขที่ถึงก่อน · ชื่องานห้ามซ้ำในประเภทรถเดียวกัน",
+        "operationId": "MaintenancePlans_create",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateMaintenancePlanDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenancePlanDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_work-orders.write"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "เพิ่มงานในแผน PM",
+        "tags": [
+          "maintenance"
+        ],
+        "x-required-scopes": [
+          "work-orders:write"
+        ]
+      }
+    },
+    "/v1/maintenance-plans/{id}": {
+      "get": {
+        "operationId": "MaintenancePlans_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenancePlanDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_work-orders.read"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "maintenance"
+        ],
+        "x-required-scopes": [
+          "work-orders:read"
+        ]
+      },
+      "patch": {
+        "operationId": "MaintenancePlans_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag จาก GET — ไม่ตรง → 412",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateMaintenancePlanDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenancePlanDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_work-orders.write"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "แก้รอบ/เตือนล่วงหน้า — กำหนดครบทุกคันคำนวณใหม่จากจุดเริ่มรอบเดิม",
+        "tags": [
+          "maintenance"
+        ],
+        "x-required-scopes": [
+          "work-orders:write"
+        ]
+      }
+    },
+    "/v1/maintenance-plans/{id}/history": {
+      "get": {
+        "operationId": "MaintenancePlans_history",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "type": "number"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "ค่า nextCursor จากหน้าก่อน",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditPageDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_work-orders.read"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "maintenance"
+        ],
+        "x-required-scopes": [
+          "work-orders:read"
+        ]
+      }
+    },
+    "/v1/maintenance-plans/{id}/deactivate": {
+      "post": {
+        "operationId": "MaintenancePlans_deactivate",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag จาก GET — ไม่ตรง → 412",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MasterReasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenancePlanDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_work-orders.write"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ปิดใช้งานในแผน (เหตุผล ≥ 10) — ไม่แสดงในปฏิทินอีก · ประวัติคงเดิม",
+        "tags": [
+          "maintenance"
+        ],
+        "x-required-scopes": [
+          "work-orders:write"
+        ]
+      }
+    },
+    "/v1/maintenance-plans/{id}/activate": {
+      "post": {
+        "operationId": "MaintenancePlans_activate",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag จาก GET — ไม่ตรง → 412",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/MasterOptionalReasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MaintenancePlanDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_work-orders.write"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "412": {
+            "$ref": "#/components/responses/PreconditionFailed"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "maintenance"
+        ],
+        "x-required-scopes": [
+          "work-orders:write"
+        ]
+      }
+    },
+    "/v1/maintenance-schedules/due": {
+      "get": {
+        "description": "จากเลขไมล์จริง + กม./วัน เฉลี่ย 30 วัน · ครบกำหนด = เข้าช่วงเตือน (กม.ปัจจุบัน ≥ ครบ − เตือนกม. หรือ วันนี้ ≥ ครบ − เตือนวัน — FLT-060) · รถร่วม/ปลดระวางไม่มี PM",
+        "operationId": "MaintenanceSchedules_due",
+        "parameters": [
+          {
+            "name": "vehicleId",
+            "required": false,
+            "in": "query",
+            "description": "รถ (`veh_…`)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "status",
+            "required": false,
+            "in": "query",
+            "description": "คั่นด้วย , (OK, DUE_SOON, OVERDUE, SCHEDULED)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "withinDays",
+            "required": false,
+            "in": "query",
+            "description": "เฉพาะรายการที่ครบกำหนดภายใน N วัน (รวมที่เกินกำหนดแล้ว) — ไม่ส่ง = ทั้งหมด",
+            "schema": {
+              "minimum": 0,
+              "maximum": 400,
+              "type": "number"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PmDueListDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_work-orders.read"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "กำหนดครบ PM ทุกคัน × ทุกงานในแผนของประเภทรถนั้น (คำนวณตอนอ่าน)",
+        "tags": [
+          "maintenance"
         ],
         "x-required-scopes": [
           "work-orders:read"
@@ -139208,6 +140652,46 @@
           "name"
         ]
       },
+      "WorkOrderVendorDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "ven_…"
+          },
+          "code": {
+            "type": "string",
+            "example": "VEN-0001"
+          },
+          "name": {
+            "type": "string",
+            "example": "อู่ ช.เจริญการช่าง",
+            "description": "ชื่อปัจจุบันในทะเบียนผู้ขาย"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name"
+        ]
+      },
+      "WorkOrderPmPlanDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "mpl_…"
+          },
+          "name": {
+            "type": "string",
+            "example": "เปลี่ยนน้ำมันเครื่อง"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
       "WorkOrderRejectReasonDto": {
         "type": "object",
         "properties": {
@@ -139360,7 +140844,28 @@
           },
           "workshopName": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "ชื่ออู่ภายนอก ณ เวลาเลือก (snapshot) — ใบก่อนมีทะเบียนผู้ขาย = ชื่อที่พิมพ์เอง"
+          },
+          "vendor": {
+            "nullable": true,
+            "description": "ผู้ขาย / อู่ภายนอก (docs/01 §3.8 `vendor_id`) — null = อู่ภายใน/ยังไม่เลือก/ใบเดิมที่พิมพ์ชื่อเอง",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WorkOrderVendorDto"
+              }
+            ]
+          },
+          "maintenancePlan": {
+            "nullable": true,
+            "description": "งานในแผน PM ที่เปิดใบนี้ (origin PM — docs/01 §3.8 `maintenance_schedule_id`)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WorkOrderPmPlanDto"
+              }
+            ]
           },
           "odometerKm": {
             "type": "number",
@@ -139498,6 +141003,8 @@
           "reportedByDriver",
           "workshopType",
           "workshopName",
+          "vendor",
+          "maintenancePlan",
           "odometerKm",
           "estimatedAmount",
           "totalAmount",
@@ -139644,7 +141151,20 @@
             "type": "string",
             "nullable": true,
             "maxLength": 120,
-            "description": "ชื่ออู่ภายนอก — บังคับเมื่อ EXTERNAL (ยังไม่มีทะเบียนผู้ขาย)"
+            "deprecated": true,
+            "description": "เลิกใช้ — ใช้ `vendorId` (ทะเบียนผู้ขาย) · ยังรับชื่ออู่ภายนอกแบบพิมพ์เองเพื่อ client เดิม (ไม่ผูกผู้ขาย)"
+          },
+          "vendorId": {
+            "type": "string",
+            "nullable": true,
+            "example": "ven_…",
+            "description": "อู่ภายนอกจากทะเบียนผู้ขาย (`GET /v1/vendors?workshop=true` — อู่/ร้านยาง/ร้านอะไหล่ ที่ใช้งานอยู่) — ส่ง = อู่ภายนอก (MD-180)"
+          },
+          "maintenancePlanId": {
+            "type": "string",
+            "nullable": true,
+            "example": "mpl_…",
+            "description": "เปิดจาก PM ครบกำหนด (งานในแผน PM ของประเภทรถคันนี้) → ที่มา PM · ประเภทงานต้องเป็น PM · รอบนี้มีใบที่ยังไม่ปิดอยู่แล้ว → 409 `pm_already_scheduled`"
           },
           "estimatedAmount": {
             "type": "string",
@@ -139694,7 +141214,14 @@
             "type": "string",
             "nullable": true,
             "maxLength": 120,
-            "description": "ชื่ออู่ภายนอก — บังคับเมื่อ EXTERNAL"
+            "deprecated": true,
+            "description": "เลิกใช้ — ใช้ `vendorId` · ยังรับชื่ออู่ภายนอกแบบพิมพ์เองเพื่อ client เดิม"
+          },
+          "vendorId": {
+            "type": "string",
+            "nullable": true,
+            "example": "ven_…",
+            "description": "อู่ภายนอกจากทะเบียนผู้ขาย (`GET /v1/vendors?workshop=true` — อู่/ร้านยาง/ร้านอะไหล่ ที่ใช้งานอยู่) — ส่ง = อู่ภายนอก (MD-180)"
           },
           "estimatedAmount": {
             "type": "string",
@@ -139761,6 +141288,778 @@
         },
         "required": [
           "totalAmount"
+        ]
+      },
+      "VendorStatsDto": {
+        "type": "object",
+        "properties": {
+          "purchaseYtd": {
+            "type": "string",
+            "example": "486200.00",
+            "description": "ยอดซื้อปีนี้ = ยอดรวมใบสั่งซ่อมที่ปิดงานปีนี้ (เวลาไทย) ที่ใช้ผู้ขายรายนี้ — น้ำมัน/ยาง/อะไหล่ยังไม่ผูกผู้ขาย"
+          },
+          "workOrders": {
+            "type": "number",
+            "description": "จำนวนใบสั่งซ่อมทั้งหมดที่ใช้ผู้ขายรายนี้"
+          },
+          "avgRepairDays": {
+            "type": "number",
+            "nullable": true,
+            "example": 3.2,
+            "description": "ระยะเวลาซ่อมเฉลี่ย (วัน — รถเข้าอู่ถึงซ่อมเสร็จ) · null = ยังไม่มีข้อมูล"
+          },
+          "rating": {
+            "type": "number",
+            "nullable": true,
+            "description": "คะแนนเฉลี่ย 1–5 — ยังไม่มีการให้คะแนนหลังปิดใบสั่งซ่อม (null เสมอ)"
+          }
+        },
+        "required": [
+          "purchaseYtd",
+          "workOrders",
+          "avgRepairDays",
+          "rating"
+        ]
+      },
+      "VendorDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "ven_…"
+          },
+          "code": {
+            "type": "string",
+            "example": "VEN-0001"
+          },
+          "name": {
+            "type": "string"
+          },
+          "taxId": {
+            "type": "string",
+            "nullable": true
+          },
+          "branchCode": {
+            "type": "string",
+            "nullable": true
+          },
+          "kinds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "GARAGE",
+                "TYRE_SHOP",
+                "PARTS_SHOP",
+                "FUEL_STATION",
+                "INSURER",
+                "TOWING",
+                "OTHER"
+              ]
+            }
+          },
+          "creditTermDays": {
+            "type": "number",
+            "description": "0 = เงินสด"
+          },
+          "priceNote": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "inactive"
+            ]
+          },
+          "stats": {
+            "$ref": "#/components/schemas/VendorStatsDto"
+          },
+          "version": {
+            "type": "number"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name",
+          "taxId",
+          "branchCode",
+          "kinds",
+          "creditTermDays",
+          "priceNote",
+          "status",
+          "stats",
+          "version",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "VendorPageDto": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/VendorDto"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          },
+          "hasMore": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "nextCursor",
+          "hasMore"
+        ]
+      },
+      "VendorKindCountDto": {
+        "type": "object",
+        "properties": {
+          "GARAGE": {
+            "type": "number"
+          },
+          "TYRE_SHOP": {
+            "type": "number"
+          },
+          "PARTS_SHOP": {
+            "type": "number"
+          },
+          "FUEL_STATION": {
+            "type": "number"
+          },
+          "INSURER": {
+            "type": "number"
+          },
+          "TOWING": {
+            "type": "number"
+          },
+          "OTHER": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "GARAGE",
+          "TYRE_SHOP",
+          "PARTS_SHOP",
+          "FUEL_STATION",
+          "INSURER",
+          "TOWING",
+          "OTHER"
+        ]
+      },
+      "VendorSummaryDto": {
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "number",
+            "description": "ผู้ขายทั้งหมด (รวมที่ปิดใช้ — ตรงกับรายการ)"
+          },
+          "inactive": {
+            "type": "number"
+          },
+          "garagesAndTyre": {
+            "type": "number",
+            "description": "อู่และร้านยาง (ต้นแบบการ์ด \"อู่และร้านยาง\")"
+          },
+          "byKind": {
+            "description": "จำนวนต่อประเภท (ตัวนับแท็บ)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/VendorKindCountDto"
+              }
+            ]
+          },
+          "purchaseYtd": {
+            "type": "string",
+            "example": "1286400.00",
+            "description": "ยอดซื้อปีนี้รวมทุกผู้ขาย"
+          },
+          "avgRating": {
+            "type": "number",
+            "nullable": true,
+            "description": "คะแนนเฉลี่ย — ยังไม่มี (null)"
+          }
+        },
+        "required": [
+          "total",
+          "inactive",
+          "garagesAndTyre",
+          "byKind",
+          "purchaseYtd",
+          "avgRating"
+        ]
+      },
+      "CreateVendorDto": {
+        "type": "object",
+        "properties": {
+          "taxId": {
+            "type": "string",
+            "example": "0105548012345",
+            "nullable": true,
+            "description": "เลขผู้เสียภาษี 13 หลัก (ตรวจ check digit) — ไม่บังคับ (spec/02 §7)"
+          },
+          "branchCode": {
+            "type": "string",
+            "example": "00000",
+            "description": "รหัสสาขา 5 หลัก (00000 = สำนักงานใหญ่) — ใช้เมื่อมีเลขผู้เสียภาษี (ไม่ส่ง = 00000)"
+          },
+          "creditTermDays": {
+            "type": "number",
+            "example": 30,
+            "minimum": 0,
+            "maximum": 180,
+            "description": "เครดิตเทอม (วัน) — 0 = เงินสด"
+          },
+          "priceNote": {
+            "type": "string",
+            "example": "ค่าแรงเปลี่ยนชุดเกียร์ ฿6,500.00",
+            "nullable": true,
+            "maxLength": 300,
+            "description": "ราคาตกลง / หมายเหตุ (ต้นแบบ \"ราคาประจำ\")"
+          },
+          "name": {
+            "type": "string",
+            "example": "อู่ ช.เจริญการช่าง",
+            "maxLength": 200
+          },
+          "kinds": {
+            "type": "array",
+            "example": [
+              "GARAGE"
+            ],
+            "description": "ประเภท ≥ 1 (spec/02 §7): GARAGE อู่ · TYRE_SHOP ร้านยาง · PARTS_SHOP ร้านอะไหล่ · FUEL_STATION ปั๊ม · INSURER ประกัน · TOWING รถยก · OTHER อื่น ๆ",
+            "items": {
+              "type": "string",
+              "enum": [
+                "GARAGE",
+                "TYRE_SHOP",
+                "PARTS_SHOP",
+                "FUEL_STATION",
+                "INSURER",
+                "TOWING",
+                "OTHER"
+              ]
+            }
+          },
+          "code": {
+            "type": "string",
+            "example": "VEN-0001",
+            "description": "รหัส (ไม่ส่ง = ระบบออกให้ VEN-0001)"
+          }
+        },
+        "required": [
+          "name",
+          "kinds"
+        ]
+      },
+      "UpdateVendorDto": {
+        "type": "object",
+        "properties": {
+          "taxId": {
+            "type": "string",
+            "example": "0105548012345",
+            "nullable": true,
+            "description": "เลขผู้เสียภาษี 13 หลัก (ตรวจ check digit) — ไม่บังคับ (spec/02 §7)"
+          },
+          "branchCode": {
+            "type": "string",
+            "example": "00000",
+            "description": "รหัสสาขา 5 หลัก (00000 = สำนักงานใหญ่) — ใช้เมื่อมีเลขผู้เสียภาษี (ไม่ส่ง = 00000)"
+          },
+          "creditTermDays": {
+            "type": "number",
+            "example": 30,
+            "minimum": 0,
+            "maximum": 180,
+            "description": "เครดิตเทอม (วัน) — 0 = เงินสด"
+          },
+          "priceNote": {
+            "type": "string",
+            "example": "ค่าแรงเปลี่ยนชุดเกียร์ ฿6,500.00",
+            "nullable": true,
+            "maxLength": 300,
+            "description": "ราคาตกลง / หมายเหตุ (ต้นแบบ \"ราคาประจำ\")"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 200
+          },
+          "kinds": {
+            "type": "array",
+            "items": {
+              "type": "string",
+              "enum": [
+                "GARAGE",
+                "TYRE_SHOP",
+                "PARTS_SHOP",
+                "FUEL_STATION",
+                "INSURER",
+                "TOWING",
+                "OTHER"
+              ]
+            }
+          },
+          "code": {
+            "type": "string",
+            "example": "VEN-0001"
+          }
+        }
+      },
+      "MaintenancePlanVehicleTypeDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "vty_…"
+          },
+          "name": {
+            "type": "string",
+            "example": "6 ล้อ"
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "MaintenancePlanDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "mpl_…"
+          },
+          "name": {
+            "type": "string"
+          },
+          "vehicleType": {
+            "nullable": true,
+            "description": "null = ทุกประเภท",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/MaintenancePlanVehicleTypeDto"
+              }
+            ]
+          },
+          "intervalKm": {
+            "type": "number",
+            "nullable": true
+          },
+          "intervalDays": {
+            "type": "number",
+            "nullable": true
+          },
+          "leadKm": {
+            "type": "number"
+          },
+          "leadDays": {
+            "type": "number"
+          },
+          "estimatedCost": {
+            "type": "string",
+            "nullable": true
+          },
+          "sortOrder": {
+            "type": "number"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "active",
+              "inactive"
+            ]
+          },
+          "version": {
+            "type": "number"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "updatedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "vehicleType",
+          "intervalKm",
+          "intervalDays",
+          "leadKm",
+          "leadDays",
+          "estimatedCost",
+          "sortOrder",
+          "status",
+          "version",
+          "createdAt",
+          "updatedAt"
+        ]
+      },
+      "MaintenancePlanListDto": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/MaintenancePlanDto"
+            }
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "CreateMaintenancePlanDto": {
+        "type": "object",
+        "properties": {
+          "intervalKm": {
+            "type": "number",
+            "nullable": true,
+            "example": 10000,
+            "minimum": 500,
+            "maximum": 500000,
+            "description": "ทุก N กม. — อย่างน้อยหนึ่งในสอง (กม./วัน) · เงื่อนไขที่ถึงก่อน"
+          },
+          "intervalDays": {
+            "type": "number",
+            "nullable": true,
+            "example": 180,
+            "minimum": 7,
+            "maximum": 1825,
+            "description": "ทุก N วัน"
+          },
+          "leadKm": {
+            "type": "number",
+            "example": 1000,
+            "minimum": 0,
+            "maximum": 100000,
+            "description": "เตือนล่วงหน้า (กม.) · ค่าเริ่ม 1,000"
+          },
+          "leadDays": {
+            "type": "number",
+            "example": 14,
+            "minimum": 0,
+            "maximum": 365,
+            "description": "เตือนล่วงหน้า (วัน) · ค่าเริ่ม 7"
+          },
+          "estimatedCost": {
+            "type": "string",
+            "nullable": true,
+            "example": "2800.00",
+            "description": "ค่าใช้จ่ายประมาณ (บาท)"
+          },
+          "sortOrder": {
+            "type": "number",
+            "example": 0,
+            "description": "ลำดับในตาราง"
+          },
+          "name": {
+            "type": "string",
+            "example": "เปลี่ยนน้ำมันเครื่อง",
+            "maxLength": 120
+          },
+          "vehicleTypeId": {
+            "type": "string",
+            "nullable": true,
+            "example": "vty_…",
+            "description": "ประเภทรถ — null/ไม่ส่ง = ทุกประเภท"
+          }
+        },
+        "required": [
+          "name"
+        ]
+      },
+      "UpdateMaintenancePlanDto": {
+        "type": "object",
+        "properties": {
+          "intervalKm": {
+            "type": "number",
+            "nullable": true,
+            "example": 10000,
+            "minimum": 500,
+            "maximum": 500000,
+            "description": "ทุก N กม. — อย่างน้อยหนึ่งในสอง (กม./วัน) · เงื่อนไขที่ถึงก่อน"
+          },
+          "intervalDays": {
+            "type": "number",
+            "nullable": true,
+            "example": 180,
+            "minimum": 7,
+            "maximum": 1825,
+            "description": "ทุก N วัน"
+          },
+          "leadKm": {
+            "type": "number",
+            "example": 1000,
+            "minimum": 0,
+            "maximum": 100000,
+            "description": "เตือนล่วงหน้า (กม.) · ค่าเริ่ม 1,000"
+          },
+          "leadDays": {
+            "type": "number",
+            "example": 14,
+            "minimum": 0,
+            "maximum": 365,
+            "description": "เตือนล่วงหน้า (วัน) · ค่าเริ่ม 7"
+          },
+          "estimatedCost": {
+            "type": "string",
+            "nullable": true,
+            "example": "2800.00",
+            "description": "ค่าใช้จ่ายประมาณ (บาท)"
+          },
+          "sortOrder": {
+            "type": "number",
+            "example": 0,
+            "description": "ลำดับในตาราง"
+          },
+          "name": {
+            "type": "string",
+            "maxLength": 120
+          }
+        }
+      },
+      "PmDueVehicleDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "veh_…"
+          },
+          "plate": {
+            "type": "string"
+          },
+          "plateProvince": {
+            "type": "string"
+          },
+          "vehicleType": {
+            "$ref": "#/components/schemas/MaintenancePlanVehicleTypeDto"
+          },
+          "odometerKm": {
+            "type": "number",
+            "nullable": true,
+            "description": "เลขไมล์ปัจจุบัน"
+          },
+          "avgKmPerDay": {
+            "type": "number",
+            "nullable": true,
+            "description": "กม./วัน เฉลี่ย 30 วัน"
+          },
+          "odometerStale": {
+            "type": "boolean",
+            "description": "เลขไมล์ไม่อัปเดตเกิน 14 วัน (spec/06 FLT-D ข้อ 8)"
+          }
+        },
+        "required": [
+          "id",
+          "plate",
+          "plateProvince",
+          "vehicleType",
+          "odometerKm",
+          "avgKmPerDay",
+          "odometerStale"
+        ]
+      },
+      "PmDuePlanDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "mpl_…"
+          },
+          "name": {
+            "type": "string"
+          },
+          "intervalKm": {
+            "type": "number",
+            "nullable": true
+          },
+          "intervalDays": {
+            "type": "number",
+            "nullable": true
+          },
+          "leadKm": {
+            "type": "number"
+          },
+          "leadDays": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "intervalKm",
+          "intervalDays",
+          "leadKm",
+          "leadDays"
+        ]
+      },
+      "PmDueWorkOrderDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "wo_…"
+          },
+          "woNo": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "REPORTED",
+              "APPROVED",
+              "IN_PROGRESS",
+              "DONE",
+              "CLOSED",
+              "REJECTED",
+              "CANCELLED"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "woNo",
+          "status"
+        ]
+      },
+      "PmDueItemDto": {
+        "type": "object",
+        "properties": {
+          "vehicle": {
+            "$ref": "#/components/schemas/PmDueVehicleDto"
+          },
+          "plan": {
+            "$ref": "#/components/schemas/PmDuePlanDto"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "OK",
+              "DUE_SOON",
+              "OVERDUE",
+              "SCHEDULED"
+            ],
+            "description": "OK = ตามแผน · DUE_SOON = ครบกำหนด (เข้าช่วงเตือน FLT-060) · OVERDUE = เกินกำหนด · SCHEDULED = มีใบสั่งซ่อมที่ยังไม่ปิด (วางแผนแล้ว)"
+          },
+          "lastDoneKm": {
+            "type": "number",
+            "nullable": true,
+            "description": "จุดเริ่มรอบ (กม.)"
+          },
+          "lastDoneOn": {
+            "type": "string",
+            "format": "date",
+            "description": "จุดเริ่มรอบ (วันที่ไทย)"
+          },
+          "lastDoneFromWorkOrder": {
+            "type": "boolean",
+            "description": "true = ทำจริงจากใบสั่งซ่อมที่ปิดแล้ว · false = จุดเริ่มนับเมื่อเพิ่มรถ/แผน"
+          },
+          "dueKm": {
+            "type": "number",
+            "nullable": true
+          },
+          "dueDate": {
+            "type": "string",
+            "nullable": true,
+            "format": "date"
+          },
+          "dueDateEstimated": {
+            "type": "string",
+            "nullable": true,
+            "format": "date",
+            "description": "วันคาดจาก กม./วัน เฉลี่ย"
+          },
+          "effectiveDate": {
+            "type": "string",
+            "nullable": true,
+            "format": "date",
+            "description": "วันครบกำหนดที่ใช้แสดงบนปฏิทิน (ค่าที่ถึงก่อน) · null = ประมาณไม่ได้"
+          },
+          "remainingKm": {
+            "type": "number",
+            "nullable": true,
+            "description": "ติดลบ = เกินแล้ว"
+          },
+          "remainingDays": {
+            "type": "number",
+            "nullable": true,
+            "description": "ติดลบ = เกินแล้ว"
+          },
+          "dueBy": {
+            "type": "string",
+            "enum": [
+              "km",
+              "days"
+            ],
+            "description": "เงื่อนไขที่ถึงก่อน"
+          },
+          "workOrder": {
+            "nullable": true,
+            "description": "ใบสั่งซ่อมของรอบนี้ที่ยังไม่ปิด",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/PmDueWorkOrderDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "vehicle",
+          "plan",
+          "status",
+          "lastDoneKm",
+          "lastDoneOn",
+          "lastDoneFromWorkOrder",
+          "dueKm",
+          "dueDate",
+          "dueDateEstimated",
+          "effectiveDate",
+          "remainingKm",
+          "remainingDays",
+          "dueBy",
+          "workOrder"
+        ]
+      },
+      "PmDueListDto": {
+        "type": "object",
+        "properties": {
+          "today": {
+            "type": "string",
+            "format": "date",
+            "description": "วันนี้ (เวลาไทย) ที่ใช้คำนวณ"
+          },
+          "data": {
+            "description": "เรียงวันครบกำหนดก่อน (ประมาณไม่ได้อยู่ท้าย)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PmDueItemDto"
+            }
+          }
+        },
+        "required": [
+          "today",
+          "data"
         ]
       },
       "IncidentVehicleDto": {
@@ -146969,7 +149268,28 @@
           },
           "workshopName": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "ชื่ออู่ภายนอก ณ เวลาเลือก (snapshot) — ใบก่อนมีทะเบียนผู้ขาย = ชื่อที่พิมพ์เอง"
+          },
+          "vendor": {
+            "nullable": true,
+            "description": "ผู้ขาย / อู่ภายนอก (docs/01 §3.8 `vendor_id`) — null = อู่ภายใน/ยังไม่เลือก/ใบเดิมที่พิมพ์ชื่อเอง",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WorkOrderVendorDto"
+              }
+            ]
+          },
+          "maintenancePlan": {
+            "nullable": true,
+            "description": "งานในแผน PM ที่เปิดใบนี้ (origin PM — docs/01 §3.8 `maintenance_schedule_id`)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/WorkOrderPmPlanDto"
+              }
+            ]
           },
           "odometerKm": {
             "type": "number",
@@ -147096,6 +149416,8 @@
           "reportedByDriver",
           "workshopType",
           "workshopName",
+          "vendor",
+          "maintenancePlan",
           "odometerKm",
           "actualInAt",
           "actualOutAt",
@@ -148205,6 +150527,33 @@
                   "action": "read",
                   "required": [
                     "work-orders:read"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "Forbidden_work-orders.write": {
+        "description": "ไม่มีสิทธิ์ (`work-orders:write`)",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDto"
+            },
+            "examples": {
+              "permission_denied": {
+                "value": {
+                  "type": "https://docs.tms.example/problems/permission_denied",
+                  "title": "ไม่มีสิทธิ์ทำรายการนี้",
+                  "status": 403,
+                  "code": "permission_denied",
+                  "instance": "/v1/maintenance-plans",
+                  "requestId": "b6a1c2d3-…",
+                  "module": "work-orders",
+                  "action": "write",
+                  "required": [
+                    "work-orders:write"
                   ]
                 }
               }

@@ -118,6 +118,15 @@ export class WorkOrdersController {
       photoDocumentIds: photos as string[],
       ...(body.workshopType !== undefined ? { workshopType: body.workshopType } : {}),
       ...(body.workshopName !== undefined ? { workshopName: body.workshopName } : {}),
+      ...(body.vendorId !== undefined
+        ? {
+            vendorId:
+              body.vendorId === null
+                ? null
+                : (tryDecodeId('vendor', body.vendorId) ?? '00000000-0000-0000-0000-000000000000'),
+          }
+        : {}),
+      ...(body.maintenancePlanId ? { maintenancePlanId: body.maintenancePlanId } : {}),
       ...(body.estimatedAmount !== undefined ? { estimatedAmount: body.estimatedAmount } : {}),
       ...(body.odometerKm !== undefined ? { odometerKm: body.odometerKm } : {}),
     });

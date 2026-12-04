@@ -539,6 +539,16 @@
 
 ## บันทึกรายวัน
 
+### 5 ธ.ค. 2569 (lane fleet2: ผู้ขาย / อู่ซ่อม + ปฏิทินซ่อมบำรุง (PM) — `p2/fleet-vendors-pm` · migration **0232_vendors_pm**) **[เสร็จ 5 ธ.ค. 2569 — รอ review/merge]**
+
+- **ที่มา:** PLAN §11.1 + PO 5 ธ.ค. "ทำให้จบ" → plan/14 แถว **P2-FLEET-T01/T02** (กลุ่ม fleet เพิ่ม)
+- **ผู้ขาย:** ตาราง `vendor` (RLS · ไม่มี hard delete · unique ชื่อ/เลข+สาขา · CHECK ประเภท/เครดิต) · `apps/api/src/modules/vendors/*` (`/v1/vendors` list/summary/get/history/patch/deactivate/activate) · เว็บ `apps/web/src/features/vendors/*` (ข้อมูลหลัก → ผู้ขาย / อู่ซ่อม ตาม v4 `vend`)
+- **ใบสั่งซ่อม × ผู้ขาย:** `work_order.vendor_id` + ชื่อ snapshot · `vendorId` ใน create/approve · `?vendorId=` · ฟอร์ม/อนุมัติเป็น select "อู่ (จากผู้ขาย / อู่ซ่อม)" · `workshopName` เดิม deprecated แต่ยังรับ · ปิด OPEN "ชื่ออู่พิมพ์เอง" ใน spec/12 §3
+- **PM:** `maintenance_plan` + `maintenance_schedule` + `work_order.maintenance_schedule_id` · กฎล้วน `packages/domain/src/maintenance.ts` (`computePmDue`, `avgKmPerDay`) · `apps/api/src/modules/maintenance/*` (`/v1/maintenance-plans`, `GET /v1/maintenance-schedules/due`) · ใบสั่งซ่อม `maintenancePlanId` → origin PM · ปิดใบ = DONE รอบใหม่ · ยกเลิก/ไม่อนุมัติ = ปลดใบ · เว็บ `apps/web/src/features/maintenance/*` (รถ → ปฏิทินซ่อมบำรุง ตาม v4 `fcal`, ฟีเจอร์ `fleet`)
+- **test:** `apps/api/test/vendors-pm.test.ts` (10 · รวมเกณฑ์ตรวจรับ FLT-D) · isolation fixture `vendor`/`maintenancePlan` · `packages/domain/src/maintenance.test.ts` · เว็บ `vendors.test.tsx`, `maintenance.test.tsx`, `workOrders.test.tsx` (dialog อนุมัติใหม่) · OpenAPI ไม่ breaking + api-docs/help-center build
+- **DECISION/OPEN:** spec/12 §3 แถว "ผู้ขาย / อู่ซ่อม …", "ใบสั่งซ่อม × ผู้ขาย", "ปฏิทินซ่อมบำรุง / PM …" (4 แถว)
+- **ค้าง:** AP/หัก ณ ที่จ่ายค่าซ่อม (Q-A13 · FLT-Q2 OPEN) · แจ้งเตือนรายวัน PM (FLT-064) · badge "ครบ PM" บน planning board · แท็บซ่อมบำรุงในโปรไฟล์รถ + คอลัมน์ PM ถัดไป · คะแนนผู้ขาย · Excel import ผู้ขาย · ภาพเทียบต้นแบบยังไม่ได้ถ่าย (มี ci.lock ห้ามเปิด dev server)
+
 ### 4 ธ.ค. 2569 (staging บน VPS + ผลตรวจ PO + ซ่อนหน้า "ระบบดีไซน์" — `fix/hide-design-system-prod`)
 
 - **ทำอะไร:** ขึ้น staging/UAT ที่ `https://tms.innoveraappcenter.com` (commit `7f1a88f1`, `scripts/deploy.sh staging`) บน VPS ร่วมกับ maxtech-storage — Caddy ของ TMS ฟัง `172.18.0.1:8088` หลัง Caddy เดิม (TLS) · SMTP Zoho login ผ่าน · สร้างผู้ดูแล Platform Console คนแรก · ตรวจ 5 ประเด็นจาก PO แล้วเขียนแผนใน `PLAN.md` §11 · ซ่อนเมนู/route/⌘K "ระบบดีไซน์" ใน build จริง (`devOnly`)

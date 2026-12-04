@@ -29,6 +29,8 @@ import { CarriersPage } from './features/carriers/CarriersPage';
 import { VehiclesPage } from './features/vehicles/VehiclesPage';
 import { FleetDocsPage } from './features/vehicles/FleetDocsPage';
 import { WorkOrdersPage } from './features/work-orders/WorkOrdersPage';
+import { VendorsPage } from './features/vendors/VendorsPage';
+import { MaintenanceCalendarPage } from './features/maintenance/MaintenanceCalendarPage';
 import { IncidentsPage } from './features/incidents/IncidentsPage';
 import { DvirPage } from './features/dvir/DvirPage';
 import { VehicleProfilePage } from './features/vehicles/VehicleProfilePage';
@@ -103,6 +105,8 @@ const READY: Record<string, () => ReactNode> = {
   '/fleet/vehicles': () => <VehiclesPage />,
   '/fleet/documents': () => <FleetDocsPage />,
   '/fleet/work-orders': () => <WorkOrdersPage />,
+  '/fleet/maintenance': () => <MaintenanceCalendarPage />,
+  '/master/vendors': () => <VendorsPage />,
   '/fleet/incidents': () => <IncidentsPage />,
   '/fleet/dvir': () => <DvirPage />,
   '/settings/api': () => <ApiKeysPage />,
