@@ -67,6 +67,7 @@ describe('nav badges (D68-89)', () => {
   it('ผู้ดูแล: ทุกเมนูที่มี badge (เริ่มต้น 0) · นับ SO ค้าง / Rate card รออนุมัติ / เอกสารรถใกล้หมด · บริษัทอื่นไม่เห็น', async () => {
     expect(await badges(adminA)).toEqual({
       plan: 0,
+      track: 0,
       exc: 0,
       so: 0,
       bill: 0,
@@ -290,6 +291,7 @@ describe('nav badges (D68-89)', () => {
     // จ่ายงานรถร่วม (24 พ.ย. 2569) = trips:read เหมือนกระดาน/ข้อยกเว้น
     expect(Object.keys(await badges(await tokenFor(tA, 'trips:read', 'u-t')))).toEqual([
       'plan',
+      'track', // P2D-ST6-T05 ติดตามรถ (แพ็กเกจมี track)
       'exc',
       'sub',
     ]);
@@ -301,6 +303,7 @@ describe('nav badges (D68-89)', () => {
     app.get(EntitlementService).invalidate(tB);
     const keys = Object.keys(await badges(adminB));
     expect(keys).not.toContain('fdoc');
+    expect(keys).not.toContain('track'); // Starter ไม่มีโมดูลติดตามรถ
     expect(keys).toContain('settle');
     expect(keys).toContain('adv');
     expect(keys).toContain('sub');

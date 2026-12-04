@@ -41,3 +41,4 @@ export * from './dvir';
 export * from './cash-advance';
 export * from './fuel-log';
 export * from './vehicle-cost';
+export * from './vehicle-tracking';

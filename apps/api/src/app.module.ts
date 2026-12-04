@@ -336,6 +336,12 @@ import { DriverTodayController } from './modules/driver-app/driver-today.control
 import { DriverTodayService } from './modules/driver-app/driver-today.service';
 import { DriverSyncController } from './modules/driver-app/driver-sync.controller';
 import { DriverSyncService } from './modules/driver-app/driver-sync.service';
+import {
+  DriverPositionsController,
+  TrackingBoardController,
+  TripPositionsController,
+} from './modules/vehicle-tracking/vehicle-tracking.controller';
+import { VehicleTrackingService } from './modules/vehicle-tracking/vehicle-tracking.service';
 import { DriverFilesService } from './modules/driver-app/driver-files.service';
 import { VehiclesController } from './modules/vehicles/vehicles.controller';
 import { VehiclesService } from './modules/vehicles/vehicles.service';
@@ -504,6 +510,9 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     DriverMeController,
     DriverTodayController,
     DriverSyncController,
+    DriverPositionsController,
+    TrackingBoardController,
+    TripPositionsController,
     VehicleDocumentsController,
     WorkOrdersController,
     VehicleWorkOrdersController,
@@ -648,6 +657,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     DriverScope,
     DriverTodayService,
     DriverSyncService,
+    VehicleTrackingService,
     DriverFilesService,
     CarrierDocsService,
     MessagingProviders,
