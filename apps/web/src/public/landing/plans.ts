@@ -32,6 +32,8 @@ export interface PublicFeature {
   type: string;
   unit: string | null;
   isBasic: boolean;
+  /** ยังไม่มีโมดูลจริง → ป้าย "เร็ว ๆ นี้" (PLAN §11 ข้อ 2 — `feature.coming_soon`) */
+  comingSoon?: boolean;
   cells: { kind: CellKind; limit: number | null }[];
 }
 

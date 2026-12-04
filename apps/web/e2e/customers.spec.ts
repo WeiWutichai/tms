@@ -44,6 +44,8 @@ test.describe.serial('ข้อมูลหลัก → ลูกค้า', ()
     page,
   }) => {
     await page.goto('/master/customers');
+    // ฐาน E2E สะสมลูกค้าจากรอบก่อน (เกินหน้าแรก) → กรองคอลัมน์ชื่อก่อน (แบบ carriers.spec)
+    await page.getByRole('columnheader').getByPlaceholder('ค้นหา').nth(1).fill(RUN);
     await page.getByRole('row', { name: new RegExp(NAME) }).click();
     const d = page.getByRole('dialog');
     await d.getByLabel('เครดิต (วัน)').fill('60');
@@ -64,6 +66,7 @@ test.describe.serial('ข้อมูลหลัก → ลูกค้า', ()
 
   test('ปิดใช้ต้องมีเหตุผล ≥ 10 ตัว → สถานะ "ปิดใช้" → แท็บปิดใช้เห็น', async ({ page }) => {
     await page.goto('/master/customers');
+    await page.getByRole('columnheader').getByPlaceholder('ค้นหา').nth(1).fill(RUN);
     const row = page.getByRole('row', { name: new RegExp(NAME) });
     await row.getByRole('button', { name: 'การกระทำ' }).click();
     await page.getByRole('menuitem', { name: 'ปิดใช้' }).click();

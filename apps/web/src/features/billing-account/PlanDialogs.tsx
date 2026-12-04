@@ -375,7 +375,14 @@ function PlanCardBtn({ p, on, onPick }: { p: Opt; on: boolean; onPick: () => voi
   const mods = p.isFirst
     ? t('land.price.ptBasic')
     : p.addedFeatures.length
-      ? t('land.price.ptPlus', { list: p.addedFeatures.join(', ') })
+      ? t('land.price.ptPlus', {
+          // PLAN §11 ข้อ 2: ฟีเจอร์ที่ยังไม่มีโมดูลจริงต่อท้าย "(เร็ว ๆ นี้)" แบบหน้าราคา
+          list: p.addedFeatures
+            .map((f) =>
+              p.addedFeaturesComingSoon.includes(f) ? t('land.price.soonItem', { f }) : f,
+            )
+            .join(', '),
+        })
       : '';
   return (
     <button

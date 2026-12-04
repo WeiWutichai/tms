@@ -514,6 +514,18 @@ export function PackagesPage() {
                           <Icon n="lock" s={12} strokeWidth={1.8} />
                         </span>
                       )}
+                      {/* PLAN §11 ข้อ 2: ยังไม่มีโมดูลจริง — ป้าย con-badge โทน info ชุดเดียวกับหน้าราคา/หน้าแพ็กเกจลูกค้า */}
+                      {f.comingSoon && (
+                        <span
+                          className="con-badge"
+                          data-testid={`pkg-soon-${f.key}`}
+                          title={t('con.pkg.soonHint')}
+                          style={{ background: '#E9F0FA', color: '#2257C4' }}
+                        >
+                          <Icon n="clock" s={12} strokeWidth={1.8} />
+                          {t('con.pkg.soon')}
+                        </span>
+                      )}
                     </div>
                     {plans.map((p) => (
                       <MatrixCell
