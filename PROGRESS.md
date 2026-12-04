@@ -539,6 +539,14 @@
 
 ## บันทึกรายวัน
 
+### 5 ธ.ค. 2569 (PLAN §11 ข้อ 4: เปิด URL ตรง/รีเฟรชแล้วจอขาว — `fix/deep-link-loading`, ไม่มี migration) **[เสร็จ 5 ธ.ค. 2569 — รอ review/merge]**
+
+- **ทำอะไร:** (1) โครงหน้าระหว่างโหลดใน `index.html` (แสดงก่อน JS, ไม่มีข้อความ, ไม่มี inline script ตาม CSP) — ค่าเริ่มเป็นไอคอน loader กลางจอ, หน้าในแอป `main.tsx` ใส่ class `tms-boot-app` → โครง shell (sidebar + หัวหน้า + การ์ด) · (2) `RequireAuth` ระหว่าง refresh session แสดง `ShellSkeleton` แทน `null` · `Guard` ระหว่างโหลด `/v1/me` แสดง `ContentSkeleton` แทน `null` · (3) แยก chunk ต่อหน้า (`src/lazyPages.ts`, `React.lazy`) + `PageBoundary` (ErrorBoundary + Suspense): ในแอป fallback = โครงเนื้อหา (sidebar คงอยู่), หน้านอกแอป fallback = ไอคอน loader · โหลด chunk ไม่สำเร็จ → ErrorPage ปุ่ม "โหลดหน้าใหม่" · vite warmup รวมไฟล์หน้า
+- **ขนาด bundle (vite build):** chunk `AppRoot` 4,654 kB (gzip 869 kB) → **2,144 kB (gzip 422 kB)** · CSS แอป 77.8 → 41.8 kB · `/plan` โหลดเพิ่ม `PlanningPage` 122 kB (gzip 27 kB) · ส่วนที่เหลือใน AppRoot ส่วนใหญ่คือไอคอน lucide ทั้งชุด (`icons` ใน `@tms/ui` Icon) + ชุดข้อความ th/en/zh
+- **ไฟล์:** `apps/web/index.html`, `src/boot.css`, `src/bootMode.ts`, `src/main.tsx`, `src/lazyPages.ts`, `src/App.tsx`, `src/auth/RequireAuth.tsx`, `src/shell/{Skeleton,PageBoundary}.tsx`, `src/i18n/th.ts` (`shell.loading`), `vite.config.ts` · test: `src/shell/Skeleton.test.tsx` (28), `e2e/deep-link-loading.spec.ts` (13: /plan ลำดับโครง shell → โครงเนื้อหา → หน้าจริง และไม่มีช่วง #root ว่าง >100 ms, chunk ล้ม → ErrorPage, deep link ในแอป 7 หน้า, หน้านอกแอป 4 หน้า) · ภาพ `design/compare/cmp-plan11-4-{shell,page}-skeleton-1440.png`
+- **DECISION:** spec/12 §3 แถว "โครงหน้าระหว่างโหลด" (ต้นแบบไม่มีสถานะนี้ — ประกอบจากค่าต้นแบบ, ไม่มี shimmer)
+- **ค้าง:** ลด AppRoot ต่อ (เลือกเฉพาะไอคอนที่ใช้แทน lucide `icons` ทั้งชุด ~1 MB raw, โหลดชุดข้อความ en/zh เมื่อเลือกภาษา) — เปลี่ยนพฤติกรรม `Icon n="..."` จึงไม่ทำในงานนี้ · ไม่ได้รัน `pnpm ci:local` เต็ม (ตามคำสั่ง lead)
+
 ### 4 ธ.ค. 2569 (staging บน VPS + ผลตรวจ PO + ซ่อนหน้า "ระบบดีไซน์" — `fix/hide-design-system-prod`)
 
 - **ทำอะไร:** ขึ้น staging/UAT ที่ `https://tms.innoveraappcenter.com` (commit `7f1a88f1`, `scripts/deploy.sh staging`) บน VPS ร่วมกับ maxtech-storage — Caddy ของ TMS ฟัง `172.18.0.1:8088` หลัง Caddy เดิม (TLS) · SMTP Zoho login ผ่าน · สร้างผู้ดูแล Platform Console คนแรก · ตรวจ 5 ประเด็นจาก PO แล้วเขียนแผนใน `PLAN.md` §11 · ซ่อนเมนู/route/⌘K "ระบบดีไซน์" ใน build จริง (`devOnly`)

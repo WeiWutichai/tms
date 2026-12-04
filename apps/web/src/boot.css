@@ -1,0 +1,152 @@
+/*
+ * โครงหน้าระหว่างโหลด (PLAN §11 ข้อ 4 — เปิด URL ตรง/รีเฟรชแล้วจอขาว)
+ * ไฟล์นี้ลิงก์จาก index.html (Vite รวมเป็น CSS ก้อนแรก) — แสดงได้ก่อน JS ทำงาน และ React ใช้ class ชุดเดียวกัน
+ * (shell/Skeleton.tsx: ระหว่างตรวจ session, ระหว่างโหลด chunk ของหน้า, ระหว่างโหลด /v1/me)
+ *
+ * ต้นแบบ TMS v4 ไม่มีสถานะ loading ของทั้งหน้า → ประกอบจากค่าของต้นแบบเอง [DECISION — lead 5 ธ.ค. 2569, ย้อนได้; spec/12 §3]:
+ * พื้น/sidebar/หัวหน้า = ค่าเดียวกับ AppShell/Sidebar/Header (ต้นแบบ shell) · แถบเทา #EEF0EC radius 4 แบบ skeleton
+ * ที่ระบบใช้อยู่ (BillingAccountPage) · การ์ด = border #CDD1C8 radius 12 + เงาการ์ดของต้นแบบ · ไม่มีภาพเคลื่อนไหว
+ * (ต้นแบบไม่มี keyframes/shimmer) · หน้าไม่ใช่แอป (public/console) = ไอคอน loader ของต้นแบบกลางจอ
+ */
+html,
+body {
+  margin: 0;
+  background: #f4f5f2;
+}
+
+/* ก่อน JS: ค่าเริ่ม = แบบกลาง (ไอคอน loader) · main.tsx ใส่ class `tms-boot-app` ที่ <html> เมื่อเป็นหน้าในแอป → โครง shell */
+#root > .tms-boot__app {
+  display: none;
+}
+html.tms-boot-app #root > .tms-boot__app {
+  display: flex;
+}
+html.tms-boot-app #root > .tms-boot__neutral {
+  display: none;
+}
+
+.tms-sk-center {
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  color: #3b424c;
+}
+
+/* โครง shell — <div display:flex; background:#EEF0EC; min-width:1280px> เดียวกับ AppShell */
+.tms-sk-shell {
+  display: flex;
+  min-height: 100vh;
+  background: #eef0ec;
+  min-width: 1280px;
+  width: 100%;
+}
+.tms-sk-side {
+  width: 272px;
+  flex-shrink: 0;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  padding: 8px;
+  box-sizing: border-box;
+}
+.tms-sk-side__card {
+  height: 100%;
+  background: #ffffff;
+  border-radius: 16px;
+  box-shadow:
+    0 1px 2px rgba(16, 20, 24, 0.06),
+    0 8px 24px rgba(16, 20, 24, 0.06);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  overflow: hidden;
+}
+/* กล่องบริษัท + ช่องค้นหา ของ Sidebar */
+.tms-sk-side__co {
+  margin: 10px 10px 0;
+  height: 50px;
+  background: #f4f5f2;
+  border: 1px solid #d9dcd4;
+  border-radius: 12px;
+  flex-shrink: 0;
+}
+.tms-sk-side__search {
+  margin: 0 10px;
+  height: 36px;
+  background: #f4f5f2;
+  border: 1px solid #d9dcd4;
+  border-radius: 10px;
+  flex-shrink: 0;
+}
+.tms-sk-side__items {
+  padding: 6px 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+.tms-sk-body {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+.tms-sk-head {
+  height: 56px;
+  background: #ffffff;
+  border-bottom: 1px solid #e4e6e0;
+  display: flex;
+  align-items: center;
+  padding: 0 24px;
+  box-sizing: border-box;
+}
+.tms-sk-main {
+  flex: 1;
+  width: 100%;
+  min-width: 0;
+  box-sizing: border-box;
+  padding: 24px;
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+/* เนื้อหาหน้า: หัวหน้า (PageHeader) + การ์ดรายการ */
+.tms-sk-content {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+.tms-sk-title {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+.tms-sk-card {
+  background: #ffffff;
+  border: 1px solid #cdd1c8;
+  border-radius: 12px;
+  box-shadow:
+    0 1px 2px rgba(16, 20, 24, 0.06),
+    0 2px 6px rgba(16, 20, 24, 0.04);
+  padding: 20px;
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+.tms-sk-bar {
+  display: block;
+  height: 14px;
+  border-radius: 4px;
+  background: #eef0ec;
+}
+.tms-sk-bar--title {
+  height: 24px;
+}
+.tms-sk-bar--row {
+  height: 18px;
+}
+/* หัวหน้าอยู่บนพื้น #EEF0EC ของ shell — แถบใช้ #E4E6E0 (สีเส้นแบ่งของต้นแบบ) ให้มองเห็น */
+.tms-sk-title .tms-sk-bar {
+  background: #e4e6e0;
+}

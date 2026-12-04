@@ -9,9 +9,54 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500;600&family=IBM+Plex+Sans+Thai+Looped:wght@400;500;600;700&family=IBM+Plex+Sans:wght@400;500;600&display=swap" />
+    <!-- โครงหน้าระหว่างโหลด (PLAN §11 ข้อ 4) — แสดงก่อน JS; CSP ไม่อนุญาต inline script จึงเลือกแบบด้วย class จาก main.tsx -->
+    <link rel="stylesheet" href="/src/boot.css" />
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root">
+      <!-- React แทนที่ทั้งหมดเมื่อ render ครั้งแรก · ภาษาเป็นกลาง (ไม่มีข้อความ) · เหมือน shell/Skeleton.tsx -->
+      <div class="tms-boot__neutral tms-sk-center" aria-busy="true">
+        <svg xmlns="http://www.w3.org/2000/svg" width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 2v4" /><path d="m16.2 7.8 2.9-2.9" /><path d="M18 12h4" /><path d="m16.2 16.2 2.9 2.9" /><path d="M12 18v4" /><path d="m4.9 19.1 2.9-2.9" /><path d="M2 12h4" /><path d="m4.9 4.9 2.9 2.9" /></svg>
+      </div>
+      <div class="tms-boot__app tms-sk-shell" aria-busy="true" data-testid="boot-skeleton">
+        <aside class="tms-sk-side">
+          <div class="tms-sk-side__card">
+            <div class="tms-sk-side__co"></div>
+            <div class="tms-sk-side__search"></div>
+            <div class="tms-sk-side__items">
+              <span class="tms-sk-bar" style="width: 60%"></span>
+              <span class="tms-sk-bar" style="width: 72%"></span>
+              <span class="tms-sk-bar" style="width: 54%"></span>
+              <span class="tms-sk-bar" style="width: 66%"></span>
+              <span class="tms-sk-bar" style="width: 48%"></span>
+              <span class="tms-sk-bar" style="width: 70%"></span>
+              <span class="tms-sk-bar" style="width: 58%"></span>
+              <span class="tms-sk-bar" style="width: 62%"></span>
+            </div>
+          </div>
+        </aside>
+        <div class="tms-sk-body">
+          <div class="tms-sk-head"><span class="tms-sk-bar" style="width: 180px"></span></div>
+          <main class="tms-sk-main">
+            <div class="tms-sk-content">
+              <div class="tms-sk-title">
+                <span class="tms-sk-bar tms-sk-bar--title" style="width: 220px"></span>
+                <span class="tms-sk-bar" style="width: 360px"></span>
+              </div>
+              <div class="tms-sk-card">
+                <span class="tms-sk-bar" style="width: 30%"></span>
+                <span class="tms-sk-bar tms-sk-bar--row" style="width: 92%"></span>
+                <span class="tms-sk-bar tms-sk-bar--row" style="width: 86%"></span>
+                <span class="tms-sk-bar tms-sk-bar--row" style="width: 90%"></span>
+                <span class="tms-sk-bar tms-sk-bar--row" style="width: 78%"></span>
+                <span class="tms-sk-bar tms-sk-bar--row" style="width: 88%"></span>
+                <span class="tms-sk-bar tms-sk-bar--row" style="width: 70%"></span>
+              </div>
+            </div>
+          </main>
+        </div>
+      </div>
+    </div>
     <script type="module" src="/src/main.tsx"></script>
   </body>
 </html>
