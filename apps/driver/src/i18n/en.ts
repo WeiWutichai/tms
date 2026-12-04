@@ -48,6 +48,8 @@ export const en: Partial<Record<MessageKey, string>> = {
   'home.emptyDesc': 'Dispatch will notify you when a new job comes in',
   'gps.title': 'GPS is off',
   'gps.enable': 'Turn on GPS',
+  'gps.serviceTitle': 'Sharing location while on a trip',
+  'gps.serviceBody': 'Stops when the trip ends or you sign out',
   'veh.title': "Choose today's vehicle",
   'veh.sub': 'Vehicles assigned by dispatch',
   'veh.default': 'Assigned vehicle',

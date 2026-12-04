@@ -55,6 +55,7 @@
         {
           "locationWhenInUsePermission": "ใช้บันทึกเวลาถึงจุดส่งและแจ้งตำแหน่งเมื่อเกิดเหตุ",
           "isAndroidBackgroundLocationEnabled": false,
+          "isAndroidForegroundServiceEnabled": true,
           "isIosBackgroundLocationEnabled": false,
           "locationAlwaysAndWhenInUsePermission": false,
           "locationAlwaysPermission": false,

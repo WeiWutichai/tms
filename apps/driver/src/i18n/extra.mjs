@@ -31,4 +31,10 @@ export const EXTRA = {
   // M2/M3 (P2D-ST3-T03) — พจนานุกรมมีหลายคำแปล
   'home.section': { en: "Today's jobs" },
   'common.note': { en: 'Note' },
+  // P2D-ST6-T04 การแจ้งเตือนของ foreground service
+  'gps.serviceTitle': { en: 'Sharing location while on a trip', zh: '执行任务期间正在发送位置' },
+  'gps.serviceBody': {
+    en: 'Stops when the trip ends or you sign out',
+    zh: '行程结束或退出登录时自动停止',
+  },
 };

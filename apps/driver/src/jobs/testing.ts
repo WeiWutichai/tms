@@ -3,7 +3,13 @@
  * รูปร่างตาม DriverTodayDto ของ branch p2/st2-t02-driver-today (src/api/types.ts)
  */
 import { json, type Seen } from '../api/testing';
-import type { DriverSyncBatch, DriverToday, DriverTodayStop, DriverTodayTrip } from '../api/types';
+import type {
+  DriverPositionBatch,
+  DriverSyncBatch,
+  DriverToday,
+  DriverTodayStop,
+  DriverTodayTrip,
+} from '../api/types';
 
 export const SITE_A = { lat: 13.7, lng: 100.5 };
 export const SITE_B = { lat: 13.36, lng: 100.98 };
@@ -174,6 +180,8 @@ export function driverServer(data: DriverToday) {
     offline: false,
     events: [] as NonNullable<DriverSyncBatch['events']>,
     vehicleBodies: [] as unknown[],
+    /** จุดที่ส่งมา `POST /v1/driver/positions` (P2D-ST6-T04) — ตอบ 207 applied ทุกจุด */
+    positions: [] as DriverPositionBatch['positions'][],
   };
   const handler = (r: Seen) => {
     if (state.offline) throw new TypeError('Network request failed');
@@ -193,6 +201,16 @@ export function driverServer(data: DriverToday) {
           serverId: `s-${e.clientEventId}`,
         })),
         serverTime: '2026-12-01T01:00:00.000Z',
+      });
+    }
+    if (r.path === '/v1/driver/positions') {
+      const ps = (r.body as DriverPositionBatch).positions;
+      state.positions.push(ps);
+      return json(207, {
+        results: ps.map((_, index) => ({ index, status: 'applied', error: null })),
+        applied: ps.length,
+        duplicate: 0,
+        rejected: 0,
       });
     }
     if (r.path === '/v1/driver/today/vehicle') {

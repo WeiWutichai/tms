@@ -10,6 +10,8 @@ import { migrate } from '../offline/db';
 import { createSyncEngine } from '../offline/sync';
 import { createTodayCache } from '../offline/todayCache';
 import { fakeLocation } from '../jobs/location';
+import type { fakeBackgroundLocation } from '../gps/background';
+import { createGpsTracker } from '../gps/tracker';
 import { fakeClock, fakeNetwork, fakeScheduler, nodeSqlite } from '../offline/testing';
 import type { SqlDb } from '../offline/db';
 import { createAppController } from './controller';
@@ -78,6 +80,8 @@ export function testApp(
     /** ตำแหน่งของเครื่อง (ค่าเริ่ม: เปิด GPS แต่ไม่มีพิกัด) */
     location?: ReturnType<typeof fakeLocation>;
     hideContactPhone?: boolean;
+    /** ตำแหน่งต่อเนื่องระหว่างมีเที่ยว (P2D-ST6-T04) — ส่ง = เปิดตัวส่งตำแหน่งต่อ session */
+    gps?: ReturnType<typeof fakeBackgroundLocation>;
   } = {},
 ) {
   const kv = o.device?.kv ?? memoryKv();
@@ -155,10 +159,26 @@ export function testApp(
               clock,
               onTrips: (trips) => engine.observeTrips(trips),
             });
+            const gps = o.gps
+              ? createGpsTracker({
+                  db,
+                  transport: { positions: (b, k) => api.positions(b, k) },
+                  location: o.gps,
+                  clock,
+                  network,
+                  scheduler,
+                  newId: () => globalThis.crypto.randomUUID(),
+                  notice: { title: 'gps-title', body: 'gps-body' },
+                  driverId,
+                  onError: (e) => errors.push(e),
+                })
+              : undefined;
+            if (gps) engine.onChange(() => void gps.kick());
             return {
               engine,
               today,
               db,
+              ...(gps ? { gps } : {}),
               close: async () => {
                 rec.closed = true;
               },

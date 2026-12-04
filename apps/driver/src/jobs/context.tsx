@@ -7,6 +7,8 @@ import {
   type ReactNode,
 } from 'react';
 import { AppState } from 'react-native';
+import { activeTrip, tripKey } from '../gps/active';
+import type { GpsTracker } from '../gps/tracker';
 import { useApp } from '../session/context';
 import { createJobsStore, type JobsSnapshot, type JobsStore } from './store';
 
@@ -61,7 +63,44 @@ export function JobsProvider({ children }: { children: ReactNode }) {
       store.stop();
     };
   }, [store]);
+  useGpsTracking(store);
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
+}
+
+/**
+ * P2D-ST6-T04: ป้อนเที่ยวที่กำลังวิ่ง + หน้าจอ/เบื้องหลัง + สถานะ GPS ให้ตัวส่งตำแหน่งของ session (app.gps())
+ * อ่าน tracker ใหม่ทุกครั้ง (S5 / login ใหม่เปลี่ยนตัว) · ส่งเฉพาะเมื่อเที่ยว/จุดถัดไปเปลี่ยน
+ */
+function useGpsTracking(store: JobsStore) {
+  const { app } = useApp();
+  useEffect(() => {
+    let last: { gps: GpsTracker; key: string; gpsStatus: string } | null = null;
+    const push = () => {
+      const gps = app.gps();
+      if (!gps) {
+        last = null;
+        return;
+      }
+      const j = store.get();
+      const t = activeTrip(j.data, j.events);
+      const key = tripKey(t);
+      if (last?.gps === gps && last.key === key) {
+        if (last.gpsStatus !== j.gps) void gps.recheck(); // เพิ่งให้สิทธิ์ / เปิด GPS
+      } else void gps.setTrip(t);
+      last = { gps, key, gpsStatus: j.gps };
+    };
+    push();
+    const a = store.subscribe(push);
+    const b = app.subscribe(push);
+    const sub = AppState.addEventListener('change', (st) => {
+      void app.gps()?.setForeground(st === 'active');
+    });
+    return () => {
+      a();
+      b();
+      sub?.remove?.(); // ออกจากจอชุด ready (ออกจากระบบ / S5) — controller หยุด tracker เอง
+    };
+  }, [app, store]);
 }
 
 export function useJobs(): { store: JobsStore; jobs: JobsSnapshot } {

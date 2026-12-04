@@ -278,3 +278,36 @@ export interface DriverSyncBatchResult {
   results: DriverSyncResult[];
   serverTime: string;
 }
+
+/** P2D-ST6-T04 `POST /v1/driver/positions` — จุดตำแหน่งหนึ่งจุด (DriverPositionDto: รถมาจากเที่ยว ไม่ส่งใน body) */
+export interface DriverPosition {
+  tripId: string;
+  /** เวลาที่เครื่องจับตำแหน่ง (ISO มี offset) */
+  occurredAt: string;
+  lat: number;
+  lng: number;
+  /** กม./ชม. ทศนิยม 1 ตำแหน่ง (0–200) */
+  speedKmh: number | null;
+  /** องศาจากทิศเหนือ จำนวนเต็ม 0–359 */
+  heading: number | null;
+  /** เมตร จำนวนเต็ม */
+  accuracyM: number | null;
+}
+
+export interface DriverPositionBatch {
+  positions: DriverPosition[];
+}
+
+/** ผลต่อจุด (207) ตามลำดับใน `positions[]` */
+export interface DriverPositionResult {
+  index: number;
+  status: 'applied' | 'duplicate' | 'rejected';
+  error: { code: string; status: number; title: string } | null;
+}
+
+export interface DriverPositionBatchResult {
+  results: DriverPositionResult[];
+  applied: number;
+  duplicate: number;
+  rejected: number;
+}
