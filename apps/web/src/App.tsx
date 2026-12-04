@@ -123,7 +123,8 @@ function Inside() {
       <ErrorBoundary render={() => <ErrorPage />}>
         <Routes>
           <Route path="/" element={<Dashboard />} />
-          <Route path="/design-system" element={<DesignSystem />} />
+          {/* ระบบดีไซน์ = หน้าทีมพัฒนา ไม่มีใน build จริง (PO 4 ธ.ค. 2569) */}
+          {import.meta.env.DEV && <Route path="/design-system" element={<DesignSystem />} />}
           {/* ST1-T09 โปรไฟล์ของผู้ใช้เอง — ทุก role (API /v1/me/* ไม่ต้องมี scope) · PO 24 พ.ย. 2569 ประกอบจากโครงสร้างต้นแบบ */}
           <Route path="/profile" element={<ProfilePage />} />
           {import.meta.env.DEV && <Route path="/dev/import" element={<DevImportPage />} />}
