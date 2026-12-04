@@ -410,6 +410,13 @@
   display: inline-flex;
   align-items: center;
 }
+/* PLAN §11 ข้อ 2: ฟีเจอร์ที่ยังไม่มีโมดูลจริง — รูปทรง prc-add + สี info ของต้นแบบ (#E9F0FA / #2257C4) */
+.prc-soon {
+  margin-left: 8px;
+  background: #e9f0fa;
+  color: #2257c4;
+  vertical-align: middle;
+}
 
 /* ---------- FAQ ---------- */
 .prc-faq {

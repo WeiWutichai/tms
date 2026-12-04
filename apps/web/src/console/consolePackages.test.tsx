@@ -80,7 +80,8 @@ const FEATURES = [
   ['report', 'รายงานและลูกค้า', 'รายงาน', 'boolean', false],
   ['webhook', 'เชื่อมต่อ', 'Webhook (endpoint)', 'limit', false],
   ['users', 'โควตา', 'ผู้ใช้', 'limit', true],
-].map(([key, category, nameTh, type, isBasic], i) => ({
+  ['portal', 'รายงานและลูกค้า', 'Customer portal', 'boolean', false, true],
+].map(([key, category, nameTh, type, isBasic, comingSoon = false], i) => ({
   key,
   category,
   nameTh,
@@ -88,6 +89,7 @@ const FEATURES = [
   type,
   unit: null,
   isBasic,
+  comingSoon,
   sortOrder: i,
 }));
 let migrations: unknown[] = [];
@@ -218,6 +220,18 @@ describe('Console: แพ็กเกจ — feature matrix (P1-ST4-T03)', () =>
     // ยกเลิกการแก้ไข → กลับค่าเดิม
     fireEvent.click(screen.getByRole('button', { name: /ยกเลิกการแก้ไข/ }));
     await waitFor(() => expect(screen.queryByTestId('pkg-dirty')).toBeNull());
+  });
+
+  it('PLAN §11 ข้อ 2: ฟีเจอร์ที่ยังไม่มีโมดูลจริง → ป้าย "เร็ว ๆ นี้" ที่ชื่อแถว (แก้สิทธิ์ได้ตามเดิม)', async () => {
+    mount();
+    const row = await screen.findByTestId('pkg-row-portal');
+    const soon = within(row).getByTestId('pkg-soon-portal');
+    expect(soon).toHaveTextContent('เร็ว ๆ นี้');
+    expect(soon.getAttribute('title')).toContain('สิทธิ์ในแพ็กเกจไม่เปลี่ยน');
+    expect(screen.queryByTestId('pkg-soon-report')).toBeNull();
+    expect(
+      within(row).getByRole('button', { name: 'Growth · Customer portal · ไม่มี' }),
+    ).toBeEnabled();
   });
 
   it('บทบาทอื่น (การเงิน) ดูอย่างเดียว: ช่องปิด + ป้าย · กดบันทึก = เฉพาะ owner', async () => {

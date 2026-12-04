@@ -209,8 +209,11 @@ describe('หน้าแพ็กเกจและการเรียกเ�
         x,
       ]),
     );
-    expect(m.so).toMatchObject({ state: 'included' });
-    expect(m.report).toMatchObject({ state: 'included' });
+    expect(m.so).toMatchObject({ state: 'included', comingSoon: false });
+    expect(m.report).toMatchObject({ state: 'included', comingSoon: false });
+    // PLAN §11 ข้อ 2: ยังไม่มีโมดูลจริง → ป้าย "เร็ว ๆ นี้" · state ตามสิทธิ์แพ็กเกจเดิม (ไม่เปลี่ยน)
+    expect(m.portal).toMatchObject({ comingSoon: true });
+    expect(m.report_adv).toMatchObject({ comingSoon: true });
     // P1-ST5-T06 (0217): `conn` = ฟีเจอร์รวม ไม่แสดง · connector บัญชี (`conn_acct`) = ซื้อเพิ่ม
     expect(m.conn).toBeUndefined();
     expect(m.conn_acct).toMatchObject({ state: 'locked' });

@@ -71480,6 +71480,10 @@
               "metered"
             ]
           },
+          "comingSoon": {
+            "type": "boolean",
+            "description": "ยังไม่มีโมดูลจริง — แสดงป้าย \"เร็ว ๆ นี้\" (ธงแสดงผล สิทธิ์แพ็กเกจไม่เปลี่ยน — PLAN §11 ข้อ 2)"
+          },
           "state": {
             "type": "string",
             "enum": [
@@ -71509,6 +71513,7 @@
           "nameTh",
           "nameEn",
           "type",
+          "comingSoon",
           "state",
           "limit",
           "planName"
@@ -89696,6 +89701,13 @@
               "type": "string"
             }
           },
+          "addedFeaturesComingSoon": {
+            "description": "ชื่อใน `addedFeatures` ที่ยังไม่มีโมดูลจริง (feature.comingSoon) — การ์ดแสดง \"เร็ว ๆ นี้\" ต่อท้าย (PLAN §11 ข้อ 2)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "direction": {
             "type": "string",
             "enum": [
@@ -89761,6 +89773,7 @@
           "isCurrent",
           "isFirst",
           "addedFeatures",
+          "addedFeaturesComingSoon",
           "direction",
           "effective",
           "effectiveAt",

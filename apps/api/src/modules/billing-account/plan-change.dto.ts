@@ -106,6 +106,12 @@ export class PlanOptionDto {
   })
   addedFeatures!: string[];
   @ApiProperty({
+    type: [String],
+    description:
+      'ชื่อใน `addedFeatures` ที่ยังไม่มีโมดูลจริง (feature.comingSoon) — การ์ดแสดง "เร็ว ๆ นี้" ต่อท้าย (PLAN §11 ข้อ 2)',
+  })
+  addedFeaturesComingSoon!: string[];
+  @ApiProperty({
     enum: ['current', 'upgrade', 'downgrade', 'contact_sales'],
     description: 'เทียบกับแพ็กเกจปัจจุบันตามลำดับแคตตาล็อก',
   })
