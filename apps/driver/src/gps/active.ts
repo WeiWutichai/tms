@@ -27,8 +27,13 @@ export function activeTrip(
     tripId: v.trip.id,
     nextStop:
       site && site.lat !== null && site.lng !== null ? { lat: site.lat, lng: site.lng } : null,
+    serverInProgress: v.trip.status === 'IN_PROGRESS',
+    asOf: Number.isFinite(Date.parse(data.serverTime)) ? Date.parse(data.serverTime) : null,
   };
 }
 
+/** เปลี่ยนเมื่อเที่ยว / จุดถัดไป / ข้อมูล /today ชุดใหม่ (ปลดเที่ยวที่ server เคยปฏิเสธ) */
 export const tripKey = (t: ActiveTrip | null) =>
-  t ? `${t.tripId}|${t.nextStop?.lat ?? ''}|${t.nextStop?.lng ?? ''}` : '';
+  t
+    ? `${t.tripId}|${t.nextStop?.lat ?? ''}|${t.nextStop?.lng ?? ''}|${t.serverInProgress ? 1 : 0}|${t.asOf ?? ''}`
+    : '';

@@ -5,7 +5,7 @@ import {
   UpgradeRequiredError,
 } from '../api/errors';
 import type { DriverPosition, DriverPositionBatch, DriverPositionBatchResult } from '../api/types';
-import type { SqlDb } from '../offline/db';
+import { getMeta, type SqlDb } from '../offline/db';
 import { BACKOFF_MS, type Clock, type NetworkMonitor, type Scheduler } from '../offline/sync';
 import type { BackgroundLocation, GpsNotice } from './background';
 import {
@@ -41,6 +41,10 @@ export interface ActiveTrip {
   tripId: string;
   /** พิกัดจุดถัดไป — null = ไม่รู้ (สถานที่ไม่มีพิกัด / ทุกจุดจบ) */
   nextStop: { lat: number; lng: number } | null;
+  /** /today บอกว่าเที่ยวนี้ IN_PROGRESS บน server (ไม่ใช่แค่ "เริ่มงาน" ในเครื่อง) */
+  serverInProgress?: boolean;
+  /** `serverTime` ของ /today ที่ใช้ (epoch ms เวลา server) — ใช้ปลดเที่ยวที่ server เคยปฏิเสธ */
+  asOf?: number | null;
 }
 
 export interface PositionTransport {
@@ -68,6 +72,10 @@ export const SEND_AFTER_MS = 120_000;
 export const BATCH_MAX = 100;
 export const QUEUE_MAX_AGE_MS = 7 * 24 * 3600_000;
 export const QUEUE_MAX_ROWS = 10_000;
+/** ไม่มี fix นานเท่านี้ขณะคิดว่ากำลังขอ → ตรวจว่า service ยังรันจริง (ตอนกลับมาหน้าจอ / recheck) */
+export const STALE_FIX_MS = 5 * 60_000;
+/** ผลต่อจุดที่แปลว่าเที่ยวไม่ได้วิ่งแล้ว / ไม่ใช่ของคนขับนี้ (server ปิด/ยกเลิก/ย้ายคนขับ) — หยุดเก็บของเที่ยวนั้น (DRV-242) */
+const TRIP_ENDED = new Set(['trip_not_in_progress', 'not_found']);
 /** 403 ที่แปลว่าบริษัทปิด/ระงับแอปคนขับ — หยุดเก็บตำแหน่ง */
 const FEATURE_OFF = new Set(['driver_app_not_enabled', 'driver_tenant_unavailable']);
 
@@ -90,8 +98,12 @@ interface Row {
 
 const round = (v: number, d: number) => Math.round(v * 10 ** d) / 10 ** d;
 
-/** fix → body ตามข้อจำกัดของ server (ทศนิยม/ช่วงค่า) — ค่าที่เกินช่วง = null แทนที่จะทำให้จุดถูกปฏิเสธ */
-export function toPosition(tripId: string, f: RawFix): DriverPosition {
+/**
+ * fix → body ตามข้อจำกัดของ server (ทศนิยม/ช่วงค่า) — ค่าที่เกินช่วง = null แทนที่จะทำให้จุดถูกปฏิเสธ
+ * `clockOffsetMs` = เวลาเครื่อง − เวลา server (outbox วัดจาก `serverTime`) → occurredAt เป็นเวลา server
+ * (positions ไม่มีช่อง `deviceClockOffsetMs` แบบ events — นาฬิกาเครื่องเร็วเกิน 5 นาทีจะถูกปฏิเสธ `in_future`)
+ */
+export function toPosition(tripId: string, f: RawFix, clockOffsetMs = 0): DriverPosition {
   const v = speedKmh(f);
   const sp = v === null ? null : round(v, 1);
   const hd =
@@ -104,7 +116,7 @@ export function toPosition(tripId: string, f: RawFix): DriverPosition {
       : Math.min(100_000, Math.round(f.accuracyM));
   return {
     tripId,
-    occurredAt: new Date(f.atMs).toISOString(),
+    occurredAt: new Date(f.atMs - clockOffsetMs).toISOString(),
     lat: round(f.lat, 6),
     lng: round(f.lng, 6),
     speedKmh: sp !== null && sp <= 200 ? sp : null,
@@ -128,6 +140,10 @@ export function createGpsTracker(deps: GpsTrackerDeps) {
   let nextRetryAt: number | null = null;
   let dueTimer: unknown = null;
   let unsubscribe: (() => void) | null = null;
+  /** เที่ยวที่ server ปฏิเสธจุดว่าไม่ได้วิ่ง/ไม่ใช่ของตน → เวลา server ที่รู้ (ms) — หยุดเก็บจน /today ที่ใหม่กว่าบอก IN_PROGRESS */
+  const endedByServer = new Map<string, number>();
+  /** เวลาเครื่องของ fix ล่าสุด / ตอนเริ่มขอ — ตรวจ service ที่ตายเงียบ */
+  let lastFixAt: number | null = null;
   const listeners = new Set<() => void>();
   const notify = () => {
     for (const l of listeners) l();
@@ -145,6 +161,7 @@ export function createGpsTracker(deps: GpsTrackerDeps) {
   const collecting = () =>
     !stopped &&
     !!trip &&
+    !endedByServer.has(trip.tripId) &&
     paused !== 'sessionExpired' &&
     paused !== 'upgradeRequired' &&
     paused !== 'featureOff';
@@ -168,9 +185,17 @@ export function createGpsTracker(deps: GpsTrackerDeps) {
       return;
     }
     const want = PROFILES[sampler.mode ?? 'far'];
-    if (tracking && sameProfile(profile, want)) return;
     // Android เริ่ม/แก้ foreground service ได้เฉพาะตอนแอปอยู่หน้าจอ — เบื้องหลังใช้ค่าเดิมไปก่อน
     if (!foreground) return;
+    if (tracking && clock.now() - (lastFixAt ?? 0) >= STALE_FIX_MS) {
+      // ไม่มี fix นาน — service อาจถูกระบบ/ผู้ผลิตเครื่องฆ่า → ถ้าไม่รันจริงแล้วให้เริ่มใหม่
+      const alive = await location.isRunning().catch(() => true);
+      if (!alive) {
+        tracking = false;
+        profile = null;
+      } else lastFixAt = clock.now();
+    }
+    if (tracking && sameProfile(profile, want)) return;
     let st: Awaited<ReturnType<BackgroundLocation['status']>>;
     try {
       st = await location.status();
@@ -184,8 +209,14 @@ export function createGpsTracker(deps: GpsTrackerDeps) {
     }
     try {
       await location.start(want, deps.notice);
+      // ระบบตอบสำเร็จแต่ service ไม่ขึ้น (เช่น ถูกปฏิเสธเงียบ ๆ) → ถือว่ายังไม่ได้ขอ ลองใหม่รอบหน้า
+      if (!(await location.isRunning().catch(() => true))) {
+        err(new Error('location service did not start'));
+        return;
+      }
       tracking = true;
       profile = want;
+      lastFixAt = clock.now();
     } catch (e) {
       err(e); // เช่น แอปเพิ่งไปเบื้องหลัง — ลองใหม่เมื่อกลับมาหน้าจอ
     }
@@ -196,12 +227,14 @@ export function createGpsTracker(deps: GpsTrackerDeps) {
     if (!collecting() || !trip) return;
     const t = trip;
     const now = clock.now();
+    lastFixAt = now;
+    const off = await clockOffset();
     const sorted = [...fixes].sort((a, b) => a.atMs - b.atMs);
     const keep: DriverPosition[] = [];
     for (const f of sorted) {
       const r = step(sampler, f, t.nextStop);
       sampler = r.state;
-      if (r.keep) keep.push(toPosition(t.tripId, f));
+      if (r.keep) keep.push(toPosition(t.tripId, f, off));
     }
     if (keep.length) {
       await db.withTransactionAsync(async () => {
@@ -215,6 +248,12 @@ export function createGpsTracker(deps: GpsTrackerDeps) {
       });
       armDue();
     }
+  }
+
+  async function clockOffset(): Promise<number> {
+    const v = await getMeta(db, 'clockOffsetMs').catch(() => null);
+    const n = v === null ? 0 : Number(v);
+    return Number.isFinite(n) ? n : 0;
   }
 
   // ---------- ส่ง ----------
@@ -334,8 +373,21 @@ export function createGpsTracker(deps: GpsTrackerDeps) {
       return 'stop';
     }
     const done = new Set<number>();
+    const ended = new Set<string>();
+    let future = 0;
     for (const r of res.results ?? []) {
-      if (typeof r.index === 'number' && r.index >= 0 && r.index < rows.length) done.add(r.index);
+      if (typeof r.index !== 'number' || r.index < 0 || r.index >= rows.length) continue;
+      done.add(r.index);
+      if (r.status !== 'rejected') continue;
+      if (r.error && TRIP_ENDED.has(r.error.code)) ended.add(rows[r.index]!.trip_id);
+      // in_future: นาฬิกาเครื่องเร็ว — ลบ (ไม่วนส่ง) แต่แจ้ง log
+      else if (JSON.stringify(r.error ?? {}).includes('in_future')) future += 1;
+    }
+    if (future > 0) err(new Error(`positions rejected in_future: ${future}`));
+    if (ended.size) {
+      const off = await clockOffset();
+      for (const id of ended) endedByServer.set(id, clock.now() - off);
+      if (trip && ended.has(trip.tripId)) await stopLocation(); // server ปิด/ยกเลิก/ย้ายคนขับ — หยุดเก็บทันทีแม้อยู่เบื้องหลัง
     }
     await db.withTransactionAsync(async () => {
       for (const [i, r] of rows.entries()) {
@@ -367,8 +419,11 @@ export function createGpsTracker(deps: GpsTrackerDeps) {
       );
   }
 
-  /** ส่งจุดที่ค้าง — `all` = ส่งหมดไม่รอเกณฑ์ 50 จุด/2 นาที (จบเที่ยว / เน็ตกลับมา / ลองซ้ำ) */
-  async function doFlush(o: { all?: boolean } = {}): Promise<void> {
+  /**
+   * ส่งจุดที่ค้าง — `all` = ส่งหมดไม่รอเกณฑ์ 50 จุด/2 นาที (จบเที่ยว / เน็ตกลับมา / ลองซ้ำ)
+   * `once` = ชุดเดียว (ก่อนออกจากระบบ — ไม่ให้รอนาน)
+   */
+  async function doFlush(o: { all?: boolean; once?: boolean } = {}): Promise<void> {
     if (stopped || paused) return;
     if (nextRetryAt !== null) return; // รอ backoff
     await prune();
@@ -386,11 +441,12 @@ export function createGpsTracker(deps: GpsTrackerDeps) {
       const o2 = await sendRows(rows);
       if (o2 !== 'ok') break;
       failures = 0;
+      if (o.once) break;
     }
     notify();
   }
 
-  const flush = (o: { all?: boolean } = {}) =>
+  const flush = (o: { all?: boolean; once?: boolean } = {}) =>
     serial(() => doFlush(o)).catch(async (e: unknown) => {
       err(e);
       await db
@@ -440,6 +496,10 @@ export function createGpsTracker(deps: GpsTrackerDeps) {
       return serial(async () => {
         const prev = trip;
         trip = next;
+        const ended = next ? endedByServer.get(next.tripId) : undefined;
+        // /today ที่ใหม่กว่าตอน server ปฏิเสธ ยังบอก IN_PROGRESS (เช่น ฝ่ายจัดรถคืนเที่ยว) → เก็บต่อได้
+        if (next && ended !== undefined && next.serverInProgress && (next.asOf ?? 0) > ended)
+          endedByServer.delete(next.tripId);
         if (!next || next.tripId !== prev?.tripId) sampler = initialSampler();
         await reconcile();
         notify();

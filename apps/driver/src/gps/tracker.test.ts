@@ -5,11 +5,20 @@ import {
   UpgradeRequiredError,
 } from '../api/errors';
 import type { DriverPositionBatch, DriverPositionBatchResult } from '../api/types';
-import { migrate } from '../offline/db';
+import { migrate, setMeta } from '../offline/db';
 import { fakeClock, fakeNetwork, fakeScheduler, nodeSqlite } from '../offline/testing';
 import { fakeBackgroundLocation } from './background';
 import { PROFILES, type RawFix } from './policy';
-import { BATCH_MAX, SEND_AFTER_MS, createGpsTracker, toPosition, type ActiveTrip } from './tracker';
+import {
+  BATCH_MAX,
+  QUEUE_MAX_AGE_MS,
+  QUEUE_MAX_ROWS,
+  SEND_AFTER_MS,
+  STALE_FIX_MS,
+  createGpsTracker,
+  toPosition,
+  type ActiveTrip,
+} from './tracker';
 
 /**
  * P2D-ST6-T04 ส่วนแอป: ตัวส่งตำแหน่ง — ฐานจริง (node:sqlite) + นาฬิกา/เครือข่าย/ตำแหน่ง/server ปลอม
@@ -449,5 +458,172 @@ describe('ผลจาก server ระดับคำขอ (เหมือน
     expect(await h.rows()).toEqual([]);
     const ok = h.sent.filter((b) => !b.positions.some((p) => p.occurredAt === bad));
     expect(ok.flatMap((b) => b.positions)).toHaveLength(2);
+  });
+});
+
+describe('review 5 ธ.ค.: server ปิดเที่ยว · นาฬิกา · service ตาย · คิว', () => {
+  it('MAJOR อยู่เบื้องหลังแล้ว server ปิด/ยกเลิก/ย้ายคนขับ (207 rejected trip_not_in_progress) → หยุดเก็บทันที · /today ใหม่กว่ายัง IN_PROGRESS → เก็บต่อ', async () => {
+    const h = await setup();
+    await h.tracker.setTrip({ ...TRIP, serverInProgress: true, asOf: T0 });
+    await h.tracker.setForeground(false);
+    h.srv.reply = async (b) => ({
+      results: b.positions.map((_, index) => ({
+        index,
+        status: 'rejected' as const,
+        error: { code: 'trip_not_in_progress', status: 409, title: 'x' },
+      })),
+      applied: 0,
+      duplicate: 0,
+      rejected: b.positions.length,
+    });
+    for (let i = 0; i <= 8; i++) await h.emit(near(i * 15, i % 3)); // ครบ 2 นาที → ส่ง
+    expect(h.sent).toHaveLength(1);
+    expect(h.loc.running).toBe(false);
+    expect(h.tracker.status().tracking).toBe(false);
+    expect(await h.rows()).toEqual([]); // rejected = ไม่วนส่ง
+    // /today ชุดเดิม (cache) ไม่ปลด
+    await h.tracker.setForeground(true);
+    await h.tracker.setTrip({ ...TRIP, serverInProgress: true, asOf: T0 });
+    expect(h.loc.running).toBe(false);
+    // ข้อมูลใหม่กว่าตอนถูกปฏิเสธ แต่ server ไม่ได้บอก IN_PROGRESS (แค่ "เริ่มงาน" ในเครื่อง) → ยังไม่เก็บ
+    await h.tracker.setTrip({ ...TRIP, serverInProgress: false, asOf: h.clock.now() + 1 });
+    expect(h.loc.running).toBe(false);
+    await h.tracker.setTrip({ ...TRIP, serverInProgress: true, asOf: h.clock.now() + 1 });
+    expect(h.loc.running).toBe(true);
+  });
+
+  it('not_found (ย้ายคนขับ) ก็หยุดเหมือนกัน · ของเที่ยวอื่นไม่กระทบเที่ยวปัจจุบัน', async () => {
+    const h = await setup({ online: false });
+    await h.db.runAsync(
+      `INSERT INTO positions (trip_id, occurred_ms, body, state, driver_id, created_ms)
+       VALUES ('trp_old', ?, '{"tripId":"trp_old"}', 'pending', 'd1', ?)`,
+      [T0, T0],
+    );
+    await h.tracker.setTrip(TRIP);
+    await h.emit(far(0));
+    h.srv.reply = async (b) => ({
+      results: b.positions.map((p, index) => ({
+        index,
+        status: p.tripId === 'trp_old' ? ('rejected' as const) : ('applied' as const),
+        error: p.tripId === 'trp_old' ? { code: 'not_found', status: 404, title: 'x' } : null,
+      })),
+      applied: 1,
+      duplicate: 0,
+      rejected: 1,
+    });
+    h.network.set(true);
+    await settle();
+    expect(h.loc.running).toBe(true);
+    h.srv.reply = async (b) => ({
+      results: b.positions.map((_, index) => ({
+        index,
+        status: 'rejected' as const,
+        error: { code: 'not_found', status: 404, title: 'x' },
+      })),
+      applied: 0,
+      duplicate: 0,
+      rejected: b.positions.length,
+    });
+    await h.emit(far(130, 2));
+    await h.tracker.flush({ all: true });
+    expect(h.loc.running).toBe(false);
+  });
+
+  it('in_future (นาฬิกาเครื่องเร็ว) → ลบ ไม่วนส่ง + แจ้ง log', async () => {
+    const h = await setup({ online: false });
+    await h.tracker.setTrip(TRIP);
+    await h.emit(far(0));
+    h.srv.reply = async () => ({
+      results: [
+        {
+          index: 0,
+          status: 'rejected',
+          error: {
+            code: 'validation_failed',
+            status: 422,
+            title: 'x',
+            errors: [{ field: 'positions.0.occurredAt', code: 'in_future', message: 'x' }],
+          } as never,
+        },
+      ],
+      applied: 0,
+      duplicate: 0,
+      rejected: 1,
+    });
+    h.network.set(true);
+    await settle();
+    expect(await h.rows()).toEqual([]);
+    expect(h.errors.some((e) => String(e).includes('in_future'))).toBe(true);
+    await h.tick(10 * 60_000);
+    expect(h.sent).toHaveLength(1);
+    expect(h.loc.running).toBe(true);
+  });
+
+  it('ปรับ occurredAt ด้วย offset นาฬิกาที่ outbox วัดจาก serverTime (เวลาเครื่อง − เวลา server)', async () => {
+    const h = await setup({ online: false });
+    await setMeta(h.db, 'clockOffsetMs', String(10 * 60_000)); // เครื่องเร็ว 10 นาที
+    await h.tracker.setTrip(TRIP);
+    await h.emit(far(0));
+    const body = JSON.parse((await h.rows())[0]!.body);
+    expect(body.occurredAt).toBe(new Date(T0 - 10 * 60_000).toISOString());
+  });
+
+  it('start สำเร็จแต่ service ไม่ขึ้น → ไม่นับว่ากำลังขอ · กลับมาหน้าจอลองใหม่', async () => {
+    const h = await setup();
+    h.loc.silentFail = true;
+    await h.tracker.setTrip(TRIP);
+    expect(h.tracker.status().tracking).toBe(false);
+    h.loc.silentFail = false;
+    await h.tracker.setForeground(true);
+    expect(h.loc.running).toBe(true);
+    expect(h.tracker.status().tracking).toBe(true);
+  });
+
+  it('service ถูกฆ่าเงียบ ๆ (ไม่มี fix ≥ 5 นาที) → กลับมาหน้าจอเริ่มใหม่', async () => {
+    const h = await setup();
+    await h.tracker.setTrip(TRIP);
+    h.loc.kill();
+    await h.tracker.setForeground(false);
+    h.clock.advance(STALE_FIX_MS);
+    await h.tracker.setForeground(true);
+    expect(h.loc.running).toBe(true);
+    expect(h.loc.starts).toHaveLength(2);
+  });
+
+  it('flush once (ก่อนออกจากระบบ) = ชุดเดียว ≤ 100', async () => {
+    const h = await setup({ online: false });
+    await h.tracker.setTrip(TRIP);
+    for (let i = 0; i < 150; i++) await h.emit(near(i * 15, i % 3));
+    h.network.set(false);
+    await h.tracker.stop(); // ไม่ให้ network subscribe ส่งเอง
+    const t2 = h.make();
+    await t2.start(); // ออฟไลน์ → ยังไม่ส่ง
+    await settle();
+    expect(h.sent).toEqual([]);
+    h.network.isOnline = async () => true;
+    await t2.flush({ all: true, once: true });
+    expect(h.sent.map((b) => b.positions.length)).toEqual([BATCH_MAX]);
+    expect(await h.rows()).toHaveLength(50);
+  });
+
+  it('คิวเกิน 7 วัน / เกิน 10,000 จุด → ลบจุดเก่าสุด (ตอนส่ง)', async () => {
+    const h = await setup({ online: false });
+    await h.db.runAsync(
+      `INSERT INTO positions (trip_id, occurred_ms, body, state, driver_id, created_ms)
+       VALUES ('trp_a', ?, '{}', 'pending', 'd1', ?)`,
+      [T0 - QUEUE_MAX_AGE_MS - 1, T0],
+    );
+    await h.db.execAsync(`
+      WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ${QUEUE_MAX_ROWS + 5})
+      INSERT INTO positions (trip_id, occurred_ms, body, state, driver_id, created_ms)
+      SELECT 'trp_b', ${T0} + i, '{}', 'pending', 'd1', ${T0} FROM n`);
+    h.network.isOnline = async () => false;
+    await h.tracker.flush({ all: true });
+    const left = await h.db.getFirstAsync<{ n: number; mn: number }>(
+      `SELECT COUNT(*) AS n, MIN(occurred_ms) AS mn FROM positions`,
+      [],
+    );
+    expect(left!.n).toBe(QUEUE_MAX_ROWS);
+    expect(left!.mn).toBe(T0 + 6); // ลบจุดเกิน 7 วัน 1 + เก่าสุด 5
   });
 });

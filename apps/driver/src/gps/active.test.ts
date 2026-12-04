@@ -11,9 +11,13 @@ describe('activeTrip', () => {
 
   it('server บอก IN_PROGRESS → จุดถัดไป = จุดแรกที่ยังไม่จบ', () => {
     const d = today({ trips: [trip({ id: 't1', status: 'IN_PROGRESS' })] });
-    expect(activeTrip(d, [])).toEqual({ tripId: 't1', nextStop: SITE_A });
+    expect(activeTrip(d, [])).toMatchObject({ tripId: 't1', nextStop: SITE_A });
+    expect(activeTrip(d, [])).toMatchObject({
+      serverInProgress: true,
+      asOf: Date.parse('2026-12-01T01:00:00.000Z'),
+    });
     const ev = [{ tripStopId: 't1-p', type: 'LOADED' as const, occurredAt: 'x' }];
-    expect(activeTrip(d, ev)).toEqual({ tripId: 't1', nextStop: SITE_B });
+    expect(activeTrip(d, ev)).toMatchObject({ tripId: 't1', nextStop: SITE_B });
   });
 
   it('กด "เริ่มงาน" ในเครื่อง (DEPART ยังไม่ถึง server) → นับว่ากำลังวิ่ง (offline-first)', () => {
@@ -40,6 +44,6 @@ describe('activeTrip', () => {
     const t1 = trip({ id: 't1', status: 'IN_PROGRESS' });
     t1.stops[0]!.site.lat = null;
     t1.stops[0]!.site.lng = null;
-    expect(activeTrip(today({ trips: [t1] }), [])).toEqual({ tripId: 't1', nextStop: null });
+    expect(activeTrip(today({ trips: [t1] }), [])).toMatchObject({ tripId: 't1', nextStop: null });
   });
 });

@@ -118,6 +118,7 @@ export function testApp(
     permissions: perms,
     now: () => clock.now(),
     onError: (e) => errors.push(e),
+    ...(o.gps ? { stopStaleGps: () => o.gps!.stop() } : {}),
     location,
     newId: seqUuid,
     openUrl: async (u: string) => {

@@ -113,4 +113,13 @@ describe('ตำแหน่งระหว่างมีเที่ยว (P2
     await waitFor(() => expect(gps.running).toBe(false));
     expect(t.app.gps()).toBeNull();
   });
+
+  it('เปิดแอปโดยไม่มี session แต่ระบบยังขอตำแหน่งค้างจากรอบก่อน → หยุดทันที', async () => {
+    const gps = fakeBackgroundLocation();
+    gps.running = true;
+    const t = testApp(() => json(200, {}), { gps });
+    await run(() => t.app.boot());
+    expect(t.app.get().phase).toBe('signedOut');
+    expect(gps.running).toBe(false);
+  });
 });

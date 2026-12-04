@@ -88,6 +88,10 @@ export const deviceBackgroundLocation: BackgroundLocation = {
     if (await Location.hasStartedLocationUpdatesAsync(GPS_TASK).catch(() => false))
       await Location.stopLocationUpdatesAsync(GPS_TASK);
   },
+  async isRunning() {
+    if (Platform.OS !== 'android') return iosWatch !== null;
+    return Location.hasStartedLocationUpdatesAsync(GPS_TASK);
+  },
   setSink(fn) {
     sink = fn;
   },

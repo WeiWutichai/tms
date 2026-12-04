@@ -16,6 +16,8 @@ export interface BackgroundLocation {
   /** เริ่ม / เปลี่ยนค่าที่ขอ — Android เริ่ม foreground service ได้เฉพาะตอนแอปอยู่หน้าจอ (ไม่งั้น throw) */
   start(profile: OsProfile, notice: GpsNotice): Promise<void>;
   stop(): Promise<void>;
+  /** ระบบยังขอตำแหน่งอยู่จริงไหม (service ถูกฆ่า / เริ่มไม่ขึ้น) */
+  isRunning(): Promise<boolean>;
   /** ตัวรับ fix จากระบบ (task เบื้องหลังเรียก) — null = ไม่มีผู้รับ (task หยุดตัวเอง) */
   setSink(fn: ((fixes: RawFix[]) => void) | null): void;
 }
@@ -25,6 +27,7 @@ export const noBackgroundLocation: BackgroundLocation = {
   status: async () => 'denied',
   start: async () => undefined,
   stop: async () => undefined,
+  isRunning: async () => false,
   setSink: () => undefined,
 };
 
@@ -47,7 +50,16 @@ export function fakeBackgroundLocation(init: { status?: GpsStatus } = {}) {
       g.starts.push(profile);
       g.profile = profile;
       g.notice = notice;
-      g.running = true;
+      g.running = !g.silentFail;
+    },
+    /** start สำเร็จแต่ service ไม่ขึ้น */
+    silentFail: false,
+    async isRunning() {
+      return g.running;
+    },
+    /** ระบบ/ผู้ผลิตเครื่องฆ่า service เงียบ ๆ */
+    kill() {
+      g.running = false;
     },
     async stop() {
       if (g.running) g.stops += 1;

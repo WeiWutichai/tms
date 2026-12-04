@@ -74,6 +74,11 @@ export interface AppDeps {
   newId?: () => string;
   /** error ที่กลืนไว้ไม่ให้แอปค้าง (log) */
   onError?: (e: unknown) => void;
+  /**
+   * หยุดการขอตำแหน่งที่ค้างจากรอบก่อน (ระบบคืน task เมื่อเปิดแอปใหม่) — เรียกเมื่อเปิดแอปแล้วไม่มี session
+   * (มี session: tracker ของ session หยุด/เริ่มเองตามเที่ยว — DRV-242)
+   */
+  stopStaleGps?: () => Promise<void>;
 }
 
 /**
@@ -212,6 +217,7 @@ export function createAppController(deps: AppDeps) {
         const s = await deps.api.restore();
         set({ knownDevice: known || !!s });
         if (!s) {
+          await deps.stopStaleGps?.().catch((e: unknown) => deps.onError?.(e));
           set({ phase: 'signedOut', session: null, relogin: null });
           return;
         }
@@ -223,6 +229,7 @@ export function createAppController(deps: AppDeps) {
         if (expiredDuringBoot || deps.api.state().kind === 'sessionExpired') showExpired();
       } catch (e) {
         deps.onError?.(e);
+        await deps.stopStaleGps?.().catch((x: unknown) => deps.onError?.(x));
         set({ phase: 'signedOut', session: null, relogin: null });
       }
     },
@@ -297,8 +304,8 @@ export function createAppController(deps: AppDeps) {
       if (c && own) {
         const check = await c.h.engine.prepareSignOut();
         if (!check.safe) return { ok: false, check };
-        // ตำแหน่งที่ค้าง: ส่งเท่าที่ส่งได้ ไม่ขวางการออก (ไม่ใช่หลักฐานงาน — ลบไปพร้อมฐาน)
-        await c.h.gps?.flush({ all: true });
+        // ตำแหน่งที่ค้าง: ส่งชุดเดียว (≤ 100 จุด) ไม่ขวางการออก (ไม่ใช่หลักฐานงาน — ลบไปพร้อมฐาน)
+        await c.h.gps?.flush({ all: true, once: true });
       }
       // ตั้งแต่นี้ UI ไม่ได้ engine แล้ว (กันบันทึกเพิ่มระหว่างรอ server) และหยุดส่ง
       if (c) {

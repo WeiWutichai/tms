@@ -76,5 +76,6 @@ export function createDeviceApp() {
       };
     },
     onError: (e) => console.warn('[driver-app]', e),
+    stopStaleGps: () => deviceBackgroundLocation.stop(),
   });
 }
