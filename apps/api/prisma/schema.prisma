@@ -3040,6 +3040,8 @@ model Feature {
   sortOrder    Int               @default(0) @map("sort_order")
   /// P1-ST2-T02 แสดงในหน้าราคาสาธารณะ — false = ฟีเจอร์นอกเฟส/ไม่มีถ้อยคำใน docs/02 §2 (migration 0187)
   showOnWeb    Boolean           @default(true) @map("show_on_web")
+  /// PLAN §11 ข้อ 2 (PO 4–5 ธ.ค. 2569) ยังไม่มีโมดูลจริง — หน้าแพ็กเกจ/ราคา/Console แสดงป้าย "เร็ว ๆ นี้" (สิทธิ์แพ็กเกจไม่เปลี่ยน) (migration 0229)
+  comingSoon   Boolean           @default(false) @map("coming_soon")
   entitlements PlanEntitlement[]
   addOns       AddOn[]
 
