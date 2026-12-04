@@ -202,6 +202,14 @@ export class TrackedVehicleDto {
   typeName!: string | null;
   @ApiProperty({ enum: ['OWN', 'SUBCONTRACT'], nullable: true }) ownership!: string | null;
   @ApiProperty({
+    type: String,
+    nullable: true,
+    example: '6W',
+    description:
+      'ชั้นรถของประเภทรถ (4W/6W/10W/TRAILER/SEMI_TRAILER) — ใช้ขนาดโมเดลรถในแผนที่ 3 มิติ',
+  })
+  vehicleClass!: string | null;
+  @ApiProperty({
     type: Number,
     nullable: true,
     description: 'น้ำหนักบรรทุก (กก.) ของรถ / ประเภทรถ',

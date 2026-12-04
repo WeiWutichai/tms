@@ -139270,6 +139270,12 @@
             ],
             "nullable": true
           },
+          "vehicleClass": {
+            "type": "string",
+            "nullable": true,
+            "example": "6W",
+            "description": "ชั้นรถของประเภทรถ (4W/6W/10W/TRAILER/SEMI_TRAILER) — ใช้ขนาดโมเดลรถในแผนที่ 3 มิติ"
+          },
           "capacityKg": {
             "type": "number",
             "nullable": true,
@@ -139281,6 +139287,7 @@
           "plate",
           "typeName",
           "ownership",
+          "vehicleClass",
           "capacityKg"
         ]
       },

@@ -18,6 +18,7 @@ export type SearchHit = Schemas['SearchHitDto'];
 const PAGE_ICON: [string, string][] = [
   ['dash', 'layout-dashboard'],
   ['plan', 'calendar-range'],
+  ['track', 'map'],
   ['fveh', 'truck'],
   ['wo', 'wrench'],
   ['acc', 'siren'],

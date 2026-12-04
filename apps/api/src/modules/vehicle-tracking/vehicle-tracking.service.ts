@@ -271,12 +271,12 @@ export class VehicleTrackingService {
         driverId: true,
         driverNameSnapshot: true,
         driverPhoneSnapshot: true,
-        vehicleType: { select: { nameTh: true, capacityKg: true } },
+        vehicleType: { select: { nameTh: true, capacityKg: true, vehicleClass: true } },
         vehicle: {
           select: {
             ownership: true,
             capacityKg: true,
-            vehicleType: { select: { nameTh: true, capacityKg: true } },
+            vehicleType: { select: { nameTh: true, capacityKg: true, vehicleClass: true } },
           },
         },
         stops: {
@@ -396,6 +396,7 @@ export class VehicleTrackingService {
           plate: t.vehiclePlateSnapshot,
           typeName: t.vehicleTypeSnapshot ?? vt?.nameTh ?? null,
           ownership: t.carrierId ? 'SUBCONTRACT' : (t.vehicle?.ownership ?? null),
+          vehicleClass: vt?.vehicleClass ?? null,
           capacityKg: num(t.vehicle?.capacityKg ?? vt?.capacityKg ?? null),
         },
         carrierName: t.carrierNameSnapshot,

@@ -14,6 +14,7 @@ import { HoldPage } from './features/orders/HoldPage';
 import { OrdersPage } from './features/orders/OrdersPage';
 import { PlanningPage } from './features/planning/PlanningPage';
 import { TripsPage } from './features/trips/TripsPage';
+import { TrackPage } from './features/track/TrackPage';
 import { DoPage } from './features/delivery-orders/DoPage';
 import { SitesPage } from './features/sites/SitesPage';
 import { ProductsPage } from './features/products/ProductsPage';
@@ -81,6 +82,7 @@ function Guard({ perm, path, children }: { perm?: string[]; path?: string; child
 const READY: Record<string, () => ReactNode> = {
   '/plan': () => <PlanningPage />,
   '/trips': () => <TripsPage />,
+  '/track': () => <TrackPage />,
   '/so': () => <OrdersPage />,
   '/so/hold': () => <HoldPage />,
   '/do': () => <DoPage />,

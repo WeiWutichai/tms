@@ -23768,6 +23768,89 @@
       ]
     },
     {
+      "name": "tracking",
+      "item": [
+        {
+          "name": "กระดานติดตามรถ — เที่ยววันนี้พร้อมตำแหน่งล่าสุด ETA และสถานะ",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/tracking/vehicles",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "tracking",
+                "vehicles"
+              ],
+              "query": [
+                {
+                  "key": "date",
+                  "value": "2026-12-05",
+                  "description": "วันที่ของเที่ยว (เวลาไทย) — ไม่ส่ง = วันนี้ · เที่ยวที่ยังวิ่งอยู่จากวันก่อนแสดงด้วยเสมอ",
+                  "disabled": true
+                },
+                {
+                  "key": "ownership",
+                  "value": "",
+                  "description": "รถบริษัท / รถร่วม",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "scope: trips:read\n\nเที่ยวของวันที่ `date` (ค่าเริ่ม วันนี้ เวลาไทย) ที่ปล่อยรถแล้ว (DISPATCHED → SETTLED ไม่รวมยกเลิก) + เที่ยวที่ยังวิ่ง (`IN_PROGRESS`) จากวันก่อนเมื่อดูวันนี้ · ต่อเที่ยว: รถ/คนขับ/ลูกค้า/จุดแวะ, ตำแหน่งล่าสุด (`position` — ไม่มี = ใช้ `lastEventType`/`lastEventAt` สถานะล่าสุดจาก event), `trackingState` + `flags` คำนวณตอนอ่าน (: ล่าช้า = ETA เกินปลายช่วงนัด + 15 นาที · จอดนาน = ความเร็ว < 5 กม./ชม. ≥ 30 นาทีนอก geofence · ออกนอกเส้นทาง = ห่างเส้นทางแผน > 2 กม. ≥ 10 นาที (เฉพาะเที่ยวที่มี `plannedRoute`) · สัญญาณขาด = ไม่มีตำแหน่งใหม่ ≥ 30 นาที) · `etaAt` **โดยประมาณ** (ระยะเส้นตรง × 1.3 ÷ 50 กม./ชม. — ยังไม่มี routing provider) · ไม่มีราคา/ต้นทุน · แพ็กเกจต้องมีโมดูลติดตามรถ (`track`)"
+          }
+        },
+        {
+          "name": "เส้นวิ่งจริงของเที่ยว (ตำแหน่งที่เก็บ เรียงตามเวลา)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/trips/:id/positions",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "trips",
+                ":id",
+                "positions"
+              ],
+              "query": [
+                {
+                  "key": "after",
+                  "value": "",
+                  "description": "เฉพาะจุดที่เกิดหลังเวลานี้ (ดึงต่อจากรอบก่อน)",
+                  "disabled": true
+                }
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: trips:read\n\nตำแหน่งทุกจุดของเที่ยวเรียง `occurredAt` จากเก่าไปใหม่ (สูงสุด 5,000 จุดต่อคำขอ — `truncated` = มีต่อ ดึงด้วย `after`) + เส้นทางแผน (`plannedRoute` ถ้ามี) · ใช้ย้อนดูเส้นทางในหน้าติดตามรถ · ไม่มีจุด = `items: []` (ปุ่มย้อนดูปิด) · แพ็กเกจต้องมีโมดูลติดตามรถ (`track`)"
+          }
+        }
+      ]
+    },
+    {
       "name": "usage",
       "item": [
         {
