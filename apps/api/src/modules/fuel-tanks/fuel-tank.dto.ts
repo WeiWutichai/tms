@@ -19,8 +19,8 @@ import { CleanText } from '../master/master-kit';
 
 /** ลิตร numeric(10,2) */
 const LITERS = /^\d{1,8}(\.\d{1,2})?$/;
-/** ราคา/ลิตร numeric(14,4) */
-const PRICE = /^\d{1,10}(\.\d{1,4})?$/;
+/** ราคา/ลิตร numeric(14,4) — ไม่เกิน 9,999.9999 บาท/ลิตร (ยอด = ลิตร × ราคา ต้องอยู่ใน numeric(14,2)) */
+const PRICE = /^\d{1,4}(\.\d{1,4})?$/;
 /** % ค่าเผื่อ numeric(5,2) ≤ 100 */
 const PCT = /^(100(\.0{1,2})?|\d{1,2}(\.\d{1,2})?)$/;
 const FUEL_TYPES = ['DIESEL', 'GASOLINE', 'NGV', 'LPG', 'EV', 'HYBRID'] as const;
@@ -87,7 +87,7 @@ export class CreateFuelTankDto {
     description: 'ต้นทุน/ลิตร ของยอดยกมา (บังคับเมื่อมียอดยกมา)',
   })
   @IsOptional()
-  @Matches(PRICE, { message: 'openingPricePerLiter must have up to 4 decimals' })
+  @Matches(PRICE, { message: 'openingPricePerLiter must be ≤ 9999.9999 with up to 4 decimals' })
   openingPricePerLiter?: string;
 }
 
@@ -225,7 +225,7 @@ export class CreateTankReceiptDto {
   liters!: string;
 
   @ApiProperty({ example: '31.94', description: 'ราคาซื้อ บาท/ลิตร (≤ 4 ตำแหน่ง)' })
-  @Matches(PRICE, { message: 'pricePerLiter must have up to 4 decimals' })
+  @Matches(PRICE, { message: 'pricePerLiter must be ≤ 9999.9999 with up to 4 decimals' })
   pricePerLiter!: string;
 
   @ApiProperty({ maxLength: 200, example: 'PTT สาขาบางนา กม.5' })
@@ -294,7 +294,8 @@ export class CreateTankDispenseDto {
   meterAfter?: string;
 
   @ApiPropertyOptional({
-    description: 'เติมเต็มถังรถ (คิด กม./ลิตร — spec/06 FuelTransaction.fullTank) · ไม่ส่ง = true',
+    description:
+      'เติมเต็มถังรถ (คิด กม./ลิตร — spec/06 FuelTransaction.fullTank) · ไม่ส่ง = true · ฟอร์มเว็บส่ง false (ต้นแบบไม่มีช่อง)',
   })
   @IsOptional()
   @IsBoolean()

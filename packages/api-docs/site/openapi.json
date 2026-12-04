@@ -80631,7 +80631,7 @@
           },
           "isFullTank": {
             "type": "boolean",
-            "description": "เติมเต็มถังรถ · ไม่ส่ง = true"
+            "description": "เติมเต็มถังรถ · ไม่ส่ง = true · ฟอร์มเว็บส่ง false (ต้นแบบไม่มีช่อง)"
           },
           "note": {
             "type": "string",

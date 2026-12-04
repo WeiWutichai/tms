@@ -80,6 +80,8 @@ export interface TankReplayRow {
   varianceCl: bigint;
   reconciled: boolean;
   voided: boolean;
+  /** เวลาเกิด (ms) — ใช้กับ `replayTankAt` */
+  atMs?: number;
 }
 
 /**
@@ -102,6 +104,39 @@ export function replayTank(rows: readonly TankReplayRow[]): {
     else if (r.type === 'DIP' && r.reconciled) book += r.varianceCl;
   }
   return { bookCl: book, avgP4: avg };
+}
+
+/** ยอด/ต้นทุนเฉลี่ย ณ เวลา `atMs` (รวมรายการที่เกิด ≤ เวลานั้น — แถวต้องมี `atMs` และเรียงตามเวลาแล้ว) */
+export function replayTankAt(
+  rows: readonly TankReplayRow[],
+  atMs: number,
+): { bookCl: bigint; avgP4: bigint | null } {
+  return replayTank(rows.filter((r) => (r.atMs ?? 0) <= atMs));
+}
+
+/**
+ * คงเหลือต่ำสุด/สูงสุดตลอดเส้นเวลา (หลังแต่ละรายการ — เริ่มที่ 0) · ใช้ตรวจว่าการแทรกรายการย้อนเวลา/ยกเลิก
+ * ไม่ทำให้คงเหลือ ณ จุดใดติดลบ (FLT-184) หรือเกินความจุ (TankReceipt)
+ */
+export function tankBalanceRange(rows: readonly TankReplayRow[]): { minCl: bigint; maxCl: bigint } {
+  let book = 0n;
+  let min = 0n;
+  let max = 0n;
+  for (const r of rows) {
+    if (r.voided) continue;
+    if (r.type === 'OPENING' || r.type === 'RECEIVE') book += r.cl;
+    else if (r.type === 'DISPENSE') book -= r.cl;
+    else if (r.type === 'DIP' && r.reconciled) book += r.varianceCl;
+    else continue;
+    if (book < min) min = book;
+    if (book > max) max = book;
+  }
+  return { minCl: min, maxCl: max };
+}
+
+/** ความจุสูงสุดที่ยอมได้ (ลิตร × 100) = ความจุ × 102 % */
+export function tankMaxCl(capacityCl: bigint): bigint {
+  return (capacityCl * (100n + TANK_OVERFILL_PCT)) / 100n;
 }
 
 /**

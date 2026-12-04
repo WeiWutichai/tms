@@ -459,3 +459,145 @@ describe('ถังน้ำมันบริษัท (P2-FLEET-T03)', () => {
       .expect(412);
   });
 });
+
+describe('ถังน้ำมันบริษัท — เส้นเวลา/ขอบเขต (review P2-FLEET-T03)', () => {
+  let app: NestExpressApplication;
+  const db = platform();
+  let tenantId: string;
+  let owner: string;
+  let veh: string;
+  let n = 0;
+  const min = (m: number) => new Date(Date.now() - m * 60_000).toISOString();
+  const as = () => api(app, owner);
+  const newTank = async (capacityL = '1000') =>
+    (
+      await as()
+        .post('/v1/fuel-tanks')
+        .send({ name: `ถังทดสอบ ${++n}`, capacityL })
+        .expect(201)
+    ).body.id as string;
+  const receive = (t: string, liters: string, price: string, at?: string) =>
+    as()
+      .post(`/v1/fuel-tanks/${t}/receipts`)
+      .send({
+        liters,
+        pricePerLiter: price,
+        vendorName: 'ปั๊ม',
+        docNo: `D-${++n}`,
+        ...(at ? { receivedAt: at } : {}),
+      });
+  const dispense = (t: string, liters: string, at?: string) =>
+    as()
+      .post(`/v1/fuel-tanks/${t}/dispenses`)
+      .send({ vehicleId: veh, liters, odometerKm: 1000 + ++n, ...(at ? { dispensedAt: at } : {}) });
+  const asApp = (sql: string) =>
+    db.$transaction([db.$executeRawUnsafe('SET LOCAL ROLE tms_app'), db.$executeRawUnsafe(sql)]);
+
+  beforeAll(async () => {
+    app = await bootApp();
+    tenantId = (await createTenantWithDefaults(db, { name: 'บริษัท ถังเส้นเวลา' })).id;
+    await db.tenantEntitlementOverride.create({
+      data: { tenantId, featureKey: 'fleetx', mode: 'grant', reason: 'test add-on' },
+    });
+    app.get(EntitlementService).invalidate();
+    owner = await tokenFor(tenantId, SYSTEM_ROLES.owner.permissions.join(' '));
+    const vt = (
+      await as()
+        .post('/v1/vehicle-types')
+        .send({
+          name: '6 ล้อ เส้นเวลา',
+          vehicleClass: '6W',
+          payloadKg: 6000,
+          minLicenceClass: 'T2',
+        })
+        .expect(201)
+    ).body.id;
+    veh = (
+      await as()
+        .post('/v1/vehicles')
+        .send({ plate: '87-0001', plateProvince: 'TH-10', vehicleTypeId: vt, ownership: 'OWN' })
+        .expect(201)
+    ).body.id;
+  });
+  afterAll(async () => {
+    await app.close();
+    await db.$disconnect();
+  });
+
+  it('จ่ายย้อนเวลา: คงเหลือ ณ เวลานั้นพอ แต่ทำให้จุดหลังจากนั้นติดลบ → 422 · ต้นทุน = ค่าเฉลี่ย ณ เวลาจ่าย', async () => {
+    const t = await newTank();
+    await receive(t, '500', '30', min(60)).expect(201);
+    await dispense(t, '400').expect(201);
+    // ณ 30 นาทีก่อน คงเหลือ 500 ≥ 200 แต่หลังจากนั้น 500 − 200 − 400 = −100
+    const r = await dispense(t, '200', min(30));
+    expect(r.status).toBe(422);
+    expect(r.body.errors[0]).toMatchObject({ field: 'liters', code: 'tank_insufficient' });
+    // ราคาเฉลี่ย ณ เวลาจ่าย: รับ 100 @ 30 (60 นาทีก่อน) + 100 @ 40 (ตอนนี้) → จ่ายย้อน 20 นาทีก่อน = 30.0000
+    const t2 = await newTank();
+    await receive(t2, '100', '30', min(60)).expect(201);
+    await receive(t2, '100', '40').expect(201);
+    const d = await dispense(t2, '50', min(20)).expect(201);
+    expect(d.body).toMatchObject({ pricePerLiter: '30.0000', amount: '1500.00' });
+  });
+
+  it('รับย้อนเวลา: คงเหลือสูงสุดหลังแทรกเกินความจุ + 2% → 422 (แม้คงเหลือล่าสุดยังรับได้)', async () => {
+    const t = await newTank('1000');
+    await receive(t, '900', '30', min(60)).expect(201);
+    await dispense(t, '800', min(30)).expect(201);
+    // ตอนนี้คงเหลือ 100 (+200 = 300 รับได้) แต่ 45 นาทีก่อนจะเป็น 1,100 > 1,020
+    const r = await receive(t, '200', '30', min(45));
+    expect(r.status).toBe(422);
+    expect(r.body.errors[0]).toMatchObject({ code: 'tank_over_capacity' });
+    await receive(t, '200', '30').expect(201);
+    // ความจุใหม่ต่ำกว่าคงเหลือสูงสุดที่เคยมี → 422 capacity_below_book
+    const p = await as().patch(`/v1/fuel-tanks/${t}`).send({ capacityL: '800' });
+    expect(p.status).toBe(422);
+    expect(p.body.errors[0]).toMatchObject({ code: 'capacity_below_book' });
+    // วัดได้เกินความจุ + 2% → 422
+    const dip = await as().post(`/v1/fuel-tanks/${t}/dips`).send({ measuredLiters: '1020.01' });
+    expect(dip.status).toBe(422);
+    expect(dip.body.errors[0]).toMatchObject({ code: 'tank_over_capacity' });
+  });
+
+  it('ยกเลิกรับเข้าที่จ่ายออกหลังจากนั้นใช้ต้นทุนแล้ว → 409 receipt_cost_used (ไม่คิดต้นทุนย้อนหลัง)', async () => {
+    const t = await newTank();
+    await receive(t, '100', '30', min(60)).expect(201);
+    const r2 = await receive(t, '100', '40', min(50)).expect(201);
+    await dispense(t, '50', min(40)).expect(201);
+    const v = await as()
+      .post(`/v1/fuel-tank-movements/${r2.body.id}/void`)
+      .send({ reason: 'ใบกำกับผิด ยกเลิก' });
+    expect(v.status).toBe(409);
+    expect(v.body.errors[0]).toMatchObject({ code: 'receipt_cost_used' });
+  });
+
+  it('จ่ายพร้อมกัน 2 × 600 จาก 1,000 → สำเร็จ 1 ได้ 422 1', async () => {
+    const t = await newTank();
+    await receive(t, '1000', '30').expect(201);
+    const res = await Promise.all([dispense(t, '600'), dispense(t, '600')]);
+    expect(res.map((r) => r.status).sort()).toEqual([201, 422]);
+    expect((await as().get(`/v1/fuel-tanks/${t}`).expect(200)).body.bookLiters).toBe('400.00');
+  });
+
+  it('ขอบเขตเงิน: ราคา/ลิตรเกิน 4 หลัก 422 · ยอดจ่าย < 0.01 → 422 amount_too_small (ไม่ปัดเป็น 1 สตางค์)', async () => {
+    const t = await newTank('100000');
+    expect((await receive(t, '1', '12345')).status).toBe(422);
+    await receive(t, '100', '0.004').expect(201);
+    const r = await dispense(t, '1');
+    expect(r.status).toBe(422);
+    expect(r.body.errors[0]).toMatchObject({ code: 'amount_too_small' });
+  });
+
+  it('บันทึกย้อนเวลาที่อยู่หลังการวัดล่าสุดได้ · role แอปลบถัง/รายการไม่ได้ (REVOKE DELETE)', async () => {
+    const t = await newTank();
+    await receive(t, '500', '30', min(60)).expect(201);
+    await as()
+      .post(`/v1/fuel-tanks/${t}/dips`)
+      .send({ measuredLiters: '500', measuredAt: min(30) })
+      .expect(201);
+    await receive(t, '100', '30', min(10)).expect(201);
+    expect((await receive(t, '100', '30', min(40))).status).toBe(422);
+    for (const sql of ['DELETE FROM fuel_tank_movement', 'DELETE FROM fuel_tank'])
+      await expect(asApp(sql), sql).rejects.toThrow(/permission denied/);
+  });
+});

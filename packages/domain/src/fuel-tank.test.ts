@@ -5,6 +5,8 @@ import {
   p4ToPrice,
   priceToP4,
   replayTank,
+  replayTankAt,
+  tankBalanceRange,
   tankAmountSatang,
   tankReceiveRoomCl,
   tankVarianceFlagged,
@@ -67,5 +69,19 @@ describe('ถังน้ำมันบริษัท (spec/06 FLT-J)', () => 
 
   it('รับเข้าได้ไม่เกิน ความจุ + 2% − คงเหลือ', () => {
     expect(clToLiters(tankReceiveRoomCl(2000000n, 1500000n))).toBe('5400.00');
+  });
+
+  it('ณ เวลา + คงเหลือต่ำสุด/สูงสุดตลอดเส้นเวลา (ตรวจรายการย้อนเวลา)', () => {
+    const rows = [
+      row({ type: 'RECEIVE', cl: 50000n, p4: 300000n, atMs: 1 }),
+      row({ type: 'DISPENSE', cl: 20000n, atMs: 2 }),
+      row({ type: 'DISPENSE', cl: 40000n, atMs: 3 }),
+    ];
+    expect(replayTankAt(rows, 2).bookCl).toBe(30000n);
+    expect(tankBalanceRange(rows)).toEqual({ minCl: -10000n, maxCl: 50000n });
+    expect(tankBalanceRange(rows.map((r, i) => (i === 2 ? { ...r, voided: true } : r)))).toEqual({
+      minCl: 0n,
+      maxCl: 50000n,
+    });
   });
 });

@@ -315,7 +315,7 @@ scope: `fuel-logs:write` · operationId: `FuelTanks_dispense`
 | `dispensedAt` |   | `string (date-time)` |   | เวลาจ่าย (ค่าเริ่ม = ตอนนี้) |   |
 | `meterBefore` |   | `string` |   | มิเตอร์หัวจ่ายก่อนจ่าย (ไม่บังคับ — ใส่คู่กับ meterAfter; หลัง − ก่อน = ลิตร ± 0.5) | `12340.00` |
 | `meterAfter` |   | `string` |   |   | `12520.00` |
-| `isFullTank` |   | `boolean` |   | เติมเต็มถังรถ · ไม่ส่ง = true |   |
+| `isFullTank` |   | `boolean` |   | เติมเต็มถังรถ · ไม่ส่ง = true · ฟอร์มเว็บส่ง false (ต้นแบบไม่มีช่อง) |   |
 | `note` |   | `string` | ยาว ≤ 500 |   |   |
 
 **Responses**

@@ -12,11 +12,14 @@ import {
   p4ToPrice,
   priceToP4,
   replayTank,
+  replayTankAt,
+  tankBalanceRange,
+  tankMaxCl,
   tankAmountSatang,
-  tankReceiveRoomCl,
   tankVarianceFlagged,
   tankVarianceThresholdCl,
   type TankMovementType,
+  type TankReplayRow,
 } from '@tms/domain';
 import { AuditService } from '../../audit/audit.service';
 import { Clock } from '../../common/clock';
@@ -129,7 +132,7 @@ export class FuelTanksService {
         code: 'required',
         message: 'openingPricePerLiter is required with openingLiters',
       });
-    if (open > 0n && cap > 0n && open > tankReceiveRoomCl(cap, 0n))
+    if (open > 0n && cap > 0n && open > tankMaxCl(cap))
       errors.push({
         field: 'openingLiters',
         code: 'tank_over_capacity',
@@ -200,6 +203,16 @@ export class FuelTanksService {
       const cap = litersToCl(input.capacityL) ?? 0n;
       if (cap <= 0n)
         errors.push({ field: 'capacityL', code: 'out_of_range', message: 'capacityL must be > 0' });
+      else {
+        // ความจุใหม่ต้องรับคงเหลือสูงสุดที่เคยมีได้ (ความจุ × 102 % ≥ คงเหลือทุกจุดของเส้นเวลา)
+        const range = tankBalanceRange((await this.rows(id)).map(replayRow));
+        if (range.maxCl > tankMaxCl(cap))
+          errors.push({
+            field: 'capacityL',
+            code: 'capacity_below_book',
+            message: `capacity is below the tank balance (${clToLiters(range.maxCl)} L)`,
+          });
+      }
       data.capacityL = input.capacityL;
     }
     if (input.fuelType !== undefined) data.fuelType = input.fuelType;
@@ -336,13 +349,26 @@ export class FuelTanksService {
       errors.push({ field: 'docNo', code: 'required', message: 'docNo is required' });
     const rows = await this.rows(tankId);
     await this.checkAfterLastDip(rows, at, 'receivedAt', errors);
-    const { bookCl } = replayTank(rows.map(replayRow));
-    if (L > 0n && L > tankReceiveRoomCl(cl(tank.capacityL), bookCl))
+    // คงเหลือสูงสุดหลังแทรกรายการ ณ เวลารับ ≤ ความจุ × 102 % (รายการย้อนเวลาก็ตรวจทุกจุดหลังจากนั้น)
+    const { maxCl } = tankBalanceRange(
+      withInsert(
+        rows,
+        { type: 'RECEIVE', cl: L, p4: p, varianceCl: 0n, reconciled: false, voided: false },
+        at,
+      ),
+    );
+    if (L > 0n && maxCl > tankMaxCl(cl(tank.capacityL)))
       errors.push({
         field: 'liters',
         code: 'tank_over_capacity',
-        message: `exceeds tank capacity (book ${clToLiters(bookCl)} L)`,
+        message: `exceeds tank capacity (balance would reach ${clToLiters(maxCl)} L)`,
       });
+    if (L > 0n && p > 0n) {
+      const sat = tankAmountSatang(L, p);
+      if (sat < 1n)
+        errors.push({ field: 'liters', code: 'amount_too_small', message: 'amount is below 0.01' });
+      checkAmount(sat, errors);
+    }
     if (errors.length) throw field422(errors);
     const id = await this.insertMovement(tank, {
       type: 'RECEIVE',
@@ -401,13 +427,34 @@ export class FuelTanksService {
     }
     const rows = await this.rows(tankId);
     await this.checkAfterLastDip(rows, at, 'dispensedAt', errors);
-    const { bookCl, avgP4 } = replayTank(rows.map(replayRow));
-    if (L > 0n && L > bookCl)
+    // FLT-184/180: คงเหลือ + ต้นทุนเฉลี่ย ณ เวลาจ่าย · หลังแทรก คงเหลือทุกจุดหลังจากนั้นต้อง ≥ 0
+    const { bookCl, avgP4 } = replayTankAt(rows.map(replayRow), at.getTime());
+    const { minCl } = tankBalanceRange(
+      withInsert(
+        rows,
+        { type: 'DISPENSE', cl: L, p4: null, varianceCl: 0n, reconciled: false, voided: false },
+        at,
+      ),
+    );
+    if (L > 0n && (L > bookCl || minCl < 0n))
       errors.push({
         field: 'liters',
         code: 'tank_insufficient',
-        message: `not enough fuel in tank (book ${clToLiters(bookCl)} L)`,
+        message: `not enough fuel in tank (book ${clToLiters(bookCl)} L at that time)`,
       });
+    // ต้นทุนเฉลี่ย ณ เวลาจ่าย → ยอด ≥ 0.01 บาท และราคา/ลิตร (2 ตำแหน่งของ fuel_log) > 0
+    const amountSat = L > 0n && avgP4 !== null ? tankAmountSatang(L, avgP4) : 0n;
+    const ppl2 =
+      avgP4 === null
+        ? null
+        : new Prisma.Decimal(p4ToPrice(avgP4)).toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+    if (!errors.length && L > 0n && (amountSat < 1n || !ppl2 || ppl2.isZero()))
+      errors.push({
+        field: 'liters',
+        code: 'amount_too_small',
+        message: 'amount at the average cost is below 0.01',
+      });
+    if (!errors.length) checkAmount(amountSat, errors);
     if (errors.length) throw field422(errors);
     // FLT-185 มิเตอร์ต่อเนื่องกับรายการจ่ายก่อนหน้า (± 0.5) — เตือน ไม่บล็อก
     const prev = [...rows]
@@ -419,7 +466,6 @@ export class FuelTanksService {
       gap = (d < 0n ? -d : d) > TANK_METER_TOLERANCE_CL;
     }
     const avg = avgP4!; // คงเหลือ > 0 = มีการรับเข้าแล้ว
-    const amountSat = tankAmountSatang(L, avg);
     const id = randomUUID();
     await this.insertMovement(tank, {
       id,
@@ -437,18 +483,14 @@ export class FuelTanksService {
       note: input.note?.trim() || null,
     });
     // บันทึกน้ำมันของรถ (ไม่คีย์ซ้ำ — FLT-166) · ราคา/ลิตร ปัด 2 ตำแหน่งตามคอลัมน์ fuel_log
-    const ppl2 = new Prisma.Decimal(p4ToPrice(avg)).toDecimalPlaces(
-      2,
-      Prisma.Decimal.ROUND_HALF_UP,
-    );
     const logId = await this.fuel.recordFromTank({
       movementId: id,
       vehicleId: v!.id,
       driverId,
       filledAt: at.toISOString(),
       liters: clToLiters(L),
-      pricePerLiter: (ppl2.isZero() ? new Prisma.Decimal('0.01') : ppl2).toFixed(2),
-      amount: decimalFromSatang(amountSat > 0n ? amountSat : 1n),
+      pricePerLiter: ppl2!.toFixed(2),
+      amount: decimalFromSatang(amountSat),
       fuelType: tank.fuelType,
       odometerKm: input.odometerKm,
       isFullTank: input.isFullTank ?? true,
@@ -470,6 +512,12 @@ export class FuelTanksService {
         field: 'measuredLiters',
         code: 'out_of_range',
         message: 'measuredLiters is invalid',
+      });
+    else if (measured > tankMaxCl(cl(tank.capacityL)))
+      errors.push({
+        field: 'measuredLiters',
+        code: 'tank_over_capacity',
+        message: 'measured liters exceed tank capacity (+2%)',
       });
     const rows = await this.rows(tankId);
     await this.checkAfterLastDip(rows, at, 'measuredAt', errors);
@@ -573,13 +621,20 @@ export class FuelTanksService {
       );
     // รับเข้า/ยกมา: ยกเลิกแล้วคงเหลือต้องไม่ติดลบ (จ่ายออกไปแล้ว)
     if (m.type === 'OPENING' || m.type === 'RECEIVE') {
-      const after = replayTank(
+      const after = tankBalanceRange(
         rows.map((r) => replayRow(r.id === id ? { ...r, voidedAt: new Date() } : r)),
       );
-      if (after.bookCl < 0n)
+      if (after.minCl < 0n)
         throw badState(
           'tank_negative_balance',
-          'voiding this receipt would make the tank balance negative',
+          'voiding this receipt would make the tank balance negative at some point',
+        );
+      // จ่ายออกหลังรับเข้านี้ใช้ต้นทุนเฉลี่ยที่รวมใบนี้แล้ว — ไม่คิดต้นทุนย้อนหลัง จึงยกเลิกไม่ได้
+      // [DECISION — lead 5 ธ.ค. 2569 spec/12 §3 แถว P2-FLEET-T03] (ยกเลิกรายการจ่ายเหล่านั้นก่อน)
+      if (rows.some((r) => r.type === 'DISPENSE' && !r.voidedAt && isAfter(r, m)))
+        throw badState(
+          'receipt_cost_used',
+          'a later dispense already used the average cost including this receipt',
         );
     }
     const ctx = requestContext.require();
@@ -881,8 +936,10 @@ export class FuelTanksService {
   }
 }
 
-function replayRow(r: FuelTankMovement) {
+/** แถวสำหรับคำนวณ (มีเวลาเกิด — ใช้กับ replayTankAt) */
+function replayRow(r: FuelTankMovement): TankReplayRow {
   return {
+    atMs: r.occurredAt.getTime(),
     type: r.type as TankMovementType,
     cl: cl(r.liters),
     p4: r.pricePerLiter ? priceToP4(r.pricePerLiter.toFixed(4)) : null,
@@ -917,4 +974,29 @@ function actionsOf(
     out.push('reconcile');
   if (!laterDip && fuelLogStatus !== 'APPROVED') out.push('void');
   return out;
+}
+
+/** รายการเดิม + รายการใหม่ ณ เวลา `at` (ต่อท้ายรายการที่เกิด ≤ เวลานั้น — ลำดับเดียวกับที่ระบบเรียงเมื่อบันทึกแล้ว) */
+function withInsert(
+  rows: FuelTankMovement[],
+  row: Omit<TankReplayRow, 'atMs'>,
+  at: Date,
+): TankReplayRow[] {
+  const out = rows.map(replayRow);
+  const t = at.getTime();
+  let i = out.length;
+  while (i > 0 && (out[i - 1]!.atMs ?? 0) > t) i--;
+  out.splice(i, 0, { ...row, atMs: t });
+  return out;
+}
+
+/** ยอดเงินต้องไม่เกิน numeric(14,2) */
+const MAX_SATANG = 99_999_999_999_999n;
+function checkAmount(sat: bigint, errors: FieldError[]): void {
+  if (sat > MAX_SATANG)
+    errors.push({
+      field: 'liters',
+      code: 'out_of_range',
+      message: 'amount exceeds 999,999,999,999.99',
+    });
 }

@@ -19,7 +19,7 @@ export type TankFormKind = 'in' | 'out' | 'meas';
 
 const NUM = { fontVariantNumeric: 'tabular-nums', textAlign: 'right' } as const;
 const LIT_RE = /^\d{1,8}(\.\d{1,2})?$/;
-const PRICE_RE = /^\d{1,10}(\.\d{1,4})?$/;
+const PRICE_RE = /^\d{1,4}(\.\d{1,4})?$/;
 const ODO_RE = /^\d{1,8}(\.\d)?$/;
 const clean = (v: string) => v.replace(/,/g, '').trim();
 /** ลิตร "1,234.5" → ลิตร × 100 (bigint) · ผิดรูป = null (ไม่ใช้ float) */
@@ -157,7 +157,13 @@ export function TankFormDrawer({
         {
           ...common,
           kind,
-          body: { vehicleId, liters: toL(L!), odometerKm: Number(clean(odo)), isFullTank: true },
+          body: {
+            vehicleId,
+            liters: toL(L!),
+            odometerKm: Number(clean(odo)),
+            // ต้นแบบไม่มีช่อง "เต็มถัง" → ไม่ถือว่าเต็มถัง (ไม่คิด กม./ลิตร จากการจ่ายจากถัง) [DECISION spec/12 §3 แถว P2-FLEET-T03]
+            isFullTank: false,
+          },
         },
         opts,
       );
