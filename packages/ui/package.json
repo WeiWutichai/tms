@@ -8,7 +8,8 @@
   "scripts": {
     "typecheck": "tsc -p tsconfig.json --noEmit",
     "test": "vitest run",
-    "lint": "prettier --check src",
+    "lint": "node scripts/build-icons.mjs --check && prettier --check src",
+    "icons:build": "node scripts/build-icons.mjs",
     "build": "echo 'source package — bundled by apps/web'"
   },
   "peerDependencies": {
