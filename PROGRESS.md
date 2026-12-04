@@ -539,6 +539,12 @@
 
 ## บันทึกรายวัน
 
+### 5 ธ.ค. 2569 (lane misc: PLAN §11 ข้อ 2 ป้าย "เร็ว ๆ นี้" + ข้อ 3(ข) ⌘K ค้นหัวข้อตั้งค่า — `fix/portal-label-cmdk-settings` · migration `0229_feature_coming_soon`)
+
+- **ทำอะไร:** (ข้อ 2 — PO 4–5 ธ.ค. แสดงตามจริง ไม่ซ่อน) ธงแสดงผล `feature.coming_soon` จากแคตตาล็อกเดียว ส่งออกทาง `/v1/public/plans` (`features[].comingSoon`), `/v1/billing/summary` (`modules[].comingSoon`), plan options (`addedFeaturesComingSoon`), `/v1/platform/features` (`comingSoon`) — ป้าย "เร็ว ๆ นี้" ในหน้าราคา (ตาราง + การ์ด), หน้าแพ็กเกจลูกค้า (ตารางโมดูล + dialog เปลี่ยนแพ็กเกจ), Console matrix · สิทธิ์/ราคา/billing ไม่เปลี่ยน · ตั้ง true: `portal`, `report_adv`, `conn_acct` (รอ X-02 — DECISION lead 5 ธ.ค.), `track`, `fleetx`, `cf` · (ข้อ 3(ข) — PO สั่ง) ⌘K พิมพ์แล้วเจอหัวข้อตั้งค่า + หัวข้อย่อย (เช่น "การจ่ายงานและติดตาม", "หน้าติดตามของผู้รับ") ในกลุ่ม "หน้า" → `/settings?sec=<หัวข้อ>` กรองด้วยกฎเดียวกับเมนูตั้งค่า (`settingsMenu`) · ย้าย `SECTIONS` ไป `features/settings/sections.ts` (ไม่มี component — shell ไม่ดึงหน้าตั้งค่าทั้งหน้า)
+- **ไฟล์:** `apps/api/prisma/{schema.prisma,migrations/0229_feature_coming_soon}`, `apps/api/src/modules/entitlements/public-plans.controller.ts`, `apps/api/src/modules/billing-account/{billing-account.*,plan-change.*}`, `apps/api/src/platform/platform-plans.controller.ts`, `apps/web/src/public/pricing/*`, `apps/web/src/public/landing/plans.ts`, `apps/web/src/features/billing-account/{BillingAccountPage,PlanDialogs}.tsx`, `apps/web/src/console/Packages.tsx`, `apps/web/src/shell/CommandPalette.tsx`, `apps/web/src/features/settings/{sections.ts,Settings.tsx}`, `spec/12` §3 (2 แถว), `PLAN.md` §11
+- **ค้าง:** ⌘K เปิดหัวข้อตั้งค่าระดับหัวข้อ (ยังไม่เลื่อนไปหัวข้อย่อยในการ์ด) · ภาพ QA อยู่ใน `design/compare/cmp-plan11-*` (ถ่ายก่อนแก้รอบ review) · ภาพหน้าราคา 390 px
+
 ### 4 ธ.ค. 2569 (staging บน VPS + ผลตรวจ PO + ซ่อนหน้า "ระบบดีไซน์" — `fix/hide-design-system-prod`)
 
 - **ทำอะไร:** ขึ้น staging/UAT ที่ `https://tms.innoveraappcenter.com` (commit `7f1a88f1`, `scripts/deploy.sh staging`) บน VPS ร่วมกับ maxtech-storage — Caddy ของ TMS ฟัง `172.18.0.1:8088` หลัง Caddy เดิม (TLS) · SMTP Zoho login ผ่าน · สร้างผู้ดูแล Platform Console คนแรก · ตรวจ 5 ประเด็นจาก PO แล้วเขียนแผนใน `PLAN.md` §11 · ซ่อนเมนู/route/⌘K "ระบบดีไซน์" ใน build จริง (`devOnly`)

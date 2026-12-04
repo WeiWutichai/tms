@@ -281,6 +281,8 @@ export const LANDING_CATALOGS: Catalogs = {
     'land.price.cmp.title': 'เปรียบเทียบแพ็กเกจ',
     'land.price.cmp.feature': 'ฟีเจอร์',
     'land.price.cmp.addon': 'ซื้อเพิ่ม',
+    'land.price.soon': 'เร็ว ๆ นี้',
+    'land.price.soonItem': '{f} (เร็ว ๆ นี้)',
     'land.price.faq.help': 'ไม่พบคำตอบ ติดต่อทีมงานได้ทาง {contact}',
     'land.price.rule.contract': 'ไม่ผูกสัญญายาว ไม่มีค่าปรับ',
     'land.price.rule.basic': 'ไม่ล็อก POD และวางบิลไว้ที่แพ็กเกจสูง',

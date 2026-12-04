@@ -88,6 +88,17 @@ const SUMMARY = {
       planName: 'Growth',
     },
     {
+      key: 'portal',
+      category: 'รายงานและลูกค้า',
+      nameTh: 'Customer portal',
+      nameEn: null,
+      type: 'boolean',
+      comingSoon: true,
+      state: 'included',
+      limit: null,
+      planName: null,
+    },
+    {
       key: 'webhook',
       category: 'เชื่อมต่อ',
       nameTh: 'Webhook (endpoint)',
@@ -310,6 +321,15 @@ describe('หน้าแพ็กเกจและการเรียกเ�
     const conn = screen.getByTestId('bla-mod-conn');
     expect(conn).toHaveTextContent('ซื้อเพิ่มได้');
     expect(within(conn).getByRole('button', { name: 'ซื้อเพิ่ม' })).toBeDisabled();
+  });
+
+  it('PLAN §11 ข้อ 2: โมดูลที่ยังไม่มีจริง (comingSoon) → ป้าย "เร็ว ๆ นี้" · สถานะสิทธิ์คงเดิม · โมดูลอื่นไม่มีป้าย', async () => {
+    mount();
+    const portal = await screen.findByTestId('bla-mod-portal');
+    expect(within(portal).getByTestId('bla-mod-soon-portal')).toHaveTextContent('เร็ว ๆ นี้');
+    expect(portal).toHaveTextContent('มี');
+    expect(screen.queryByTestId('bla-mod-soon-so')).toBeNull();
+    expect(screen.queryByTestId('bla-mod-soon-report')).toBeNull();
   });
 
   it('วิธีชำระแสดงเฉพาะช่องทางที่เปิด (R-04: โอน + แนบสลิป)', async () => {

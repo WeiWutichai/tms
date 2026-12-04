@@ -257,6 +257,7 @@ export class BillingAccountService {
         nameTh: f.nameTh,
         nameEn: f.nameEn,
         type: f.type,
+        comingSoon: f.comingSoon,
         state,
         limit: on && f.type !== 'boolean' ? (cur?.limit ?? null) : null,
         planName: state === 'locked' ? planName(first[f.key]) : null,

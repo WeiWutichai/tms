@@ -1,5 +1,5 @@
 import type { components } from '@tms/contracts';
-import { Drawer, DrawerFooterButtons, EmptyState, Field, Icon, TextInput } from '@tms/ui';
+import { Badge, Drawer, DrawerFooterButtons, EmptyState, Field, Icon, TextInput } from '@tms/ui';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
@@ -610,7 +610,22 @@ function ModulesCard({ s }: { s: Summary }) {
                         columnGap: 10,
                       }}
                     >
-                      <span style={{ flex: '1 1 160px', minWidth: 0 }}>{m.nameTh}</span>
+                      <span style={{ flex: '1 1 160px', minWidth: 0 }}>
+                        {m.nameTh}
+                        {/* PLAN §11 ข้อ 2: ยังไม่มีโมดูลจริง — ป้ายแบบ Badge ของต้นแบบ (tone info + clock) [DECISION spec/12 §3] */}
+                        {m.comingSoon && (
+                          <span
+                            data-testid={`bla-mod-soon-${m.key}`}
+                            style={{
+                              marginLeft: 8,
+                              display: 'inline-flex',
+                              verticalAlign: 'middle',
+                            }}
+                          >
+                            <Badge label={t('bla.mod.soon')} tone="info" icon="clock" />
+                          </span>
+                        )}
+                      </span>
                       <span
                         style={{
                           display: 'inline-flex',
