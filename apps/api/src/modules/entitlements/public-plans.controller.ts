@@ -51,6 +51,11 @@ export class PublicFeatureDto {
   @ApiProperty({ nullable: true, type: String, example: 'ตัว' }) unit!: string | null;
   @ApiProperty({ description: 'ฟีเจอร์พื้นฐาน — มีทุกแพ็กเกจ (PLT-061)' }) isBasic!: boolean;
   @ApiProperty({
+    description:
+      'ยังไม่มีโมดูลจริง — แสดงป้าย "เร็ว ๆ นี้" (ธงแสดงผล สิทธิ์แพ็กเกจไม่เปลี่ยน — PLAN §11 ข้อ 2)',
+  })
+  comingSoon!: boolean;
+  @ApiProperty({
     type: [PublicPlanCellDto],
     description: 'เซลล์ต่อแพ็กเกจ เรียงตาม `plans` — มาจาก plan_entitlement ของเวอร์ชันที่มีผล',
   })
@@ -236,6 +241,7 @@ export class PublicPlansController {
         type: f.type,
         unit: f.unit,
         isBasic: f.isBasic,
+        comingSoon: f.comingSoon,
         cells: shown.map(({ version: v }) => {
           const e = cellOf.get(`${v.id}|${f.key}`);
           const c = entitlementCell(
