@@ -370,7 +370,8 @@ describe('ถังน้ำมันบริษัท (P2-FLEET-T03)', () => {
       voidReason: 'วัดผิดถัง ยกเลิกการวัด',
       actions: [],
     });
-    expect((await tank()).bookLiters).toBe('12400.00');
+    // แท็บนับแถวที่รายการแสดง (แถวยกเลิกยังแสดงพร้อมป้าย) · ส่วนต่างผิดปกติไม่นับที่ยกเลิก
+    expect(await tank()).toMatchObject({ bookLiters: '12400.00', counts: { meas: 1, flag: 0 } });
     // ตอนนี้ยกเลิกจ่ายออกได้ → บันทึกน้ำมันที่รอตรวจ = แจ้งผิดปกติ (ไม่ลงต้นทุนรถ)
     const v1 = await as('owner')
       .post(`/v1/fuel-tank-movements/${first.id}/void`)

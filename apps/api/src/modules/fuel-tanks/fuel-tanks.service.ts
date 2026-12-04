@@ -785,11 +785,12 @@ export class FuelTanksService {
       receivedThisMonthL: clToLiters(sum('RECEIVE')),
       dispensedThisMonthL: clToLiters(sum('DISPENSE')),
       flaggedOpen: dips.filter((r) => r.flagged && !r.reconciled).length,
+      // จำนวนต่อแท็บ = จำนวนแถวที่รายการแสดง (แถวที่ยกเลิกยังแสดงพร้อมป้าย) · ส่วนต่างผิดปกติไม่นับที่ยกเลิก
       counts: {
-        all: live.length,
-        in: live.filter((r) => r.type === 'RECEIVE' || r.type === 'OPENING').length,
-        out: live.filter((r) => r.type === 'DISPENSE').length,
-        meas: dips.length,
+        all: rows.length,
+        in: rows.filter((r) => r.type === 'RECEIVE' || r.type === 'OPENING').length,
+        out: rows.filter((r) => r.type === 'DISPENSE').length,
+        meas: rows.filter((r) => r.type === 'DIP').length,
         flag: dips.filter((r) => r.flagged).length,
       },
       version: t.version,

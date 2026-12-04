@@ -86366,7 +86366,7 @@
         "properties": {
           "all": {
             "type": "number",
-            "description": "ทั้งหมด (ไม่นับที่ยกเลิก)"
+            "description": "ทั้งหมด (รวมแถวที่ยกเลิก — ตรงกับรายการ)"
           },
           "in": {
             "type": "number",
@@ -86382,7 +86382,7 @@
           },
           "flag": {
             "type": "number",
-            "description": "ส่วนต่างผิดปกติ"
+            "description": "ส่วนต่างผิดปกติ (ไม่นับที่ยกเลิก)"
           }
         },
         "required": [

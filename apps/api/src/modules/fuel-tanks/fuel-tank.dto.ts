@@ -129,11 +129,11 @@ export class FuelTankLastDipDto {
 }
 
 export class FuelTankTabCountsDto {
-  @ApiProperty({ description: 'ทั้งหมด (ไม่นับที่ยกเลิก)' }) all!: number;
+  @ApiProperty({ description: 'ทั้งหมด (รวมแถวที่ยกเลิก — ตรงกับรายการ)' }) all!: number;
   @ApiProperty({ description: 'รับเข้าถัง (รวมยอดยกมา)' }) in!: number;
   @ApiProperty({ description: 'จ่ายออก' }) out!: number;
   @ApiProperty({ description: 'กระทบยอด (วัดยอด)' }) meas!: number;
-  @ApiProperty({ description: 'ส่วนต่างผิดปกติ' }) flag!: number;
+  @ApiProperty({ description: 'ส่วนต่างผิดปกติ (ไม่นับที่ยกเลิก)' }) flag!: number;
 }
 
 export class FuelTankDto {
