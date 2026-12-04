@@ -1,7 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { SECTIONS } from '../features/settings/Settings';
 import { en } from './en';
@@ -104,6 +104,16 @@ describe('ST9-T12 EN ตกกลับอย่างนุ่มนวล (D-1
   const untranslated = (Object.keys(th) as MessageKey[]).find((k) => !(k in en))!;
   const translated = (Object.keys(en) as MessageKey[])[0]!;
 
+  // EN โหลดแบบ dynamic import (PLAN §11 ข้อ 4) — รอจน provider แสดง EN ก่อนตรวจ
+  it('key ที่มีคำแปล EN → แสดง EN', async () => {
+    render(
+      <I18nProvider lang="en">
+        <Probe k={translated} />
+      </I18nProvider>,
+    );
+    await waitFor(() => expect(screen.getByTestId('v').textContent).toBe(en[translated]));
+  });
+
   it('key ที่ยังไม่มีคำแปล EN → แสดงไทย (ไม่แสดงชื่อ key)', () => {
     expect(untranslated).toBeDefined();
     render(
@@ -114,19 +124,13 @@ describe('ST9-T12 EN ตกกลับอย่างนุ่มนวล (D-1
     expect(screen.getByTestId('v').textContent).toBe(th[untranslated]);
   });
 
-  it('key ที่มีคำแปล EN → แสดง EN', () => {
-    render(
-      <I18nProvider lang="en">
-        <Probe k={translated} />
-      </I18nProvider>,
-    );
-    expect(screen.getByTestId('v').textContent).toBe(en[translated]);
-  });
-
-  it('ทุก key เมื่อเลือก EN ได้ข้อความจริง (EN หรือไทย) ไม่ใช่ชื่อ key', () => {
+  it('ทุก key เมื่อเลือก EN ได้ข้อความจริง (EN หรือไทย) ไม่ใช่ชื่อ key', async () => {
     let t: ((k: MessageKey) => string) | null = null;
+    let lang = '';
     function Grab() {
-      t = useI18n().t;
+      const v = useI18n();
+      t = v.t;
+      lang = v.lang;
       return null;
     }
     render(
@@ -134,6 +138,7 @@ describe('ST9-T12 EN ตกกลับอย่างนุ่มนวล (D-1
         <Grab />
       </I18nProvider>,
     );
+    await waitFor(() => expect(lang).toBe('en'));
     const bad = (Object.keys(th) as MessageKey[]).filter((k) => {
       const v = t!(k);
       return !v || v === k;

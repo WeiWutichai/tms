@@ -874,6 +874,8 @@ export const th = {
   // shell
   'shell.search': 'ค้นหา',
   'shell.searchTitle': 'ค้นหา ⌘K',
+  // โครงหน้าระหว่างโหลด (PLAN §11 ข้อ 4) — ชื่อสำหรับโปรแกรมอ่านหน้าจอ
+  'shell.loading': 'กำลังโหลด…',
   // ค้นหา ⌘K (ST9-T09) — ข้อความจาก vCmd()/vAsk() ของต้นแบบ TMS v4
   'cmdk.ph': 'ค้นหาเอกสาร ลูกค้า รถ หน้า หรือคำสั่ง',
   'cmdk.tab.find': 'ค้นหา',

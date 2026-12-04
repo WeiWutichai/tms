@@ -13,9 +13,11 @@
 	}
 
 	# ไฟล์ที่มี hash ในชื่อ (vite) cache ได้นาน · index.html ห้าม cache (deploy ใหม่ต้องเห็นทันที)
+	# PLAN §11 ข้อ 4: ทุก path นอก /assets/* (รวม deep link เช่น /plan ที่ try_files ส่ง index.html) = no-cache
+	# — ไม่งั้น index.html เก่าค้าง cache แล้วชี้ chunk ที่ deploy ใหม่ลบไปแล้ว (matcher ดู path เดิมก่อน rewrite)
 	@hashed path /assets/*
 	header @hashed Cache-Control "public, max-age=31536000, immutable"
-	@html path / /index.html
+	@html not path /assets/*
 	header @html Cache-Control "no-cache"
 
 	# ST9-T13 M-01 — ค่าตามข้อเสนอใน docs/security/st9-t13-review.md §4 (HSTS ใส่ที่ Caddyfile.edge ซึ่งถือ TLS)
