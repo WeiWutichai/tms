@@ -427,6 +427,21 @@ export class MaintenanceService {
       a.push({ km: Number(r.readingKm), at: r.readAt });
       byVehicle.set(r.vehicleId, a);
     }
+    // ใน 30 วันมีเลขไมล์ไม่ถึง 2 ค่า → ใช้ 2 ค่าล่าสุดที่มี (รถที่วิ่งน้อย/บันทึกห่าง ยังประมาณวันได้)
+    const sparse = vehicles.filter((v) => (byVehicle.get(v.id)?.length ?? 0) < 2).map((v) => v.id);
+    if (sparse.length) {
+      const last2 = await tx.$queryRaw<{ vid: string; km: Prisma.Decimal; at: Date }[]>`
+        SELECT x.vid::text AS vid, x.reading_km AS km, x.read_at AS at FROM (
+          SELECT r.vehicle_id AS vid, r.reading_km, r.read_at,
+                 row_number() OVER (PARTITION BY r.vehicle_id ORDER BY r.read_at DESC, r.created_at DESC) AS n
+            FROM vehicle_odometer_reading r
+           WHERE r.vehicle_id = ANY(${sparse}::uuid[]) AND r.status = 'ACCEPTED') x
+         WHERE x.n <= 2`;
+      const fb = new Map<string, { km: number; at: Date }[]>();
+      for (const r of last2)
+        fb.set(r.vid, [...(fb.get(r.vid) ?? []), { km: Number(r.km), at: r.at }]);
+      for (const [vid, a] of fb) byVehicle.set(vid, a);
+    }
     const wanted = q.status ? new Set(q.status.split(',') as PmDueStatus[]) : null;
     const items: PmDueItemDto[] = [];
     for (const v of vehicles) {
@@ -452,12 +467,15 @@ export class MaintenanceService {
           today,
           scheduled: !!b.wo,
         });
+        // งานนับ กม. แต่รถยังไม่มีเลขไมล์ (หรือไม่รู้เลขไมล์จุดเริ่มรอบ) → คำนวณรอบ กม. ไม่ได้ ต้องให้ผู้ใช้เห็น
+        const odometerMissing = p.intervalKm !== null && (currentKm === null || b.km === null);
         if (wanted && !wanted.has(d.status)) continue;
         if (
           q.withinDays !== undefined &&
           !(
             d.status === 'OVERDUE' ||
             d.status === 'DUE_SOON' ||
+            odometerMissing ||
             (d.remainingDays !== null && d.remainingDays <= q.withinDays)
           )
         )
@@ -487,6 +505,7 @@ export class MaintenanceService {
           lastDoneKm: b.km,
           lastDoneOn: bangkokToday(b.at),
           lastDoneFromWorkOrder: b.fromWorkOrder,
+          odometerMissing,
           dueKm: d.dueKm,
           dueDate: d.dueDate,
           dueDateEstimated: d.dueDateEstimated,

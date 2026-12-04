@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, within } from '@testing-library/react';
 import type { ReactNode } from 'react';
 import { MemoryRouter } from 'react-router-dom';
 import { describe, expect, it, vi } from 'vitest';
@@ -38,6 +38,7 @@ const item = (over: Partial<PmDue> = {}): PmDue => ({
   lastDoneKm: 100000,
   lastDoneOn: '2026-06-01',
   lastDoneFromWorkOrder: false,
+  odometerMissing: false,
   dueKm: 120000,
   dueDate: '2026-11-28',
   dueDateEstimated: '2026-12-07',
@@ -68,6 +69,16 @@ const due = [
     workOrder: { id: 'wo_9', woNo: 'WO-6912-0003', status: 'APPROVED' },
   }),
   item({
+    vehicle: { ...item().vehicle, id: 'veh_5', plate: '74-9999', odometerKm: null },
+    plan: { ...item().plan, id: 'mpl_5', name: 'เปลี่ยนไส้กรอง', intervalDays: null },
+    status: 'OK',
+    odometerMissing: true,
+    dueKm: null,
+    remainingKm: null,
+    effectiveDate: null,
+    remainingDays: null,
+  }),
+  item({
     vehicle: { ...item().vehicle, id: 'veh_4', plate: '73-8888' },
     status: 'OK',
     dueBy: 'days',
@@ -92,6 +103,12 @@ const plan = (over: Partial<MaintenancePlan> = {}): MaintenancePlan => ({
   ...over,
 });
 const save = vi.fn();
+const plansData = {
+  data: [
+    plan(),
+    plan({ id: 'mpl_all', name: 'ตรวจสภาพ 6 เดือน', vehicleType: null, intervalKm: null }),
+  ],
+};
 vi.mock('./useMaintenance', async (orig) => ({
   ...(await orig<typeof import('./useMaintenance')>()),
   usePmDue: () => ({ data: { today: '2026-12-05', data: due }, isLoading: false }),
@@ -103,7 +120,7 @@ vi.mock('./useMaintenance', async (orig) => ({
       ],
     },
   }),
-  usePlans: () => ({ data: { data: [plan()] }, isLoading: false }),
+  usePlans: () => ({ data: plansData, isLoading: false }),
   useSavePlans: () => ({ mutate: save, isPending: false }),
 }));
 
@@ -166,6 +183,9 @@ describe('ปฏิทินซ่อมบำรุง — หน้า', () =>
     expect(within(panel).getByText('อีก 800 กม. · 7 ธ.ค. 2569 · อีก 2 วัน')).toBeTruthy();
     expect(within(panel).getByText('เกิน 1,200 กม. · เกินกำหนด 15 วัน')).toBeTruthy();
     expect(within(panel).getByText('มีใบสั่งซ่อมแล้ว')).toBeTruthy();
+    // งานนับ กม. ที่รถไม่มีเลขไมล์ = ป้าย "ไม่มีเลขไมล์" ในแผง (ไม่ใช่ตามแผนเงียบ)
+    expect(within(panel).getByText(/^74-9999/)).toBeTruthy();
+    expect(within(panel).getByText('ไม่มีเลขไมล์')).toBeTruthy();
     // ตามแผน (อีก 46 วัน) ไม่อยู่ในแผงครบกำหนด
     expect(within(panel).queryByText(/^73-8888/)).toBeNull();
     fireEvent.click(within(panel).getAllByText('สร้างใบสั่งซ่อม')[0]!);
@@ -197,12 +217,23 @@ describe('ปฏิทินซ่อมบำรุง — หน้า', () =>
     fireEvent.change(screen.getByLabelText('ตรวจเบรก ทุก N กม.'), { target: { value: '40000' } });
     fireEvent.click(screen.getByText('บันทึกแผน PM'));
     expect(save).toHaveBeenCalledTimes(1);
+    // แถว "ทุกประเภท" อ่านอย่างเดียว
+    expect(screen.getByText('ทุกประเภท')).toBeTruthy();
+    expect((screen.getByLabelText('ตรวจสภาพ 6 เดือน ทุก N วัน') as HTMLInputElement).disabled).toBe(
+      true,
+    );
     const arg = save.mock.calls[0]![0];
     expect(arg.vehicleTypeId).toBe('vty_1');
     expect(arg.rows.map((r: { name: string; km: string }) => [r.name, r.km])).toEqual([
       ['เปลี่ยนน้ำมันเครื่อง', '20000'],
+      ['ตรวจสภาพ 6 เดือน', ''],
       ['ตรวจเบรก', '40000'],
     ]);
+    // บันทึกไม่สำเร็จบางแถว → แจ้งชื่อแถว
+    act(() => save.mock.calls[0]![1].onSuccess({ failed: ['ตรวจเบรก'] }));
+    expect(screen.getByRole('alert').textContent).toBe(
+      'บันทึกไม่สำเร็จ: ตรวจเบรก — แถวอื่นบันทึกแล้ว ลองอีกครั้ง',
+    );
   });
 
   it('ข้อความครบกำหนดตามเงื่อนไขที่ถึงก่อน', async () => {

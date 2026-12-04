@@ -134,6 +134,7 @@ export class VendorsService {
                FILTER (WHERE actual_in_at IS NOT NULL AND actual_out_at IS NOT NULL)::float8 AS days
         FROM work_order
        WHERE vendor_id = ANY(${ids}::uuid[])
+         AND status NOT IN ('REJECTED', 'CANCELLED')
        GROUP BY vendor_id`;
     for (const r of rows)
       out.set(r.vendor_id, {

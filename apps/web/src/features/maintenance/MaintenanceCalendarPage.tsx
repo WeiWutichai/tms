@@ -55,11 +55,14 @@ function Seg<K extends string>({
   value,
   onChange,
   label,
+  scroll,
 }: {
   items: { k: K; l: string }[];
   value: K;
   onChange: (k: K) => void;
   label: string;
+  /** แถวเดียว เลื่อนแนวนอน (ตัวเลือกประเภทรถมีได้หลายค่า) */
+  scroll?: boolean;
 }) {
   return (
     <div
@@ -72,8 +75,9 @@ function Seg<K extends string>({
         background: '#EEF0EC',
         border: '1px solid #D9DCD4',
         borderRadius: 999,
-        flexWrap: 'wrap',
+        flexWrap: scroll ? 'nowrap' : 'wrap',
         alignSelf: 'flex-start',
+        ...(scroll ? { maxWidth: '100%', overflowX: 'auto', boxSizing: 'border-box' } : {}),
       }}
     >
       {items.map(({ k, l }) => {
@@ -96,6 +100,7 @@ function Seg<K extends string>({
               boxShadow: on ? '0 1px 2px rgba(16,24,40,.08), 0 0 0 1px #D9DCD4' : 'none',
               cursor: 'pointer',
               whiteSpace: 'nowrap',
+              flexShrink: 0,
             }}
           >
             {l}
@@ -106,9 +111,9 @@ function Seg<K extends string>({
   );
 }
 
-function Pill({ e }: { e: PmDue }) {
+function Pill({ e, missing }: { e: PmDue; missing?: boolean }) {
   const { t } = useI18n();
-  const b = TONE[STATUS_TONE[e.status]];
+  const b = TONE[missing ? 'warn' : STATUS_TONE[e.status]];
   return (
     <span
       style={{
@@ -126,7 +131,7 @@ function Pill({ e }: { e: PmDue }) {
         flexShrink: 0,
       }}
     >
-      {t(statusKey(e.status))}
+      {missing ? t('fcal.noOdo') : t(statusKey(e.status))}
     </span>
   );
 }
@@ -182,6 +187,7 @@ export function MaintenanceCalendarPage() {
     (e) =>
       e.status === 'OVERDUE' ||
       e.status === 'DUE_SOON' ||
+      e.odometerMissing ||
       (e.remainingDays !== null && e.remainingDays <= 14),
   );
   const list = items.filter((e) => e.remainingDays === null || e.remainingDays <= 60);
@@ -544,7 +550,11 @@ export function MaintenanceCalendarPage() {
                     >
                       {plate(e)}
                     </span>
-                    <Pill e={e} />
+                    {e.odometerMissing && e.status !== 'OVERDUE' && e.status !== 'DUE_SOON' ? (
+                      <Pill e={e} missing />
+                    ) : (
+                      <Pill e={e} />
+                    )}
                   </div>
                   <span style={{ fontWeight: 500 }}>{e.plan.name}</span>
                   <div
@@ -677,7 +687,10 @@ export function PlanPanel({
     save.mutate(
       { vehicleTypeId: cur, rows, before },
       {
-        onSuccess: () => onToast(t('fcal.saved', { t: typeName })),
+        onSuccess: (r) =>
+          r.failed.length
+            ? setErr(t('fcal.saveFail', { n: r.failed.join(', ') }))
+            : onToast(t('fcal.saved', { t: typeName })),
         onError: (e) => setErr(problemText(e, t)),
       },
     );
@@ -697,6 +710,7 @@ export function PlanPanel({
       {list.length > 0 && cur && (
         <Seg
           label={t('fcal.plan')}
+          scroll
           value={cur}
           onChange={(k) => {
             setType(k);
@@ -732,7 +746,28 @@ export function PlanPanel({
             }}
           >
             {x.id ? (
-              <span style={{ fontSize: 13, lineHeight: 1.35 }}>{x.name}</span>
+              <span style={{ fontSize: 13, lineHeight: 1.35 }}>
+                {x.name}
+                {x.allTypes && (
+                  <span
+                    style={{
+                      display: 'inline-flex',
+                      marginLeft: 6,
+                      height: 20,
+                      padding: '0 6px',
+                      borderRadius: 999,
+                      background: '#EBEDE8',
+                      color: '#3B424C',
+                      fontSize: 11.5,
+                      fontWeight: 500,
+                      alignItems: 'center',
+                      verticalAlign: 'middle',
+                    }}
+                  >
+                    {t('fcal.allTypes')}
+                  </span>
+                )}
+              </span>
             ) : (
               <input
                 aria-label={t('fcal.col.job')}
@@ -745,7 +780,7 @@ export function PlanPanel({
             <input
               aria-label={`${x.name} ${t('fcal.col.km')}`}
               value={x.km}
-              disabled={!canWrite}
+              disabled={!canWrite || !!x.allTypes}
               placeholder="—"
               inputMode="numeric"
               onChange={(e) => set(j, 'km', e.target.value)}
@@ -754,7 +789,7 @@ export function PlanPanel({
             <input
               aria-label={`${x.name} ${t('fcal.col.days')}`}
               value={x.days}
-              disabled={!canWrite}
+              disabled={!canWrite || !!x.allTypes}
               placeholder="—"
               inputMode="numeric"
               onChange={(e) => set(j, 'days', e.target.value)}
@@ -763,7 +798,7 @@ export function PlanPanel({
             <input
               aria-label={`${x.name} ${t('fcal.col.warn')}`}
               value={x.warn}
-              disabled={!canWrite}
+              disabled={!canWrite || !!x.allTypes}
               inputMode="numeric"
               onChange={(e) => set(j, 'warn', e.target.value)}
               style={inp}

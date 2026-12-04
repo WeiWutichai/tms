@@ -161,10 +161,11 @@ export class VendorStatsDto {
   @ApiProperty({
     example: '486200.00',
     description:
-      'ยอดซื้อปีนี้ = ยอดรวมใบสั่งซ่อมที่ปิดงานปีนี้ (เวลาไทย) ที่ใช้ผู้ขายรายนี้ — น้ำมัน/ยาง/อะไหล่ยังไม่ผูกผู้ขาย',
+      'ยอดซื้อปีนี้ = ยอดรวมใบสั่งซ่อมที่ปิดงานปีนี้ (เวลาไทย) ที่ใช้ผู้ขายรายนี้ — ยอดตามใบเสร็จรวม VAT (ใบสั่งซ่อมไม่แยก VAT) · น้ำมัน/ยาง/อะไหล่ยังไม่ผูกผู้ขาย',
   })
   purchaseYtd!: string;
-  @ApiProperty({ description: 'จำนวนใบสั่งซ่อมทั้งหมดที่ใช้ผู้ขายรายนี้' }) workOrders!: number;
+  @ApiProperty({ description: 'จำนวนใบสั่งซ่อมที่ใช้ผู้ขายรายนี้ (ไม่นับไม่อนุมัติ/ยกเลิก)' })
+  workOrders!: number;
   @ApiProperty({
     nullable: true,
     type: Number,

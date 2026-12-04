@@ -91707,6 +91707,10 @@
             "type": "boolean",
             "description": "true = ทำจริงจากใบสั่งซ่อมที่ปิดแล้ว · false = จุดเริ่มนับเมื่อเพิ่มรถ/แผน"
           },
+          "odometerMissing": {
+            "type": "boolean",
+            "description": "งานนับ กม. แต่รถยังไม่มีเลขไมล์ (หรือไม่รู้เลขไมล์จุดเริ่มรอบ) — คำนวณรอบ กม. ไม่ได้ (สถานะมาจากรอบวันเท่านั้น ถ้ามี) · แสดงป้าย \"ไม่มีเลขไมล์\""
+          },
           "dueKm": {
             "type": "number",
             "nullable": true
@@ -91764,6 +91768,7 @@
           "lastDoneKm",
           "lastDoneOn",
           "lastDoneFromWorkOrder",
+          "odometerMissing",
           "dueKm",
           "dueDate",
           "dueDateEstimated",
@@ -91853,7 +91858,7 @@
           "avgKmPerDay": {
             "type": "number",
             "nullable": true,
-            "description": "กม./วัน เฉลี่ย 30 วัน"
+            "description": "กม./วัน เฉลี่ย 30 วัน (มีไม่ถึง 2 ค่า = จาก 2 ค่าล่าสุด)"
           },
           "odometerStale": {
             "type": "boolean",
@@ -106539,11 +106544,11 @@
           "purchaseYtd": {
             "type": "string",
             "example": "486200.00",
-            "description": "ยอดซื้อปีนี้ = ยอดรวมใบสั่งซ่อมที่ปิดงานปีนี้ (เวลาไทย) ที่ใช้ผู้ขายรายนี้ — น้ำมัน/ยาง/อะไหล่ยังไม่ผูกผู้ขาย"
+            "description": "ยอดซื้อปีนี้ = ยอดรวมใบสั่งซ่อมที่ปิดงานปีนี้ (เวลาไทย) ที่ใช้ผู้ขายรายนี้ — ยอดตามใบเสร็จรวม VAT (ใบสั่งซ่อมไม่แยก VAT) · น้ำมัน/ยาง/อะไหล่ยังไม่ผูกผู้ขาย"
           },
           "workOrders": {
             "type": "number",
-            "description": "จำนวนใบสั่งซ่อมทั้งหมดที่ใช้ผู้ขายรายนี้"
+            "description": "จำนวนใบสั่งซ่อมที่ใช้ผู้ขายรายนี้ (ไม่นับไม่อนุมัติ/ยกเลิก)"
           },
           "avgRepairDays": {
             "type": "number",

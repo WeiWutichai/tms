@@ -206,7 +206,11 @@ export class PmDueVehicleDto {
   @ApiProperty({ type: MaintenancePlanVehicleTypeDto }) vehicleType!: MaintenancePlanVehicleTypeDto;
   @ApiProperty({ nullable: true, type: Number, description: 'เลขไมล์ปัจจุบัน' }) odometerKm!:
     number | null;
-  @ApiProperty({ nullable: true, type: Number, description: 'กม./วัน เฉลี่ย 30 วัน' })
+  @ApiProperty({
+    nullable: true,
+    type: Number,
+    description: 'กม./วัน เฉลี่ย 30 วัน (มีไม่ถึง 2 ค่า = จาก 2 ค่าล่าสุด)',
+  })
   avgKmPerDay!: number | null;
   @ApiProperty({ description: 'เลขไมล์ไม่อัปเดตเกิน 14 วัน (spec/06 FLT-D ข้อ 8)' })
   odometerStale!: boolean;
@@ -243,6 +247,11 @@ export class PmDueItemDto {
     description: 'true = ทำจริงจากใบสั่งซ่อมที่ปิดแล้ว · false = จุดเริ่มนับเมื่อเพิ่มรถ/แผน',
   })
   lastDoneFromWorkOrder!: boolean;
+  @ApiProperty({
+    description:
+      'งานนับ กม. แต่รถยังไม่มีเลขไมล์ (หรือไม่รู้เลขไมล์จุดเริ่มรอบ) — คำนวณรอบ กม. ไม่ได้ (สถานะมาจากรอบวันเท่านั้น ถ้ามี) · แสดงป้าย "ไม่มีเลขไมล์"',
+  })
+  odometerMissing!: boolean;
   @ApiProperty({ nullable: true, type: Number }) dueKm!: number | null;
   @ApiProperty({ nullable: true, type: String, format: 'date' }) dueDate!: string | null;
   @ApiProperty({

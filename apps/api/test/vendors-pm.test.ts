@@ -552,4 +552,68 @@ describe('ผู้ขาย / อู่ซ่อม + PM', () => {
     ).body.data;
     expect(due).toEqual([]);
   });
+
+  it('กม./วัน: ใน 30 วันมีเลขไมล์ไม่ถึง 2 ค่า → ใช้ 2 ค่าล่าสุด · รถไม่มีเลขไมล์กับงานนับ กม. → odometerMissing (ไม่ใช่ OK เงียบ)', async () => {
+    const vtx = (
+      await as('owner')
+        .post('/v1/vehicle-types')
+        .send({ name: '6 ล้อ เลขไมล์', vehicleClass: '6W', payloadKg: 6000, minLicenceClass: 'T2' })
+        .expect(201)
+    ).body.id;
+    const plan = (
+      await as('owner')
+        .post('/v1/maintenance-plans')
+        .send({ name: 'เปลี่ยนไส้กรอง', vehicleTypeId: vtx, intervalKm: 10000 })
+        .expect(201)
+    ).body;
+    const noOdo = await vehicle(vtx);
+    const sparse = await vehicle(vtx);
+    const sid = tryDecodeId('vehicle', sparse.id)!;
+    for (const [km, at] of [
+      [50000, '2026-10-01T00:00:00Z'],
+      [53000, '2026-10-21T00:00:00Z'],
+    ] as const)
+      await db.vehicleOdometerReading.create({
+        data: { tenantId, vehicleId: sid, readingKm: km, readAt: new Date(at), source: 'MANUAL' },
+      });
+    await db.vehicle.update({ where: { id: sid }, data: { odometerKm: 53000 } });
+    app.get(Clock).set(new Date('2026-12-01T05:00:00Z'));
+    const list = (await as('viewer').get('/v1/maintenance-schedules/due?withinDays=14').expect(200))
+      .body.data as {
+      vehicle: { id: string; avgKmPerDay: number | null };
+      plan: { id: string };
+      odometerMissing: boolean;
+    }[];
+    const missing = list.find((x) => x.vehicle.id === noOdo.id && x.plan.id === plan.id);
+    expect(missing?.odometerMissing).toBe(true);
+    const all = (
+      await as('viewer').get(`/v1/maintenance-schedules/due?vehicleId=${sparse.id}`).expect(200)
+    ).body.data as { vehicle: { avgKmPerDay: number | null }; odometerMissing: boolean }[];
+    // (53,000 − 50,000) ÷ 20 วัน = 150 กม./วัน แม้ไม่มีค่าใน 30 วันล่าสุด
+    expect(all[0]!.vehicle.avgKmPerDay).toBe(150);
+    app.get(Clock).set(null);
+  });
+
+  it('สถิติผู้ขายไม่นับใบที่ไม่อนุมัติ/ยกเลิก', async () => {
+    const shop = await vendor();
+    const v = await vehicle();
+    const w = (
+      await as('dispatcher')
+        .post('/v1/work-orders')
+        .send({
+          vehicleId: v.id,
+          workType: 'BREAKDOWN',
+          symptom: 'ไฟหน้าไม่ติด',
+          vendorId: shop.id,
+        })
+        .expect(201)
+    ).body;
+    expect(
+      (await as('viewer').get(`/v1/vendors/${shop.id}`).expect(200)).body.stats.workOrders,
+    ).toBe(1);
+    await act('dispatcher', w.id, 'cancel', { reason: 'แจ้งซ้ำกับใบก่อนหน้า' }).expect(200);
+    expect(
+      (await as('viewer').get(`/v1/vendors/${shop.id}`).expect(200)).body.stats.workOrders,
+    ).toBe(0);
+  });
 });

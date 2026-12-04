@@ -50,6 +50,8 @@ export interface PlanRow {
   km: string;
   days: string;
   warn: string;
+  /** แผนที่ใช้กับทุกประเภทรถ (vehicleType = null) — แสดงป้าย "ทุกประเภท" และแก้ในแท็บประเภทรถไม่ได้ */
+  allTypes?: boolean;
 }
 
 export const toRow = (p: MaintenancePlan): PlanRow => ({
@@ -59,6 +61,7 @@ export const toRow = (p: MaintenancePlan): PlanRow => ({
   km: p.intervalKm ? String(p.intervalKm) : '',
   days: p.intervalDays ? String(p.intervalDays) : '',
   warn: String(p.leadDays),
+  allTypes: p.vehicleType === null,
 });
 
 const int = (s: string) => (s.replace(/,/g, '').trim() ? Number(s.replace(/,/g, '')) : null);
@@ -80,29 +83,49 @@ export function planRowError(r: PlanRow): MessageKey | null {
 export function useSavePlans() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: async (v: { vehicleTypeId: string; rows: PlanRow[]; before: PlanRow[] }) => {
+    /**
+     * ไม่ atomic (ทีละแถว) — แถวที่ไม่สำเร็จไม่หยุดแถวอื่น · คืนชื่อแถวที่บันทึกไม่สำเร็จ (หน้าแจ้งผู้ใช้)
+     * แถว "ทุกประเภท" ข้าม (แก้จากแท็บประเภทรถไม่ได้)
+     */
+    mutationFn: async (v: {
+      vehicleTypeId: string;
+      rows: PlanRow[];
+      before: PlanRow[];
+    }): Promise<{ failed: string[] }> => {
+      const failed: string[] = [];
       for (const [i, r] of v.rows.entries()) {
+        if (r.allTypes) continue;
         const body = {
           intervalKm: int(r.km),
           intervalDays: int(r.days),
           leadDays: int(r.warn) ?? 0,
         };
-        if (r.id) {
-          const b = v.before.find((x) => x.id === r.id);
-          if (b && b.km === r.km && b.days === r.days && b.warn === r.warn) continue;
-          await unwrap(
-            api.PATCH('/v1/maintenance-plans/{id}', {
-              params: { path: { id: r.id }, header: { 'If-Match': `"${r.version}"` } as never },
-              body,
-            }),
-          );
-        } else
-          await unwrap(
-            api.POST('/v1/maintenance-plans', {
-              body: { ...body, name: r.name.trim(), vehicleTypeId: v.vehicleTypeId, sortOrder: i },
-            }),
-          );
+        const b = r.id ? v.before.find((x) => x.id === r.id) : undefined;
+        if (b && b.km === r.km && b.days === r.days && b.warn === r.warn) continue;
+        try {
+          if (r.id)
+            await unwrap(
+              api.PATCH('/v1/maintenance-plans/{id}', {
+                params: { path: { id: r.id }, header: { 'If-Match': `"${r.version}"` } as never },
+                body,
+              }),
+            );
+          else
+            await unwrap(
+              api.POST('/v1/maintenance-plans', {
+                body: {
+                  ...body,
+                  name: r.name.trim(),
+                  vehicleTypeId: v.vehicleTypeId,
+                  sortOrder: i,
+                },
+              }),
+            );
+        } catch {
+          failed.push(r.name.trim() || '—');
+        }
       }
+      return { failed };
     },
     onSettled: () => qc.invalidateQueries({ queryKey: [KEY] }),
   });
