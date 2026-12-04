@@ -2,8 +2,8 @@ import { lazy, type ComponentType } from 'react';
 
 /**
  * PLAN §11 ข้อ 4: แยก chunk ต่อหน้า — เปิด URL ตรงโหลดเฉพาะหน้านั้น (เดิมทุกหน้าอยู่ใน chunk AppRoot ก้อนเดียว ~4.6 MB)
- * ชื่อ export เหมือนโมดูลเดิม App.tsx จึงใช้ JSX เดิมได้ · ผู้เรียกต้องห่อด้วย <Suspense> (fallback = shell/Skeleton)
- * และ <ErrorBoundary> — โหลด chunk ไม่สำเร็จ (เช่น deploy ใหม่แล้วไฟล์เก่าหาย) → ErrorPage ปุ่มโหลดใหม่ ไม่ใช่จอว่าง
+ * ชื่อ export เหมือนโมดูลเดิม App.tsx จึงใช้ JSX เดิมได้ · ผู้เรียกต้องห่อด้วย PageBoundary (fallback = shell/Skeleton)
+ * — โหลด chunk ไม่สำเร็จ (เช่น deploy ใหม่แล้วไฟล์เก่าหาย) → reload 1 ครั้ง แล้ว ErrorPage ปุ่มโหลดใหม่
  */
 /** `React.lazy` ของ named export (React.lazy รับเฉพาะ default export) */
 function named<K extends string, C extends ComponentType<any>>(

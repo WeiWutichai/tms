@@ -4,6 +4,8 @@ import { expect, test } from './fixtures';
 /**
  * PLAN §11 ข้อ 4 — เปิด URL ตรง (deep link / รีเฟรช) ต้องไม่มีช่วงจอขาว:
  * โครงหน้าใน index.html (ก่อน JS) → โครง shell ระหว่างตรวจ session → โครงเนื้อหาระหว่างโหลด chunk ของหน้า → หน้าจริง
+ * ผูกกับ vite dev (playwright.config webServer = `vite`): route ถ่วง/ตัด chunk ด้วย path ต้นฉบับ (`/src/features/…/XPage.tsx`)
+ * — build จริงชื่อ chunk เป็น `/assets/XPage-<hash>.js` ถ้าเปลี่ยน E2E ไปใช้ `vite preview` ต้องแก้ pattern ของ page.route
  * บันทึกสถานะ #root ทุกเฟรม (requestAnimationFrame) ตั้งแต่ก่อนโหลดหน้า แล้วตรวจว่าไม่มีช่วงที่ #root ว่าง
  */
 const SKELETONS =
@@ -89,10 +91,29 @@ test.describe('deep link ไม่มีช่วงจอขาว (PLAN §11 �
     loggedIn: _,
   }) => {
     await page.route('**/src/features/trips/TripsPage.tsx*', (r) => r.abort());
+    let loads = 0;
+    page.on('load', () => loads++);
     await page.goto('/trips');
-    await expect(page.getByRole('button', { name: 'โหลดหน้าใหม่' })).toBeVisible();
+    // reload อัตโนมัติ 1 ครั้ง (chunkReload) แล้วยังล้ม → หน้าผิดพลาด (ไม่วน)
+    await expect(page.getByRole('button', { name: 'โหลดหน้าใหม่' })).toBeVisible({
+      timeout: 15_000,
+    });
+    expect(loads).toBe(2);
     // sidebar ของ shell ยังอยู่
     await expect(page.getByText('ตัวอย่างขนส่ง (DEMO)')).toBeVisible();
+  });
+
+  test('โหลด chunk ของแอปไม่สำเร็จ → reload 1 ครั้ง แล้วหน้าผิดพลาดพร้อมปุ่มโหลดใหม่ (ไม่ค้างที่โครงหน้า)', async ({
+    page,
+  }) => {
+    await page.route('**/src/AppRoot.tsx*', (r) => r.abort());
+    let loads = 0;
+    page.on('load', () => loads++);
+    await page.goto('/plan');
+    await expect(page.getByTestId('boot-error')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('button', { name: 'โหลดหน้าใหม่' })).toBeVisible();
+    await expect(page.locator(SKELETONS)).toHaveCount(0);
+    expect(loads).toBe(2);
   });
 
   const IN_APP = [
