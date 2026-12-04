@@ -97964,6 +97964,10 @@
             "type": "boolean",
             "description": "ฟีเจอร์พื้นฐาน — included ทุกแพ็กเกจ แก้ไม่ได้ (PLT-061)"
           },
+          "comingSoon": {
+            "type": "boolean",
+            "description": "ยังไม่มีโมดูลจริง — แสดงป้าย \"เร็ว ๆ นี้\" (ธงแสดงผล สิทธิ์แพ็กเกจไม่เปลี่ยน — PLAN §11 ข้อ 2)"
+          },
           "sortOrder": {
             "type": "number"
           }
@@ -97976,6 +97980,7 @@
           "type",
           "unit",
           "isBasic",
+          "comingSoon",
           "sortOrder"
         ]
       },
@@ -98870,6 +98875,10 @@
             "type": "boolean",
             "description": "ฟีเจอร์พื้นฐาน — มีทุกแพ็กเกจ (PLT-061)"
           },
+          "comingSoon": {
+            "type": "boolean",
+            "description": "ยังไม่มีโมดูลจริง — แสดงป้าย \"เร็ว ๆ นี้\" (ธงแสดงผล สิทธิ์แพ็กเกจไม่เปลี่ยน — PLAN §11 ข้อ 2)"
+          },
           "cells": {
             "description": "เซลล์ต่อแพ็กเกจ เรียงตาม `plans` — มาจาก plan_entitlement ของเวอร์ชันที่มีผล",
             "type": "array",
@@ -98886,6 +98895,7 @@
           "type",
           "unit",
           "isBasic",
+          "comingSoon",
           "cells"
         ]
       },
@@ -135620,6 +135630,10 @@
               "metered"
             ]
           },
+          "comingSoon": {
+            "type": "boolean",
+            "description": "ยังไม่มีโมดูลจริง — แสดงป้าย \"เร็ว ๆ นี้\" (ธงแสดงผล สิทธิ์แพ็กเกจไม่เปลี่ยน — PLAN §11 ข้อ 2)"
+          },
           "state": {
             "type": "string",
             "enum": [
@@ -135649,6 +135663,7 @@
           "nameTh",
           "nameEn",
           "type",
+          "comingSoon",
           "state",
           "limit",
           "planName"
@@ -136177,6 +136192,13 @@
               "type": "string"
             }
           },
+          "addedFeaturesComingSoon": {
+            "description": "ชื่อใน `addedFeatures` ที่ยังไม่มีโมดูลจริง (feature.comingSoon) — การ์ดแสดง \"เร็ว ๆ นี้\" ต่อท้าย (PLAN §11 ข้อ 2)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
           "direction": {
             "type": "string",
             "enum": [
@@ -136242,6 +136264,7 @@
           "isCurrent",
           "isFirst",
           "addedFeatures",
+          "addedFeaturesComingSoon",
           "direction",
           "effective",
           "effectiveAt",

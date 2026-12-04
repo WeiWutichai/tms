@@ -174,16 +174,14 @@ export class PlanChangeService {
         ? curRows
         : await db.planEntitlement.findMany({ where: { planVersionId: v.id } });
       const included = new Set(rows.filter((r) => r.mode === 'included').map((r) => r.featureKey));
-      const added = features
-        .filter(
-          (f) =>
-            f.showOnWeb &&
-            !f.isBasic &&
-            f.type === 'boolean' &&
-            included.has(f.key) &&
-            (first || !prevIncluded.has(f.key)),
-        )
-        .map((f) => f.nameTh);
+      const added = features.filter(
+        (f) =>
+          f.showOnWeb &&
+          !f.isBasic &&
+          f.type === 'boolean' &&
+          included.has(f.key) &&
+          (first || !prevIncluded.has(f.key)),
+      );
       const rank = p.sortOrder - (curPlan?.sortOrder ?? 0);
       const direction = isCurrent
         ? 'current'
@@ -211,7 +209,10 @@ export class PlanChangeService {
         isContactSales: p.isContactSales,
         isCurrent,
         isFirst: first,
-        addedFeatures: first ? [] : added,
+        addedFeatures: first ? [] : added.map((f) => f.nameTh),
+        addedFeaturesComingSoon: first
+          ? []
+          : added.filter((f) => f.comingSoon).map((f) => f.nameTh),
         direction,
         effective,
         effectiveAt:

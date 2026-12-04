@@ -141,7 +141,7 @@ function PricingBody({
     const has = (f: PublicFeature, j: number) => f.cells[j]?.kind === 'yes';
     return data.features
       .filter((f) => !f.isBasic && f.type === 'boolean' && has(f, i) && (i === 0 || !has(f, i - 1)))
-      .map((f) => name(f, lang));
+      .map((f) => (f.comingSoon ? t('land.price.soonItem', { f: name(f, lang) }) : name(f, lang)));
   };
   const limitRows = data.features.filter((f) => !f.isBasic && f.type === 'limit');
   const cellText = (c: PublicFeature['cells'][number]) =>
@@ -484,7 +484,15 @@ function PricingBody({
                 </tr>,
                 ...c.rows.map((f) => (
                   <tr key={f.key} data-testid={`row-${f.key}`}>
-                    <td className="prc-tbl__l">{name(f, lang)}</td>
+                    <td className="prc-tbl__l">
+                      {name(f, lang)}
+                      {/* PLAN §11 ข้อ 2: ยังไม่มีโมดูลจริง — ป้ายแบบ "ซื้อเพิ่ม" (prc-add) โทน info [DECISION spec/12 §3] */}
+                      {f.comingSoon && (
+                        <span className="prc-add prc-soon" data-testid={`soon-${f.key}`}>
+                          {t('land.price.soon')}
+                        </span>
+                      )}
+                    </td>
                     {f.cells.map((x, i) => (
                       <td key={plans[i]?.code ?? i} className="prc-tbl__c">
                         {x.kind === 'yes' ? (

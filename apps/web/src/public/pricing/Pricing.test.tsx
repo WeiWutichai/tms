@@ -61,7 +61,7 @@ describe('หน้าราคา (P1-ST2-T02)', () => {
     expect(growth.getByText('รถ active 16–60 คัน')).toBeTruthy();
     expect(growth.getByText('ขั้นต่ำ ฿4,500 / เดือน · ผู้ใช้ไม่จำกัด')).toBeTruthy();
     expect(growth.getByRole('button', { name: 'เริ่มทดลองใช้ 30 วัน' })).toBeTruthy();
-    expect(growth.getByText('+ Customer portal')).toBeTruthy();
+    expect(growth.getByText('+ Customer portal (เร็ว ๆ นี้)')).toBeTruthy();
     expect(growth.getByText('Open API (req/นาที): 300')).toBeTruthy();
     const ent = within(screen.getByTestId('plan-ent'));
     expect(ent.getAllByText('ติดต่อฝ่ายขาย').length).toBe(2);
@@ -150,6 +150,13 @@ describe('หน้าราคา (P1-ST2-T02)', () => {
     expect(cells('api')).toEqual(['—', '300', '1,000', '1,000']);
     expect(cells('conn_acct')).toEqual(['—', 'ซื้อเพิ่ม', 'ซื้อเพิ่ม', 'ซื้อเพิ่ม']); // P1-ST5-T06 docs/02 §3.1
     expect(cells('settle')).toEqual(['✓', '✓', '✓', '✓']);
+    // PLAN §11 ข้อ 2: feature.comingSoon → ป้าย "เร็ว ๆ นี้" ที่ชื่อฟีเจอร์ (เซลล์สิทธิ์คงเดิม) · ฟีเจอร์ที่มีจริงไม่มีป้าย
+    expect(screen.getByTestId('soon-portal')).toHaveTextContent('เร็ว ๆ นี้');
+    expect(within(screen.getByTestId('row-portal')).getAllByRole('cell')[0]).toHaveTextContent(
+      'Customer portalเร็ว ๆ นี้',
+    );
+    expect(screen.getByTestId('soon-conn_acct')).toHaveTextContent('เร็ว ๆ นี้');
+    expect(screen.queryByTestId('soon-multi')).toBeNull();
     for (const cat of ['ปฏิบัติการ', 'บัญชี', 'รายงานและลูกค้า', 'เชื่อมต่อ', 'โควตา'])
       expect(screen.getByRole('cell', { name: cat })).toBeTruthy();
     expect(screen.getAllByRole('columnheader').map((h) => h.textContent)).toEqual([
