@@ -189,6 +189,10 @@ describe('CommandPalette (ST9-T09)', () => {
     expect(onClose).toHaveBeenCalled();
     expect(screen.getByTestId('where').textContent).toBe('/settings?sec=ops');
     expect(sec).toBeTruthy();
+    // จับเฉพาะชื่อ: "การจ่ายงาน" (หัวข้อย่อยของ ops) ไม่มีคำว่า "ติดตาม" ในชื่อ → ไม่ขึ้น แม้บรรทัดรองมี
+    expect(
+      screen.getAllByRole('option').filter((o) => /^การจ่ายงานตั้งค่า/.test(o.textContent ?? '')),
+    ).toHaveLength(0);
     GET.mockImplementation((_p: string, _o?: unknown) => ok(RESULT));
   });
 
@@ -217,6 +221,17 @@ describe('CommandPalette (ST9-T09)', () => {
     // ยังไม่พิมพ์: กลุ่ม "หน้า" เป็นรายการหน้าตามต้นแบบเท่านั้น
     show(['*']);
     expect(screen.queryByRole('option', { name: /การจ่ายงานและติดตาม/ })).toBeNull();
+  });
+
+  it('หัวข้อตั้งค่า match เฉพาะชื่อ — พิมพ์ "ตั้งค่าระบบ" ไม่ดึงทุกหัวข้อตั้งค่ามา', () => {
+    GET.mockImplementation(() => ok({ q: 'x', searched: [], data: [] }));
+    show(['*']);
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'ตั้งค่าระบบ' } });
+    expect(screen.queryByRole('option', { name: /^องค์กร/ })).toBeNull();
+    expect(screen.queryByRole('option', { name: /^หน้าติดตามของผู้รับ/ })).toBeNull();
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'ภาษี' } });
+    expect(screen.getByRole('option', { name: /^ภาษี/ })).toBeInTheDocument();
+    GET.mockImplementation((_p: string, _o?: unknown) => ok(RESULT));
   });
 
   it('owner จาก /v1/me ใน cache ของ shell → เห็นหัวข้อส่งออกทั้งบริษัท (ไม่ยิง /v1/me ซ้ำ)', () => {

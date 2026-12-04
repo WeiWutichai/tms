@@ -9,4 +9,5 @@ ALTER TABLE "feature" ADD COLUMN "coming_soon" BOOLEAN NOT NULL DEFAULT false;
 --   track      = หน้าติดตามรถบนแผนที่ / GPS (P2D-ST6-T05 ขวางโดย X-16) · ซ่อนจากเว็บอยู่แล้ว (0187) — ป้ายเห็นใน Console
 --   fleetx     = ยาง อะไหล่ ถังน้ำมัน (docs/04 = P2) · ซ่อนจากเว็บอยู่แล้ว
 --   cf         = ฟิลด์เพิ่มเติม (D-48 หลังเฟส 1) · ซ่อนจากเว็บอยู่แล้ว
-UPDATE "feature" SET coming_soon = true WHERE key IN ('portal', 'report_adv', 'track', 'fleetx', 'cf');
+--   conn_acct  = Connector FlowAccount / PEAK — adapter มีแล้วแต่ tenant ยังเชื่อมต่อจริงไม่ได้จนกว่าทดสอบ sandbox (X-02)
+UPDATE "feature" SET coming_soon = true WHERE key IN ('portal', 'report_adv', 'track', 'fleetx', 'cf', 'conn_acct');

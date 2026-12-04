@@ -265,12 +265,12 @@ describe('หน้าราคาสาธารณะ GET /v1/public/plans (P1
     expect(name('exc')).toBe('ใบค้าง + reason code');
   });
 
-  it('PLAN §11 ข้อ 2: comingSoon จาก feature.coming_soon — portal / report_adv = เร็ว ๆ นี้ · โมดูลที่มีจริง = false · เซลล์สิทธิ์ไม่เปลี่ยน', async () => {
+  it('PLAN §11 ข้อ 2: comingSoon จาก feature.coming_soon — portal / report_adv / conn_acct = เร็ว ๆ นี้ · โมดูลที่มีจริง = false · เซลล์สิทธิ์ไม่เปลี่ยน', async () => {
     const b = (await get().expect(200)).body;
     const soon = b.features
       .filter((f: { comingSoon: boolean }) => f.comingSoon)
       .map((f: { key: string }) => f.key);
-    expect(soon.sort()).toEqual(['portal', 'report_adv']);
+    expect(soon.sort()).toEqual(['conn_acct', 'portal', 'report_adv']);
     for (const f of b.features) expect(typeof f.comingSoon, f.key).toBe('boolean');
     const portal = b.features.find((f: { key: string }) => f.key === 'portal');
     expect(portal.cells.some((c: { kind: string }) => c.kind !== 'no')).toBe(true);

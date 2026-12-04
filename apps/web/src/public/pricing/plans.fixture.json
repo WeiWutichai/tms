@@ -168,7 +168,7 @@
       "type": "limit",
       "unit": "ตัว",
       "isBasic": false,
-      "comingSoon": false,
+      "comingSoon": true,
       "cells": [
         {
           "kind": "no",

@@ -155,6 +155,7 @@ describe('หน้าราคา (P1-ST2-T02)', () => {
     expect(within(screen.getByTestId('row-portal')).getAllByRole('cell')[0]).toHaveTextContent(
       'Customer portalเร็ว ๆ นี้',
     );
+    expect(screen.getByTestId('soon-conn_acct')).toHaveTextContent('เร็ว ๆ นี้');
     expect(screen.queryByTestId('soon-multi')).toBeNull();
     for (const cat of ['ปฏิบัติการ', 'บัญชี', 'รายงานและลูกค้า', 'เชื่อมต่อ', 'โควตา'])
       expect(screen.getByRole('cell', { name: cat })).toBeTruthy();

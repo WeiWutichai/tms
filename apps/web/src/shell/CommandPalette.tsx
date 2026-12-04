@@ -230,7 +230,10 @@ function Palette({ onClose, scopes }: { onClose: () => void; scopes: readonly st
   };
 
   const groups = useMemo(() => {
-    const m = (it: Item) => !ql || `${it.l} ${it.sub}`.toLowerCase().includes(ql);
+    const m = (it: Item) =>
+      !ql ||
+      // หัวข้อตั้งค่า (`s:*`) จับเฉพาะชื่อ — บรรทัดรอง "ตั้งค่าระบบ · …" ไม่นับ (ไม่ให้ทุกหัวข้อย่อยขึ้นเมื่อพิมพ์ชื่อหัวข้อแม่)
+      (it.key.startsWith('s:') ? it.l : `${it.l} ${it.sub}`).toLowerCase().includes(ql);
     const cmds: Item[] = [
       ...(can(scopes, 'orders:write')
         ? [
