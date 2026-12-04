@@ -58,7 +58,19 @@ export default defineConfig({
     strictPort: true,
     // แปลงโค้ดแอปไว้ตั้งแต่ server ขึ้น — หลังแยก entry landing/app (P1-ST2-T01) หน้าแรกของ E2E (/login) ต้องรอ vite
     // แปลงทั้งแอปตอนเปิดครั้งแรก เกิน timeout 5 วิของ expect (a11y login ล้มเฉพาะ test แรกของรอบ)
-    warmup: { clientFiles: ['./src/main.tsx', './src/AppRoot.tsx', './src/App.tsx'] },
+    // PLAN §11 ข้อ 4: หน้าแยก chunk (src/lazyPages.ts) — แปลงหน้าเหล่านั้นไว้ด้วย ไม่ให้หน้าแรกของ E2E รอ vite
+    warmup: {
+      clientFiles: [
+        './src/main.tsx',
+        './src/AppRoot.tsx',
+        './src/App.tsx',
+        './src/features/**/*Page.tsx',
+        './src/features/settings/Settings.tsx',
+        './src/pages/*.tsx',
+        './src/public/*.tsx',
+        './src/console/ConsoleApp.tsx',
+      ],
+    },
     proxy: {
       '/v1': rootEnv.VITE_API_TARGET ?? `http://localhost:${rootEnv.API_PORT ?? 4410}`,
     },

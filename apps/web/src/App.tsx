@@ -1,67 +1,74 @@
 import { QueryClientProvider } from '@tanstack/react-query';
 import { BrowserRouter, Route, Routes } from 'react-router-dom';
-import { DevImportPage } from './features/imports/DevImportPage';
 import { RequireAuth } from './auth/RequireAuth';
 import { queryClient } from './api';
 import { I18nProvider } from './i18n';
 import { BILLING_MANAGE, BILLING_VIEW, can, canAny, featureOf, isLocked, NAV, permOf } from './nav';
-import { SettingsPage } from './features/settings/Settings';
-import { ProfilePage } from './features/profile/ProfilePage';
-import { ApiKeysPage } from './features/api-keys/ApiKeysPage';
-import { CustomersPage } from './features/customers/CustomersPage';
-import { ExceptionsPage } from './features/exceptions/ExceptionsPage';
-import { HoldPage } from './features/orders/HoldPage';
-import { OrdersPage } from './features/orders/OrdersPage';
-import { PlanningPage } from './features/planning/PlanningPage';
-import { TripsPage } from './features/trips/TripsPage';
-import { DoPage } from './features/delivery-orders/DoPage';
-import { SitesPage } from './features/sites/SitesPage';
-import { ProductsPage } from './features/products/ProductsPage';
-import { RoutesPage } from './features/routes/RoutesPage';
-import { BillPage } from './features/billing/BillPage';
-import { PayPage } from './features/billing/PayPage';
-import { BillingAccountPage } from './features/billing-account/BillingAccountPage';
-import { ExportPage } from './features/exports/ExportPage';
-import { RateCardsPage } from './features/rate-cards/RateCardsPage';
-import { ServiceItemsPage } from './features/service-items/ServiceItemsPage';
-import { VehicleTypesPage } from './features/vehicle-types/VehicleTypesPage';
-import { CarriersPage } from './features/carriers/CarriersPage';
-import { VehiclesPage } from './features/vehicles/VehiclesPage';
-import { FleetDocsPage } from './features/vehicles/FleetDocsPage';
-import { WorkOrdersPage } from './features/work-orders/WorkOrdersPage';
-import { VendorsPage } from './features/vendors/VendorsPage';
-import { MaintenanceCalendarPage } from './features/maintenance/MaintenanceCalendarPage';
-import { IncidentsPage } from './features/incidents/IncidentsPage';
-import { DvirPage } from './features/dvir/DvirPage';
-import { VehicleProfilePage } from './features/vehicles/VehicleProfilePage';
-import { Dashboard } from './pages/Dashboard';
-import { DesignSystem } from './pages/DesignSystem';
-import { ErrorBoundary, ErrorPage, LockedPage, NoAccess, NotFound, NotReady } from './pages/Simple';
+import { LockedPage, NoAccess, NotFound, NotReady } from './pages/Simple';
 import { PrivateLinkLayout } from './public/privacyMeta';
-import { LoginPage } from './public/Login';
-import { ForgotPasswordPage, ResetPasswordPage } from './public/Password';
-import { InvitePage } from './public/Invite';
-import { ImpersonatePage } from './public/Impersonate';
-import { CarrierDocsLinkPage } from './public/CarrierDocsLink';
-import { OfferLinkPage } from './public/OfferLink';
-import { PodLinkPage } from './public/PodLink';
-import { SettlementLinkPage } from './public/SettlementLink';
-import { CarrierPayLinkPage } from './public/CarrierPayLink';
-import { TrackingPage } from './public/Tracking';
-import { SettlePage } from './features/settlements/SettlePage';
-import { CashAdvancesPage } from './features/cash-advances/CashAdvancesPage';
-import { FuelPage } from './features/fuel/FuelPage';
-import { SubPage } from './features/sub/SubPage';
-import { ErpPage } from './features/erp/ErpPage';
-import { ConsoleApp } from './console/ConsoleApp';
-import { ReportPage } from './features/reports/ReportPage';
 import { AppShell, useMe } from './shell/AppShell';
+import { PageBoundary } from './shell/PageBoundary';
+import { ContentSkeleton, PlainSkeleton } from './shell/Skeleton';
 import type { ReactNode } from 'react';
+// PLAN §11 ข้อ 4: หน้าโหลดแยก chunk (React.lazy) — ห่อด้วย PageBoundary / Router ด้านล่าง
+import {
+  ApiKeysPage,
+  BillingAccountPage,
+  BillPage,
+  CarrierDocsLinkPage,
+  CarrierPayLinkPage,
+  CarriersPage,
+  CashAdvancesPage,
+  ConsoleApp,
+  CustomersPage,
+  Dashboard,
+  DesignSystem,
+  DevImportPage,
+  DoPage,
+  DvirPage,
+  ErpPage,
+  ExceptionsPage,
+  ExportPage,
+  FleetDocsPage,
+  ForgotPasswordPage,
+  FuelPage,
+  HoldPage,
+  ImpersonatePage,
+  IncidentsPage,
+  InvitePage,
+  LoginPage,
+  OfferLinkPage,
+  OrdersPage,
+  PayPage,
+  PlanningPage,
+  PodLinkPage,
+  ProductsPage,
+  ProfilePage,
+  RateCardsPage,
+  ReportPage,
+  ResetPasswordPage,
+  RoutesPage,
+  ServiceItemsPage,
+  SettingsPage,
+  SettlementLinkPage,
+  SettlePage,
+  SitesPage,
+  SubPage,
+  TrackingPage,
+  TripsPage,
+  VehicleProfilePage,
+  VehiclesPage,
+  VehicleTypesPage,
+  WorkOrdersPage,
+  VendorsPage,
+  MaintenanceCalendarPage,
+} from './lazyPages';
 
 /** กันเข้าทาง URL ตรง — ไม่มีสิทธิ์ตามเมนู → หน้า "ไม่มีสิทธิ์" (API ยังตอบ 403 เองอีกชั้น) */
 function Guard({ perm, path, children }: { perm?: string[]; path?: string; children: ReactNode }) {
   const me = useMe();
-  if (!me.data) return null;
+  // ระหว่างโหลด /v1/me — โครงเนื้อหาแทนพื้นที่ว่าง (PLAN §11 ข้อ 4)
+  if (!me.data) return <ContentSkeleton />;
   if (!canAny(me.data.scopes, perm)) return <NoAccess role={me.data.user?.roles[0] ?? '—'} />;
   // ฟีเจอร์ไม่อยู่ในแพ็กเกจ → หน้า "ไม่รวมในแพ็กเกจ" (ST1-T18; PLT-076)
   // ฟีเจอร์ที่ปิดเพราะสถานะ tenant (ระงับ ฯลฯ) ไม่อยู่ใน locks → หน้าเปิดได้แต่ API ตอบ 403
@@ -77,6 +84,15 @@ function Guard({ perm, path, children }: { perm?: string[]; path?: string; child
       />
     );
   return <>{children}</>;
+}
+
+/** หน้านอก shell (login, ลิงก์สาธารณะ, Console) — fallback ไอคอน loader กลางจอ */
+function Router({ children }: { children: ReactNode }) {
+  return (
+    <BrowserRouter>
+      <PageBoundary fallback={<PlainSkeleton />}>{children}</PageBoundary>
+    </BrowserRouter>
+  );
 }
 
 /** หน้าที่ทำแล้ว (path → หน้า) — เมนูอื่นที่ยังไม่ทำแสดง "ยังไม่เปิดใช้" */
@@ -124,7 +140,8 @@ function Inside() {
   const settingsPerm = NAV.find((g) => g.key === 'setg')?.kids?.[0]?.perm;
   return (
     <AppShell>
-      <ErrorBoundary render={() => <ErrorPage />}>
+      {/* ระหว่างโหลด chunk ของหน้า: โครงเนื้อหาใน shell (sidebar คงอยู่) */}
+      <PageBoundary fallback={<ContentSkeleton />}>
         <Routes>
           <Route path="/" element={<Dashboard />} />
           {/* ระบบดีไซน์ = หน้าทีมพัฒนา ไม่มีใน build จริง (PO 4 ธ.ค. 2569) */}
@@ -181,7 +198,7 @@ function Inside() {
           ))}
           <Route path="*" element={<NotFound />} />
         </Routes>
-      </ErrorBoundary>
+      </PageBoundary>
     </AppShell>
   );
 }
@@ -190,7 +207,7 @@ export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <I18nProvider>
-        <BrowserRouter>
+        <Router>
           <Routes>
             {/* P1-ST2-T01 landing `/home` โหลดเป็น bundle แยกใน main.tsx (LandingRoot) — ไม่อยู่ใน router ของแอป */}
             <Route path="/login" element={<LoginPage />} />
@@ -223,7 +240,7 @@ export function App() {
               }
             />
           </Routes>
-        </BrowserRouter>
+        </Router>
       </I18nProvider>
     </QueryClientProvider>
   );
