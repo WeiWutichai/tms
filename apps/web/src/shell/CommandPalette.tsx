@@ -15,7 +15,7 @@ import { can, canAny, navFor, permOf } from '../nav';
 export type SearchHit = Schemas['SearchHitDto'];
 
 /** ไอคอนของหน้าตามรายการหน้าใน vCmd() ของต้นแบบ TMS v4 (ลำดับเดียวกัน) — หน้าที่ต้นแบบไม่มีต่อท้าย ใช้ไอคอนกลุ่มเมนู */
-const PAGE_ICON: [string, string][] = [
+export const PAGE_ICON: [string, string][] = [
   ['dash', 'layout-dashboard'],
   ['plan', 'calendar-range'],
   ['fveh', 'truck'],
