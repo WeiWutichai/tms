@@ -312,6 +312,79 @@ export class FuelLogsService implements OnModuleInit {
     return this.get(id, origin);
   }
 
+  /**
+   * จ่ายน้ำมันจากถังบริษัท (P2-FLEET-T03 — spec/06 FLT-166/180) → บันทึกน้ำมันของรถ source COMPANY_TANK "รอตรวจ"
+   * ราคา/ลิตร = ต้นทุนเฉลี่ยถัง (ปัด 2 ตำแหน่งตามคอลัมน์) · ยอด = ลิตร × ต้นทุนเฉลี่ย 4 ตำแหน่ง (คิดโดยผู้เรียก) ·
+   * ไม่ผูกเงินเบิก · ตรวจผิดปกติเหมือนบันทึกอื่น (ลิตรเกินถังรถ/เลขไมล์ถอยหลัง/ชนิดน้ำมันไม่ตรง/กม.ต่อลิตร)
+   * @returns id ของบันทึก (uuid)
+   */
+  async recordFromTank(x: {
+    movementId: string;
+    vehicleId: string;
+    driverId: string | null;
+    filledAt: string;
+    liters: string;
+    pricePerLiter: string;
+    amount: string;
+    fuelType: string | null;
+    odometerKm: number;
+    isFullTank: boolean;
+    station: string;
+    note: string | null;
+  }): Promise<string> {
+    return this.insert({
+      vehicleId: x.vehicleId,
+      driverId: x.driverId,
+      tripId: null,
+      entryType: 'FUEL',
+      filledAt: x.filledAt,
+      liters: x.liters,
+      pricePerLiter: x.pricePerLiter,
+      amount: x.amount,
+      fuelType: x.fuelType,
+      odometerKm: x.odometerKm,
+      isFullTank: x.isFullTank,
+      station: x.station,
+      stationLat: null,
+      stationLng: null,
+      receiptDocumentId: null,
+      cashAdvanceId: null,
+      advanceMode: 'explicit',
+      note: x.note,
+      source: 'COMPANY_TANK',
+      clientEventId: null,
+      externalRef: x.movementId,
+    });
+  }
+
+  /**
+   * ยกเลิกรายการจ่ายจากถัง (P2-FLEET-T03) → บันทึกน้ำมันที่ยัง "รอตรวจ" = แจ้งผิดปกติ (ไม่ลงต้นทุนรถ) ด้วยเหตุผลเดียวกัน
+   * ตรวจแล้ว (ลงต้นทุนรถแล้ว) = 409 — ต้นทุนรถเป็น ledger แก้ย้อนไม่ได้ · แจ้งผิดปกติแล้ว = ไม่ต้องทำอะไร
+   * ผู้ยกเลิกรายการจ่ายไม่ติด maker-checker ของการตรวจบันทึกน้ำมัน (เป็นการยกเลิกที่ต้นทาง — สิทธิ์ `fuel-logs:approve`)
+   */
+  async voidFromTank(fuelLogId: string, reason: string): Promise<void> {
+    const peek = await this.db.tx.fuelLog.findUnique({
+      where: { id: fuelLogId },
+      select: { vehicleId: true },
+    });
+    if (!peek) return;
+    await lockKey(this.db.tx, `fuel_log.vehicle:${peek.vehicleId}`);
+    const log = await this.lock(fuelLogId, undefined);
+    if (log.status === 'REJECTED') return;
+    if (log.status !== 'PENDING') throw badState(log.status);
+    await this.reject(log, reason);
+  }
+
+  /** สถานะบันทึกน้ำมัน (ใช้คิดว่ารายการจ่ายจากถังยกเลิกได้ไหม) */
+  async statusOf(ids: string[]): Promise<Map<string, { logNo: string; status: string }>> {
+    if (!ids.length) return new Map();
+    const rows = await this.db.tx.fuelLog.findMany({
+      where: { id: { in: ids } },
+      select: { id: true, logNo: true, status: true },
+    });
+    return new Map(rows.map((r) => [r.id, { logNo: r.logNo, status: r.status }]));
+  }
+
   private async insert(x: {
     vehicleId: string;
     driverId: string | null;
@@ -334,6 +407,8 @@ export class FuelLogsService implements OnModuleInit {
     note: string | null;
     source: FuelSource;
     clientEventId: string | null;
+    /** COMPANY_TANK = id รายการจ่ายจากถัง (unique ต่อ source) */
+    externalRef?: string | null;
   }): Promise<string> {
     const tx = this.db.tx;
     const ctx = requestContext.require();
@@ -443,6 +518,7 @@ export class FuelLogsService implements OnModuleInit {
         stationLng: x.stationLng,
         source: x.source,
         clientEventId: x.clientEventId,
+        externalRef: x.externalRef ?? null,
         cashAdvanceId: advance?.id ?? null,
         kmPerLiterCalc: kmpl,
         cycleDistanceKm: cyc?.distance ?? null,

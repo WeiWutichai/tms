@@ -1,0 +1,239 @@
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import type { ReactNode } from 'react';
+import { MemoryRouter } from 'react-router-dom';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { I18nProvider } from '../../i18n';
+import type { FuelTank, TankMove } from './useTank';
+
+/**
+ * P2-FLEET-T03 ถังน้ำมันบริษัท (ต้นแบบ TMS v4 `tank`): การ์ด/แท็บ/คอลัมน์ตามต้นแบบ · ยังไม่มีถัง = ตั้งค่าถัง ·
+ * ฟอร์มจ่ายน้ำมันเตือน "น้ำมันในถังไม่พอ" · drawer การวัดที่ส่วนต่างผิดปกติ = แถบเตือน + ปรับยอดตามวัด (เหตุผล ≥ 10)
+ */
+let scopes = ['*'];
+vi.mock('../../shell/AppShell', () => ({
+  useMe: () => ({ data: { tenant: { yearStyle: 'BE' }, scopes } }),
+}));
+vi.mock('../master/HistoryTab', () => ({ HistoryTab: () => <div>history</div> }));
+const GET = vi.fn();
+const POST = vi.fn();
+vi.mock('../../api', async (orig) => ({
+  ...(await orig<typeof import('../../api')>()),
+  api: { GET: (...a: unknown[]) => GET(...a), POST: (...a: unknown[]) => POST(...a) },
+}));
+const { TankPage } = await import('./TankPage');
+const { TankDrawer } = await import('./TankDrawer');
+const { TankFormDrawer } = await import('./TankDialogs');
+const { litersNum, ppl2, signedLiters, tabQuery } = await import('./useTank');
+
+const ok = (data: unknown) => ({ data, response: { ok: true, status: 200 } });
+const wrap = (ui: ReactNode) =>
+  render(
+    <QueryClientProvider
+      client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}
+    >
+      <I18nProvider>
+        <MemoryRouter>{ui}</MemoryRouter>
+      </I18nProvider>
+    </QueryClientProvider>,
+  );
+
+const tank: FuelTank = {
+  id: 'ftnk_1',
+  name: 'ถังน้ำมันบริษัท',
+  fuelType: 'DIESEL',
+  capacityL: '20000.00',
+  toleranceL: '20.00',
+  tolerancePct: '0.50',
+  bookLiters: '12080.00',
+  avgCostPerLiter: '31.6429',
+  lastDip: null,
+  month: '2026-12',
+  receivedThisMonthL: '6000.00',
+  dispensedThisMonthL: '1610.00',
+  flaggedOpen: 1,
+  counts: { all: 11, in: 2, out: 6, meas: 3, flag: 1 },
+  version: 1,
+};
+const move = (over: Partial<TankMove> = {}): TankMove => ({
+  id: 'ftmv_1',
+  movementNo: 'TK-0008',
+  tankId: 'ftnk_1',
+  type: 'DIP',
+  occurredAt: '2026-12-03T02:00:00.000Z',
+  liters: null,
+  pricePerLiter: null,
+  amount: null,
+  vendorName: null,
+  docNo: null,
+  vehicle: null,
+  driverId: null,
+  driverName: null,
+  odometerKm: null,
+  meterBefore: null,
+  meterAfter: null,
+  meterGap: false,
+  fuelLog: null,
+  bookLiters: '6360.00',
+  measuredLiters: '6570.00',
+  varianceLiters: '210.00',
+  thresholdLiters: '20.00',
+  flagged: true,
+  reconciled: false,
+  reconciledAt: null,
+  reconciledByName: null,
+  reconcileReason: null,
+  note: null,
+  voided: false,
+  voidedAt: null,
+  voidedByName: null,
+  voidReason: null,
+  createdByName: 'ผู้คุมถัง',
+  createdAt: '2026-12-03T02:00:00.000Z',
+  actions: ['reconcile', 'void'],
+  version: 1,
+  ...over,
+});
+const dispense = move({
+  id: 'ftmv_2',
+  movementNo: 'TK-0007',
+  type: 'DISPENSE',
+  liters: '410.00',
+  pricePerLiter: '31.4200',
+  amount: '12882.20',
+  vehicle: { id: 'veh_1', plate: '70-1234', plateProvince: 'TH-10' },
+  odometerKm: 182450,
+  fuelLog: { id: 'fuel_1', logNo: 'FX-6912-0003', status: 'PENDING' },
+  bookLiters: null,
+  measuredLiters: null,
+  varianceLiters: null,
+  thresholdLiters: null,
+  flagged: false,
+  actions: [],
+});
+
+beforeEach(() => {
+  scopes = ['*'];
+  GET.mockReset();
+  POST.mockReset();
+});
+
+describe('ถังน้ำมันบริษัท — ตัวช่วย', () => {
+  it('ลิตรแบบต้นแบบ num() · ส่วนต่างมีเครื่องหมาย · ฿/ลิตร 2 ตำแหน่ง · แท็บ → ตัวกรอง API', () => {
+    expect(litersNum('12080.00')).toBe('12,080');
+    expect(litersNum('180.50')).toBe('180.50');
+    expect(signedLiters('210.00')).toBe('+210');
+    expect(signedLiters('-50.00')).toBe('-50');
+    expect(signedLiters('0.00')).toBe('0');
+    expect(ppl2('31.6429')).toBe('31.64');
+    expect(ppl2('31.4250')).toBe('31.43');
+    expect(tabQuery('in')).toEqual({ type: 'OPENING,RECEIVE' });
+    expect(tabQuery('flag')).toEqual({ type: 'DIP', flagged: 'true' });
+  });
+});
+
+describe('ถังน้ำมันบริษัท — หน้า', () => {
+  it('การ์ด + ปุ่ม + คอลัมน์ตามต้นแบบ · ส่วนต่าง "ระบบ · วัดได้"', async () => {
+    GET.mockImplementation(async (path: string) =>
+      path === '/v1/fuel-tanks'
+        ? ok({ data: [tank] })
+        : ok({ data: [move(), dispense], nextCursor: null, hasMore: false }),
+    );
+    wrap(<TankPage />);
+    expect(await screen.findByText('TK-0008')).toBeTruthy();
+    for (const l of [
+      'คงเหลือในถัง (ลิตร)',
+      'รับเข้าเดือนนี้ (ลิตร)',
+      'จ่ายออกเดือนนี้ (ลิตร)',
+      'จ่ายน้ำมัน',
+      'บันทึกวัดยอด',
+      'รับน้ำมันเข้าถัง',
+      'ผู้ขาย / รถ',
+      '฿ / ลิตร',
+      'มูลค่า (฿)',
+      'กระทบยอด',
+    ])
+      expect(screen.getAllByText(l).length).toBeGreaterThan(0);
+    expect(screen.getByText('12,080')).toBeTruthy();
+    expect(screen.getByText('+210 ลิตร')).toBeTruthy();
+    expect(screen.getByText('ระบบ 6,360 · วัดได้ 6,570')).toBeTruthy();
+    expect(screen.getByText('31.42')).toBeTruthy();
+    expect(screen.getByText('12,882.20')).toBeTruthy();
+  });
+
+  it('ยังไม่มีถัง → ปุ่ม "ตั้งค่าถังน้ำมัน" (ผู้มีสิทธิ์อนุมัติ) แทนปุ่มรับ/จ่าย/วัด', async () => {
+    GET.mockImplementation(async () => ok({ data: [] }));
+    wrap(<TankPage />);
+    expect((await screen.findAllByText('ตั้งค่าถังน้ำมัน')).length).toBeGreaterThan(0);
+    expect(screen.queryByText('จ่ายน้ำมัน')).toBeNull();
+  });
+
+  it('ไม่มีสิทธิ์บันทึก → ไม่มีปุ่มรับ/จ่าย/วัด', async () => {
+    scopes = ['fuel-logs:read'];
+    GET.mockImplementation(async (path: string) =>
+      path === '/v1/fuel-tanks'
+        ? ok({ data: [tank] })
+        : ok({ data: [], nextCursor: null, hasMore: false }),
+    );
+    wrap(<TankPage />);
+    await screen.findByText('12,080');
+    expect(screen.queryByRole('button', { name: /จ่ายน้ำมัน/ })).toBeNull();
+  });
+});
+
+describe('ถังน้ำมันบริษัท — ฟอร์มและ drawer', () => {
+  it('จ่ายน้ำมันเกินคงเหลือ = "น้ำมันในถังไม่พอ" ไม่ส่งคำขอ · หัวฟอร์มแสดงคงเหลือ', async () => {
+    GET.mockImplementation(async () =>
+      ok({ data: [{ id: 'veh_1', plate: '70-1234', plateProvince: 'TH-10', odometerKm: 1000 }] }),
+    );
+    wrap(<TankFormDrawer kind="out" tank={tank} onClose={() => {}} onDone={() => {}} />);
+    expect(screen.getByText('คงเหลือตามระบบ 12,080 ลิตร')).toBeTruthy();
+    const opt = await screen.findByRole('option', { name: /70-1234/ });
+    fireEvent.change(opt.closest('select')!, { target: { value: 'veh_1' } });
+    const [liters, odo] = screen.getAllByRole('textbox');
+    expect((odo as HTMLInputElement).value).toBe('1,000');
+    fireEvent.change(liters!, { target: { value: '12081' } });
+    fireEvent.click(screen.getByRole('button', { name: 'บันทึก' }));
+    expect(await screen.findByText('น้ำมันในถังไม่พอ (คงเหลือ 12,080 ลิตร)')).toBeTruthy();
+    expect(POST).not.toHaveBeenCalled();
+  });
+
+  it('drawer วัดยอดผิดปกติ: แถบเตือนตามเกณฑ์ + ปรับยอดตามวัดต้องมีเหตุผล ≥ 10', async () => {
+    GET.mockImplementation(async () => ok(move()));
+    POST.mockImplementation(async () => ok(move({ reconciled: true, actions: ['void'] })));
+    wrap(<TankDrawer id="ftmv_1" tank={tank} canApprove onClose={() => {}} onToast={() => {}} />);
+    expect(await screen.findByText('ถังน้ำมันบริษัท · วัดถัง')).toBeTruthy();
+    expect(screen.getAllByText('ส่วนต่างผิดปกติ').length).toBeGreaterThan(0);
+    expect(
+      screen.getByText('ส่วนต่าง +210 ลิตร เกินเกณฑ์ 20 ลิตร ตรวจการจ่ายออกและรอยรั่ว'),
+    ).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: /ปรับยอดตามวัด/ }));
+    const box = await screen.findByRole('textbox');
+    fireEvent.change(box, { target: { value: 'สั้น' } });
+    const ok2 = screen.getAllByRole('button', { name: /ปรับยอดตามวัด/ }).pop()!;
+    expect((ok2 as HTMLButtonElement).disabled).toBe(true);
+    fireEvent.change(box, { target: { value: 'วัดซ้ำแล้วตรง ปรับตามจริง' } });
+    fireEvent.click(ok2);
+    await waitFor(() => expect(POST).toHaveBeenCalled());
+    expect(POST.mock.calls[0]![0]).toBe('/v1/fuel-tank-movements/{id}/reconcile');
+    expect(POST.mock.calls[0]![1]).toMatchObject({
+      params: { path: { id: 'ftmv_1' } },
+      body: { reason: 'วัดซ้ำแล้วตรง ปรับตามจริง' },
+    });
+  });
+
+  it('drawer ไม่มีสิทธิ์อนุมัติ = ไม่มีปุ่มปรับยอด/ยกเลิก · จ่ายออกแสดงบันทึกน้ำมันของรถ', async () => {
+    GET.mockImplementation(async () => ok(dispense));
+    wrap(
+      <TankDrawer
+        id="ftmv_2"
+        tank={tank}
+        canApprove={false}
+        onClose={() => {}}
+        onToast={() => {}}
+      />,
+    );
+    expect(await screen.findByText('FX-6912-0003 · รอตรวจ')).toBeTruthy();
+    expect(screen.queryByRole('button', { name: /ปรับยอดตามวัด|ยกเลิกรายการ/ })).toBeNull();
+  });
+});

@@ -21245,6 +21245,559 @@
       ]
     },
     {
+      "name": "fuel-tanks",
+      "item": [
+        {
+          "name": "ถังน้ำมันบริษัท + คงเหลือตามระบบ / ต้นทุนเฉลี่ย / วัดล่าสุด / ตัวเลขเดือนนี้ / จำนวนต่อแท็บ",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/fuel-tanks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "fuel-tanks"
+              ]
+            },
+            "description": "scope: fuel-logs:read"
+          }
+        },
+        {
+          "name": "ตั้งค่าถังน้ำมัน (ชื่อ ความจุ ชนิดน้ำมัน ค่าเผื่อส่วนต่าง) + ยอดยกมา (ไม่บังคับ)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/fuel-tanks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "fuel-tanks"
+              ]
+            },
+            "description": "scope: fuel-logs:approve",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"ถังน้ำมันบริษัท\",\n  \"capacityL\": \"20000.00\",\n  \"toleranceL\": \"20.00\",\n  \"tolerancePct\": \"0.50\",\n  \"openingLiters\": \"4600.00\",\n  \"openingPricePerLiter\": \"31.4200\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /v1/fuel-tanks/{id}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/fuel-tanks/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "fuel-tanks",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: fuel-logs:read"
+          }
+        },
+        {
+          "name": "แก้ชื่อ / ความจุ / ชนิดน้ำมัน / ค่าเผื่อส่วนต่าง (มีผลกับการวัดครั้งถัดไป)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "If-Match",
+                "value": "",
+                "description": "ETag (version) — ไม่ตรง → 412",
+                "disabled": true
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/fuel-tanks/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "fuel-tanks",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: fuel-logs:approve",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"capacityL\": \"20000.00\",\n  \"toleranceL\": \"20.00\",\n  \"tolerancePct\": \"0.50\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "รายการเข้า-ออกถัง (ใหม่สุดก่อน) — กรองชนิด / ส่วนต่างผิดปกติ / ค้นผู้ขาย-ทะเบียน",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/fuel-tanks/:id/movements",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "fuel-tanks",
+                ":id",
+                "movements"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "",
+                  "description": "",
+                  "disabled": true
+                },
+                {
+                  "key": "cursor",
+                  "value": "",
+                  "description": "ค่า nextCursor จากหน้าก่อน",
+                  "disabled": true
+                },
+                {
+                  "key": "sort",
+                  "value": "",
+                  "description": "เวลาเกิดใหม่สุดก่อน (ค่าเดียว)",
+                  "disabled": true
+                },
+                {
+                  "key": "type",
+                  "value": "OPENING,RECEIVE",
+                  "description": "ชนิด คั่นด้วย, (OPENING, RECEIVE, DISPENSE, DIP) — แท็บของหน้า",
+                  "disabled": true
+                },
+                {
+                  "key": "flagged",
+                  "value": "",
+                  "description": "true = เฉพาะการวัดที่ส่วนต่างผิดปกติ (ไม่นับที่ยกเลิก)",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "description": "ค้นผู้ขาย / ทะเบียนรถ (บางส่วน)",
+                  "disabled": true
+                }
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: fuel-logs:read"
+          }
+        },
+        {
+          "name": "รับน้ำมันเข้าถัง — ลิตร ≤ ความจุ × 102 % − คงเหลือ · ราคาซื้อเข้าต้นทุนเฉลี่ย (moving average)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/fuel-tanks/:id/receipts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "fuel-tanks",
+                ":id",
+                "receipts"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: fuel-logs:write",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"liters\": \"6000.00\",\n  \"pricePerLiter\": \"31.94\",\n  \"vendorName\": \"PTT สาขาบางนา กม.5\",\n  \"docNo\": \"IV6912-00412\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "จ่ายน้ำมันให้รถบริษัท → บันทึกน้ำมันของรถ (source COMPANY_TANK, ต้นทุนเฉลี่ย) \"รอตรวจ\"",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/fuel-tanks/:id/dispenses",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "fuel-tanks",
+                ":id",
+                "dispenses"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: fuel-logs:write\n\nลิตร > คงเหลือ = 422 `tank_insufficient` · รถร่วม = 422 `vehicle_not_own` · มิเตอร์หัวจ่าย (ไม่บังคับ) หลัง − ก่อน ≠ ลิตร ± 0.5 = 422 · ไม่ต่อเนื่องกับรายการก่อน = `meterGap` (เตือน) · บันทึกก่อนการวัดล่าสุด = 422 `tank_before_last_dip`",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vehicleId\": \"veh_…\",\n  \"liters\": \"180.00\",\n  \"odometerKm\": 125400,\n  \"driverId\": \"drv_…\",\n  \"meterBefore\": \"12340.00\",\n  \"meterAfter\": \"12520.00\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "บันทึกวัดยอดถัง — ส่วนต่าง = วัดได้ − ยอดตามระบบ · เกิน max(ค่าเผื่อลิตร, ค่าเผื่อ % × ลิตรที่จ่ายตั้งแต่วัดครั้งก่อน) = ผิดปกติ",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/fuel-tanks/:id/dips",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "fuel-tanks",
+                ":id",
+                "dips"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: fuel-logs:write",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"measuredLiters\": \"12120.00\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /v1/fuel-tank-movements/{id}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/fuel-tank-movements/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "fuel-tank-movements",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: fuel-logs:read"
+          }
+        },
+        {
+          "name": "GET /v1/fuel-tank-movements/{id}/history",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/fuel-tank-movements/:id/history",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "fuel-tank-movements",
+                ":id",
+                "history"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "",
+                  "description": "",
+                  "disabled": true
+                },
+                {
+                  "key": "cursor",
+                  "value": "",
+                  "description": "ค่า nextCursor จากหน้าก่อน",
+                  "disabled": true
+                }
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: fuel-logs:read"
+          }
+        },
+        {
+          "name": "ปรับยอดตามวัด (การวัดล่าสุด) — ยอดตามระบบ = ที่วัดได้ · เหตุผล ≥ 10 ตัวอักษร + audit",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "If-Match",
+                "value": "",
+                "description": "ETag (version) — ไม่ตรง → 412",
+                "disabled": true
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/fuel-tank-movements/:id/reconcile",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "fuel-tank-movements",
+                ":id",
+                "reconcile"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: fuel-logs:approve",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"วัดซ้ำแล้วยอดตรง ปรับตามจริง\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "ยกเลิกรายการ (ไม่มีการลบ) — เหตุผล ≥ 10 ตัวอักษร + audit",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "If-Match",
+                "value": "",
+                "description": "ETag (version) — ไม่ตรง → 412",
+                "disabled": true
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/fuel-tank-movements/:id/void",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "fuel-tank-movements",
+                ":id",
+                "void"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: fuel-logs:approve\n\nมีการวัดยอดหลังรายการนี้ = 409 (ยกเลิกการวัดก่อน) · จ่ายออกที่บันทึกน้ำมันตรวจแล้ว (ลงต้นทุนรถแล้ว) = 409 · จ่ายออกที่บันทึกน้ำมันยังรอตรวจ → บันทึกนั้นถูกแจ้งผิดปกติด้วยเหตุผลเดียวกัน · ยกเลิกรับเข้าแล้วคงเหลือติดลบ = 409",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"วัดซ้ำแล้วยอดตรง ปรับตามจริง\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "incidents",
       "item": [
         {

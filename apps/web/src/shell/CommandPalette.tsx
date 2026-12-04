@@ -22,6 +22,7 @@ const PAGE_ICON: [string, string][] = [
   ['wo', 'wrench'],
   ['acc', 'siren'],
   ['dvr', 'clipboard-check'],
+  ['tank', 'fuel'],
   ['fdoc', 'file-badge'],
   ['so', 'clipboard-list'],
   ['bill', 'receipt'],

@@ -40,4 +40,5 @@ export * from './incident';
 export * from './dvir';
 export * from './cash-advance';
 export * from './fuel-log';
+export * from './fuel-tank';
 export * from './vehicle-cost';

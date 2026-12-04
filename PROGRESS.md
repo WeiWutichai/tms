@@ -539,6 +539,13 @@
 
 ## บันทึกรายวัน
 
+### 5 ธ.ค. 2569 (lane tank: P2-FLEET-T03 ถังน้ำมันบริษัท API + web — `p2/fleet-fuel-tank` · migration **0233_fuel_tank**) **[เสร็จ 5 ธ.ค. 2569 — รอ review/merge]**
+
+- **ทำอะไร:** หน้า "ถังน้ำมันบริษัท" ของต้นแบบ v4 `tank` (PLAN §11.1 · PO "ทำให้จบ") — **FACT:** spec/06 §10 FLT-J + spec/10 มีอยู่ (PLAN เดิมเขียนว่าไม่มี — แก้แล้ว) · ตาราง `fuel_tank` + `fuel_tank_movement` (append-only, trigger กันแก้, REVOKE DELETE, RLS) · `/v1/fuel-tanks` (list/create/get/patch + receipts/dispenses/dips/movements) · `/v1/fuel-tank-movements/{id}` (+ reconcile/void/history) · ฟีเจอร์ `fleetx` · ต้นทุนเฉลี่ย moving average + ยอดตามระบบคำนวณจากรายการ (`packages/domain/fuel-tank.ts` — จำนวนเต็มทั้งหมด) · จ่ายออก → `fuel_log` source `COMPANY_TANK` (รอตรวจ — ต้นทุนรถเกิดตอนตรวจตามเดิม) · ส่วนต่างผิดปกติตาม spec (20 ลิตร / 0.5 % ของลิตรที่จ่ายตั้งแต่วัดครั้งก่อน) · ปรับยอดตามวัด/ยกเลิก (เหตุผล ≥ 10 + audit) · badge เมนู `tank` · หน้าเว็บตามต้นแบบ (การ์ด 4 · แท็บ 5 · ตาราง · drawer vPanelG `tk` · ฟอร์ม cfTank 3 แบบ) + ตั้งค่าถังเมื่อยังไม่มี · หน้าน้ำมันเพิ่มที่มา "ถังบริษัท"
+- **ไฟล์:** `apps/api/prisma/migrations/0233_fuel_tank`, `schema.prisma`, `apps/api/src/modules/fuel-tanks/*`, `fuel-logs/fuel-logs.service.ts` (`recordFromTank`/`voidFromTank`/`statusOf`), `me/nav-badges.controller.ts`, `exports/tenant-export.service.ts`, `common/ids.ts` (`ftnk_`, `ftmv_`), `packages/domain/src/{fuel-tank,fuel-log}.ts`, `apps/web/src/features/fuel-tank/*`, `features/fuel/fuel.ts`, `nav.ts`, `App.tsx`, `help/routes.ts`, `shell/CommandPalette.tsx`, `master/HistoryTab.tsx`, `i18n/th.ts`, `apps/web/scripts/compare-tank.mjs`, test `apps/api/test/fuel-tanks.test.ts` + `isolation.test.ts` (fixture + เปิด fleetx ให้ tenant ทดสอบ)
+- **DECISION/OPEN:** spec/12 §3 แถว "ถังน้ำมันบริษัท" 3 แถว · OPEN: ช่องมิเตอร์หัวจ่าย/คนขับในฟอร์มจ่าย (spec บังคับ ต้นแบบไม่มี) · แจ้งเตือน + webhook ส่วนต่าง · UI ค่าเผื่อ/หลายถัง · ค่าใช้จ่ายน้ำมันสูญหายของเดือน · plan/14 แถว P2-FLEET-T03
+- **ค้าง:** ไม่ได้รัน `pnpm ci:local` เต็ม (ตามคำสั่ง lead) · ภาพเทียบ — ดู PR body
+
 ### 4 ธ.ค. 2569 (staging บน VPS + ผลตรวจ PO + ซ่อนหน้า "ระบบดีไซน์" — `fix/hide-design-system-prod`)
 
 - **ทำอะไร:** ขึ้น staging/UAT ที่ `https://tms.innoveraappcenter.com` (commit `7f1a88f1`, `scripts/deploy.sh staging`) บน VPS ร่วมกับ maxtech-storage — Caddy ของ TMS ฟัง `172.18.0.1:8088` หลัง Caddy เดิม (TLS) · SMTP Zoho login ผ่าน · สร้างผู้ดูแล Platform Console คนแรก · ตรวจ 5 ประเด็นจาก PO แล้วเขียนแผนใน `PLAN.md` §11 · ซ่อนเมนู/route/⌘K "ระบบดีไซน์" ใน build จริง (`devOnly`)

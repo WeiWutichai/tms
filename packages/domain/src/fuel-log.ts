@@ -22,6 +22,8 @@ export const FUEL_SOURCES = [
   'FLEET_CARD_IMPORT',
   'CASH_ADVANCE',
   'GPS_SENSOR',
+  // ถังน้ำมันบริษัท (spec/06 FLT-166 `company_tank` · spec/10 FuelEntry.source) — จ่ายออกจากถังสร้างบันทึกนี้ [P2-FLEET-T03]
+  'COMPANY_TANK',
 ] as const;
 export type FuelSource = (typeof FUEL_SOURCES)[number];
 

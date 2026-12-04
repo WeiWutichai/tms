@@ -14,7 +14,14 @@ export const tabEntryTypes = (tab: Tab): string =>
   tab === 'all' ? '' : tab === 'FINE_PARKING' ? 'FINE,PARKING' : tab;
 
 /** ตัวเลือกคอลัมน์ "ที่มา" (ต้นแบบ: บัตรฟลีท / ใบเสร็จ / เบิกเงิน — + แอปคนขับ ที่ระบบเพิ่ม) */
-export const SOURCE_OPTS = ['FLEET_CARD_IMPORT', 'MANUAL', 'CASH_ADVANCE', 'DRIVER_APP'] as const;
+export const SOURCE_OPTS = [
+  'FLEET_CARD_IMPORT',
+  'MANUAL',
+  'CASH_ADVANCE',
+  'DRIVER_APP',
+  // P2-FLEET-T03 จ่ายจากถังบริษัท (spec/06 FLT-I แหล่ง "ถังบริษัท")
+  'COMPANY_TANK',
+] as const;
 /** ตัวเลือกคอลัมน์ "สถานะ" (ต้นแบบ: ตรวจแล้ว / รอตรวจ / ผิดปกติ) */
 export const STATUS_OPTS = ['APPROVED', 'PENDING', 'REJECTED'] as const;
 

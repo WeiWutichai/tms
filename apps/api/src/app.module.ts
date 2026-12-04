@@ -234,6 +234,8 @@ import { CashAdvancesController } from './modules/cash-advances/cash-advances.co
 import { CashAdvancesService } from './modules/cash-advances/cash-advances.service';
 import { FuelLogsController } from './modules/fuel-logs/fuel-logs.controller';
 import { FuelLogsService } from './modules/fuel-logs/fuel-logs.service';
+import { FuelTanksController } from './modules/fuel-tanks/fuel-tanks.controller';
+import { FuelTanksService } from './modules/fuel-tanks/fuel-tanks.service';
 import {
   DeliveryOrderRevenueLinesController,
   OrderRevenueLinesController,
@@ -462,6 +464,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     TripFieldChargesController,
     CashAdvancesController,
     FuelLogsController,
+    FuelTanksController,
     OrderRevenueLinesController,
     RevenueLinesController,
     SettlementsController,
@@ -591,6 +594,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     FieldChargesService,
     CashAdvancesService,
     FuelLogsService,
+    FuelTanksService,
     RevenueLinesService,
     SettlementQueueService,
     SettlementsService,
