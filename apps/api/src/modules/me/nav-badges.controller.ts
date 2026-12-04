@@ -66,7 +66,7 @@ export class NavBadgeDto {
   @ApiProperty({
     enum: NAV_BADGE_KEYS,
     description:
-      'เมนู: plan กระดานวางแผน (SO รอจัด) · track ติดตามรถ (P2D-ST6-T05: เที่ยวล่าช้า + ออกนอกเส้นทาง + จอดนาน — ต้นแบบ `counts().track`; นิยามเดียวกับ `GET /tracking/vehicles` `summary.late + summary.alert`) · exc ศูนย์ข้อยกเว้น (ธงรอตัดสิน) · so ใบสั่งขนส่ง (ค้าง: รอกำหนดเส้นทาง + ยังไม่จับคู่ลูกค้า) · bill วางบิล (DO พร้อมวางบิล) · pay รับชำระ (ใบแจ้งหนี้เกินกำหนด) · settle Settlement รถร่วม (รอตรวจ + รออนุมัติ) · adv เงินเบิกคนขับ (P2D-ST5-T04: รอเคลียร์ + รออนุมัติ — ต้นแบบ `counts().adv`) · sub จ่ายงานรถร่วม (รอตอบ — ต้นแบบ `counts().sub`; นิยามเดียวกับ `GET /subcon-offers/summary` `offered`) · erp คิวเชื่อมระบบบัญชี (ST8-T12: เนื้อหาเอกสารไม่ตรงที่ยังเปิด — ไม่ตรง + รออนุมัติ + รอส่งซ้ำ · PO #86 24 พ.ย. 2569: + แท็บล้มเหลวของคิว ST7-T19 ทุก connector ที่ยังเชื่อม) · fdoc เอกสารรถ (หมดอายุ/จะหมดใน 30 วัน) · wo ใบสั่งซ่อม (รออนุมัติ = REPORTED — P2D-ST5-T01) · acc อุบัติเหตุและเคลม (เคสเปิดอยู่ = ยังไม่ปิด — P2D-ST5-T02) · dvr ผลตรวจรถก่อนออก (รถที่ใบตรวจล่าสุดของวันนี้ไม่ผ่าน = การ์ดไม่ผ่าน — P2D-ST7-T01) · rate Rate card (รออนุมัติ)',
+      'เมนู: plan กระดานวางแผน (SO รอจัด) · track ติดตามรถ (P2D-ST6-T05: เที่ยวล่าช้า + ออกนอกเส้นทาง + จอดนาน — ต้นแบบ `counts().track`; นิยามเดียวกับ `GET /tracking/vehicles` `summary.late + summary.alert` ของวันนี้ — cache ต่อบริษัท 30 วิ) · exc ศูนย์ข้อยกเว้น (ธงรอตัดสิน) · so ใบสั่งขนส่ง (ค้าง: รอกำหนดเส้นทาง + ยังไม่จับคู่ลูกค้า) · bill วางบิล (DO พร้อมวางบิล) · pay รับชำระ (ใบแจ้งหนี้เกินกำหนด) · settle Settlement รถร่วม (รอตรวจ + รออนุมัติ) · adv เงินเบิกคนขับ (P2D-ST5-T04: รอเคลียร์ + รออนุมัติ — ต้นแบบ `counts().adv`) · sub จ่ายงานรถร่วม (รอตอบ — ต้นแบบ `counts().sub`; นิยามเดียวกับ `GET /subcon-offers/summary` `offered`) · erp คิวเชื่อมระบบบัญชี (ST8-T12: เนื้อหาเอกสารไม่ตรงที่ยังเปิด — ไม่ตรง + รออนุมัติ + รอส่งซ้ำ · PO #86 24 พ.ย. 2569: + แท็บล้มเหลวของคิว ST7-T19 ทุก connector ที่ยังเชื่อม) · fdoc เอกสารรถ (หมดอายุ/จะหมดใน 30 วัน) · wo ใบสั่งซ่อม (รออนุมัติ = REPORTED — P2D-ST5-T01) · acc อุบัติเหตุและเคลม (เคสเปิดอยู่ = ยังไม่ปิด — P2D-ST5-T02) · dvr ผลตรวจรถก่อนออก (รถที่ใบตรวจล่าสุดของวันนี้ไม่ผ่าน = การ์ดไม่ผ่าน — P2D-ST7-T01) · rate Rate card (รออนุมัติ)',
   })
   key!: NavBadgeKey;
   @ApiProperty({ example: 3, description: 'จำนวนงานค้าง (0 = ไม่แสดง badge)' }) count!: number;
@@ -105,7 +105,7 @@ export class NavBadgesService {
         return this.planning.poolOrderCount(tx);
       case 'track':
         // ต้นแบบ counts().track = รถล่าช้า / ออกนอกเส้นทาง / จอดนาน (เที่ยววันนี้)
-        return this.tracking.board({}).then((b) => b.summary.late + b.summary.alert);
+        return this.tracking.alertCount();
       case 'exc':
         return this.flags.openFlagCount();
       case 'so':

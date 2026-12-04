@@ -167,8 +167,9 @@ const trail = {
   data: {
     tripId: 'trp_run',
     plannedRoute: null,
-    truncated: false,
-    items: [0, 1, 2].map((i) => ({
+    hasMore: false,
+    nextCursor: null,
+    data: [0, 1, 2].map((i) => ({
       lat: 13.6 - i * 0.05,
       lng: 100.65 + i * 0.07,
       speedKmh: 50 + i,
@@ -264,7 +265,7 @@ describe('ติดตามรถ — ตัวแปลงข้อมูล',
     expect(alertsOf(ALL, new Set(['trp_sub']), tr)).toHaveLength(1);
   });
   it('ย้อนดู: ประมาณเชิงเส้นระหว่างจุดที่เก็บจริง', () => {
-    const items = trail.data.items;
+    const items = trail.data.data;
     const mid = (Date.parse(items[0]!.occurredAt) + Date.parse(items[1]!.occurredAt)) / 2;
     const p = pointAt(items, mid)!;
     expect(p.idx).toBe(0);
@@ -342,8 +343,20 @@ describe('ติดตามรถ — หน้า', () => {
     // เส้นวิ่งจริงจาก GET /v1/trips/{id}/positions
     await waitFor(() => expect((mapProps.current!.trail as unknown[]).length).toBe(3));
     expect(GET).toHaveBeenCalledWith('/v1/trips/{id}/positions', {
-      params: { path: { id: 'trp_run' } },
+      params: {
+        path: { id: 'trp_run' },
+        query: { limit: 5000, cursor: undefined, receivedAfter: undefined },
+      },
     });
+    // อัปเดตรอบถัดไป: ดึงเฉพาะส่วนเพิ่ม (receivedAfter) แล้วรวม — ไม่โหลดทั้งเส้นซ้ำ ไม่มีจุดซ้ำ
+    await act(async () => {
+      fireEvent.click(screen.getByTitle('อัปเดตเดี๋ยวนี้'));
+    });
+    await waitFor(() => {
+      const calls = GET.mock.calls.filter((c) => c[0] === '/v1/trips/{id}/positions');
+      expect(calls.at(-1)![1].params.query.receivedAfter).toMatch(/Z$/);
+    });
+    expect((mapProps.current!.trail as unknown[]).length).toBe(3);
     // ลากย้อนดู → แผนที่ได้ตำแหน่งย้อนหลัง
     fireEvent.change(within(bar).getByRole('slider'), { target: { value: '500' } });
     expect(mapProps.current!.replay).toBeTruthy();
@@ -364,7 +377,13 @@ describe('ติดตามรถ — หน้า', () => {
       path === '/v1/tracking/vehicles'
         ? board([NOGPS])
         : {
-            data: { tripId: 'trp_nogps', plannedRoute: null, truncated: false, items: [] },
+            data: {
+              tripId: 'trp_nogps',
+              plannedRoute: null,
+              hasMore: false,
+              nextCursor: null,
+              data: [],
+            },
             response: { ok: true },
           },
     );

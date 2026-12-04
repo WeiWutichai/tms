@@ -151,16 +151,29 @@ export class TripPositionsController {
   @ApiOperation({
     summary: 'เส้นวิ่งจริงของเที่ยว (ตำแหน่งที่เก็บ เรียงตามเวลา)',
     description:
-      'ตำแหน่งทุกจุดของเที่ยวเรียง `occurredAt` จากเก่าไปใหม่ (สูงสุด 5,000 จุดต่อคำขอ — `truncated` = มีต่อ ดึงด้วย `after`) + เส้นทางแผน (`plannedRoute` ถ้ามี) · ' +
+      'ตำแหน่งของเที่ยวเรียง `occurredAt` จากเก่าไปใหม่ — pagination มาตรฐาน (`limit` ค่าเริ่ม 1,000 สูงสุด 5,000 / `cursor` → `data`, `nextCursor`, `hasMore`; cursor = (occurredAt, ลำดับแถว)) + เส้นทางแผน (`plannedRoute` ถ้ามี) · ' +
+      'ดึงส่วนเพิ่มด้วย `receivedAfter` (เวลาที่ server รับ — รวมจุดจากคิวออฟไลน์ที่มาช้า) · ' +
       'ใช้ย้อนดูเส้นทางในหน้าติดตามรถ · ไม่มีจุด = `items: []` (ปุ่มย้อนดูปิด) · แพ็กเกจต้องมีโมดูลติดตามรถ (`track`)',
   })
-  @ApiProblems(TRACK403('/v1/trips/trp_3f2a…/positions'), {
-    status: 404,
-    description: 'ไม่พบเที่ยว (รวมของบริษัทอื่น)',
-    examples: { not_found: P('not_found', '/v1/trips/trp_3f2a…/positions') },
-  })
+  @ApiProblems(
+    TRACK403('/v1/trips/trp_3f2a…/positions'),
+    {
+      status: 422,
+      description: 'cursor ไม่ถูกต้อง / limit เกิน',
+      examples: {
+        validation_failed: P('validation_failed', '/v1/trips/trp_3f2a…/positions', {
+          errors: [{ field: 'cursor', code: 'invalid_cursor', message: 'cursor is invalid' }],
+        }),
+      },
+    },
+    {
+      status: 404,
+      description: 'ไม่พบเที่ยว (รวมของบริษัทอื่น)',
+      examples: { not_found: P('not_found', '/v1/trips/trp_3f2a…/positions') },
+    },
+  )
   @ApiOkResponse({ type: TripPositionsDto })
   trail(@Param('id') id: string, @Query() q: TripPositionsQuery): Promise<TripPositionsDto> {
-    return this.tracking.trail(decodeIdOr404('trip', id), q.after);
+    return this.tracking.trail(decodeIdOr404('trip', id), q);
   }
 }

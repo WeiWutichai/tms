@@ -63033,7 +63033,7 @@
     },
     "/v1/trips/{id}/positions": {
       "get": {
-        "description": "ตำแหน่งทุกจุดของเที่ยวเรียง `occurredAt` จากเก่าไปใหม่ (สูงสุด 5,000 จุดต่อคำขอ — `truncated` = มีต่อ ดึงด้วย `after`) + เส้นทางแผน (`plannedRoute` ถ้ามี) · ใช้ย้อนดูเส้นทางในหน้าติดตามรถ · ไม่มีจุด = `items: []` (ปุ่มย้อนดูปิด) · แพ็กเกจต้องมีโมดูลติดตามรถ (`track`)",
+        "description": "ตำแหน่งของเที่ยวเรียง `occurredAt` จากเก่าไปใหม่ — pagination มาตรฐาน (`limit` ค่าเริ่ม 1,000 สูงสุด 5,000 / `cursor` → `data`, `nextCursor`, `hasMore`; cursor = (occurredAt, ลำดับแถว)) + เส้นทางแผน (`plannedRoute` ถ้ามี) · ดึงส่วนเพิ่มด้วย `receivedAfter` (เวลาที่ server รับ — รวมจุดจากคิวออฟไลน์ที่มาช้า) · ใช้ย้อนดูเส้นทางในหน้าติดตามรถ · ไม่มีจุด = `items: []` (ปุ่มย้อนดูปิด) · แพ็กเกจต้องมีโมดูลติดตามรถ (`track`)",
         "operationId": "TripPositions_trail",
         "parameters": [
           {
@@ -63045,10 +63045,30 @@
             }
           },
           {
-            "name": "after",
+            "name": "limit",
             "required": false,
             "in": "query",
-            "description": "เฉพาะจุดที่เกิดหลังเวลานี้ (ดึงต่อจากรอบก่อน)",
+            "schema": {
+              "minimum": 1,
+              "maximum": 5000,
+              "default": 1000,
+              "type": "number"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "ค่า nextCursor จากหน้าก่อน",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "receivedAfter",
+            "required": false,
+            "in": "query",
+            "description": "ดึงส่วนเพิ่ม: เฉพาะจุดที่ server **รับ** หลังเวลานี้ (`receivedAt` — รวมจุดจากคิวออฟไลน์ที่เกิดก่อนหน้า) · ผู้เรียกควรเผื่อย้อน ~1 นาทีแล้วตัดซ้ำด้วย (`occurredAt`, `source`)",
             "schema": {
               "format": "date-time",
               "type": "string"
@@ -63147,7 +63167,33 @@
             }
           },
           "422": {
-            "$ref": "#/components/responses/ValidationFailed"
+            "description": "cursor ไม่ถูกต้อง / limit เกิน",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "validation_failed": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/validation_failed",
+                      "title": "ข้อมูลไม่ถูกต้อง",
+                      "status": 422,
+                      "code": "validation_failed",
+                      "instance": "/v1/trips/trp_3f2a…/positions",
+                      "requestId": "b6a1c2d3-…",
+                      "errors": [
+                        {
+                          "field": "cursor",
+                          "code": "invalid_cursor",
+                          "message": "cursor is invalid"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
           },
           "429": {
             "$ref": "#/components/responses/RateLimited"
@@ -98983,13 +99029,18 @@
           },
           "summary": {
             "$ref": "#/components/schemas/TrackingSummaryDto"
+          },
+          "truncated": {
+            "type": "boolean",
+            "description": "มีเที่ยวเกิน 2,000 เที่ยว — ส่งเฉพาะ 2,000 เที่ยวแรก (เรียงวันที่ + เลขเที่ยว) · ตัวนับใน `summary` นับจากที่ส่งเท่านั้น"
           }
         },
         "required": [
           "date",
           "generatedAt",
           "items",
-          "summary"
+          "summary",
+          "truncated"
         ]
       },
       "TrackingEtaDto": {
@@ -100030,23 +100081,28 @@
               }
             ]
           },
-          "items": {
+          "data": {
             "description": "เรียงตาม occurredAt จากเก่าไปใหม่",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/TrackedPositionDto"
             }
           },
-          "truncated": {
-            "type": "boolean",
-            "description": "มีจุดมากกว่าที่ส่ง (ส่งสูงสุด 5,000 จุดแรก — ดึงต่อด้วย `after`)"
+          "nextCursor": {
+            "type": "string",
+            "nullable": true,
+            "description": "ส่งเป็น `cursor` เพื่อดึงหน้าถัดไป"
+          },
+          "hasMore": {
+            "type": "boolean"
           }
         },
         "required": [
           "tripId",
           "plannedRoute",
-          "items",
-          "truncated"
+          "data",
+          "nextCursor",
+          "hasMore"
         ]
       },
       "TripRescheduledDoDto": {

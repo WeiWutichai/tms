@@ -23831,9 +23831,21 @@
               ],
               "query": [
                 {
-                  "key": "after",
+                  "key": "limit",
                   "value": "",
-                  "description": "เฉพาะจุดที่เกิดหลังเวลานี้ (ดึงต่อจากรอบก่อน)",
+                  "description": "",
+                  "disabled": true
+                },
+                {
+                  "key": "cursor",
+                  "value": "",
+                  "description": "ค่า nextCursor จากหน้าก่อน",
+                  "disabled": true
+                },
+                {
+                  "key": "receivedAfter",
+                  "value": "",
+                  "description": "ดึงส่วนเพิ่ม: เฉพาะจุดที่ server **รับ** หลังเวลานี้ (`receivedAt` — รวมจุดจากคิวออฟไลน์ที่เกิดก่อนหน้า) · ผู้เรียกควรเผื่อย้อน ~1 นาทีแล้วตัดซ้ำด้วย (`occurredAt`, `source`)",
                   "disabled": true
                 }
               ],
@@ -23845,7 +23857,7 @@
                 }
               ]
             },
-            "description": "scope: trips:read\n\nตำแหน่งทุกจุดของเที่ยวเรียง `occurredAt` จากเก่าไปใหม่ (สูงสุด 5,000 จุดต่อคำขอ — `truncated` = มีต่อ ดึงด้วย `after`) + เส้นทางแผน (`plannedRoute` ถ้ามี) · ใช้ย้อนดูเส้นทางในหน้าติดตามรถ · ไม่มีจุด = `items: []` (ปุ่มย้อนดูปิด) · แพ็กเกจต้องมีโมดูลติดตามรถ (`track`)"
+            "description": "scope: trips:read\n\nตำแหน่งของเที่ยวเรียง `occurredAt` จากเก่าไปใหม่ — pagination มาตรฐาน (`limit` ค่าเริ่ม 1,000 สูงสุด 5,000 / `cursor` → `data`, `nextCursor`, `hasMore`; cursor = (occurredAt, ลำดับแถว)) + เส้นทางแผน (`plannedRoute` ถ้ามี) · ดึงส่วนเพิ่มด้วย `receivedAfter` (เวลาที่ server รับ — รวมจุดจากคิวออฟไลน์ที่มาช้า) · ใช้ย้อนดูเส้นทางในหน้าติดตามรถ · ไม่มีจุด = `items: []` (ปุ่มย้อนดูปิด) · แพ็กเกจต้องมีโมดูลติดตามรถ (`track`)"
           }
         }
       ]

@@ -13,10 +13,12 @@ import {
   IsInt,
   IsNumber,
   IsOptional,
+  IsString,
   Matches,
   Max,
   Min,
 } from 'class-validator';
+import { Type } from 'class-transformer';
 import { IsDateTimeWithOffset } from '../../common/validation';
 import { IsNullable } from '../master/master-kit';
 import { DriverSyncErrorDto } from '../driver-app/driver-sync.dto';
@@ -156,14 +158,34 @@ export class TrackingBoardQuery {
   ownership?: 'OWN' | 'SUBCONTRACT';
 }
 
+/** P2D-ST6-T05 เพดานต่อหน้า/ค่าเริ่มของเส้นวิ่งจริง · กระดาน */
+export const TRAIL_PAGE_MAX = 5000;
+export const TRAIL_PAGE_DEFAULT = 1000;
+export const BOARD_MAX_TRIPS = 2000;
+
+/** pagination มาตรฐาน docs/01 §5.1 (`limit`/`cursor` → `data`/`nextCursor`/`hasMore`) — cursor = (occurredAt, ลำดับแถว) */
 export class TripPositionsQuery {
+  @ApiPropertyOptional({ minimum: 1, maximum: TRAIL_PAGE_MAX, default: TRAIL_PAGE_DEFAULT })
+  @IsOptional()
+  @Type(() => Number)
+  @IsInt()
+  @Min(1)
+  @Max(TRAIL_PAGE_MAX)
+  limit?: number;
+
+  @ApiPropertyOptional({ description: 'ค่า nextCursor จากหน้าก่อน' })
+  @IsOptional()
+  @IsString()
+  cursor?: string;
+
   @ApiPropertyOptional({
     format: 'date-time',
-    description: 'เฉพาะจุดที่เกิดหลังเวลานี้ (ดึงต่อจากรอบก่อน)',
+    description:
+      'ดึงส่วนเพิ่ม: เฉพาะจุดที่ server **รับ** หลังเวลานี้ (`receivedAt` — รวมจุดจากคิวออฟไลน์ที่เกิดก่อนหน้า) · ผู้เรียกควรเผื่อย้อน ~1 นาทีแล้วตัดซ้ำด้วย (`occurredAt`, `source`)',
   })
   @IsOptional()
   @IsDateTimeWithOffset()
-  after?: string;
+  receivedAfter?: string;
 }
 
 export class TrackedPositionDto {
@@ -320,15 +342,18 @@ export class TrackingBoardDto {
   @ApiProperty({ format: 'date-time' }) generatedAt!: string;
   @ApiProperty({ type: [TrackedTripDto] }) items!: TrackedTripDto[];
   @ApiProperty({ type: TrackingSummaryDto }) summary!: TrackingSummaryDto;
+  @ApiProperty({
+    description: `มีเที่ยวเกิน ${BOARD_MAX_TRIPS.toLocaleString('en-US')} เที่ยว — ส่งเฉพาะ ${BOARD_MAX_TRIPS.toLocaleString('en-US')} เที่ยวแรก (เรียงวันที่ + เลขเที่ยว) · ตัวนับใน \`summary\` นับจากที่ส่งเท่านั้น`,
+  })
+  truncated!: boolean;
 }
 
 export class TripPositionsDto {
   @ApiProperty({ example: 'trp_0123456789abcdef0123456789abcdef' }) tripId!: string;
   @ApiProperty({ type: PlannedRouteDto, nullable: true }) plannedRoute!: PlannedRouteDto | null;
   @ApiProperty({ type: [TrackedPositionDto], description: 'เรียงตาม occurredAt จากเก่าไปใหม่' })
-  items!: TrackedPositionDto[];
-  @ApiProperty({
-    description: `มีจุดมากกว่าที่ส่ง (ส่งสูงสุด 5,000 จุดแรก — ดึงต่อด้วย \`after\`)`,
-  })
-  truncated!: boolean;
+  data!: TrackedPositionDto[];
+  @ApiProperty({ type: String, nullable: true, description: 'ส่งเป็น `cursor` เพื่อดึงหน้าถัดไป' })
+  nextCursor!: string | null;
+  @ApiProperty() hasMore!: boolean;
 }

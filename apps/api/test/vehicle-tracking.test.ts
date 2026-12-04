@@ -418,6 +418,7 @@ describe('P2D-ST6-T04/T05 ตำแหน่งรถ + หน้าติดต
     expect(l).toMatchObject({ trackingState: 'LATE', nextStopId: l.stops[1].id });
     expect(l.lateMinutes).toBeGreaterThanOrEqual(60);
     expect(r.body.summary.total).toBe(r.body.items.length);
+    expect(r.body.truncated).toBe(false);
     expect(r.body.summary.late).toBeGreaterThanOrEqual(1);
     // badge เมนูติดตามรถ = ล่าช้า + ออกนอกเส้นทาง/จอดนาน (ต้นแบบ counts().track)
     const badges = (await api(app, admin).get('/v1/me/badges').expect(200)).body.data as {
@@ -444,20 +445,39 @@ describe('P2D-ST6-T04/T05 ตำแหน่งรถ + หน้าติดต
     await api(app, admin).get('/v1/tracking/vehicles?date=2026-02-30').expect(422);
   });
 
-  it('เส้นวิ่งจริง: เรียงเวลา + after · บริษัทอื่น 404 · แพ็กเกจไม่มี track → 403 feature_not_in_plan', async () => {
+  it('เส้นวิ่งจริง: เรียงเวลา + cursor มาตรฐาน + ส่วนเพิ่ม receivedAfter · บริษัทอื่น 404 · แพ็กเกจไม่มี track → 403 feature_not_in_plan', async () => {
     const s = await setup();
     await start(s.token, s.pickup);
     await post(s.token, [p(s.tripId, -3), p(s.tripId, -9), p(s.tripId, -6)]).expect(207);
     const r = await api(app, admin).get(`/v1/trips/${s.tripId}/positions`).expect(200);
-    expect(r.body).toMatchObject({ tripId: s.tripId, plannedRoute: null, truncated: false });
-    const times = r.body.items.map((x: { occurredAt: string }) => Date.parse(x.occurredAt));
+    expect(r.body).toMatchObject({
+      tripId: s.tripId,
+      plannedRoute: null,
+      hasMore: false,
+      nextCursor: null,
+    });
+    const times = r.body.data.map((x: { occurredAt: string }) => Date.parse(x.occurredAt));
     expect(times).toEqual([...times].sort((x, y) => x - y));
     expect(times).toHaveLength(3);
-    const after = encodeURIComponent(r.body.items[0].occurredAt);
-    const r2 = await api(app, admin)
-      .get(`/v1/trips/${s.tripId}/positions?after=${after}`)
+    // pagination มาตรฐาน: limit/cursor → data/nextCursor/hasMore (cursor = occurredAt + ลำดับแถว)
+    const pg1 = await api(app, admin).get(`/v1/trips/${s.tripId}/positions?limit=2`).expect(200);
+    expect(pg1.body.data).toHaveLength(2);
+    expect(pg1.body.hasMore).toBe(true);
+    const pg2 = await api(app, admin)
+      .get(`/v1/trips/${s.tripId}/positions?limit=2&cursor=${pg1.body.nextCursor}`)
       .expect(200);
-    expect(r2.body.items).toHaveLength(2);
+    expect(pg2.body).toMatchObject({ hasMore: false, nextCursor: null });
+    expect([...pg1.body.data, ...pg2.body.data]).toEqual(r.body.data);
+    const bad = await api(app, admin).get(`/v1/trips/${s.tripId}/positions?cursor=xyz`).expect(422);
+    expect(bad.body.errors[0]).toMatchObject({ field: 'cursor', code: 'invalid_cursor' });
+    // ส่วนเพิ่มตามเวลาที่ server รับ: จุดจากคิวที่เกิดก่อนหน้าแต่มาทีหลังก็ได้
+    const mark = r.body.data[2].receivedAt;
+    await new Promise((ok) => setTimeout(ok, 20));
+    await post(s.token, [p(s.tripId, -12)]).expect(207);
+    const inc = await api(app, admin)
+      .get(`/v1/trips/${s.tripId}/positions?receivedAfter=${encodeURIComponent(mark)}`)
+      .expect(200);
+    expect(inc.body.data).toHaveLength(1);
     await api(app, other).get(`/v1/trips/${s.tripId}/positions`).expect(404);
 
     // เส้นทางแผน (T-18) ส่งกลับเมื่อมี

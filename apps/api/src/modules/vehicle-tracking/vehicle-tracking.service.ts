@@ -18,6 +18,8 @@ import {
   type DriverPositionBatchDto,
   type DriverPositionBatchResultDto,
   type DriverPositionResultDto,
+  BOARD_MAX_TRIPS,
+  TRAIL_PAGE_DEFAULT,
   type PlannedRouteDto,
   type TrackedPositionDto,
   type TrackedTripDto,
@@ -35,8 +37,6 @@ const BOARD_STATUSES: TripStatus[] = [
 ];
 /** จบงานวิ่งแล้ว — รับจุดจากคิวที่เกิดก่อนเวลาจบ */
 const FINISHED: TripStatus[] = ['COMPLETED', 'COSTED', 'SETTLED'];
-/** เพดานจุดต่อคำขอของเส้นวิ่งจริง */
-const TRAIL_MAX = 5000;
 /** เวลาอนาคตที่ยอมให้ (spec/04 §1 §4: occurredAt ≤ receivedAt + 5 นาที) — ใช้เป็นค่าเผื่อนาฬิกาเครื่องก่อนเวลาปล่อยรถด้วย */
 const FUTURE_SKEW_MS = 5 * 60_000;
 
@@ -94,6 +94,102 @@ const posDto = (r: PosRow): TrackedPositionDto => ({
 });
 const POS_COLS = Prisma.sql`trip_id::text AS trip_id, lat::float8 AS lat, lng::float8 AS lng,
   speed_kmh::float8 AS speed_kmh, heading, accuracy_m, occurred_at, received_at, source`;
+
+/** cursor ของเส้นวิ่งจริง = (occurredAt, id ของแถว) — ทึบสำหรับผู้เรียก */
+function encodeTrailCursor(r: { occurred_at: Date; id: string }): string {
+  return Buffer.from(JSON.stringify({ o: r.occurred_at.toISOString(), i: r.id })).toString(
+    'base64url',
+  );
+}
+function decodeTrailCursor(c: string): { o: Date; i: string } {
+  try {
+    const v = JSON.parse(Buffer.from(c, 'base64url').toString('utf8')) as {
+      o?: unknown;
+      i?: unknown;
+    };
+    if (
+      typeof v.o !== 'string' ||
+      Number.isNaN(Date.parse(v.o)) ||
+      typeof v.i !== 'string' ||
+      !/^\d{1,19}$/.test(v.i)
+    )
+      throw new Error();
+    return { o: new Date(v.o), i: v.i };
+  } catch {
+    throw new ProblemException('validation_failed', undefined, [
+      { field: 'cursor', code: 'invalid_cursor', message: 'cursor is invalid' },
+    ]);
+  }
+}
+
+type Tx = DbService['tx'];
+
+const toPoint = (r: PosRow): TrackPoint => ({
+  lat: r.lat,
+  lng: r.lng,
+  speedKmh: r.speed_kmh,
+  accuracyM: r.accuracy_m,
+  occurredAt: r.occurred_at,
+});
+
+/** จุดสำหรับคำนวณธงต่อเที่ยว: จุดในช่วงล่าสุด · ไม่มี = จุดล่าสุด (นอกช่วงก็ใช้ — สัญญาณขาด/ETA) */
+function pointsByTrip(latest: PosRow[], recent: PosRow[]): Map<string, TrackPoint[]> {
+  const out = new Map<string, TrackPoint[]>();
+  for (const r of recent) {
+    const arr = out.get(r.trip_id) ?? [];
+    arr.push(toPoint(r));
+    out.set(r.trip_id, arr);
+  }
+  for (const r of latest) if (!out.has(r.trip_id)) out.set(r.trip_id, [toPoint(r)]);
+  return out;
+}
+
+interface StopRow {
+  id: string;
+  type: string;
+  status: string;
+  windowEnd: Date | null;
+  plannedArrival: Date | null;
+  arrivedAt: Date | null;
+  legDistanceKm: Prisma.Decimal | null;
+  site: { lat: Prisma.Decimal | null; lng: Prisma.Decimal | null; geofenceRadiusM: number };
+}
+const stopInput = (s: StopRow) => ({
+  id: s.id,
+  type: s.type,
+  status: s.status,
+  lat: num(s.site.lat),
+  lng: num(s.site.lng),
+  geofenceRadiusM: s.site.geofenceRadiusM,
+  windowEnd: s.windowEnd,
+  plannedArrival: s.plannedArrival,
+  arrivedAt: s.arrivedAt,
+  legDistanceKm: num(s.legDistanceKm),
+});
+
+/**
+ * ตำแหน่งล่าสุดต่อเที่ยว — `LATERAL ... ORDER BY occurred_at DESC, id DESC LIMIT 1` ใช้ index
+ * (tenant_id, trip_id, occurred_at, id) ถอยหลังแถวเดียวต่อเที่ยว (เดิม DISTINCT ON เรียงทุกจุดของทุกเที่ยว — review 5 ธ.ค.)
+ */
+function latestPositions(tx: Tx, tenantId: string, ids: string[]): Promise<PosRow[]> {
+  return tx.$queryRaw<PosRow[]>`
+    SELECT l.* FROM unnest(${ids}::uuid[]) AS t(id)
+    CROSS JOIN LATERAL (
+      SELECT ${POS_COLS} FROM vehicle_position p
+       WHERE p.tenant_id = ${tenantId}::uuid AND p.trip_id = t.id
+       ORDER BY p.occurred_at DESC, p.id DESC
+       LIMIT 1) l`;
+}
+
+/** จุดในช่วง `windowMin` ล่าสุดของเที่ยวที่กำลังวิ่ง (ตรวจธงจอดนาน/ออกนอกเส้นทาง) */
+function recentPositions(tx: Tx, tenantId: string, live: string[], since: Date): Promise<PosRow[]> {
+  if (!live.length) return Promise.resolve([]);
+  return tx.$queryRaw<PosRow[]>`
+    SELECT ${POS_COLS} FROM vehicle_position
+     WHERE tenant_id = ${tenantId}::uuid AND trip_id = ANY(${live}::uuid[]) AND occurred_at >= ${since}
+     ORDER BY occurred_at DESC
+     LIMIT 50000`;
+}
 
 /**
  * P2D-ST6-T04 (ส่วน server) + P2D-ST6-T05 หน้าติดตามรถ (spec/04 §1 EXE-A, §1.1 EXE-A2) — ตาราง `vehicle_position` (T-18)
@@ -255,7 +351,7 @@ export class VehicleTrackingService {
         ],
       },
       orderBy: [{ tripDate: 'asc' }, { tripNo: 'asc' }],
-      take: 2000,
+      take: BOARD_MAX_TRIPS + 1,
       select: {
         id: true,
         tripNo: true,
@@ -305,22 +401,16 @@ export class VehicleTrackingService {
         },
       },
     });
+    const truncated = trips.length > BOARD_MAX_TRIPS;
+    if (truncated) trips.length = BOARD_MAX_TRIPS;
     const ids = trips.map((t) => t.id);
     const live = trips.filter((t) => t.status === 'IN_PROGRESS').map((t) => t.id);
     const since = new Date(nowDate.getTime() - TRACKING_RULES.windowMin * 60_000);
+    const tenantId = requestContext.require().tenantId!;
     const [latest, recent, events] = ids.length
       ? await Promise.all([
-          tx.$queryRaw<PosRow[]>`
-            SELECT DISTINCT ON (trip_id) ${POS_COLS}
-              FROM vehicle_position WHERE trip_id = ANY(${ids}::uuid[])
-             ORDER BY trip_id, occurred_at DESC, id DESC`,
-          live.length
-            ? tx.$queryRaw<PosRow[]>`
-            SELECT ${POS_COLS} FROM vehicle_position
-             WHERE trip_id = ANY(${live}::uuid[]) AND occurred_at >= ${since}
-             ORDER BY occurred_at DESC
-             LIMIT 50000`
-            : Promise.resolve([] as PosRow[]),
+          latestPositions(tx, tenantId, ids),
+          recentPositions(tx, tenantId, live, since),
           tx.$queryRaw<{ trip_id: string; type: string; occurred_at: Date }[]>`
             SELECT DISTINCT ON (trip_id) trip_id::text AS trip_id, type::text AS type, occurred_at
               FROM stop_event WHERE trip_id = ANY(${ids}::uuid[])
@@ -329,50 +419,15 @@ export class VehicleTrackingService {
       : [[], [], []];
     const lastOf = new Map(latest.map((r) => [r.trip_id, r]));
     const eventOf = new Map(events.map((r) => [r.trip_id, r]));
-    const recentOf = new Map<string, TrackPoint[]>();
-    for (const r of recent) {
-      const arr = recentOf.get(r.trip_id) ?? [];
-      arr.push({
-        lat: r.lat,
-        lng: r.lng,
-        speedKmh: r.speed_kmh,
-        accuracyM: r.accuracy_m,
-        occurredAt: r.occurred_at,
-      });
-      recentOf.set(r.trip_id, arr);
-    }
+    const pts = pointsByTrip(latest, recent);
 
     const items: TrackedTripDto[] = trips.map((t) => {
       const route = plannedRouteOf(t.plannedRoute);
       const last = lastOf.get(t.id);
       const r = deriveTracking({
         tripStatus: t.status,
-        stops: t.stops.map((s) => ({
-          id: s.id,
-          type: s.type,
-          status: s.status,
-          lat: num(s.site.lat),
-          lng: num(s.site.lng),
-          geofenceRadiusM: s.site.geofenceRadiusM,
-          windowEnd: s.windowEnd,
-          plannedArrival: s.plannedArrival,
-          arrivedAt: s.arrivedAt,
-          legDistanceKm: num(s.legDistanceKm),
-        })),
-        // จุดล่าสุดอยู่นอกช่วงก็ใช้ (สัญญาณขาด/ETA)
-        points:
-          recentOf.get(t.id) ??
-          (last
-            ? [
-                {
-                  lat: last.lat,
-                  lng: last.lng,
-                  speedKmh: last.speed_kmh,
-                  accuracyM: last.accuracy_m,
-                  occurredAt: last.occurred_at,
-                },
-              ]
-            : []),
+        stops: t.stops.map(stopInput),
+        points: pts.get(t.id) ?? [],
         plannedRoute: route?.coordinates ?? null,
         now: nowDate,
       });
@@ -440,6 +495,7 @@ export class VehicleTrackingService {
       date,
       generatedAt: nowDate.toISOString(),
       items,
+      truncated,
       summary: {
         running: n('RUNNING'),
         arrived: n('ARRIVED'),
@@ -451,26 +507,98 @@ export class VehicleTrackingService {
     };
   }
 
-  /** `GET /v1/trips/{id}/positions` — เส้นวิ่งจริง (ตำแหน่งที่เก็บจริงเท่านั้น — EXE-016) */
-  async trail(tripId: string, after?: string): Promise<TripPositionsDto> {
+  /**
+   * `GET /v1/trips/{id}/positions` — เส้นวิ่งจริง (ตำแหน่งที่เก็บจริงเท่านั้น — EXE-016) · keyset (occurred_at, id)
+   * `receivedAfter` = ดึงส่วนเพิ่มตามเวลาที่ server รับ (จุดจากคิวที่มาช้าก็ได้) — เทียบระดับมิลลิวินาที (ค่าที่ผู้เรียกเห็นใน JSON)
+   */
+  async trail(
+    tripId: string,
+    q: { limit?: number; cursor?: string; receivedAfter?: string },
+  ): Promise<TripPositionsDto> {
     const tx = this.db.tx;
     const t = await tx.trip.findUnique({
       where: { id: tripId },
       select: { id: true, plannedRoute: true },
     });
     if (!t) throw new ProblemException('not_found');
-    const from = after ? new Date(after) : null;
-    const rows = await tx.$queryRaw<PosRow[]>`
-      SELECT ${POS_COLS} FROM vehicle_position
-       WHERE trip_id = ${tripId}::uuid
-         ${from ? Prisma.sql`AND occurred_at > ${from}` : Prisma.empty}
+    const limit = q.limit ?? TRAIL_PAGE_DEFAULT;
+    const cur = q.cursor ? decodeTrailCursor(q.cursor) : null;
+    const tenantId = requestContext.require().tenantId!;
+    const rows = await tx.$queryRaw<(PosRow & { id: string })[]>`
+      SELECT ${POS_COLS}, id::text AS id FROM vehicle_position
+       WHERE tenant_id = ${tenantId}::uuid AND trip_id = ${tripId}::uuid
+         ${cur ? Prisma.sql`AND (occurred_at, id) > (${cur.o}, ${cur.i}::bigint)` : Prisma.empty}
+         ${q.receivedAfter ? Prisma.sql`AND date_trunc('milliseconds', received_at) > ${new Date(q.receivedAfter)}` : Prisma.empty}
        ORDER BY occurred_at, id
-       LIMIT ${TRAIL_MAX + 1}`;
+       LIMIT ${limit + 1}`;
+    const hasMore = rows.length > limit;
+    const page = rows.slice(0, limit);
+    const last = page[page.length - 1];
     return {
       tripId: encodeId('trip', t.id),
       plannedRoute: plannedRouteOf(t.plannedRoute),
-      items: rows.slice(0, TRAIL_MAX).map(posDto),
-      truncated: rows.length > TRAIL_MAX,
+      data: page.map(posDto),
+      nextCursor: hasMore && last ? encodeTrailCursor(last) : null,
+      hasMore,
     };
   }
+
+  /**
+   * badge เมนู "ติดตามรถ" (= summary.late + summary.alert ของกระดานวันนี้) แบบเบา: เฉพาะเที่ยว `IN_PROGRESS`
+   * (สถานะล่าช้า/จอดนาน/ออกนอกเส้นทางเกิดได้เฉพาะเที่ยวที่วิ่งอยู่) อ่านเฉพาะจุดแวะ + ตำแหน่ง ไม่โหลด DO/ลูกค้า/event
+   * + cache ต่อบริษัท 30 วิ (badge ดึงทุก 60 วิต่อผู้ใช้)
+   */
+  async alertCount(): Promise<number> {
+    const tenantId = requestContext.require().tenantId!;
+    const now = this.clock.now();
+    const hit = this.badgeCache.get(tenantId);
+    if (hit && now.getTime() - hit.at < 30_000) return hit.n;
+    const tx = this.db.tx;
+    const trips = await tx.trip.findMany({
+      where: { status: 'IN_PROGRESS' },
+      take: BOARD_MAX_TRIPS,
+      select: {
+        id: true,
+        status: true,
+        plannedRoute: true,
+        stops: {
+          where: { removedAt: null },
+          orderBy: { sequence: 'asc' },
+          select: {
+            id: true,
+            type: true,
+            status: true,
+            windowEnd: true,
+            plannedArrival: true,
+            arrivedAt: true,
+            legDistanceKm: true,
+            site: { select: { lat: true, lng: true, geofenceRadiusM: true } },
+          },
+        },
+      },
+    });
+    const ids = trips.map((t) => t.id);
+    const since = new Date(now.getTime() - TRACKING_RULES.windowMin * 60_000);
+    const [latest, recent] = ids.length
+      ? await Promise.all([
+          latestPositions(tx, tenantId, ids),
+          recentPositions(tx, tenantId, ids, since),
+        ])
+      : [[], []];
+    const pts = pointsByTrip(latest, recent);
+    let n = 0;
+    for (const t of trips) {
+      const r = deriveTracking({
+        tripStatus: t.status,
+        stops: t.stops.map(stopInput),
+        points: pts.get(t.id) ?? [],
+        plannedRoute: plannedRouteOf(t.plannedRoute)?.coordinates ?? null,
+        now,
+      });
+      if (['LATE', 'OFF_ROUTE', 'LONG_STOP'].includes(r.state)) n++;
+    }
+    this.badgeCache.set(tenantId, { at: now.getTime(), n });
+    return n;
+  }
+  private readonly badgeCache = new Map<string, { at: number; n: number }>();
 }
