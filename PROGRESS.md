@@ -539,6 +539,12 @@
 
 ## บันทึกรายวัน
 
+### 4 ธ.ค. 2569 (staging บน VPS + ผลตรวจ PO + ซ่อนหน้า "ระบบดีไซน์" — `fix/hide-design-system-prod`)
+
+- **ทำอะไร:** ขึ้น staging/UAT ที่ `https://tms.innoveraappcenter.com` (commit `7f1a88f1`, `scripts/deploy.sh staging`) บน VPS ร่วมกับ maxtech-storage — Caddy ของ TMS ฟัง `172.18.0.1:8088` หลัง Caddy เดิม (TLS) · SMTP Zoho login ผ่าน · สร้างผู้ดูแล Platform Console คนแรก · ตรวจ 5 ประเด็นจาก PO แล้วเขียนแผนใน `PLAN.md` §11 · ซ่อนเมนู/route/⌘K "ระบบดีไซน์" ใน build จริง (`devOnly`)
+- **ไฟล์:** `PLAN.md` §11, `apps/web/src/nav.ts`, `apps/web/src/App.tsx`, `apps/web/src/nav.devOnly.test.ts`, `spec/12` §3 (แถว "ระบบดีไซน์")
+- **ค้าง:** บน VPS แก้ `Caddyfile.edge` เพิ่ม `trusted_proxies` (ยังไม่เข้า repo) · backup นอกเครื่อง (ห้ามขึ้น production ก่อนมี) · PLAN §11 ข้อ 1 รอ PO ตอบ DR-28 / X-16 / D-51 · ข้อ 2 รอเลือกข้อความ · สำรวจหน้าต้นแบบที่ยังไม่มี (รายงานถึง PO 4 ธ.ค.)
+
 ### 1 ธ.ค. 2569 (เฟส 2 lane p2f1: P2D-ST7-T01 ตรวจรถก่อนออก (DVIR) API + web — `p2/st7-t01-dvir` ต่อจาก ST5-T02 · migration **0226_dvir**) **[เสร็จ 1 ธ.ค. 2569 — รอ review/merge]**
 
 - **ทำอะไร:** ตาราง `dvir_report` + `dvir_item` ตาม docs/01 §3.9 (unique `client_event_id` · `inspected_at` = occurredAt / `created_at` = receivedAt · ผล/ข้อตรวจแก้ไม่ได้ (trigger) · REVOKE DELETE · RLS ทั้งสองตาราง) + CHECK `vehicle.odometer_source` เพิ่ม `DVIR` · `packages/domain/dvir.ts` (checklist ระบบ 10 ข้อ รหัสตาม docs · ข้อวิกฤต ยาง/ไฟ/เบรก · ผล PASS/PASS_WITH_DEFECTS/FAIL · ค่าตั้ง checklist ต่อประเภทรถ · templateVersion · ข้อบกพร่องค้าง) · ค่าตั้ง `dvir.required` / `dvir.template` · `DvirService.submit` ทางเดียวของการบันทึก (เว็บ + แอป/batch ภายหลัง): idempotent, ครบทุกข้อ, ไม่ผ่าน = หมายเหตุ+รูป, เลขไมล์ถอยหลัง 422 → ประวัติเลขไมล์แหล่ง DVIR, ข้อวิกฤต → `WorkOrdersService.report` origin DVIR 1 ใบ (แจ้งผู้จ่ายงาน) **ไม่บล็อก** + override ด้วยเหตุผล/audit (DR-04) · webhook `dvir.submitted` · `/v1/dvir-reports` (list · daily · template · POST บันทึกแทน · :id · history · work-order · override) · badge เมนู `dvr` · หน้าเว็บ "ผลตรวจรถก่อนออก" ตามต้นแบบ v4 `dvr` (ตาราง/การ์ด/แท็บ/drawer/ฟอร์มบันทึกแทน/อนุญาตออกรถ)

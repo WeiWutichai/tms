@@ -370,7 +370,16 @@ export const NAV: NavGroup[] = [
       },
     ],
   },
-  { key: 'ds', page: 'ds', label: 'nav.ds', icon: 'palette', path: '/design-system', stage: 'ST0' },
+  // หน้าสำหรับทีมพัฒนา — ซ่อนจาก build จริง (staging/production) ตามคำสั่ง PO 4 ธ.ค. 2569 (spec/12 §3)
+  {
+    key: 'ds',
+    page: 'ds',
+    label: 'nav.ds',
+    icon: 'palette',
+    path: '/design-system',
+    stage: 'ST0',
+    devOnly: true,
+  },
 ];
 
 /** หน้าย่อยที่ไม่อยู่ในเมนู → key ของหน้า (META) + path ของเมนูแม่ (สิทธิ์/แพ็กเกจเดียวกัน) */
@@ -404,7 +413,7 @@ export const canAny = (scopes: readonly string[], perm?: string[]) =>
 
 /** เมนูที่ผู้ใช้เห็นตามสิทธิ์ (PLT-132: ซ่อนที่ UI + API ตอบ 403 — UI ไม่ใช่ด่านเดียว) */
 export function navFor(scopes: readonly string[]): NavGroup[] {
-  return NAV.filter((g) => canAny(scopes, g.perm))
+  return NAV.filter((g) => (!g.devOnly || import.meta.env.DEV) && canAny(scopes, g.perm))
     .map((g) => (g.kids ? { ...g, kids: g.kids.filter((k) => canAny(scopes, k.perm)) } : g))
     .filter((g) => !g.kids || g.kids.length > 0);
 }
