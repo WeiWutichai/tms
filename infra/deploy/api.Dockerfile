@@ -55,7 +55,8 @@ FROM build AS migrate
 # P1-ST6-T07 (สแกน CVE): ลบเครื่องมือ build ที่ migrate ไม่ใช้ — pnpm ที่ corepack เก็บไว้ (tar รุ่นมี CVE critical) และ esbuild
 #   (Go stdlib รุ่นมี CVE critical; มาจาก vite/vitest ซึ่ง migrate ไม่เรียก) · [DECISION — lead 27 พ.ย. 2569, ย้อนได้] ตัดทิ้งแทนการปรับ
 #   stage migrate ใหม่ทั้งหมด — ทางที่ถาวรกว่า: stage migrate แบบบางที่มีแค่ dependency production + prisma CLI (งานต่อ)
-RUN rm -rf /root/.cache/node/corepack /repo/node_modules/.pnpm/esbuild@* /repo/node_modules/.pnpm/@esbuild+*
+# (5 ธ.ค. 2569) npm ที่ติดมากับ base image node (cross-spawn CVE-2026-137199 critical) — migrate ใช้แค่ node → ลบทิ้ง
+RUN rm -rf /root/.cache/node/corepack /repo/node_modules/.pnpm/esbuild@* /repo/node_modules/.pnpm/@esbuild+* /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx
 WORKDIR /repo/apps/api
 ENV NODE_ENV=production
 USER node
@@ -72,10 +73,11 @@ WORKDIR /app
 # Chromium headless + font/lib ที่ต้องใช้ — render PDF (ST3-T20) · ติดตั้ง**ก่อน** COPY โค้ด → layer นี้ใช้ cache ได้เมื่อแก้แค่โค้ด
 # (P1-ST6-T07 review S2) · รุ่นตรึงตาม playwright-core ใน pnpm-lock.yaml — scripts/deploy/build-images.sh / scan-images.sh ส่ง ARG ให้
 # และขั้นหลัง COPY ตรวจซ้ำว่าตรงกับ /app/node_modules (lockfile เปลี่ยนแต่ ARG ไม่เปลี่ยน = build แดง)
+# ใช้ npx ติดตั้ง Chromium แล้วลบ npm/npx ทิ้ง (runtime ใช้แค่ node — npm ของ base image มี cross-spawn CVE-2026-137199, 5 ธ.ค. 2569)
 ARG PLAYWRIGHT_CORE_VERSION=1.65.0
 RUN apt-get update && apt-get install -y --no-install-recommends openssl ca-certificates \
  && npx --yes "playwright-core@${PLAYWRIGHT_CORE_VERSION}" install --with-deps chromium-headless-shell \
- && rm -rf /var/lib/apt/lists/* /root/.npm \
+ && rm -rf /var/lib/apt/lists/* /root/.npm /usr/local/lib/node_modules/npm /usr/local/bin/npm /usr/local/bin/npx \
  && mkdir -p /data/files /app/keys && chown -R node:node /data /app/keys
 COPY --from=build /out /app
 RUN v="$(node -p "require('/app/node_modules/playwright-core/package.json').version")" \
