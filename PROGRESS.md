@@ -539,6 +539,13 @@
 
 ## บันทึกรายวัน
 
+### 5 ธ.ค. 2569 (PO ขอ APK แอปคนขับต่อ staging — `p2/driver-apk-staging` · P2D-ST1-T06 ส่วนแรก · ไม่มี migration · ไม่เปลี่ยนพฤติกรรมแอป)
+
+- **ทำอะไร:** สคริปต์ build APK release ในเครื่อง `apps/driver/scripts/build-apk.sh` (`expo prebuild --clean` → Gradle `assembleRelease` ทีละ ABI ด้วย `-PreactNativeArchitectures` · เซ็นด้วย `android.injected.signing.*` จากไฟล์ค่ากุญแจนอก repo · ตรวจ URL ต้อง https ไม่รวม `/v1` · ล้มถ้า APK เกิน 40 MB · คืน `package.json` ที่ prebuild แก้) + หัวข้อใน README + `.gitignore` `/dist-apk`
+- **ผล (FACT):** `tms-driver-staging-0.0.1.apk` = arm64-v8a (41,886,739 ไบต์ ≈ 39.9 MiB — ชิดเพดาน 40 MB ของ docs/04 E2.2; ถ้านับ MB ฐาน 10 = 41.9 MB เกิน) · armeabi-v7a 32,038,971 ไบต์ (30.6 MiB — สร้างด้วยสคริปต์เพื่อทดสอบสคริปต์) · versionName 0.0.1 / versionCode 1 · minSdk 26 · เซ็น v2 ด้วยกุญแจ staging (`CN=TMS Driver Staging`) · ฝัง `https://tms.innoveraappcenter.com` ใน bundle Hermes · ไฟล์ APK + keystore อยู่ใน `.claude/lead-state/` (ไม่อยู่ใน git)
+- **เครื่อง build:** ต้องใช้ JDK 17+ (ใช้ JBR 21 ของ Android Studio) · ติดตั้ง SDK เพิ่ม `ndk;27.1.12297006` `platforms;android-37.0` `build-tools;37.0.0`
+- **ค้าง / OPEN:** (1) **staging ส่ง OTP คนขับไม่ได้** — `DriverAuthService.deliver` ส่งได้เฉพาะช่อง `sms` ซึ่งยังไม่มีผู้ให้บริการ (X-04); นอก `NODE_ENV=development` ไม่แสดงรหัสที่ใด → ต้องให้ PO ตัดสินทางทดสอบบน staging (ดูรายงาน lead) · (2) ขนาด APK ชิด 40 MB — ลดขนาด (เช่น ตัด lib ที่ไม่ใช้ เช่น `libbarhopper_v3.so` ของสแกนบาร์โค้ด expo-camera) เป็นงานของ T06 ฉบับเต็ม · (3) versionCode อัตโนมัติ + อัปโหลด Play (X-14) ยังไม่ทำ
+
 ### 5 ธ.ค. 2569 (แก้บั๊กจาก PO: เมนู ⋮ ของแถวตารางถูกกรอบตัด — `fix/rowmenu-clipped`)
 
 - **ทำอะไร:** PO แจ้งจาก staging — หน้า ตั้งค่า → ผู้ใช้และสิทธิ์ (มีแถวเดียว) กด ⋮ แล้วเห็นเมนูไม่ครบ เพราะเมนูเป็น `position: absolute` ในกรอบตารางที่ `overflow` ตัดทิ้ง · เพิ่ม `FloatingMenu` ใน `@tms/ui` (portal ที่ body + `position: fixed` ตามตำแหน่งปุ่ม · ที่ด้านล่างไม่พอ → พลิกขึ้น · เลื่อนหน้า/ย่อขยายจอ → เมนูขยับตามปุ่ม) ใช้ทั้ง `DataTable` (ทุกตาราง) และ `RowMenu` ของหน้าผู้ใช้ · หน้าตาเมนูเดิม (คลาส `tms-rowmenu`)

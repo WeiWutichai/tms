@@ -13,3 +13,5 @@ expo-env.d.ts
 *.p8
 *.p12
 *.mobileprovision
+# APK ที่ build ในเครื่อง (scripts/build-apk.sh)
+/dist-apk
