@@ -60,6 +60,28 @@ export interface NotificationVars {
     more: number;
     items: UnbilledDoItem[];
   };
+  /**
+   * P2 fleet-alerts (spec/06 FLT-064) สรุปครบกำหนดซ่อมบำรุง (PM) รายวัน — 1 ฉบับต่อผู้รับต่อวัน · ส่งทุกเช้าที่ยังมีงานครบ/เกินกำหนด
+   * (ไม่รวมงานที่มีใบสั่งซ่อมแล้ว) · items สูงสุด DIGEST_MAX_ITEMS (เกินกำหนดก่อน) · ไม่ใส่ยอดเงิน
+   */
+  'maintenance.pm_due': {
+    overdue: number;
+    dueSoon: number;
+    more: number;
+    items: PmDueDigestItem[];
+  };
+  /**
+   * P2 fleet-alerts (spec/06 FLT-182) วัดยอดถังน้ำมันได้ส่วนต่างเกินเกณฑ์ — ทันทีที่บันทึก (ครั้งเดียวต่อการวัด)
+   * ลิตรเป็นข้อความทศนิยม 2 ตำแหน่ง (variance มีเครื่องหมาย − = ขาด) · ไม่ใส่มูลค่าเงิน
+   */
+  'fuel_tank.variance': {
+    tank: string;
+    movementNo: string;
+    measuredL: string;
+    bookL: string;
+    varianceL: string;
+    thresholdL: string;
+  };
   /** ST3-T24 รถร่วมไม่ตอบข้อเสนองานใน N ชม. (docs/04 D3/I "งานรถร่วมหมดเวลา") — ครั้งเดียวต่อข้อเสนอ */
   'subcon_offer.no_response': { tripNo: string; carrier: string; hours: number };
   /** ST3-T24 ลิงก์ข้อเสนองานหมดอายุ (48 ชม.) → เที่ยวกลับไปรอจัดรถ ใบสั่งค้าง "รถร่วมปฏิเสธ" */
@@ -243,6 +265,8 @@ const EVENT_NAME: Record<string, Record<NotificationLocale, string>> = {
   },
   'delivery_order.unbilled': { th: 'DO ยังไม่วางบิล', en: 'Unbilled delivery orders' },
   'payment.due': { th: 'ครบกำหนดชำระ', en: 'Payments due' },
+  'maintenance.due': { th: 'รถครบกำหนดซ่อมบำรุง (PM)', en: 'Preventive maintenance due' },
+  'fuel_tank.variance': { th: 'วัดยอดถังน้ำมันผิดปกติ', en: 'Fuel tank variance' },
   other: { th: 'อื่น ๆ', en: 'Other' },
 };
 function renderDaily(v: NotificationVars['daily.digest'], lang: NotificationLocale) {
@@ -298,6 +322,16 @@ export interface PaymentDueItem {
   dueDate: string;
   /** วันนี้ − วันครบกำหนด (ติดลบ = ยังไม่ถึง) */
   days: number;
+}
+export interface PmDueDigestItem {
+  plate: string;
+  plan: string;
+  status: 'OVERDUE' | 'DUE_SOON';
+  /** เงื่อนไขที่ถึงก่อน */
+  dueBy: 'km' | 'days';
+  /** ติดลบ = เกินแล้ว */
+  remainingKm: number | null;
+  remainingDays: number | null;
 }
 export interface UnbilledDoItem {
   doNo: string;
@@ -391,6 +425,49 @@ function renderDigest(v: NotificationVars['expiry.digest'], lang: NotificationLo
     : {
         title: `${n(v.total)} expiring ${kinds.join(' / ')}`,
         body: `${counts.join(' · ')} — open TMS to review and renew.`,
+        detail: lines.join('\n'),
+      };
+}
+/** FLT-064 บรรทัดของงาน PM: "• 70-1234 · เปลี่ยนน้ำมันเครื่อง — เกิน 1,200 กม." */
+function pmLine(i: PmDueDigestItem, lang: NotificationLocale): string {
+  const r = i.dueBy === 'km' ? i.remainingKm : i.remainingDays;
+  const unit = i.dueBy === 'km' ? (lang === 'th' ? 'กม.' : 'km') : lang === 'th' ? 'วัน' : 'days';
+  const when =
+    r === null
+      ? ''
+      : lang === 'th'
+        ? ` — ${r < 0 ? 'เกิน' : 'อีก'} ${n(Math.abs(r))} ${unit}`
+        : ` — ${r < 0 ? `${n(-r)} ${unit} overdue` : `in ${n(r)} ${unit}`}`;
+  return `• ${safeName(i.plate, 40)} · ${safeName(i.plan, 80)}${when}`;
+}
+function renderPmDue(v: NotificationVars['maintenance.pm_due'], lang: NotificationLocale) {
+  const lines: string[] = [];
+  for (const st of ['OVERDUE', 'DUE_SOON'] as const) {
+    const g = v.items.filter((i) => i.status === st);
+    if (!g.length) continue;
+    lines.push(
+      st === 'OVERDUE'
+        ? lang === 'th'
+          ? 'เกินกำหนด:'
+          : 'Overdue:'
+        : lang === 'th'
+          ? 'ครบกำหนด:'
+          : 'Due soon:',
+      ...g.map((i) => pmLine(i, lang)),
+    );
+  }
+  if (v.more > 0)
+    lines.push(lang === 'th' ? `และอีก ${n(v.more)} รายการ` : `and ${n(v.more)} more`);
+  const total = v.overdue + v.dueSoon;
+  return lang === 'th'
+    ? {
+        title: `รถครบกำหนดซ่อมบำรุง ${n(total)} รายการ`,
+        body: `เกินกำหนด ${n(v.overdue)} · ครบกำหนด ${n(v.dueSoon)} — เปิดปฏิทินซ่อมบำรุงเพื่อสร้างใบสั่งซ่อม`,
+        detail: lines.join('\n'),
+      }
+    : {
+        title: `${n(total)} preventive maintenance item(s) due`,
+        body: `${n(v.overdue)} overdue · ${n(v.dueSoon)} due soon — open the maintenance calendar to create work orders.`,
         detail: lines.join('\n'),
       };
 }
@@ -638,6 +715,20 @@ const TEMPLATES: {
   'delivery_order.unbilled': {
     th: (v) => renderUnbilled(v, 'th'),
     en: (v) => renderUnbilled(v, 'en'),
+  },
+  'maintenance.pm_due': {
+    th: (v) => renderPmDue(v, 'th'),
+    en: (v) => renderPmDue(v, 'en'),
+  },
+  'fuel_tank.variance': {
+    th: (v) => ({
+      title: 'วัดยอดถังน้ำมันผิดปกติ',
+      body: `${safeName(v.tank, 80)} · ${v.movementNo} — วัดได้ ${v.measuredL} ลิตร ยอดตามระบบ ${v.bookL} ลิตร ส่วนต่าง ${v.varianceL} ลิตร (เกณฑ์ ±${v.thresholdL} ลิตร) · ตรวจสอบหรือปรับยอดตามวัด`,
+    }),
+    en: (v) => ({
+      title: 'Fuel tank variance detected',
+      body: `${safeName(v.tank, 80)} · ${v.movementNo} — measured ${v.measuredL} L vs book ${v.bookL} L, variance ${v.varianceL} L (tolerance ±${v.thresholdL} L). Investigate or reconcile to the measurement.`,
+    }),
   },
   'subcon_offer.no_response': {
     th: (v) => ({

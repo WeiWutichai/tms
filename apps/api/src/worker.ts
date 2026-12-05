@@ -35,6 +35,7 @@ import { InboundWebhookService } from './modules/erp/inbound-webhook.service';
 import { ExpiryReminderService } from './modules/reminders/expiry-reminder.service';
 import { PaymentDueReminderService } from './modules/reminders/payment-due-reminder.service';
 import { UnbilledReminderService } from './modules/reminders/unbilled-reminder.service';
+import { PmReminderService } from './modules/reminders/pm-reminder.service';
 import { InvoiceStatusService } from './modules/invoices/invoice-status.service';
 import { DailyDigestService } from './modules/notifications/daily-digest.service';
 import { DepreciationService } from './modules/depreciation/depreciation.service';
@@ -255,6 +256,15 @@ async function main() {
       .catch((e) => log.error(e));
   void scheduleUnbilled();
   const unbilledTimer = setInterval(scheduleUnbilled, 10 * 60 * 1000);
+  // P2 fleet-alerts (spec/06 FLT-064) สรุปครบกำหนดซ่อมบำรุง (PM) รายวัน 08:00 → ผู้เปิดใบสั่งซ่อมได้
+  const pmReminders = ctx.get(PmReminderService);
+  const schedulePm = () =>
+    pmReminders
+      .scheduleDue()
+      .then((n) => n && log.info({ tenants: n }, 'PM due reminders scheduled'))
+      .catch((e) => log.error(e));
+  void schedulePm();
+  const pmTimer = setInterval(schedulePm, 10 * 60 * 1000);
   // ST2-T22 ค่าเสื่อมรายเดือน: ตรวจทุก 10 นาที — ตั้งแต่วันที่ 1 เวลา 02:00 น. ไทย สร้าง job ของเดือนที่เพิ่งปิดให้ tenant ที่ยังไม่มี (ซ้ำได้ ไม่ลงซ้ำ)
   const depreciation = ctx.get(DepreciationService);
   const scheduleDepreciation = () =>
@@ -379,6 +389,7 @@ async function main() {
   clearInterval(overdueTimer);
   clearInterval(paymentDueTimer);
   clearInterval(unbilledTimer);
+  clearInterval(pmTimer);
   clearInterval(depreciationTimer);
   clearInterval(drivingScoreTimer);
   clearInterval(usageFinalizeTimer);

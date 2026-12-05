@@ -10,6 +10,7 @@ import {
   OrderIntakeService,
   type UpsertOrderInput,
 } from '../src/modules/orders/order-intake.service';
+import { EntitlementService } from '../src/modules/entitlements/entitlement.service';
 import { createTenantWithDefaults } from '../src/modules/tenants/bootstrap';
 import { bangkokToday } from '../src/modules/vehicle-documents/expiry';
 import { api, bootApp, platform, tokenFor, truncateAll, validTaxId } from './helpers';
@@ -178,6 +179,7 @@ describe('planning board (ST3-T12)', () => {
       vehicles: {
         id: string;
         blocks: { date: string; issues: { code: string; message: string }[] }[];
+        pmOverdue: boolean;
         plate: string;
         plateProvince: string;
         capacityKg: string | null;
@@ -441,6 +443,48 @@ describe('planning board (ST3-T12)', () => {
     expect((await schedule(t.id, { vehicleId: v.id }).expect(422)).body.errors[0].code).toBe(
       'carrier_inactive',
     );
+  });
+
+  it('docs/04 B2 ข้อ 3: รถมีงาน PM เกินกำหนด → pmOverdue (เตือน ไม่บล็อก) · มีใบสั่งซ่อมแล้ว/ตามแผน = false · บริษัทอื่นไม่เห็น', async () => {
+    const late = await newVehicle();
+    const fine = await newVehicle();
+    const plan = (
+      await api(app, admin)
+        .post('/v1/maintenance-plans')
+        .send({ name: `ตรวจสภาพ ${++seed}`, vehicleTypeId: vt6, intervalDays: 30, leadDays: 7 })
+        .expect(201)
+    ).body;
+    const old = new Date(Date.now() - 200 * 86_400_000);
+    await db.maintenancePlan.update({
+      where: { id: tryDecodeId('maintenancePlan', plan.id)! },
+      data: { createdAt: old },
+    });
+    await db.vehicle.update({
+      where: { id: tryDecodeId('vehicle', late.id)! },
+      data: { createdAt: new Date(Date.now() - 45 * 86_400_000) },
+    });
+    const fleet = async (mode: 'grant' | 'revoke') => {
+      await db.tenantEntitlementOverride.deleteMany({ where: { tenantId, featureKey: 'fleet' } });
+      await db.tenantEntitlementOverride.create({
+        data: { tenantId, featureKey: 'fleet', mode, reason: 'ทดสอบป้าย PM บนกระดาน' },
+      });
+      app.get(EntitlementService).invalidate();
+    };
+    // แพ็กเกจไม่มีฟีเจอร์ fleet = ไม่คำนวณ
+    await fleet('revoke');
+    expect((await board()).vehicles.find((x) => x.id === late.id)!.pmOverdue).toBe(false);
+    await fleet('grant');
+    const b = await board();
+    const row = (id: string) => b.vehicles.find((x) => x.id === id)!;
+    expect(row(late.id).pmOverdue).toBe(true);
+    expect(row(late.id).blocks).toEqual([]); // ไม่บล็อก
+    expect(row(fine.id).pmOverdue).toBe(false);
+    expect((await board('', other)).vehicles.find((x) => x.id === late.id)).toBeUndefined();
+    await api(app, admin)
+      .post(`/v1/maintenance-plans/${plan.id}/deactivate`)
+      .send({ reason: 'ปิดแผนหลังทดสอบกระดาน' })
+      .expect(200);
+    expect((await board()).vehicles.find((x) => x.id === late.id)!.pmOverdue).toBe(false);
   });
 
   it('warningCount ไม่นับซ้อนเวลาที่เก็บไว้ — ย้ายเที่ยวหนึ่งออก อีกเที่ยวหายแดงและไม่ค้างเป็นปัญหา', async () => {

@@ -311,3 +311,13 @@ export interface DriverPositionBatchResult {
   duplicate: number;
   rejected: number;
 }
+
+/** DRV-243 `PUT /v1/driver/location-state` — สถานะสิทธิ์/ระบบตำแหน่งของเครื่อง (ผู้จ่ายงานเห็นป้าย "คนขับปิดตำแหน่ง") */
+export type DriverLocationState = 'ON' | 'PERMISSION_DENIED' | 'SERVICE_OFF';
+
+export interface DriverLocationStateResult {
+  state: DriverLocationState;
+  occurredAt: string;
+  /** false = รายงานนี้เก่ากว่าค่าที่ server เก็บแล้ว */
+  applied: boolean;
+}

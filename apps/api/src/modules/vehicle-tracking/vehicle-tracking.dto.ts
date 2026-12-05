@@ -245,6 +245,52 @@ export class TrackedPersonDto {
   @ApiProperty({ type: String, nullable: true }) phone!: string | null;
 }
 
+/** P2-ALERTS (DRV-243) สถานะตำแหน่งของเครื่องคนขับ */
+export const DRIVER_LOCATION_STATES = ['ON', 'PERMISSION_DENIED', 'SERVICE_OFF'] as const;
+export type DriverLocationStateValue = (typeof DRIVER_LOCATION_STATES)[number];
+
+/** `PUT /v1/driver/location-state` — แอปรายงานเมื่อเริ่มใช้งาน/สิทธิ์หรือระบบตำแหน่งเปลี่ยน */
+export class DriverLocationStateDto {
+  @ApiProperty({
+    enum: DRIVER_LOCATION_STATES,
+    description:
+      '`ON` อนุญาตตำแหน่ง + เปิดระบบตำแหน่งของเครื่อง · `PERMISSION_DENIED` ไม่ให้สิทธิ์ตำแหน่ง · `SERVICE_OFF` ปิดระบบตำแหน่ง (GPS) ของเครื่อง',
+  })
+  @IsIn(DRIVER_LOCATION_STATES)
+  state!: DriverLocationStateValue;
+
+  @ApiProperty({
+    format: 'date-time',
+    example: '2026-12-05T09:41:07+07:00',
+    description: 'เวลาที่เครื่องเห็นสถานะนี้ (ISO 8601 พร้อม offset) — ไม่เกินเวลา server + 5 นาที',
+  })
+  @IsDateTimeWithOffset()
+  occurredAt!: string;
+}
+
+export class DriverLocationStateResultDto {
+  @ApiProperty({ enum: DRIVER_LOCATION_STATES, description: 'สถานะล่าสุดที่เก็บของเครื่องนี้' })
+  state!: DriverLocationStateValue;
+  @ApiProperty({ format: 'date-time', description: 'เวลาของสถานะล่าสุด (เครื่อง)' })
+  occurredAt!: string;
+  @ApiProperty({
+    description: 'false = รายงานนี้เก่ากว่าสถานะที่เก็บแล้ว (ไม่ทับ — คิวส่งช้า/สลับลำดับ)',
+  })
+  applied!: boolean;
+}
+
+/** สถานะตำแหน่งของคนขับบนกระดานติดตาม (DRV-243 ป้าย "คนขับปิดตำแหน่ง") */
+export class TrackedDriverLocationDto {
+  @ApiProperty({
+    enum: DRIVER_LOCATION_STATES,
+    description:
+      'สถานะล่าสุดจากเครื่องของคนขับที่รายงานล่าสุด (ไม่นับเครื่องที่ถูกเพิกถอน) — ไม่ใช่ `ON` = แสดงป้าย "คนขับปิดตำแหน่ง"',
+  })
+  state!: DriverLocationStateValue;
+  @ApiProperty({ format: 'date-time', description: 'เวลาที่เครื่องเห็นสถานะนี้' })
+  since!: string;
+}
+
 export class PlannedRouteDto {
   @ApiProperty({ enum: ['LineString'] }) type!: 'LineString';
   @ApiProperty({
@@ -326,6 +372,13 @@ export class TrackedTripDto {
       'เส้นทางแผน (`trip.planned_route`) — ไม่มี = ผู้ใช้เห็นเส้นประตรงระหว่างจุด + ป้าย "ไม่มีเส้นทางแผน" (EXE-014)',
   })
   plannedRoute!: PlannedRouteDto | null;
+  @ApiProperty({
+    type: TrackedDriverLocationDto,
+    nullable: true,
+    description:
+      'สถานะตำแหน่งที่แอปคนขับรายงาน (DRV-243) — null = คนขับไม่ได้ใช้แอป/ยังไม่เคยรายงาน · เฉพาะเที่ยวที่ยังไม่จบ',
+  })
+  driverLocation!: TrackedDriverLocationDto | null;
 }
 
 export class TrackingSummaryDto {

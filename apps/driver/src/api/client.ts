@@ -11,6 +11,8 @@ import type { DriverSession, TokenStore } from './session';
 import type {
   DriverBatchEvent,
   DriverChangeVehicle,
+  DriverLocationState,
+  DriverLocationStateResult,
   DriverOtpRequestResult,
   DriverPositionBatch,
   DriverPositionBatchResult,
@@ -454,6 +456,21 @@ export function createDriverApi(opts: DriverApiOptions) {
         await call<DriverVehicleChangeResult>('PATCH', '/v1/driver/today/vehicle', {
           body,
           ...(idempotencyKey ? { idempotencyKey } : {}),
+        })
+      ).data;
+    },
+
+    /**
+     * `PUT /v1/driver/location-state` (DRV-243) — รายงานสถานะสิทธิ์/ระบบตำแหน่งของเครื่อง · ส่งซ้ำได้ปลอดภัย
+     * (server เก็บค่าล่าสุดตาม `occurredAt` — รายงานเก่าไม่ทับ)
+     */
+    async locationState(
+      state: DriverLocationState,
+      occurredAt: string,
+    ): Promise<DriverLocationStateResult> {
+      return (
+        await call<DriverLocationStateResult>('PUT', '/v1/driver/location-state', {
+          body: { state, occurredAt },
         })
       ).data;
     },

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Param, Post, Query } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Param, Post, Put, Query } from '@nestjs/common';
 import { ApiBearerAuth, ApiOkResponse, ApiOperation, ApiResponse, ApiTags } from '@nestjs/swagger';
 import { DriverApp, RequireFeature, RequireScope, TenantResource } from '../../common/decorators';
 import { decodeIdOr404 } from '../../common/ids';
@@ -8,6 +8,8 @@ import { isRealDate } from '../vehicle-documents/expiry';
 import {
   DriverPositionBatchDto,
   DriverPositionBatchResultDto,
+  DriverLocationStateDto,
+  DriverLocationStateResultDto,
   TrackingBoardDto,
   TrackingBoardQuery,
   TripPositionsDto,
@@ -93,6 +95,50 @@ export class DriverPositionsController {
   )
   positions(@Body() body: DriverPositionBatchDto): Promise<DriverPositionBatchResultDto> {
     return this.tracking.ingest(body);
+  }
+
+  @Put('location-state')
+  @DriverApp()
+  @ApiOperation({
+    summary: 'รายงานสถานะสิทธิ์/ระบบตำแหน่งของเครื่อง (DRV-243)',
+    description:
+      'แอปเรียกเมื่อเริ่มใช้งาน กลับมาหน้าจอ และเมื่อสิทธิ์ตำแหน่ง/ระบบตำแหน่งของเครื่องเปลี่ยน · เก็บค่าล่าสุด**ต่อเครื่อง** ' +
+      '(`occurredAt` เครื่อง + เวลารับของ server) · รายงานที่เก่ากว่าค่าที่เก็บไม่ทับ (`applied: false`) — ส่งซ้ำได้ปลอดภัย · ' +
+      'ไม่ใช่ `ON` → ผู้จ่ายงานเห็นป้าย "คนขับปิดตำแหน่ง" บนหน้าติดตามรถ (`GET /v1/tracking/vehicles` `driverLocation`) · ' +
+      'คนขับยังใช้แอปได้ (DRV-243) · ไม่มี webhook',
+  })
+  @ApiOkResponse({ type: DriverLocationStateResultDto })
+  @ApiProblems(
+    {
+      status: 401,
+      description: 'token หมดอายุ / เครื่องถูกเพิกถอน / คนขับถูกปิดใช้งาน',
+      examples: { unauthorized: P('unauthorized', '/v1/driver/location-state') },
+    },
+    {
+      status: 403,
+      description:
+        'ไม่ใช่ token แอปคนขับ · บริษัทไม่ได้เปิดแอปคนขับ / ระงับ / หมดวันใช้งาน / อ่านอย่างเดียว',
+      examples: {
+        permission_denied: P('permission_denied', '/v1/driver/location-state', {
+          module: 'driver',
+          action: 'app',
+          required: ['driver'],
+        }),
+        driver_app_not_enabled: P('driver_app_not_enabled', '/v1/driver/location-state'),
+      },
+    },
+    {
+      status: 422,
+      description: 'สถานะไม่รู้จัก / `occurredAt` ผิดรูปแบบหรืออนาคตเกิน 5 นาที',
+      examples: {
+        validation_failed: P('validation_failed', '/v1/driver/location-state', {
+          errors: [{ field: 'occurredAt', code: 'in_future', message: '…' }],
+        }),
+      },
+    },
+  )
+  locationState(@Body() body: DriverLocationStateDto): Promise<DriverLocationStateResultDto> {
+    return this.tracking.reportLocationState(body);
   }
 }
 

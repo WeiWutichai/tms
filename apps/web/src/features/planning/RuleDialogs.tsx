@@ -36,6 +36,40 @@ export function ruleTagKey(code: string): MessageKey {
   return 'plan.tag.other';
 }
 
+/**
+ * ป้าย "ซ่อม/ครบ PM" บนการ์ดเที่ยว (ต้นแบบ v4 `issueOf` → `fleetWarn`: รถมีงาน PM เกินกำหนด · ป้ายส้มแบบ "{กฎ} · ขออนุมัติ" ของ `mk`)
+ * **ไม่มี "ขออนุมัติ"** — docs/04 B2 ข้อ 3 เตือนไม่บล็อก (กระดาน `vehicles[].pmOverdue`) [DECISION spec/12 §3]
+ */
+export function PmTag({ trip }: { trip: string }) {
+  const { t } = useI18n();
+  return (
+    <span
+      data-testid={`plan-pm-${trip}`}
+      title={t('plan.tag.pmTip')}
+      style={{
+        alignSelf: 'flex-start',
+        marginTop: 3,
+        height: 22,
+        padding: '0 8px',
+        borderRadius: 999,
+        background: '#FCF0DC',
+        color: '#8F5500',
+        fontSize: 12,
+        fontWeight: 600,
+        display: 'inline-flex',
+        alignItems: 'center',
+        whiteSpace: 'nowrap',
+        maxWidth: '100%',
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        flexShrink: 0,
+      }}
+    >
+      {t('plan.tag.pm')}
+    </span>
+  );
+}
+
 export interface BlockedReason {
   code: string;
   message: string;

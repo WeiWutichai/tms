@@ -25,6 +25,8 @@ import {
   type TrackedTripDto,
   type TrackingBoardDto,
   type TripPositionsDto,
+  type DriverLocationStateDto,
+  type DriverLocationStateResultDto,
 } from './vehicle-tracking.dto';
 
 /** เที่ยวที่แสดงบนหน้าติดตาม: ปล่อยรถแล้ว → จบงานวิ่ง (ไม่รวมร่าง/รอรถร่วมตอบ/ยกเลิก) */
@@ -322,6 +324,67 @@ export class VehicleTrackingService {
     return { results, applied: n('applied'), duplicate: n('duplicate'), rejected: n('rejected') };
   }
 
+  /**
+   * `PUT /v1/driver/location-state` (DRV-243) — เก็บสถานะตำแหน่งล่าสุดของ**เครื่องนี้** (driver_device)
+   * รายงานที่ `occurredAt` เก่ากว่า/เท่ากับค่าที่เก็บไม่ทับ (คิวส่งช้า) · อนาคตเกิน 5 นาที = 422
+   */
+  async reportLocationState(body: DriverLocationStateDto): Promise<DriverLocationStateResultDto> {
+    const me = this.scope.who();
+    const now = this.clock.now();
+    const at = new Date(body.occurredAt);
+    if (at.getTime() > now.getTime() + FUTURE_SKEW_MS)
+      throw new ProblemException('validation_failed', undefined, [
+        {
+          field: 'occurredAt',
+          code: 'in_future',
+          message: 'occurredAt must not be more than 5 minutes after server time',
+        },
+      ]);
+    const tx = this.db.tx;
+    // เงื่อนไขอยู่ใน UPDATE เดียว (สองคำขอพร้อมกัน — ค่าที่ใหม่กว่าชนะ)
+    const n = await tx.driverDevice.updateMany({
+      where: {
+        id: me.deviceId,
+        driverId: me.id,
+        OR: [{ locationStateAt: null }, { locationStateAt: { lt: at } }],
+      },
+      data: { locationState: body.state, locationStateAt: at, locationStateReceivedAt: now },
+    });
+    const d = await tx.driverDevice.findUnique({
+      where: { id: me.deviceId },
+      select: { locationState: true, locationStateAt: true },
+    });
+    if (!d?.locationState || !d.locationStateAt) throw new ProblemException('unauthorized');
+    return {
+      state: d.locationState,
+      occurredAt: d.locationStateAt.toISOString(),
+      applied: n.count === 1,
+    };
+  }
+
+  /** สถานะตำแหน่งล่าสุดต่อคนขับ (เครื่องที่ยังไม่ถูกเพิกถอนและรายงานล่าสุด) */
+  private async driverLocations(
+    tx: Prisma.TransactionClient,
+    driverIds: string[],
+  ): Promise<Map<string, { state: DriverLocationStateResultDto['state']; at: Date }>> {
+    const out = new Map<string, { state: DriverLocationStateResultDto['state']; at: Date }>();
+    if (!driverIds.length) return out;
+    const rows = await tx.driverDevice.findMany({
+      where: {
+        driverId: { in: driverIds },
+        revokedAt: null,
+        locationState: { not: null },
+        locationStateAt: { not: null },
+      },
+      select: { driverId: true, locationState: true, locationStateAt: true },
+      orderBy: { locationStateAt: 'desc' },
+    });
+    for (const r of rows)
+      if (!out.has(r.driverId))
+        out.set(r.driverId, { state: r.locationState!, at: r.locationStateAt! });
+    return out;
+  }
+
   /** `GET /v1/tracking/vehicles` — เที่ยวของวัน (+ ที่ยังวิ่งจากวันก่อน เมื่อดูวันนี้) พร้อมตำแหน่งล่าสุดและสถานะคำนวณ */
   async board(q: { date?: string; ownership?: 'OWN' | 'SUBCONTRACT' }): Promise<TrackingBoardDto> {
     const nowDate = this.clock.now();
@@ -417,6 +480,13 @@ export class VehicleTrackingService {
              ORDER BY trip_id, occurred_at DESC, received_at DESC`,
         ])
       : [[], [], []];
+    // DRV-243 ป้าย "คนขับปิดตำแหน่ง" — เฉพาะเที่ยวที่ยังไม่จบ
+    const openDrivers = [
+      ...new Set(
+        trips.filter((t) => !FINISHED.includes(t.status) && t.driverId).map((t) => t.driverId!),
+      ),
+    ];
+    const locs = await this.driverLocations(tx, openDrivers);
     const lastOf = new Map(latest.map((r) => [r.trip_id, r]));
     const eventOf = new Map(events.map((r) => [r.trip_id, r]));
     const pts = pointsByTrip(latest, recent);
@@ -488,6 +558,10 @@ export class VehicleTrackingService {
         lastEventType: ev?.type ?? null,
         lastEventAt: iso(ev?.occurred_at),
         plannedRoute: route,
+        driverLocation: (() => {
+          const l = t.driverId && !FINISHED.includes(t.status) ? locs.get(t.driverId) : undefined;
+          return l ? { state: l.state, since: l.at.toISOString() } : null;
+        })(),
       };
     });
     const n = (...s: string[]) => items.filter((x) => s.includes(x.trackingState)).length;
