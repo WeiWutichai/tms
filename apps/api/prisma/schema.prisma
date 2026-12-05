@@ -5812,47 +5812,49 @@ model FuelTank {
 
 /// P2-FLEET-T03 รายการเข้า-ออกถัง (spec/10 `TankMovement` APPEND) — แก้ไม่ได้ · ปรับยอดตามวัด/ยกเลิก (+ เหตุผล) เขียนได้ครั้งเดียว
 model FuelTankMovement {
-  id              String    @id @default(uuid()) @db.Uuid
-  tenantId        String    @map("tenant_id") @db.Uuid
-  tankId          String    @map("tank_id") @db.Uuid
-  tank            FuelTank  @relation(fields: [tankId], references: [id], onDelete: Restrict)
-  movementNo      String    @map("movement_no") /// TK-0001 (ต้นแบบ TK-501) เลขภายในต่อ tenant
-  type            String /// OPENING / RECEIVE / DISPENSE / DIP (CHECK)
-  occurredAt      DateTime  @map("occurred_at") @db.Timestamptz(6)
-  liters          Decimal?  @db.Decimal(10, 2) /// OPENING/RECEIVE/DISPENSE
-  pricePerLiter   Decimal?  @map("price_per_liter") @db.Decimal(14, 4) /// OPENING/RECEIVE ราคาซื้อ · DISPENSE ต้นทุนเฉลี่ย ณ เวลาจ่าย
-  amount          Decimal?  @db.Decimal(14, 2) /// ลิตร × ราคา (ปัดครึ่งขึ้น)
-  vendorId        String?   @map("vendor_id") @db.Uuid /// ผู้ขายประเภทปั๊ม (รับเข้า — 0234)
-  vendor          Vendor?   @relation(fields: [vendorId], references: [id], onDelete: Restrict)
-  vendorName      String?   @map("vendor_name") /// ชื่อผู้ขาย snapshot ณ ตอนบันทึก (แถวก่อน 0234 = ชื่อพิมพ์เอง)
-  docNo           String?   @map("doc_no") /// เลขใบกำกับ
-  vehicleId       String?   @map("vehicle_id") @db.Uuid
-  vehicle         Vehicle?  @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
-  driverId        String?   @map("driver_id") @db.Uuid
-  driver          Driver?   @relation(fields: [driverId], references: [id], onDelete: Restrict)
-  odometerKm      Decimal?  @map("odometer_km") @db.Decimal(10, 1)
-  meterBefore     Decimal?  @map("meter_before") @db.Decimal(12, 2) /// มิเตอร์หัวจ่าย (ไม่บังคับ — FLT-185)
-  meterAfter      Decimal?  @map("meter_after") @db.Decimal(12, 2)
-  meterGap        Boolean   @default(false) @map("meter_gap") /// มิเตอร์ไม่ต่อเนื่องกับรายการก่อน (เตือน)
-  fuelLogId       String?   @map("fuel_log_id") @db.Uuid
-  fuelLog         FuelLog?  @relation(fields: [fuelLogId], references: [id], onDelete: Restrict)
-  bookL           Decimal?  @map("book_l") @db.Decimal(10, 2) /// DIP ยอดตามระบบ ณ เวลาวัด
-  measuredL       Decimal?  @map("measured_l") @db.Decimal(10, 2)
-  varianceL       Decimal?  @map("variance_l") @db.Decimal(10, 2) /// measured − book
-  thresholdL      Decimal?  @map("threshold_l") @db.Decimal(10, 2) /// เกณฑ์ที่ใช้ตัดสิน ณ เวลาวัด
-  flagged         Boolean   @default(false) /// ส่วนต่างผิดปกติ
-  reconciled      Boolean   @default(false) /// ปรับยอดตามวัดแล้ว (FLT-183)
-  reconciledBy    String?   @map("reconciled_by")
-  reconciledAt    DateTime? @map("reconciled_at") @db.Timestamptz(6)
-  reconcileReason String?   @map("reconcile_reason")
-  note            String?
-  voidedBy        String?   @map("voided_by")
-  voidedAt        DateTime? @map("voided_at") @db.Timestamptz(6)
-  voidReason      String?   @map("void_reason")
-  version         Int       @default(1)
-  createdBy       String?   @map("created_by")
-  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6) /// receivedAt
-  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  id               String    @id @default(uuid()) @db.Uuid
+  tenantId         String    @map("tenant_id") @db.Uuid
+  tankId           String    @map("tank_id") @db.Uuid
+  tank             FuelTank  @relation(fields: [tankId], references: [id], onDelete: Restrict)
+  movementNo       String    @map("movement_no") /// TK-0001 (ต้นแบบ TK-501) เลขภายในต่อ tenant
+  type             String /// OPENING / RECEIVE / DISPENSE / DIP (CHECK)
+  occurredAt       DateTime  @map("occurred_at") @db.Timestamptz(6)
+  liters           Decimal?  @db.Decimal(10, 2) /// OPENING/RECEIVE/DISPENSE
+  pricePerLiter    Decimal?  @map("price_per_liter") @db.Decimal(14, 4) /// OPENING/RECEIVE ราคาซื้อ · DISPENSE ต้นทุนเฉลี่ย ณ เวลาจ่าย
+  amount           Decimal?  @db.Decimal(14, 2) /// ลิตร × ราคา (ปัดครึ่งขึ้น)
+  vendorId         String?   @map("vendor_id") @db.Uuid /// ผู้ขายประเภทปั๊ม (รับเข้า — 0234)
+  vendor           Vendor?   @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  vendorName       String?   @map("vendor_name") /// ชื่อผู้ขาย snapshot ณ ตอนบันทึก (แถวก่อน 0234 = ชื่อพิมพ์เอง)
+  docNo            String?   @map("doc_no") /// เลขใบกำกับ
+  vehicleId        String?   @map("vehicle_id") @db.Uuid
+  vehicle          Vehicle?  @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  driverId         String?   @map("driver_id") @db.Uuid
+  driver           Driver?   @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  odometerKm       Decimal?  @map("odometer_km") @db.Decimal(10, 1)
+  meterBefore      Decimal?  @map("meter_before") @db.Decimal(12, 2) /// มิเตอร์หัวจ่าย (ไม่บังคับ — FLT-185)
+  meterAfter       Decimal?  @map("meter_after") @db.Decimal(12, 2)
+  meterGap         Boolean   @default(false) @map("meter_gap") /// มิเตอร์ไม่ต่อเนื่องกับรายการก่อน (เตือน)
+  fuelLogId        String?   @map("fuel_log_id") @db.Uuid
+  fuelLog          FuelLog?  @relation(fields: [fuelLogId], references: [id], onDelete: Restrict)
+  bookL            Decimal?  @map("book_l") @db.Decimal(10, 2) /// DIP ยอดตามระบบ ณ เวลาวัด
+  measuredL        Decimal?  @map("measured_l") @db.Decimal(10, 2)
+  varianceL        Decimal?  @map("variance_l") @db.Decimal(10, 2) /// measured − book
+  thresholdL       Decimal?  @map("threshold_l") @db.Decimal(10, 2) /// เกณฑ์ที่ใช้ตัดสิน ณ เวลาวัด
+  flagged          Boolean   @default(false) /// ส่วนต่างผิดปกติ
+  reconciled       Boolean   @default(false) /// ปรับยอดตามวัดแล้ว (FLT-183)
+  reconciledBy     String?   @map("reconciled_by")
+  reconciledAt     DateTime? @map("reconciled_at") @db.Timestamptz(6)
+  reconcileReason  String?   @map("reconcile_reason")
+  lossCostPerLiter Decimal?  @map("loss_cost_per_liter") @db.Decimal(14, 4) /// FLT-183 ต้นทุนเฉลี่ย ณ เวลาวัด — เขียนตอนปรับยอด (0238)
+  lossAmount       Decimal?  @map("loss_amount") @db.Decimal(14, 2) /// FLT-183 ค่าใช้จ่ายน้ำมันสูญหาย (> 0) / gain (< 0) ของเดือนที่วัด = −(ส่วนต่าง × ต้นทุน) (0238)
+  note             String?
+  voidedBy         String?   @map("voided_by")
+  voidedAt         DateTime? @map("voided_at") @db.Timestamptz(6)
+  voidReason       String?   @map("void_reason")
+  version          Int       @default(1)
+  createdBy        String?   @map("created_by")
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6) /// receivedAt
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@unique([tenantId, movementNo])
   @@index([tenantId, tankId, occurredAt, id])
@@ -5970,11 +5972,14 @@ model DriverOtp {
 /// P2-FLEET-DSCORE คะแนนการขับรายเดือนต่อคนขับ (spec/06 FLT-M `DrivingScoreMonthly` · ต้นแบบ v4 `dscore`)
 /// snapshot จาก job รายวัน 02:00 (FLT-243) — คำนวณจาก vehicle_position (แอปคนขับ) ก่อนจุดดิบถูกลบตามระยะเก็บ (retention.gpsLogDays)
 /// PROVISIONAL → FINAL วันที่ 3 ของเดือนถัดไป (FINAL ไม่คำนวณทับ) · เบรกแรง/เร่งแรง/จอดติดเครื่อง ไม่มีข้อมูล (ต้องมี GPS connector) = ไม่เก็บ
+/// · `driver_id` NULL = กลุ่ม "ไม่ทราบคนขับ" ของเดือน (FLT-241 — จุดของเที่ยวที่ไม่มีคนขับหลัก · ไม่มีคะแนน/อันดับ) 1 แถว/เดือน:
+///   unique บางส่วน `driving_score_monthly_unknown_driver_key` (tenant, month) WHERE driver_id IS NULL อยู่ใน migration 0237 เท่านั้น
+///   (Prisma แสดง partial index ไม่ได้) — **ห้ามลบ index นี้จาก `prisma migrate diff`**
 model DrivingScoreMonthly {
   id               String    @id @default(uuid()) @db.Uuid
   tenantId         String    @map("tenant_id") @db.Uuid
-  driverId         String    @map("driver_id") @db.Uuid
-  driver           Driver    @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  driverId         String?   @map("driver_id") @db.Uuid
+  driver           Driver?   @relation(fields: [driverId], references: [id], onDelete: Restrict)
   month            DateTime  @db.Date /// วันที่ 1 ของเดือน (เวลาไทย)
   status           String    @default("PROVISIONAL") /// PROVISIONAL / FINAL (CHECK)
   source           String    @default("driver_app") /// แหล่งจุด GPS (driver_app = มือถือ ความแม่นต่ำกว่า — FLT-M §8)

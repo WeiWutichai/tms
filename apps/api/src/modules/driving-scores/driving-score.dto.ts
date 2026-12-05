@@ -171,6 +171,24 @@ export class DrivingScoreSummaryDto {
   idlingHours!: number | null;
 }
 
+/**
+ * กลุ่ม "ไม่ทราบคนขับ" ของเดือน (spec/06 FLT-241) — จุด GPS ของเที่ยวที่ไม่มีคนขับหลัก
+ * ไม่นับเข้าคะแนนใคร · ไม่มีคะแนน/อันดับ · ไม่รวมใน `summary`/`counts`
+ */
+export class DrivingScoreUnknownDriverDto {
+  @ApiProperty({ enum: ['PROVISIONAL', 'FINAL'] }) status!: 'PROVISIONAL' | 'FINAL';
+  @ApiProperty({ example: '312.40', description: 'ระยะทาง (กม.) จากจุด GPS' }) km!: string;
+  @ApiProperty({ example: 2, description: 'เที่ยวที่ไม่มีคนขับหลักที่มีจุด GPS ในเดือน' })
+  trips!: number;
+  @ApiProperty({ example: 6.5, description: 'ชั่วโมงขับรวม (ความเร็ว ≥ 5 กม./ชม.)' })
+  drivingHours!: number;
+  @ApiProperty({ example: 1, description: 'ขับเร็วเกินกำหนด (ครั้ง)' }) speedingEvents!: number;
+  @ApiProperty({ type: Number, nullable: true, example: 0.32 }) speedingPer100Km!: number | null;
+  @ApiProperty({ example: 0, description: 'ขับต่อเนื่องเกินกำหนด (ครั้ง)' })
+  continuousEvents!: number;
+  @ApiProperty({ format: 'date-time' }) computedAt!: string;
+}
+
 export class DrivingScoreCountsDto {
   @ApiProperty() all!: number;
   @ApiProperty({ description: 'ดีมาก (≥ 85)' }) good!: number;
@@ -193,6 +211,13 @@ export class DrivingScoreListDto {
   @ApiProperty({ example: 240, description: 'เกณฑ์ขับต่อเนื่อง (นาที) ที่ใช้' })
   continuousMaxMinutes!: number;
   @ApiProperty({ type: DrivingScoreSummaryDto }) summary!: DrivingScoreSummaryDto;
+  @ApiProperty({
+    type: DrivingScoreUnknownDriverDto,
+    nullable: true,
+    description:
+      'กลุ่ม "ไม่ทราบคนขับ" (FLT-241 — ไม่นับเข้าคะแนนใคร) · ไม่มีข้อมูลหรือกรอง `driver` = null',
+  })
+  unknownDriver!: DrivingScoreUnknownDriverDto | null;
   @ApiProperty({ type: DrivingScoreCountsDto }) counts!: DrivingScoreCountsDto;
   @ApiProperty({
     type: [DrivingScoreDto],

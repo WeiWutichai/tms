@@ -13,7 +13,7 @@ vi.mock('./useSettings', () => ({
   stepUp: vi.fn(),
 }));
 
-const { SecuritySection, DispatchSection, DocAlertSection, DriverAppSection } =
+const { SecuritySection, DispatchSection, DocAlertSection, DriverAppSection, DrivingScoreSection } =
   await import('./OrgSections');
 
 const wrap = () =>
@@ -198,6 +198,59 @@ describe('ตั้งค่า → แอปคนขับ (P2D-ST2-T05 · DR-
     show(false);
     expect(screen.getByLabelText('รัศมี "ถึงจุด" เริ่มต้น (เมตร)')).toBeDisabled();
     expect(screen.getByRole('switch', { name: /คนขับรถร่วมเข้าแอปได้/ })).toBeDisabled();
+    expect(screen.queryByRole('button', { name: 'บันทึก' })).toBeNull();
+  });
+});
+
+describe('ตั้งค่า → คะแนนการขับขี่ (follow-up P2-FLEET-DSCORE · ประกอบจากโครงสร้างต้นแบบ)', () => {
+  const v = (key: string, value: unknown, version = 1) => ({ key, value, version });
+  const data = {
+    data: [
+      v('drivingScore.speedLimitKmh', 80, 2),
+      v('drivingScore.speedingMinSeconds', 30),
+      v('drivingScore.continuousMaxMinutes', 240),
+      v('drivingScore.restMinMinutes', 30),
+      v('drivingScore.dailyMaxHours', 8),
+      v('drivingScore.weightSpeeding', 5),
+      v('drivingScore.weightContinuous', 10, 3),
+      v('drivingScore.minRankKm', 300),
+    ],
+  };
+  const show = (canWrite = true) =>
+    render(
+      <I18nProvider lang="th">
+        <DrivingScoreSection canWrite={canWrite} />
+      </I18nProvider>,
+    );
+  it('8 ช่องตามค่าตั้ง · นอกช่วง = ข้อความแดง + บันทึกไม่ได้ · บันทึกเฉพาะค่าที่เปลี่ยน + version', () => {
+    state.isError = false;
+    state.pending = false;
+    state.data = data;
+    mutate.mockReset();
+    show();
+    expect(screen.getByText('เกณฑ์เหตุการณ์')).toBeInTheDocument();
+    expect(screen.getByText('การคิดคะแนน')).toBeInTheDocument();
+    expect(screen.getAllByRole('spinbutton')).toHaveLength(8);
+    const speed = screen.getByLabelText('ความเร็วสูงสุด (กม./ชม.)');
+    expect((speed as HTMLInputElement).value).toBe('80');
+    fireEvent.change(speed, { target: { value: '200' } });
+    expect(screen.getByText('ใส่ 30–150')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'บันทึก' })).toBeDisabled();
+    fireEvent.change(speed, { target: { value: '90' } });
+    fireEvent.change(screen.getByLabelText('หักคะแนนขับต่อเนื่องเกิน (ต่อครั้ง)'), {
+      target: { value: '15' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'บันทึก' }));
+    expect(mutate.mock.calls[0]![0]).toEqual({
+      values: { 'drivingScore.speedLimitKmh': 90, 'drivingScore.weightContinuous': 15 },
+      versions: { 'drivingScore.speedLimitKmh': 2, 'drivingScore.weightContinuous': 3 },
+      stepUp: undefined,
+    });
+  });
+  it('ไม่มีสิทธิ์แก้ → ช่องปิด ไม่มีปุ่มบันทึก', () => {
+    state.data = data;
+    show(false);
+    expect(screen.getByLabelText('ระยะขั้นต่ำต่อเดือนเพื่อจัดอันดับ (กม.)')).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'บันทึก' })).toBeNull();
   });
 });

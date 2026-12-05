@@ -11,6 +11,7 @@ import {
   signedLiters,
   useCreateTank,
   useTankRecord,
+  useUpdateTank,
   type FuelTank,
   type TankMove,
 } from './useTank';
@@ -376,15 +377,18 @@ const FUEL_TYPES = ['DIESEL', 'GASOLINE', 'NGV', 'LPG'] as const;
  * ยอดยกมา + ต้นทุน/ลิตร (ไม่บังคับ — ต้นแบบคิดคงเหลือจากยอดตั้งต้น) · ค่าเผื่อส่วนต่างใช้ค่าเริ่มของ spec (20 ลิตร / 0.5 %)
  */
 export function SetupTankDrawer({
+  defaultName,
   onClose,
   onDone,
 }: {
+  /** เพิ่มถังที่ 2+ — ชื่อเริ่มไม่ซ้ำถังเดิม */
+  defaultName?: string;
   onClose: () => void;
-  onDone: (name: string) => void;
+  onDone: (name: string, id: string) => void;
 }) {
   const { t } = useI18n();
   const create = useCreateTank();
-  const [name, setName] = useState(t('tank.defName'));
+  const [name, setName] = useState(defaultName ?? t('tank.defName'));
   const [cap, setCap] = useState('20,000');
   const [fuel, setFuel] = useState<string>('DIESEL');
   const [open, setOpen] = useState('');
@@ -420,7 +424,7 @@ export function SetupTankDrawer({
           ...(o ? { openingLiters: toL(o), openingPricePerLiter: clean(openP) } : {}),
         },
       },
-      { onSuccess: (x) => onDone(x.name) },
+      { onSuccess: (x) => onDone(x.name, x.id) },
     );
   };
   return (
@@ -508,6 +512,160 @@ export function SetupTankDrawer({
               style={NUM}
               value={openP}
               onChange={(e) => setOpenP(e.target.value)}
+            />
+          )}
+        </FormField>
+      </FormSection>
+    </FormDrawer>
+  );
+}
+
+const PCT_RE = /^(100(\.0{1,2})?|\d{1,2}(\.\d{1,2})?)$/;
+/** "20.00" → "20" · "0.50" → "0.5" (แสดงในช่อง) */
+const trimDec = (v: string) => v.replace(/\.0+$/, '').replace(/(\.\d*?)0+$/, '$1');
+
+/**
+ * ตั้งค่าถัง (แก้) — ต้นแบบมีถังเดียวและไม่มีหน้าตั้งค่า → ประกอบจาก FormDrawer เดียวกับ "ตั้งค่าถังน้ำมัน"
+ * [DECISION — lead 5 ธ.ค. 2569 spec/12 §3 แถว "ถังน้ำมันบริษัท — หลายถัง/ตั้งค่า"]:
+ * ชื่อ · ความจุ · ชนิดน้ำมัน · ค่าเผื่อส่วนต่าง ลิตร / % (spec/06 FLT-182 · FLT-Q "ค่าเผื่อถังน้ำมัน — หน้าถัง") — ยอดยกมาแก้ไม่ได้
+ */
+export function EditTankDrawer({
+  tank,
+  onClose,
+  onDone,
+}: {
+  tank: FuelTank;
+  onClose: () => void;
+  onDone: (name: string) => void;
+}) {
+  const { t } = useI18n();
+  const upd = useUpdateTank();
+  const [name, setName] = useState(tank.name);
+  const [cap, setCap] = useState(litersNum(tank.capacityL));
+  const [fuel, setFuel] = useState<string>(tank.fuelType ?? '');
+  const [tolL, setTolL] = useState(trimDec(tank.toleranceL));
+  const [tolP, setTolP] = useState(trimDec(tank.tolerancePct));
+  const [tried, setTried] = useState(false);
+  const local: Record<string, string> = {};
+  if (!name.trim()) local.name = t('field.required');
+  const c = cl(cap);
+  if (!cap.trim()) local.capacityL = t('field.required');
+  else if (!c || c <= 0n) local.capacityL = t('tank.err.num');
+  const tl = cl(tolL);
+  if (!tolL.trim()) local.toleranceL = t('field.required');
+  else if (tl === null) local.toleranceL = t('tank.err.num');
+  if (!tolP.trim()) local.tolerancePct = t('field.required');
+  else if (!PCT_RE.test(clean(tolP))) local.tolerancePct = t('tank.err.pct');
+  // ชนิดน้ำมันบังคับ (ช่องมีดอกจัน) — ถังเดิมที่ไม่มีชนิดต้องเลือกก่อนบันทึก
+  if (!fuel) local.fuelType = t('field.required');
+  const api422 = fieldErrors(upd.error, t);
+  const errs = { ...(tried ? local : {}), ...api422 };
+  const topErr = upd.error && !Object.keys(api422).length ? problemText(upd.error, t) : null;
+  const submit = () => {
+    setTried(true);
+    if (Object.keys(local).length || upd.isPending) return;
+    // ส่งเฉพาะช่องที่เปลี่ยน
+    const body: Record<string, string> = {};
+    if (name.trim() !== tank.name) body.name = name.trim();
+    if (toL(c!) !== tank.capacityL) body.capacityL = toL(c!);
+    if (fuel !== (tank.fuelType ?? '')) body.fuelType = fuel;
+    if (toL(tl!) !== tank.toleranceL) body.toleranceL = toL(tl!);
+    const p = clean(tolP);
+    if (cl(p) !== cl(tank.tolerancePct)) body.tolerancePct = p;
+    if (!Object.keys(body).length) return onDone(tank.name);
+    upd.mutate({ tank, body }, { onSuccess: (x) => onDone(x.name) });
+  };
+  return (
+    <FormDrawer
+      open
+      title={t('tank.settings')}
+      subtitle={t('tank.editSub')}
+      onClose={onClose}
+      closeLabel={t('drawer.close')}
+      {...(tried && Object.keys(local).length
+        ? { alert: t('form.incomplete', { n: Object.keys(local).length }) }
+        : {})}
+      onSubmit={submit}
+      footer={
+        <>
+          <button type="button" className="tms-fdrawer__cancel" onClick={onClose}>
+            {t('common.cancel')}
+          </button>
+          <button
+            type="submit"
+            className="tms-drawer__pri"
+            style={{ height: 40, padding: '0 18px' }}
+            disabled={upd.isPending}
+          >
+            {t('tank.f.save')}
+          </button>
+        </>
+      }
+    >
+      {topErr && <div className="tms-alert">{topErr}</div>}
+      <FormSection title="">
+        <FormField label={t('tank.f.name')} required span={2} error={errs.name}>
+          {(p) => (
+            <TextInput
+              {...p}
+              value={name}
+              maxLength={100}
+              onChange={(e) => setName(e.target.value)}
+            />
+          )}
+        </FormField>
+        <FormField label={t('tank.f.cap')} required error={errs.capacityL}>
+          {(p) => (
+            <TextInput
+              {...p}
+              inputMode="decimal"
+              style={NUM}
+              value={cap}
+              onChange={(e) => setCap(e.target.value)}
+            />
+          )}
+        </FormField>
+        <FormField label={t('tank.f.fuel')} required error={errs.fuelType}>
+          {(p) => (
+            <select
+              {...p}
+              className="tms-select"
+              value={fuel}
+              onChange={(e) => setFuel(e.target.value)}
+            >
+              {!tank.fuelType && <option value="">—</option>}
+              {FUEL_TYPES.map((k) => (
+                <option key={k} value={k}>
+                  {t(`tank.fuel.${k}` as MessageKey)}
+                </option>
+              ))}
+            </select>
+          )}
+        </FormField>
+        <FormField label={t('tank.f.tolL')} required error={errs.toleranceL}>
+          {(p) => (
+            <TextInput
+              {...p}
+              inputMode="decimal"
+              style={NUM}
+              value={tolL}
+              onChange={(e) => setTolL(e.target.value)}
+            />
+          )}
+        </FormField>
+        <FormField
+          label={t('tank.f.tolPct')}
+          required
+          error={errs.tolerancePct}
+          hint={t('tank.f.tolHint')}
+        >
+          {(p) => (
+            <TextInput
+              {...p}
+              inputMode="decimal"
+              style={NUM}
+              value={tolP}
+              onChange={(e) => setTolP(e.target.value)}
             />
           )}
         </FormField>

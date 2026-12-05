@@ -1,11 +1,12 @@
 # fuel-tanks
 
-12 endpoint · ทุกคำขอส่ง `Authorization: Bearer <API key>` — ดู [ยืนยันตัวตน](authentication.md) และ [แนวทางการใช้ API](conventions.md)
+13 endpoint · ทุกคำขอส่ง `Authorization: Bearer <API key>` — ดู [ยืนยันตัวตน](authentication.md) และ [แนวทางการใช้ API](conventions.md)
 
 | Endpoint | scope |
 |---|---|
 | [`GET /v1/fuel-tanks`](#get-fuel-tanks) | `fuel-logs:read` |
 | [`POST /v1/fuel-tanks`](#post-fuel-tanks) | `fuel-logs:approve` |
+| [`GET /v1/fuel-tanks/losses`](#get-fuel-tanks-losses) | `fuel-logs:read` |
 | [`GET /v1/fuel-tanks/{id}`](#get-fuel-tanks-id) | `fuel-logs:read` |
 | [`PATCH /v1/fuel-tanks/{id}`](#patch-fuel-tanks-id) | `fuel-logs:approve` |
 | [`GET /v1/fuel-tanks/{id}/movements`](#get-fuel-tanks-id-movements) | `fuel-logs:read` |
@@ -98,6 +99,41 @@ const { data, error } = await tms.POST('/v1/fuel-tanks', {
     "openingPricePerLiter": "31.4200"
   },
 });
+```
+
+## ค่าใช้จ่ายน้ำมันสูญหาย (หรือ gain) รายเดือนต่อถัง — ส่วนต่างของการวัดที่ปรับยอดแล้ว × ต้นทุนเฉลี่ย ณ เวลาวัด (FLT-183) {#get-fuel-tanks-losses}
+
+`GET /v1/fuel-tanks/losses`
+
+scope: `fuel-logs:read` · operationId: `FuelTanks_losses`
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `from` | query |   | `string` | เดือนแรก (YYYY-MM เวลาไทย) — ค่าเริ่ม = เดือนนี้ |
+| `to` | query |   | `string` | เดือนสุดท้าย (รวม) — ค่าเริ่ม = เดือนนี้ (หรือ from ถ้าเลยเดือนนี้) · ช่วงไม่เกิน 24 เดือน |
+| `tankId` | query |   | `string` | เฉพาะถังนี้ |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` |   | `FuelTankLossListDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ หรือแพ็กเกจไม่มีฟีเจอร์ `fleetx` (ยาง อะไหล่ ถังน้ำมัน) — [feature_not_in_plan](errors.md#feature_not_in_plan) | `ProblemDto` |
+| `422` | ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง — [validation_failed](errors.md#validation_failed), [idempotency_mismatch](errors.md#idempotency_mismatch) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X GET "$TMS_BASE_URL/v1/fuel-tanks/losses" \
+  -H "Authorization: Bearer $TMS_API_KEY"
+```
+
+```ts
+const { data, error } = await tms.GET('/v1/fuel-tanks/losses');
 ```
 
 ## GET /v1/fuel-tanks/{id} {#get-fuel-tanks-id}
@@ -613,6 +649,8 @@ const { data, error } = await tms.POST('/v1/fuel-tank-movements/{id}/void', {
 | `month` | ใช่ | `string` |   | เดือนของตัวเลข "เดือนนี้" (เวลาไทย) | `2026-12` |
 | `receivedThisMonthL` | ใช่ | `string` |   | รับเข้าเดือนนี้ (ลิตร — ไม่นับยอดยกมา) | `6000.00` |
 | `dispensedThisMonthL` | ใช่ | `string` |   | จ่ายออกเดือนนี้ (ลิตร) | `1610.00` |
+| `lossThisMonthL` | ใช่ | `string` |   | น้ำมันสูญหายเดือนนี้ (ลิตร) = −Σ ส่วนต่างของการวัดที่ปรับยอดแล้วในเดือน (ไม่นับที่ยกเลิก) · ลบ = เกิน (FLT-183) | `170.00` |
+| `lossThisMonthAmount` | ใช่ | `string` |   | ค่าใช้จ่ายน้ำมันสูญหายเดือนนี้ (บาท) = Σ lossAmount ของการวัดที่ปรับยอดแล้วในเดือน · ลบ = gain (FLT-183) | `5408.39` |
 | `flaggedOpen` | ใช่ | `number` |   | การวัดที่ส่วนต่างผิดปกติและยังไม่ปรับยอด (badge เมนู) |   |
 | `counts` | ใช่ | `FuelTankTabCountsDto` |   |   |   |
 | `version` | ใช่ | `number` |   |   |   |
@@ -624,6 +662,18 @@ const { data, error } = await tms.POST('/v1/fuel-tank-movements/{id}/void', {
 | ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
 |---|---|---|---|---|---|
 | `data` | ใช่ | `array<FuelTankDto>` |   |   |   |
+
+### FuelTankLossListDto {#schema-FuelTankLossListDto}
+
+
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `from` | ใช่ | `string` |   |   | `2026-12` |
+| `to` | ใช่ | `string` |   |   | `2026-12` |
+| `data` | ใช่ | `array<FuelTankLossRowDto>` |   | ต่อเดือนต่อถัง (มีรายการเท่านั้น) |   |
+| `totalLossLiters` | ใช่ | `string` |   |   | `170.00` |
+| `totalLossAmount` | ใช่ | `string` |   |   | `5408.39` |
 
 ### FuelTankMovementDto {#schema-FuelTankMovementDto}
 
@@ -659,6 +709,8 @@ const { data, error } = await tms.POST('/v1/fuel-tank-movements/{id}/void', {
 | `reconciledAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
 | `reconciledByName` | ใช่ | `string` | null ได้ |   |   |
 | `reconcileReason` | ใช่ | `string` | null ได้ |   |   |
+| `lossCostPerLiter` | ใช่ | `string` | null ได้ | ปรับยอดแล้ว: ต้นทุนเฉลี่ย/ลิตร ณ เวลาวัด ที่ใช้คิดมูลค่าส่วนต่าง (FLT-183) | `31.8141` |
+| `lossAmount` | ใช่ | `string` | null ได้ | ปรับยอดแล้ว: ค่าใช้จ่ายน้ำมันสูญหายของเดือนที่วัด = −ส่วนต่าง × ต้นทุนเฉลี่ย (บวก = สูญหาย · ลบ = gain) — ยกเลิกการวัด = ไม่นับ | `6680.96` |
 | `note` | ใช่ | `string` | null ได้ |   |   |
 | `voided` | ใช่ | `boolean` |   |   |   |
 | `voidedAt` | ใช่ | `string (date-time)` | null ได้ |   |   |

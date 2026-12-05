@@ -162,6 +162,18 @@ export class FuelTankDto {
   receivedThisMonthL!: string;
   @ApiProperty({ example: '1610.00', description: 'จ่ายออกเดือนนี้ (ลิตร)' })
   dispensedThisMonthL!: string;
+  @ApiProperty({
+    example: '170.00',
+    description:
+      'น้ำมันสูญหายเดือนนี้ (ลิตร) = −Σ ส่วนต่างของการวัดที่ปรับยอดแล้วในเดือน (ไม่นับที่ยกเลิก) · ลบ = เกิน (FLT-183)',
+  })
+  lossThisMonthL!: string;
+  @ApiProperty({
+    example: '5408.39',
+    description:
+      'ค่าใช้จ่ายน้ำมันสูญหายเดือนนี้ (บาท) = Σ lossAmount ของการวัดที่ปรับยอดแล้วในเดือน · ลบ = gain (FLT-183)',
+  })
+  lossThisMonthAmount!: string;
   @ApiProperty({ description: 'การวัดที่ส่วนต่างผิดปกติและยังไม่ปรับยอด (badge เมนู)' })
   flaggedOpen!: number;
   @ApiProperty({ type: FuelTankTabCountsDto }) counts!: FuelTankTabCountsDto;
@@ -421,6 +433,21 @@ export class FuelTankMovementDto {
   @ApiProperty({ nullable: true, type: String, format: 'date-time' }) reconciledAt!: string | null;
   @ApiProperty({ nullable: true, type: String }) reconciledByName!: string | null;
   @ApiProperty({ nullable: true, type: String }) reconcileReason!: string | null;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    example: '31.8141',
+    description: 'ปรับยอดแล้ว: ต้นทุนเฉลี่ย/ลิตร ณ เวลาวัด ที่ใช้คิดมูลค่าส่วนต่าง (FLT-183)',
+  })
+  lossCostPerLiter!: string | null;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    example: '6680.96',
+    description:
+      'ปรับยอดแล้ว: ค่าใช้จ่ายน้ำมันสูญหายของเดือนที่วัด = −ส่วนต่าง × ต้นทุนเฉลี่ย (บวก = สูญหาย · ลบ = gain) — ยกเลิกการวัด = ไม่นับ',
+  })
+  lossAmount!: string | null;
   @ApiProperty({ nullable: true, type: String }) note!: string | null;
   @ApiProperty() voided!: boolean;
   @ApiProperty({ nullable: true, type: String, format: 'date-time' }) voidedAt!: string | null;
@@ -442,4 +469,54 @@ export class FuelTankMovementPageDto {
   @ApiProperty({ type: [FuelTankMovementDto] }) data!: FuelTankMovementDto[];
   @ApiProperty({ nullable: true, type: String }) nextCursor!: string | null;
   @ApiProperty() hasMore!: boolean;
+}
+
+// ---------- ค่าใช้จ่ายน้ำมันสูญหาย (FLT-183) ----------
+
+const MONTH = /^\d{4}-(0[1-9]|1[0-2])$/;
+
+export class FuelTankLossQuery {
+  @ApiPropertyOptional({
+    example: '2026-07',
+    description: 'เดือนแรก (YYYY-MM เวลาไทย) — ค่าเริ่ม = เดือนนี้',
+  })
+  @IsOptional()
+  @Matches(MONTH, { message: 'from must be YYYY-MM' })
+  from?: string;
+
+  @ApiPropertyOptional({
+    example: '2026-12',
+    description:
+      'เดือนสุดท้าย (รวม) — ค่าเริ่ม = เดือนนี้ (หรือ from ถ้าเลยเดือนนี้) · ช่วงไม่เกิน 24 เดือน',
+  })
+  @IsOptional()
+  @Matches(MONTH, { message: 'to must be YYYY-MM' })
+  to?: string;
+
+  @ApiPropertyOptional({ example: 'ftnk_…', description: 'เฉพาะถังนี้' })
+  @IsOptional()
+  @IsString()
+  @MaxLength(100)
+  tankId?: string;
+}
+
+export class FuelTankLossRowDto {
+  @ApiProperty({ example: '2026-12' }) month!: string;
+  @ApiProperty({ example: 'ftnk_…' }) tankId!: string;
+  @ApiProperty() tankName!: string;
+  @ApiProperty({ description: 'จำนวนการวัดที่ปรับยอดแล้ว' }) dips!: number;
+  @ApiProperty({ example: '170.00', description: 'ลิตรสูญหาย (ลบ = เกิน)' }) lossLiters!: string;
+  @ApiProperty({ example: '5408.39', description: 'ค่าใช้จ่ายน้ำมันสูญหาย (บาท — ลบ = gain)' })
+  lossAmount!: string;
+  @ApiProperty({ description: 'การวัดที่ปรับยอดก่อนมีการคิดมูลค่า (ไม่มีมูลค่า — นับเป็น 0)' })
+  unvalued!: number;
+}
+
+export class FuelTankLossListDto {
+  @ApiProperty({ example: '2026-12' }) from!: string;
+  @ApiProperty({ example: '2026-12' }) to!: string;
+  @ApiProperty({ type: [FuelTankLossRowDto], description: 'ต่อเดือนต่อถัง (มีรายการเท่านั้น)' })
+  data!: FuelTankLossRowDto[];
+  @ApiProperty({ example: '170.00' }) totalLossLiters!: string;
+  @ApiProperty({ example: '5408.39' }) totalLossAmount!: string;
 }

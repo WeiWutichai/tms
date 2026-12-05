@@ -14,6 +14,7 @@ import {
   DispatchSection,
   DocAlertSection,
   DriverAppSection,
+  DrivingScoreSection,
   OrgSection,
   SecuritySection,
   TaxSection,
@@ -67,6 +68,7 @@ export function SettingsPage() {
           {sec?.k === 'pod' && <PodSection canWrite={canWrite} />}
           {sec?.k === 'ops' && <DispatchSection canWrite={canWrite} />}
           {sec?.k === 'drvapp' && <DriverAppSection canWrite={canWrite} />}
+          {sec?.k === 'dscore' && <DrivingScoreSection canWrite={canWrite} />}
           {sec?.k === 'docalert' && <DocAlertSection canWrite={canWrite} />}
           {sec?.k === 'noti' && <NotificationsSection />}
           {sec?.k === 'conn' && <ConnectorSettingsSection canWrite={canWrite} />}

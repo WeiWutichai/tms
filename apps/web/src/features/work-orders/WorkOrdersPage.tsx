@@ -138,7 +138,8 @@ export function WorkOrdersPage() {
     act.reset();
     setParams({});
   };
-  const vehicle = (x: WorkOrder) => navigate(`/fleet/vehicles/${x.vehicle.id}`);
+  // ต้นแบบ openFProf(w.p, 'pm') — เปิดโปรไฟล์รถที่แท็บซ่อมบำรุง
+  const vehicle = (x: WorkOrder) => navigate(`/fleet/vehicles/${x.vehicle.id}?tab=pm`);
   const setF = (k: keyof WoFilters, v: string) => setFilters((f) => ({ ...f, [k]: v }));
 
   const doneText: Record<WoAction, MessageKey> = {
