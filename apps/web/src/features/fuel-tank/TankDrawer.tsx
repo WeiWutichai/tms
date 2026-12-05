@@ -38,13 +38,14 @@ import {
  */
 export function TankDrawer({
   id,
-  tank,
+  tanks,
   canApprove,
   onClose,
   onToast,
 }: {
   id: string;
-  tank: FuelTank;
+  /** ถังของบริษัท — หัว drawer = ชื่อถังของรายการ (หลายถัง) */
+  tanks: FuelTank[];
   canApprove: boolean;
   onClose: () => void;
   onToast: (m: string) => void;
@@ -151,6 +152,20 @@ export function TankDrawer({
           },
         ]
       : []),
+    // FLT-183 ส่วนต่างที่ปรับยอดแล้ว = ค่าใช้จ่ายน้ำมันสูญหาย (บวก) / น้ำมันเกิน (ลบ) ของเดือนที่วัด
+    ...(m.reconciled && m.lossAmount !== null
+      ? [
+          {
+            k: t(m.lossAmount.startsWith('-') ? 'tank.kv.gain' : 'tank.kv.loss'),
+            v: m.voided
+              ? t('tank.lossVoid', { a: money(m.lossAmount.replace('-', '')) })
+              : t('tank.lossV', {
+                  a: money(m.lossAmount.replace('-', '')),
+                  p: ppl2(m.lossCostPerLiter),
+                }),
+          },
+        ]
+      : []),
     ...(m.voided
       ? [
           {
@@ -190,7 +205,7 @@ export function TankDrawer({
         kind={t('tank.kindOf', { k: t(kindKey(m)) })}
         title={m.movementNo}
         badge={<Badge label={badge} tone={b.tone} icon={b.icon} />}
-        subtitle={tank.name}
+        subtitle={tanks.find((x) => x.id === m.tankId)?.name ?? ''}
         tabs={tabs}
         tab={tab}
         onTab={setTab}

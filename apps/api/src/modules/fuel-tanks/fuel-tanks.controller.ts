@@ -34,6 +34,8 @@ import {
   CreateTankReceiptDto,
   FuelTankDto,
   FuelTankListDto,
+  FuelTankLossListDto,
+  FuelTankLossQuery,
   FuelTankMovementDto,
   FuelTankMovementListQuery,
   FuelTankMovementPageDto,
@@ -101,6 +103,18 @@ export class FuelTanksController {
     const out = await this.svc.create(body);
     setEtag(res, out.version);
     return out;
+  }
+
+  @Get('fuel-tanks/losses')
+  @RequireScope('fuel-logs:read')
+  @ApiOperation({
+    summary:
+      'ค่าใช้จ่ายน้ำมันสูญหาย (หรือ gain) รายเดือนต่อถัง — ส่วนต่างของการวัดที่ปรับยอดแล้ว × ต้นทุนเฉลี่ย ณ เวลาวัด (FLT-183)',
+  })
+  @ApiProblems(F403, T422)
+  @ApiOkResponse({ type: FuelTankLossListDto })
+  losses(@Query() q: FuelTankLossQuery): Promise<FuelTankLossListDto> {
+    return this.svc.losses(q);
   }
 
   @Get('fuel-tanks/:id')

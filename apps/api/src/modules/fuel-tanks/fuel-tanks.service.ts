@@ -37,6 +37,8 @@ import type {
   CreateTankReceiptDto,
   FuelTankDto,
   FuelTankListDto,
+  FuelTankLossListDto,
+  FuelTankLossQuery,
   FuelTankMovementDto,
   FuelTankMovementListQuery,
   FuelTankMovementPageDto,
@@ -604,6 +606,10 @@ export class FuelTanksService {
         m.type !== 'DIP' ? 'not_a_dip' : m.reconciled ? 'already_reconciled' : 'not_latest_dip',
         'only the latest open dip reading with a variance can be reconciled',
       );
+    // FLT-183 ส่วนต่างเป็นค่าใช้จ่ายน้ำมันสูญหาย (หรือ gain) ของเดือน — มูลค่า = −ส่วนต่าง × ต้นทุนเฉลี่ย ณ เวลาวัด
+    // (ปัดครึ่งขึ้น 2 ตำแหน่ง · ยังไม่เคยรับเข้า = ต้นทุน 0) เก็บครั้งเดียวตอนปรับยอด — ไม่คิดใหม่ภายหลัง
+    const { avgP4 } = replayTankAt(rows.map(replayRow), m.occurredAt.getTime());
+    const loss = tankLoss(cl(m.varianceL), avgP4);
     const ctx = requestContext.require();
     await this.db.tx.fuelTankMovement.update({
       where: { id },
@@ -612,6 +618,8 @@ export class FuelTanksService {
         reconciledBy: ctx.actorId ?? 'unknown',
         reconciledAt: this.clock.now(),
         reconcileReason: reason.trim(),
+        lossCostPerLiter: loss.costPerLiter,
+        lossAmount: loss.amount,
         version: { increment: 1 },
       },
     });
@@ -620,7 +628,14 @@ export class FuelTanksService {
       entityType: MOVE,
       entityId: id,
       before: { reconciled: false, bookL: ltr(m.bookL) },
-      after: { reconciled: true, measuredL: ltr(m.measuredL), varianceL: ltr(m.varianceL) },
+      after: {
+        reconciled: true,
+        measuredL: ltr(m.measuredL),
+        varianceL: ltr(m.varianceL),
+        lossCostPerLiter: loss.costPerLiter,
+        lossAmount: loss.amount,
+        lossMonth: bangkokMonth(m.occurredAt).month,
+      },
       reason: reason.trim(),
     });
     return this.getMovement(id);
@@ -685,10 +700,88 @@ export class FuelTanksService {
       entityType: MOVE,
       entityId: id,
       before: { voided: false },
-      after: { voided: true, type: m.type, liters: ltr(m.liters), fuelLogId: m.fuelLogId },
+      after: {
+        voided: true,
+        type: m.type,
+        liters: ltr(m.liters),
+        fuelLogId: m.fuelLogId,
+        // การวัดที่ปรับยอดแล้ว: ค่าใช้จ่ายน้ำมันสูญหายของเดือนนั้นไม่นับอีก (กลับรายการ)
+        ...(m.lossAmount
+          ? {
+              lossAmountReversed: m.lossAmount.toFixed(2),
+              lossMonth: bangkokMonth(m.occurredAt).month,
+            }
+          : {}),
+      },
       reason: reason.trim(),
     });
     return this.getMovement(id);
+  }
+
+  /**
+   * ค่าใช้จ่ายน้ำมันสูญหาย (หรือ gain) รายเดือน (FLT-183) — การวัดที่ปรับยอดแล้วและไม่ยกเลิก จัดเดือนตามเวลาวัด (เวลาไทย)
+   * ต่อถังต่อเดือน · ช่วง from–to (YYYY-MM รวมปลาย) ค่าเริ่ม = เดือนนี้ · ไม่เกิน 24 เดือน
+   */
+  async losses(q: FuelTankLossQuery): Promise<FuelTankLossListDto> {
+    const cur = bangkokMonth(this.clock.now()).month;
+    const fromM = q.from ?? q.to ?? cur;
+    const toM = q.to ?? (q.from && q.from > cur ? q.from : cur);
+    const span = monthIndex(toM) - monthIndex(fromM);
+    if (span < 0)
+      throw field422([{ field: 'to', code: 'out_of_range', message: 'to must be ≥ from' }]);
+    if (span >= 24)
+      throw field422([
+        { field: 'to', code: 'out_of_range', message: 'range must be at most 24 months' },
+      ]);
+    const from = new Date(`${fromM}-01T00:00:00+07:00`);
+    const to = bangkokMonth(new Date(`${toM}-15T00:00:00+07:00`)).to;
+    const where: Prisma.FuelTankMovementWhereInput = {
+      type: 'DIP',
+      reconciled: true,
+      voidedAt: null,
+      occurredAt: { gte: from, lt: to },
+    };
+    if (q.tankId) {
+      const tid = tryDecodeId('fuelTank', q.tankId);
+      // รูปแบบผิด / ไม่มีอยู่ / ของบริษัทอื่น (RLS) → 422 แบบเดียวกัน
+      if (
+        !tid ||
+        !(await this.db.tx.fuelTank.findUnique({ where: { id: tid }, select: { id: true } }))
+      )
+        throw field422([{ field: 'tankId', code: 'invalid_reference', message: 'tank not found' }]);
+      where.tankId = tid;
+    }
+    const rows = await this.db.tx.fuelTankMovement.findMany({
+      where,
+      include: { tank: { select: { name: true } } },
+      orderBy: ORDER,
+    });
+    const groups = new Map<string, typeof rows>();
+    for (const r of rows) {
+      const k = `${bangkokMonth(r.occurredAt).month}|${r.tankId}`;
+      groups.set(k, [...(groups.get(k) ?? []), r]);
+    }
+    const data = [...groups.entries()]
+      .map(([k, g]) => {
+        const [month, tankId] = k.split('|') as [string, string];
+        return {
+          month,
+          tankId: encodeId('fuelTank', tankId),
+          tankName: g[0]!.tank.name,
+          dips: g.length,
+          lossLiters: clToLiters(-g.reduce((a, r) => a + cl(r.varianceL), 0n)),
+          lossAmount: sumMoney(g.map((r) => r.lossAmount)),
+          unvalued: g.filter((r) => r.lossAmount === null).length,
+        };
+      })
+      .sort((a, b) => a.month.localeCompare(b.month) || a.tankName.localeCompare(b.tankName));
+    return {
+      from: fromM,
+      to: toM,
+      data,
+      totalLossLiters: clToLiters(-rows.reduce((a, r) => a + cl(r.varianceL), 0n)),
+      totalLossAmount: sumMoney(rows.map((r) => r.lossAmount)),
+    };
   }
 
   /** badge เมนู "ถังน้ำมันบริษัท" = การวัดที่ส่วนต่างผิดปกติ ยังไม่ปรับยอด/ยกเลิก (ต้นแบบ counts().tank) */
@@ -854,6 +947,7 @@ export class FuelTanksService {
       live.filter((r) => r.type === type && inMonth(r)).reduce((a, r) => a + cl(r.liters), 0n);
     const lastDip = [...live].reverse().find((r) => r.type === 'DIP');
     const dips = live.filter((r) => r.type === 'DIP');
+    const lossRows = dips.filter((r) => r.reconciled && inMonth(r));
     return {
       id: encodeId('fuelTank', t.id),
       name: t.name,
@@ -874,6 +968,8 @@ export class FuelTanksService {
       month,
       receivedThisMonthL: clToLiters(sum('RECEIVE')),
       dispensedThisMonthL: clToLiters(sum('DISPENSE')),
+      lossThisMonthL: clToLiters(-lossRows.reduce((a, r) => a + cl(r.varianceL), 0n)),
+      lossThisMonthAmount: sumMoney(lossRows.map((r) => r.lossAmount)),
       flaggedOpen: dips.filter((r) => r.flagged && !r.reconciled).length,
       // จำนวนต่อแท็บ = จำนวนแถวที่รายการแสดง (แถวที่ยกเลิกยังแสดงพร้อมป้าย) · ส่วนต่างผิดปกติไม่นับที่ยกเลิก
       counts: {
@@ -959,6 +1055,8 @@ export class FuelTanksService {
       reconciledAt: r.reconciledAt?.toISOString() ?? null,
       reconciledByName: nm(r.reconciledBy),
       reconcileReason: r.reconcileReason,
+      lossCostPerLiter: r.lossCostPerLiter?.toFixed(4) ?? null,
+      lossAmount: r.lossAmount?.toFixed(2) ?? null,
       note: r.note,
       voided: !!r.voidedAt,
       voidedAt: r.voidedAt?.toISOString() ?? null,
@@ -1035,4 +1133,29 @@ function checkAmount(sat: bigint, errors: FieldError[]): void {
       code: 'out_of_range',
       message: 'amount exceeds 999,999,999,999.99',
     });
+}
+
+/** มูลค่าส่วนต่างที่ปรับยอด (FLT-183): บวก = สูญหาย (ค่าใช้จ่าย) · ลบ = เกิน (gain) */
+export function tankLoss(
+  varianceCl: bigint,
+  avgP4: bigint | null,
+): { costPerLiter: string; amount: string } {
+  const p = avgP4 ?? 0n;
+  return {
+    costPerLiter: p4ToPrice(p),
+    amount: decimalFromSatang(tankAmountSatang(-varianceCl, p)),
+  };
+}
+
+/** รวมเงิน numeric(14,2) แบบจำนวนเต็มสตางค์ (ค่าว่าง = 0 — แถวก่อน 0238) */
+function sumMoney(xs: (Prisma.Decimal | null)[]): string {
+  let sat = 0n;
+  for (const x of xs) if (x) sat += BigInt(x.toFixed(2).replace('.', ''));
+  return decimalFromSatang(sat);
+}
+
+/** "2026-12" → ลำดับเดือน */
+function monthIndex(m: string): number {
+  const [y, mm] = m.split('-').map(Number) as [number, number];
+  return y * 12 + mm - 1;
 }

@@ -1,7 +1,7 @@
 <!-- index.md -->
 # TMS API v1
 
-เอกสาร Open API ของ TMS — endpoint ชุดเดียวกับที่เว็บของ TMS ใช้ (API-first) · เวอร์ชันพฤติกรรมล่าสุด `2026-11-28` · 518 endpoint
+เอกสาร Open API ของ TMS — endpoint ชุดเดียวกับที่เว็บของ TMS ใช้ (API-first) · เวอร์ชันพฤติกรรมล่าสุด `2026-11-28` · 519 endpoint
 
 เริ่มที่ [Quickstart](quickstart.md) (สร้าง order แรกใน Sandbox ภายใน 15 นาที) · ดาวน์โหลด [Postman collection](tms-api.postman_collection.json) · [OpenAPI](openapi.json) · สำหรับ AI/LLM: [llms.txt](llms.txt), [llms-full.txt](llms-full.txt) · ทุกหน้ามีฉบับ Markdown (`<หน้า>.md`)
 
@@ -65,7 +65,7 @@
 - [driving-scores](ref-driving-scores.md) — 2 endpoint: GET /v1/driving-scores, GET /v1/driving-scores/{id}
 - [dvir](ref-dvir.md) — 8 endpoint: GET /v1/dvir-reports, POST /v1/dvir-reports, GET /v1/dvir-reports/daily, GET /v1/dvir-reports/template, GET /v1/dvir-reports/{id}, GET /v1/dvir-reports/{id}/history, …
 - [fuel-logs](ref-fuel-logs.md) — 6 endpoint: GET /v1/fuel-logs, POST /v1/fuel-logs, GET /v1/fuel-logs/summary, GET /v1/fuel-logs/{id}, POST /v1/fuel-logs/{id}/approve, POST /v1/fuel-logs/{id}/reject
-- [fuel-tanks](ref-fuel-tanks.md) — 12 endpoint: GET /v1/fuel-tanks, POST /v1/fuel-tanks, GET /v1/fuel-tanks/{id}, PATCH /v1/fuel-tanks/{id}, GET /v1/fuel-tanks/{id}/movements, POST /v1/fuel-tanks/{id}/receipts, …
+- [fuel-tanks](ref-fuel-tanks.md) — 13 endpoint: GET /v1/fuel-tanks, POST /v1/fuel-tanks, GET /v1/fuel-tanks/losses, GET /v1/fuel-tanks/{id}, PATCH /v1/fuel-tanks/{id}, GET /v1/fuel-tanks/{id}/movements, …
 - [incidents](ref-incidents.md) — 12 endpoint: GET /v1/incidents, POST /v1/incidents, GET /v1/incidents/summary, GET /v1/incidents/{id}, GET /v1/incidents/{id}/history, POST /v1/incidents/{id}/file-claim, …
 - [invoices](ref-invoices.md) — 28 endpoint: GET /v1/invoices/queue, GET /v1/invoices/summary, POST /v1/invoices/preview, GET /v1/invoices, POST /v1/invoices, PUT /v1/invoices/external/{externalId}, …
 - [maintenance](ref-maintenance.md) — 8 endpoint: GET /v1/maintenance-plans, POST /v1/maintenance-plans, GET /v1/maintenance-plans/{id}, PATCH /v1/maintenance-plans/{id}, GET /v1/maintenance-plans/{id}/history, POST /v1/maintenance-plans/{id}/deactivate, …
@@ -24646,12 +24646,13 @@ const { data, error } = await tms.POST('/v1/fuel-logs/{id}/reject', {
 <!-- ref-fuel-tanks.md -->
 # fuel-tanks
 
-12 endpoint · ทุกคำขอส่ง `Authorization: Bearer <API key>` — ดู [ยืนยันตัวตน](authentication.md) และ [แนวทางการใช้ API](conventions.md)
+13 endpoint · ทุกคำขอส่ง `Authorization: Bearer <API key>` — ดู [ยืนยันตัวตน](authentication.md) และ [แนวทางการใช้ API](conventions.md)
 
 | Endpoint | scope |
 |---|---|
 | [`GET /v1/fuel-tanks`](#get-fuel-tanks) | `fuel-logs:read` |
 | [`POST /v1/fuel-tanks`](#post-fuel-tanks) | `fuel-logs:approve` |
+| [`GET /v1/fuel-tanks/losses`](#get-fuel-tanks-losses) | `fuel-logs:read` |
 | [`GET /v1/fuel-tanks/{id}`](#get-fuel-tanks-id) | `fuel-logs:read` |
 | [`PATCH /v1/fuel-tanks/{id}`](#patch-fuel-tanks-id) | `fuel-logs:approve` |
 | [`GET /v1/fuel-tanks/{id}/movements`](#get-fuel-tanks-id-movements) | `fuel-logs:read` |
@@ -24744,6 +24745,41 @@ const { data, error } = await tms.POST('/v1/fuel-tanks', {
     "openingPricePerLiter": "31.4200"
   },
 });
+```
+
+## ค่าใช้จ่ายน้ำมันสูญหาย (หรือ gain) รายเดือนต่อถัง — ส่วนต่างของการวัดที่ปรับยอดแล้ว × ต้นทุนเฉลี่ย ณ เวลาวัด (FLT-183) {#get-fuel-tanks-losses}
+
+`GET /v1/fuel-tanks/losses`
+
+scope: `fuel-logs:read` · operationId: `FuelTanks_losses`
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `from` | query |   | `string` | เดือนแรก (YYYY-MM เวลาไทย) — ค่าเริ่ม = เดือนนี้ |
+| `to` | query |   | `string` | เดือนสุดท้าย (รวม) — ค่าเริ่ม = เดือนนี้ (หรือ from ถ้าเลยเดือนนี้) · ช่วงไม่เกิน 24 เดือน |
+| `tankId` | query |   | `string` | เฉพาะถังนี้ |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` |   | `FuelTankLossListDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ หรือแพ็กเกจไม่มีฟีเจอร์ `fleetx` (ยาง อะไหล่ ถังน้ำมัน) — [feature_not_in_plan](errors.md#feature_not_in_plan) | `ProblemDto` |
+| `422` | ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง — [validation_failed](errors.md#validation_failed), [idempotency_mismatch](errors.md#idempotency_mismatch) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X GET "$TMS_BASE_URL/v1/fuel-tanks/losses" \
+  -H "Authorization: Bearer $TMS_API_KEY"
+```
+
+```ts
+const { data, error } = await tms.GET('/v1/fuel-tanks/losses');
 ```
 
 ## GET /v1/fuel-tanks/{id} {#get-fuel-tanks-id}
@@ -25259,6 +25295,8 @@ const { data, error } = await tms.POST('/v1/fuel-tank-movements/{id}/void', {
 | `month` | ใช่ | `string` |   | เดือนของตัวเลข "เดือนนี้" (เวลาไทย) | `2026-12` |
 | `receivedThisMonthL` | ใช่ | `string` |   | รับเข้าเดือนนี้ (ลิตร — ไม่นับยอดยกมา) | `6000.00` |
 | `dispensedThisMonthL` | ใช่ | `string` |   | จ่ายออกเดือนนี้ (ลิตร) | `1610.00` |
+| `lossThisMonthL` | ใช่ | `string` |   | น้ำมันสูญหายเดือนนี้ (ลิตร) = −Σ ส่วนต่างของการวัดที่ปรับยอดแล้วในเดือน (ไม่นับที่ยกเลิก) · ลบ = เกิน (FLT-183) | `170.00` |
+| `lossThisMonthAmount` | ใช่ | `string` |   | ค่าใช้จ่ายน้ำมันสูญหายเดือนนี้ (บาท) = Σ lossAmount ของการวัดที่ปรับยอดแล้วในเดือน · ลบ = gain (FLT-183) | `5408.39` |
 | `flaggedOpen` | ใช่ | `number` |   | การวัดที่ส่วนต่างผิดปกติและยังไม่ปรับยอด (badge เมนู) |   |
 | `counts` | ใช่ | `FuelTankTabCountsDto` |   |   |   |
 | `version` | ใช่ | `number` |   |   |   |
@@ -25270,6 +25308,18 @@ const { data, error } = await tms.POST('/v1/fuel-tank-movements/{id}/void', {
 | ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
 |---|---|---|---|---|---|
 | `data` | ใช่ | `array<FuelTankDto>` |   |   |   |
+
+### FuelTankLossListDto {#schema-FuelTankLossListDto}
+
+
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `from` | ใช่ | `string` |   |   | `2026-12` |
+| `to` | ใช่ | `string` |   |   | `2026-12` |
+| `data` | ใช่ | `array<FuelTankLossRowDto>` |   | ต่อเดือนต่อถัง (มีรายการเท่านั้น) |   |
+| `totalLossLiters` | ใช่ | `string` |   |   | `170.00` |
+| `totalLossAmount` | ใช่ | `string` |   |   | `5408.39` |
 
 ### FuelTankMovementDto {#schema-FuelTankMovementDto}
 
@@ -25305,6 +25355,8 @@ const { data, error } = await tms.POST('/v1/fuel-tank-movements/{id}/void', {
 | `reconciledAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
 | `reconciledByName` | ใช่ | `string` | null ได้ |   |   |
 | `reconcileReason` | ใช่ | `string` | null ได้ |   |   |
+| `lossCostPerLiter` | ใช่ | `string` | null ได้ | ปรับยอดแล้ว: ต้นทุนเฉลี่ย/ลิตร ณ เวลาวัด ที่ใช้คิดมูลค่าส่วนต่าง (FLT-183) | `31.8141` |
+| `lossAmount` | ใช่ | `string` | null ได้ | ปรับยอดแล้ว: ค่าใช้จ่ายน้ำมันสูญหายของเดือนที่วัด = −ส่วนต่าง × ต้นทุนเฉลี่ย (บวก = สูญหาย · ลบ = gain) — ยกเลิกการวัด = ไม่นับ | `6680.96` |
 | `note` | ใช่ | `string` | null ได้ |   |   |
 | `voided` | ใช่ | `boolean` |   |   |   |
 | `voidedAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
@@ -31361,7 +31413,7 @@ HTTP `401` · ไม่พบการสมัครนี้หรือหม
 
 HTTP `401` · ต้องเข้าสู่ระบบ
 
-พบใน: [`GET /v1/exports/tenant`](ref-exports.md#get-exports-tenant), [`POST /v1/exports/tenant`](ref-exports.md#post-exports-tenant), [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences`](ref-document-sequences.md#get-document-sequences), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs) และอีก 500 endpoint
+พบใน: [`GET /v1/exports/tenant`](ref-exports.md#get-exports-tenant), [`POST /v1/exports/tenant`](ref-exports.md#post-exports-tenant), [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences`](ref-document-sequences.md#get-document-sequences), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs) และอีก 501 endpoint
 
 ## api_disabled_by_platform {#api_disabled_by_platform}
 
@@ -31427,7 +31479,7 @@ HTTP `403` · ผู้ขอแทนที่เอกสารในระบ
 
 HTTP `403` · แพ็กเกจปัจจุบันยังไม่มีฟีเจอร์นี้
 
-พบใน: [`GET /v1/fuel-tanks`](ref-fuel-tanks.md#get-fuel-tanks), [`POST /v1/fuel-tanks`](ref-fuel-tanks.md#post-fuel-tanks), [`GET /v1/fuel-tanks/{id}`](ref-fuel-tanks.md#get-fuel-tanks-id), [`PATCH /v1/fuel-tanks/{id}`](ref-fuel-tanks.md#patch-fuel-tanks-id), [`GET /v1/fuel-tanks/{id}/movements`](ref-fuel-tanks.md#get-fuel-tanks-id-movements), [`POST /v1/fuel-tanks/{id}/receipts`](ref-fuel-tanks.md#post-fuel-tanks-id-receipts), [`POST /v1/fuel-tanks/{id}/dispenses`](ref-fuel-tanks.md#post-fuel-tanks-id-dispenses), [`POST /v1/fuel-tanks/{id}/dips`](ref-fuel-tanks.md#post-fuel-tanks-id-dips), [`GET /v1/fuel-tank-movements/{id}`](ref-fuel-tanks.md#get-fuel-tank-movements-id), [`GET /v1/fuel-tank-movements/{id}/history`](ref-fuel-tanks.md#get-fuel-tank-movements-id-history), [`POST /v1/fuel-tank-movements/{id}/reconcile`](ref-fuel-tanks.md#post-fuel-tank-movements-id-reconcile), [`POST /v1/fuel-tank-movements/{id}/void`](ref-fuel-tanks.md#post-fuel-tank-movements-id-void) และอีก 4 endpoint
+พบใน: [`GET /v1/fuel-tanks`](ref-fuel-tanks.md#get-fuel-tanks), [`POST /v1/fuel-tanks`](ref-fuel-tanks.md#post-fuel-tanks), [`GET /v1/fuel-tanks/losses`](ref-fuel-tanks.md#get-fuel-tanks-losses), [`GET /v1/fuel-tanks/{id}`](ref-fuel-tanks.md#get-fuel-tanks-id), [`PATCH /v1/fuel-tanks/{id}`](ref-fuel-tanks.md#patch-fuel-tanks-id), [`GET /v1/fuel-tanks/{id}/movements`](ref-fuel-tanks.md#get-fuel-tanks-id-movements), [`POST /v1/fuel-tanks/{id}/receipts`](ref-fuel-tanks.md#post-fuel-tanks-id-receipts), [`POST /v1/fuel-tanks/{id}/dispenses`](ref-fuel-tanks.md#post-fuel-tanks-id-dispenses), [`POST /v1/fuel-tanks/{id}/dips`](ref-fuel-tanks.md#post-fuel-tanks-id-dips), [`GET /v1/fuel-tank-movements/{id}`](ref-fuel-tanks.md#get-fuel-tank-movements-id), [`GET /v1/fuel-tank-movements/{id}/history`](ref-fuel-tanks.md#get-fuel-tank-movements-id-history), [`POST /v1/fuel-tank-movements/{id}/reconcile`](ref-fuel-tanks.md#post-fuel-tank-movements-id-reconcile) และอีก 5 endpoint
 
 ## forbidden {#forbidden}
 
@@ -32189,7 +32241,7 @@ HTTP `422` · ไฟล์ใหญ่เกินกว่าจะส่งท
 
 HTTP `422` · Idempotency-Key นี้เคยใช้กับข้อมูลอื่น
 
-พบใน: [`POST /v1/orders:bulk`](ref-orders.md#post-orders-bulk), [`GET /v1/orders`](ref-orders.md#get-orders), [`POST /v1/orders`](ref-orders.md#post-orders), [`PUT /v1/orders/external/{externalId}`](ref-orders.md#put-orders-external-externalId), [`PATCH /v1/orders/external/{externalId}`](ref-orders.md#patch-orders-external-externalId), [`PATCH /v1/orders/{id}`](ref-orders.md#patch-orders-id), [`POST /v1/orders/{id}/stops/{sequence}/map-site`](ref-orders.md#post-orders-id-stops-sequence-map-site), [`POST /v1/orders/{id}/manual-price`](ref-orders.md#post-orders-id-manual-price), [`POST /v1/orders/{id}/resolve-source-error`](ref-orders.md#post-orders-id-resolve-source-error), [`POST /v1/orders/{id}/map-customer`](ref-orders.md#post-orders-id-map-customer), [`POST /v1/delivery-orders/{id}/revert-delivery`](ref-delivery-orders.md#post-delivery-orders-id-revert-delivery), [`GET /v1/trips`](ref-trips.md#get-trips) และอีก 127 endpoint
+พบใน: [`POST /v1/orders:bulk`](ref-orders.md#post-orders-bulk), [`GET /v1/orders`](ref-orders.md#get-orders), [`POST /v1/orders`](ref-orders.md#post-orders), [`PUT /v1/orders/external/{externalId}`](ref-orders.md#put-orders-external-externalId), [`PATCH /v1/orders/external/{externalId}`](ref-orders.md#patch-orders-external-externalId), [`PATCH /v1/orders/{id}`](ref-orders.md#patch-orders-id), [`POST /v1/orders/{id}/stops/{sequence}/map-site`](ref-orders.md#post-orders-id-stops-sequence-map-site), [`POST /v1/orders/{id}/manual-price`](ref-orders.md#post-orders-id-manual-price), [`POST /v1/orders/{id}/resolve-source-error`](ref-orders.md#post-orders-id-resolve-source-error), [`POST /v1/orders/{id}/map-customer`](ref-orders.md#post-orders-id-map-customer), [`POST /v1/delivery-orders/{id}/revert-delivery`](ref-delivery-orders.md#post-delivery-orders-id-revert-delivery), [`GET /v1/trips`](ref-trips.md#get-trips) และอีก 128 endpoint
 
 ## otp_expired {#otp_expired}
 
@@ -32243,7 +32295,7 @@ HTTP `422` · ลำดับจุดไม่ถูกต้อง — จุ�
 
 HTTP `422` · ข้อมูลไม่ถูกต้อง
 
-พบใน: [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs), [`POST /v1/documents`](ref-documents.md#post-documents), [`PUT /v1/documents/{id}/content`](ref-documents.md#put-documents-id-content), [`GET /v1/customers`](ref-customers.md#get-customers), [`POST /v1/customers`](ref-customers.md#post-customers), [`GET /v1/customers/export`](ref-customers.md#get-customers-export), [`PUT /v1/customers/external/{externalId}`](ref-customers.md#put-customers-external-externalId), [`PATCH /v1/customers/external/{externalId}`](ref-customers.md#patch-customers-external-externalId) และอีก 359 endpoint
+พบใน: [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs), [`POST /v1/documents`](ref-documents.md#post-documents), [`PUT /v1/documents/{id}/content`](ref-documents.md#put-documents-id-content), [`GET /v1/customers`](ref-customers.md#get-customers), [`POST /v1/customers`](ref-customers.md#post-customers), [`GET /v1/customers/export`](ref-customers.md#get-customers-export), [`PUT /v1/customers/external/{externalId}`](ref-customers.md#put-customers-external-externalId), [`PATCH /v1/customers/external/{externalId}`](ref-customers.md#patch-customers-external-externalId) และอีก 360 endpoint
 
 ## webhook_event_expired {#webhook_event_expired}
 

@@ -24,7 +24,7 @@ export function tabQuery(tab: Tab): Record<string, string> {
   return {};
 }
 
-/** ถังของบริษัท — หน้าใช้ถังแรก (ต้นแบบมีถังเดียว) [DECISION spec/12 §3 แถว P2-FLEET-T03] */
+/** ถังของบริษัท — หน้าเลือกถังได้เมื่อมีหลายถัง (ค่าเริ่ม = ถังแรก) [DECISION spec/12 §3 แถว P2-FLEET-T03 / หลายถัง] */
 export function useTanks(enabled = true) {
   return useQuery({
     queryKey: [KEY, 'tanks'],
@@ -109,6 +109,23 @@ export function useCreateTank() {
 }
 
 const ifMatch = (version: number) => ({ 'If-Match': `"${version}"` }) as never;
+
+export type TankPatch = Schemas['UpdateFuelTankDto'];
+
+/** แก้การตั้งค่าถัง (ชื่อ ความจุ ชนิดน้ำมัน ค่าเผื่อ) — If-Match */
+export function useUpdateTank() {
+  const inv = useInvalidate();
+  return useMutation({
+    mutationFn: (v: { tank: FuelTank; body: TankPatch }) =>
+      unwrap(
+        api.PATCH('/v1/fuel-tanks/{id}', {
+          params: { path: { id: v.tank.id }, header: ifMatch(v.tank.version) },
+          body: v.body,
+        }),
+      ),
+    onSettled: inv,
+  });
+}
 
 /** ปรับยอดตามวัด / ยกเลิกรายการ — เหตุผล ≥ 10 + If-Match */
 export function useTankAction() {

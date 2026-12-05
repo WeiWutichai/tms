@@ -21384,6 +21384,50 @@
           }
         },
         {
+          "name": "ค่าใช้จ่ายน้ำมันสูญหาย (หรือ gain) รายเดือนต่อถัง — ส่วนต่างของการวัดที่ปรับยอดแล้ว × ต้นทุนเฉลี่ย ณ เวลาวัด (FLT-183)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/fuel-tanks/losses",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "fuel-tanks",
+                "losses"
+              ],
+              "query": [
+                {
+                  "key": "from",
+                  "value": "2026-07",
+                  "description": "เดือนแรก (YYYY-MM เวลาไทย) — ค่าเริ่ม = เดือนนี้",
+                  "disabled": true
+                },
+                {
+                  "key": "to",
+                  "value": "2026-12",
+                  "description": "เดือนสุดท้าย (รวม) — ค่าเริ่ม = เดือนนี้ (หรือ from ถ้าเลยเดือนนี้) · ช่วงไม่เกิน 24 เดือน",
+                  "disabled": true
+                },
+                {
+                  "key": "tankId",
+                  "value": "ftnk_…",
+                  "description": "เฉพาะถังนี้",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "scope: fuel-logs:read"
+          }
+        },
+        {
           "name": "GET /v1/fuel-tanks/{id}",
           "request": {
             "method": "GET",
