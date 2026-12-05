@@ -10,6 +10,8 @@ FROM ${NODE_IMAGE} AS build
 ARG VITE_HELP_CENTER_URL=
 ARG VITE_SUPPORT_EMAIL=
 ARG VITE_SUPPORT_LINE_OA=
+# P2D-ST6-T05 style แผนที่ของหน้าติดตามรถ (ว่าง = OpenFreeMap liberty) — เปลี่ยนแล้วต้องตั้ง MAP_TILE_HOSTS ของ Caddy (CSP) ให้ตรง
+ARG VITE_MAP_STYLE_URL=
 ENV PNPM_HOME=/pnpm PATH=/pnpm:$PATH CI=1
 RUN corepack enable
 WORKDIR /repo

@@ -56,6 +56,7 @@ import {
   SubPage,
   TankPage,
   TrackingPage,
+  TrackPage,
   TripsPage,
   VehicleProfilePage,
   VehiclesPage,
@@ -100,6 +101,7 @@ function Router({ children }: { children: ReactNode }) {
 const READY: Record<string, () => ReactNode> = {
   '/plan': () => <PlanningPage />,
   '/trips': () => <TripsPage />,
+  '/track': () => <TrackPage />,
   '/so': () => <OrdersPage />,
   '/so/hold': () => <HoldPage />,
   '/do': () => <DoPage />,

@@ -21,8 +21,11 @@
 	header @html Cache-Control "no-cache"
 
 	# ST9-T13 M-01 — ค่าตามข้อเสนอใน docs/security/st9-t13-review.md §4 (HSTS ใส่ที่ Caddyfile.edge ซึ่งถือ TLS)
+	# P2D-ST6-T05 หน้าติดตามรถ (MapLibre): style/tile/font/sprite ของผู้ให้บริการแผนที่ = connect-src + img-src เฉพาะ host นั้น
+	#   (env MAP_TILE_HOSTS ค่าเริ่ม OpenFreeMap — เปลี่ยน VITE_MAP_STYLE_URL ตอน build ต้องตั้งค่านี้ให้ตรง) · worker ของ MapLibre
+	#   เป็นไฟล์ใน /assets (build CSP) → worker-src 'self' ไม่ต้องเปิด blob:
 	header {
-		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
+		Content-Security-Policy "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; img-src 'self' data: blob: {$MAP_TILE_HOSTS:https://tiles.openfreemap.org}; connect-src 'self' {$MAP_TILE_HOSTS:https://tiles.openfreemap.org}; worker-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'"
 		X-Frame-Options DENY
 		X-Content-Type-Options nosniff
 		Referrer-Policy no-referrer

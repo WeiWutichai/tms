@@ -151,11 +151,11 @@ describe('แพ็กเกจ + เวอร์ชันราคา + subscri
       isBasic: boolean;
     }[];
     const basic = feats.filter((f) => f.isBasic).map((f) => f.key);
-    // PLAN §11 ข้อ 2: ป้าย "เร็ว ๆ นี้" ใน matrix Console — โมดูลที่ยังไม่มีจริง (migration 0229) · ฟีเจอร์พื้นฐานไม่มีป้าย
+    // PLAN §11 ข้อ 2: ป้าย "เร็ว ๆ นี้" ใน matrix Console — โมดูลที่ยังไม่มีจริง (migration 0229 · 0230 เอา track ออก — P2D-ST6-T05) · ฟีเจอร์พื้นฐานไม่มีป้าย
     const soon = (feats as unknown as { key: string; comingSoon: boolean }[])
       .filter((f) => f.comingSoon)
       .map((f) => f.key);
-    expect(soon.sort()).toEqual(['cf', 'conn_acct', 'fleetx', 'portal', 'report_adv', 'track']);
+    expect(soon.sort()).toEqual(['cf', 'conn_acct', 'fleetx', 'portal', 'report_adv']);
     expect(soon.filter((k) => basic.includes(k))).toEqual([]);
     expect(basic).toEqual(
       expect.arrayContaining(['sub', 'settle', 'driver', 'exc', 'bill', 'acc_export']),

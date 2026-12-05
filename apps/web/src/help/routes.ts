@@ -20,6 +20,8 @@ export const HELP_ROUTES: Record<string, HelpTarget> = {
   // ปฏิบัติการ
   plan: { slug: 'dispatch', anchor: 'board' },
   trips: { slug: 'dispatch', anchor: 'trips' },
+  // P2D-ST6-T05 ติดตามรถ
+  track: { slug: 'tracking', anchor: 'overview' },
   exc: { slug: 'dispatch', anchor: 'warnings' },
   so: { slug: 'orders' },
   hold: { slug: 'orders', anchor: 'hold' },

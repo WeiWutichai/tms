@@ -2931,7 +2931,10 @@ model StoredDocument {
   @@map("stored_document")
 }
 
-/// ตำแหน่งรถ — schema เตรียมไว้ (T-18) ยังไม่มีตัวป้อนในเฟส 0; เก็บ ≥ 90 วัน ตาม `retention.gpsLogDays` (ST9-T14)
+/// ตำแหน่งรถ (T-18) — ตัวป้อนแรก = แอปคนขับ `POST /v1/driver/positions` (P2D-ST6-T04, source `driver_app`); เก็บ ≥ 90 วัน ตาม `retention.gpsLogDays` (ST9-T14)
+/// · กันซ้ำ: unique บางส่วน `vehicle_position_driver_app_dedupe_key` (tenant, vehicle, source, occurred_at) WHERE source = 'driver_app'
+///   อยู่ใน migration 0228 เท่านั้น (Prisma แสดง partial index ไม่ได้) — **ห้ามลบ/สร้าง index นี้ใหม่จาก `prisma migrate diff`**
+///   (diff จะเสนอ DROP เพราะไม่อยู่ใน schema) · `POST /v1/driver/positions` ใช้ `ON CONFLICT ... WHERE source = 'driver_app'` พึ่ง index นี้
 model VehiclePosition {
   id         BigInt   @id @default(autoincrement())
   tenantId   String   @map("tenant_id") @db.Uuid
@@ -2947,6 +2950,8 @@ model VehiclePosition {
   receivedAt DateTime @default(now()) @map("received_at") @db.Timestamptz(6)
 
   @@index([tenantId, vehicleId, occurredAt])
+  /// P2D-ST6-T05 เส้นวิ่งจริงต่อเที่ยว (cursor occurred_at, id) + ตำแหน่งล่าสุดของกระดานติดตาม (LATERAL LIMIT 1)
+  @@index([tenantId, tripId, occurredAt, id])
   /// ST9-T14 retention (GPS log ≥ 90 วัน นับจากเวลาที่เรารับ — นาฬิกาอุปกรณ์ผิดไม่ทำให้ลบเร็ว)
   @@index([receivedAt])
   @@map("vehicle_position")

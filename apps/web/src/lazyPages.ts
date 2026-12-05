@@ -33,6 +33,8 @@ export const HoldPage = named(() => import('./features/orders/HoldPage'), 'HoldP
 export const OrdersPage = named(() => import('./features/orders/OrdersPage'), 'OrdersPage');
 export const PlanningPage = named(() => import('./features/planning/PlanningPage'), 'PlanningPage');
 export const TripsPage = named(() => import('./features/trips/TripsPage'), 'TripsPage');
+// P2D-ST6-T05 ติดตามรถ (MapLibre โหลดแยกอีกชั้นเมื่อแผนที่ mount)
+export const TrackPage = named(() => import('./features/track/TrackPage'), 'TrackPage');
 export const DoPage = named(() => import('./features/delivery-orders/DoPage'), 'DoPage');
 export const SitesPage = named(() => import('./features/sites/SitesPage'), 'SitesPage');
 export const ProductsPage = named(() => import('./features/products/ProductsPage'), 'ProductsPage');
