@@ -556,6 +556,8 @@ export function EditTankDrawer({
   else if (tl === null) local.toleranceL = t('tank.err.num');
   if (!tolP.trim()) local.tolerancePct = t('field.required');
   else if (!PCT_RE.test(clean(tolP))) local.tolerancePct = t('tank.err.pct');
+  // ชนิดน้ำมันบังคับ (ช่องมีดอกจัน) — ถังเดิมที่ไม่มีชนิดต้องเลือกก่อนบันทึก
+  if (!fuel) local.fuelType = t('field.required');
   const api422 = fieldErrors(upd.error, t);
   const errs = { ...(tried ? local : {}), ...api422 };
   const topErr = upd.error && !Object.keys(api422).length ? problemText(upd.error, t) : null;
@@ -566,7 +568,7 @@ export function EditTankDrawer({
     const body: Record<string, string> = {};
     if (name.trim() !== tank.name) body.name = name.trim();
     if (toL(c!) !== tank.capacityL) body.capacityL = toL(c!);
-    if (fuel && fuel !== (tank.fuelType ?? '')) body.fuelType = fuel;
+    if (fuel !== (tank.fuelType ?? '')) body.fuelType = fuel;
     if (toL(tl!) !== tank.toleranceL) body.toleranceL = toL(tl!);
     const p = clean(tolP);
     if (cl(p) !== cl(tank.tolerancePct)) body.tolerancePct = p;

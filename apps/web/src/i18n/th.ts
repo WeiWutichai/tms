@@ -6313,6 +6313,7 @@ export const th = {
   'dscore.drv.rank': 'อันดับ {r} จาก {n} คน · ',
   'dscore.drv.go': 'เปิดหน้าคะแนนการขับขี่',
   'field.tank_over_capacity': 'เกินความจุถัง',
+  'field.capacity_below_book': 'ต่ำกว่าคงเหลือสูงสุดที่เคยมีในถัง (รวมเผื่อ 2%)',
   'field.tank_insufficient': 'น้ำมันในถังไม่พอ',
   'field.tank_before_last_dip': 'บันทึกย้อนก่อนการวัดยอดล่าสุดไม่ได้',
   'field.tank_meter_mismatch': 'มิเตอร์หลัง − ก่อน ต้องเท่ากับลิตร (± 0.5)',

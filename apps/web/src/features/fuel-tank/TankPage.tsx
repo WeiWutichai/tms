@@ -188,9 +188,17 @@ export function TankPage() {
   const asOf = t('veh.kpi.asOf', { d: formatDate(new Date(), lang, ys) });
   const counts = tank?.counts;
   const total = counts ? (counts as Record<Tab, number>)[tab] : undefined;
-  const loss = tank && !/^-?0(\.0+)?$/.test(tank.lossThisMonthL) ? tank : null;
+  // FLT-183: ซ่อนเมื่อทั้งลิตรและเงินเป็น 0 · สูญหาย/เกิน ตามเครื่องหมายของเงิน (เงิน 0 = ใช้เครื่องหมายลิตร)
+  const isZero = (v: string) => /^-?0(\.0+)?$/.test(v);
+  const loss =
+    tank && !(isZero(tank.lossThisMonthL) && isZero(tank.lossThisMonthAmount)) ? tank : null;
+  const gain = loss
+    ? isZero(loss.lossThisMonthAmount)
+      ? loss.lossThisMonthL.startsWith('-')
+      : loss.lossThisMonthAmount.startsWith('-')
+    : false;
   const lossText = loss
-    ? t(loss.lossThisMonthL.startsWith('-') ? 'tank.gainMonth' : 'tank.lossMonth', {
+    ? t(gain ? 'tank.gainMonth' : 'tank.lossMonth', {
         l: litersNum(loss.lossThisMonthL.replace('-', '')),
         a: money(loss.lossThisMonthAmount.replace('-', '')),
       })
@@ -294,7 +302,10 @@ export function TankPage() {
           )}
           <span style={{ marginLeft: 'auto', color: '#3B424C', fontSize: 13 }}>
             {lossText && (
-              <span style={{ marginRight: 12, color: '#B3322A' }} data-testid="tank-loss">
+              <span
+                style={{ marginRight: 12, color: gain ? '#17733F' : '#B3322A' }}
+                data-testid="tank-loss"
+              >
                 {lossText}
               </span>
             )}

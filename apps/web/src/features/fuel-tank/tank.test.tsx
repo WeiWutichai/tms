@@ -326,6 +326,43 @@ describe('ถังน้ำมันบริษัท — หลายถั�
     );
   });
 
+  it('น้ำมันเกินเดือนนี้: คำตามเครื่องหมายเงิน + สีเขียว (ไม่ใช่สีแดง error) · ลิตร/เงินเป็น 0 ทั้งคู่ = ซ่อน', async () => {
+    const gainTank = { ...tank, lossThisMonthL: '-0.37', lossThisMonthAmount: '-11.22' };
+    GET.mockImplementation(async (path: string) =>
+      path === '/v1/fuel-tanks'
+        ? ok({ data: [gainTank] })
+        : ok({ data: [], nextCursor: null, hasMore: false }),
+    );
+    wrap(<TankPage />);
+    const el = await screen.findByTestId('tank-loss');
+    expect(el.textContent).toBe('น้ำมันเกินเดือนนี้ 0.37 ลิตร · ฿11.22');
+    expect(el.style.color).toBe('rgb(23, 115, 63)');
+  });
+
+  it('ลิตรเป็น 0 แต่เงินไม่เป็น 0 (หลายรายการหักล้าง) = ยังแสดง · ใช้เครื่องหมายเงิน', async () => {
+    const mixed = { ...tank, lossThisMonthL: '0.00', lossThisMonthAmount: '12.50' };
+    GET.mockImplementation(async (path: string) =>
+      path === '/v1/fuel-tanks'
+        ? ok({ data: [mixed] })
+        : ok({ data: [], nextCursor: null, hasMore: false }),
+    );
+    wrap(<TankPage />);
+    const el = await screen.findByTestId('tank-loss');
+    expect(el.textContent).toBe('น้ำมันสูญหายเดือนนี้ 0 ลิตร · ฿12.50');
+    expect(el.style.color).toBe('rgb(179, 50, 42)');
+  });
+
+  it('ตั้งค่าถังที่ยังไม่มีชนิดน้ำมัน: ไม่เลือก = เตือน "จำเป็น" ไม่ส่งคำขอ', async () => {
+    wrap(
+      <EditTankDrawer tank={{ ...tank, fuelType: null }} onClose={() => {}} onDone={() => {}} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'บันทึก' }));
+    expect(await screen.findByText('กรอกข้อมูลให้ครบ 1 ช่อง')).toBeTruthy();
+    expect(PATCH).not.toHaveBeenCalled();
+    const sel = screen.getByRole('combobox') as HTMLSelectElement;
+    expect(sel.getAttribute('aria-invalid')).toBe('true');
+  });
+
   it('ไม่มีสิทธิ์อนุมัติ → ไม่มีปุ่มตั้งค่าถัง/เพิ่มถัง', async () => {
     scopes = ['fuel-logs:read', 'fuel-logs:write'];
     GET.mockImplementation(async (path: string) =>

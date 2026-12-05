@@ -825,5 +825,23 @@ describe('ถังน้ำมันบริษัท — เส้นเว�
     // ช่วงเดือนไม่ถูกต้อง → 422
     for (const q of ['from=2026-13', 'from=2026-05&to=2026-04', 'from=2024-01&to=2026-01'])
       await as().get(`/v1/fuel-tanks/losses?${q}`).expect(422);
+    // tankId รูปแบบผิด / ไม่มีอยู่ / ของบริษัทอื่น → 422 invalid_reference เหมือนกัน
+    const other = (await createTenantWithDefaults(db, { name: 'บริษัท ถังอื่น' })).id;
+    await db.tenantEntitlementOverride.create({
+      data: { tenantId: other, featureKey: 'fleetx', mode: 'grant', reason: 'test add-on' },
+    });
+    app.get(EntitlementService).invalidate();
+    const otherTank = (
+      await api(app, await tokenFor(other, SYSTEM_ROLES.owner.permissions.join(' ')))
+        .post('/v1/fuel-tanks')
+        .send({ name: 'ถังบริษัทอื่น', capacityL: '1000' })
+        .expect(201)
+    ).body.id as string;
+    const missing = t.slice(0, -4) + (t.endsWith('aaaa') ? 'bbbb' : 'aaaa');
+    for (const id of ['xyz', otherTank, missing]) {
+      const r = await as().get(`/v1/fuel-tanks/losses?tankId=${encodeURIComponent(id)}`);
+      expect(r.status, id).toBe(422);
+      expect(r.body.errors[0]).toMatchObject({ field: 'tankId', code: 'invalid_reference' });
+    }
   });
 });

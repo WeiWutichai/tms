@@ -743,7 +743,11 @@ export class FuelTanksService {
     };
     if (q.tankId) {
       const tid = tryDecodeId('fuelTank', q.tankId);
-      if (!tid)
+      // รูปแบบผิด / ไม่มีอยู่ / ของบริษัทอื่น (RLS) → 422 แบบเดียวกัน
+      if (
+        !tid ||
+        !(await this.db.tx.fuelTank.findUnique({ where: { id: tid }, select: { id: true } }))
+      )
         throw field422([{ field: 'tankId', code: 'invalid_reference', message: 'tank not found' }]);
       where.tankId = tid;
     }
