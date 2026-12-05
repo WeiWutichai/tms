@@ -1673,6 +1673,7 @@ export const en: Partial<Record<MessageKey, string>> = {
   'plan.tag.licExpired': 'Licence expired',
   'plan.tag.licClass': 'License mismatch',
   'plan.tag.clash': 'Time conflict',
+  'plan.tag.pm': 'Repair / PM due',
   'plan.ack.field': 'Terms',
   'plan.ack.after': 'New',
   'plan.bp.close': 'Close',

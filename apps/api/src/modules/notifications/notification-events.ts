@@ -268,6 +268,43 @@ export class NotificationEvents implements OnModuleInit {
   }
 
   /**
+   * P2 fleet-alerts (spec/06 FLT-182) วัดยอดถังน้ำมันแล้วส่วนต่างเกินเกณฑ์ → ผู้ปรับยอดตามวัดได้ (`fuel-logs:approve` — manager/owner/admin/
+   * บัญชี/ผู้อนุมัติ) ยกเว้นผู้บันทึกเอง · ทันทีใน transaction ของการวัด (rollback = ไม่แจ้ง) · ลิงก์หน้าถังน้ำมัน
+   */
+  async fuelTankVariance(
+    tx: Tx,
+    input: {
+      tenantId: string;
+      movementId: string;
+      tank: string;
+      movementNo: string;
+      measuredL: string;
+      bookL: string;
+      varianceL: string;
+      thresholdL: string;
+    },
+  ): Promise<void> {
+    const id = encodeId('fuelTankMovement', input.movementId);
+    await this.safely(tx, 'fuel_tank.variance', () =>
+      this.notifications.notify(tx, {
+        tenantId: input.tenantId,
+        to: { permissions: ['fuel-logs:approve'], exclude: selfExclude() },
+        template: 'fuel_tank.variance',
+        vars: {
+          tank: input.tank,
+          movementNo: input.movementNo,
+          measuredL: input.measuredL,
+          bookL: input.bookL,
+          varianceL: input.varianceL,
+          thresholdL: input.thresholdL,
+        },
+        link: '/fleet/fuel-tank',
+        entity: { type: 'fuel_tank_movement', id },
+      }),
+    );
+  }
+
+  /**
    * ST6-T06 ใบสำคัญจ่ายรถร่วมเข้า DISPUTED (docs/04 I "dispute") → ผู้เตรียมใบ (`settlements:create`) ยกเว้นผู้ทำเอง ·
    * ไม่ใส่ยอดเงิน (สิทธิ์เห็นราคาซื้อแยก) · ยังไม่มีหน้า settle — ไม่มีลิงก์ในแจ้งเตือน (spec/12 §3 แถว ST6-T07)
    */

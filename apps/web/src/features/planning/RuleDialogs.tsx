@@ -36,6 +36,43 @@ export function ruleTagKey(code: string): MessageKey {
   return 'plan.tag.other';
 }
 
+/**
+ * ป้าย "ซ่อม/ครบ PM" บนแถวรถ (ต้นแบบ v4 `issueOf` → `fleetWarn`: ไม่มีกฎห้ามจ่ายงาน + งาน PM เกินกำหนด · badge warn ไอคอน wrench)
+ * เตือน **ไม่บล็อก** (docs/04 B2 ข้อ 3) — กระดาน `vehicles[].pmOverdue`
+ */
+export function PmTag({ plate }: { plate: string }) {
+  const { t } = useI18n();
+  return (
+    <div
+      data-testid={`plan-pm-${plate}`}
+      style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 }}
+    >
+      <span
+        title={t('plan.tag.pmTip')}
+        style={{
+          height: 22,
+          padding: '0 8px',
+          borderRadius: 999,
+          background: '#FCF0DC',
+          color: '#8F5500',
+          fontSize: 12,
+          fontWeight: 600,
+          display: 'inline-flex',
+          alignItems: 'center',
+          gap: 4,
+          whiteSpace: 'nowrap',
+          overflow: 'hidden',
+          textOverflow: 'ellipsis',
+          minWidth: 0,
+        }}
+      >
+        <Icon n="wrench" s={12} />
+        {t('plan.tag.pm')}
+      </span>
+    </div>
+  );
+}
+
 export interface BlockedReason {
   code: string;
   message: string;

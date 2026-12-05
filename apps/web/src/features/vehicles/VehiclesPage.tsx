@@ -26,6 +26,8 @@ import { VehicleActionDialog, type VehicleDialog } from './VehicleActionDialog';
 import { VehBadge, VehicleDrawer } from './VehicleDrawer';
 import { VehicleFormDrawer } from './VehicleFormDrawer';
 import { ActiveVehiclesBar } from './ActiveVehiclesBar';
+import { dueText } from '../maintenance/MaintenanceCalendarPage';
+import { STATUS_TONE, TONE, statusKey, usePmDue, type PmDue } from '../maintenance/useMaintenance';
 import {
   VEHICLE_STATUSES,
   useVehicleList,
@@ -77,7 +79,7 @@ export function DocAlertCell({ v, t }: { v: Vehicle; t: T }) {
 /**
  * รถ → ทะเบียนรถ (ST2-T06 + ST2-T07) — ต้นแบบ TMS v4 specFVeh() + kpisF('fveh') + newWithCf('veh')
  * แท็บ ทั้งหมด/พร้อมใช้/ซ่อม/จอด/ปลดระวาง/รถร่วม พร้อมตัวนับ (GET /vehicles/summary), คอลัมน์ "เอกสารใกล้หมด" (docAlert ≤ 30 วัน),
- * คลิกแถว → โปรไฟล์รถ /fleet/vehicles/:id · PM ถัดไป = P1 แสดง "—" [OPEN spec/12 §3]
+ * คลิกแถว → โปรไฟล์รถ /fleet/vehicles/:id · PM ถัดไป = งานที่ครบก่อนจากปฏิทินซ่อมบำรุง (fleet-alerts 5 ธ.ค. 2569)
  */
 export function VehiclesPage() {
   const { t, lang } = useI18n();
@@ -87,6 +89,10 @@ export function VehiclesPage() {
   const canExport = can(scopes, 'export:run');
   const finance = can(scopes, 'reports.finance:read');
   const tenantName = me.data?.tenant.name ?? '';
+  // PM ถัดไป (ปฏิทินซ่อมบำรุง — ต้องมี `work-orders:read`; ไม่มี = "—") · งานที่ครบก่อนต่อคัน (API เรียงวันครบกำหนดแล้ว)
+  const pmDue = usePmDue(can(scopes, 'work-orders:read'));
+  const pmOf = new Map<string, PmDue>();
+  for (const e of pmDue.data?.data ?? []) if (!pmOf.has(e.vehicle.id)) pmOf.set(e.vehicle.id, e);
   const navigate = useNavigate();
   // แท็บ/ตัวกรอง/หน้า จำใน sessionStorage — ไปโปรไฟล์รถแล้วกลับมาอยู่ที่เดิม (review ST2-T07)
   // ST9-T01 ลิงก์จากการ์ดรถบน dashboard (`?ownership=OWN&status=ready&busy=false`) — status → แท็บ, ที่เหลือ → ตัวกรอง
@@ -238,8 +244,8 @@ export function VehiclesPage() {
     {
       key: 'pm',
       label: t('veh.col.pm'),
-      // PM = P1 (docs/04 B2.1 ส่วน 3) — ต้นแบบมีคอลัมน์ แสดง "—" [OPEN spec/12 §3]
-      render: () => <span style={sub}>—</span>,
+      // ต้นแบบ specFVeh `pm`: งาน PM ที่ครบก่อน (cTB ชื่องาน / "อีก N กม." + ป้ายครบ/เกินกำหนด) · ไม่มี/รถร่วม = "—"
+      render: (r) => <PmCell e={pmOf.get(r.id)} t={t} />,
     },
     {
       key: 'docAlert',
@@ -506,5 +512,41 @@ export function VehiclesPage() {
       />
       <Toast message={toast} onClose={() => setToast(null)} closeLabel={t('drawer.close')} />
     </>
+  );
+}
+
+/** เซลล์ "PM ถัดไป" (ต้นแบบ cTB: ชื่องาน + กำหนด สองบรรทัด + ป้าย ครบกำหนด/เกินกำหนด) */
+export function PmCell({ e, t }: { e: PmDue | undefined; t: T }) {
+  if (!e) return <span style={{ color: '#3B424C' }}>—</span>;
+  const badge = e.status === 'OVERDUE' || e.status === 'DUE_SOON';
+  const tone = TONE[STATUS_TONE[e.status]];
+  return (
+    <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
+      <div style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.4 }}>
+        <span style={{ whiteSpace: 'nowrap' }}>{e.plan.name}</span>
+        <span style={{ color: '#3B424C', whiteSpace: 'nowrap' }}>{dueText(t, e)}</span>
+      </div>
+      {badge && (
+        <span
+          style={{
+            display: 'inline-flex',
+            alignItems: 'center',
+            gap: 4,
+            height: 24,
+            padding: '0 8px',
+            borderRadius: 999,
+            background: tone.bg,
+            color: tone.c,
+            fontSize: 12,
+            fontWeight: 600,
+            whiteSpace: 'nowrap',
+            flexShrink: 0,
+          }}
+        >
+          <Icon n="alarm-clock" s={12} />
+          {t(statusKey(e.status))}
+        </span>
+      )}
+    </div>
   );
 }

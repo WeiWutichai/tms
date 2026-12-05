@@ -9,8 +9,9 @@ export type MaintenancePlan = Schemas['MaintenancePlanDto'];
 
 const KEY = 'maintenance';
 
-export function usePmDue() {
+export function usePmDue(enabled = true) {
   return useQuery({
+    enabled,
     queryKey: [KEY, 'due'],
     queryFn: () => unwrap(api.GET('/v1/maintenance-schedules/due')),
   });

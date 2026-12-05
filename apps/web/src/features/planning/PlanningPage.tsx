@@ -121,7 +121,7 @@ import { ScheduleDialog } from './ScheduleDialog';
 import { BoardViewMenu } from './BoardViewMenu';
 import { BulkFailDialog } from './BulkFailDialog';
 import { SendAllDialog } from './SendAllDialog';
-import { BlockedDialog, ruleTagKey, type BlockedReason } from './RuleDialogs';
+import { BlockedDialog, PmTag, ruleTagKey, type BlockedReason } from './RuleDialogs';
 import {
   useAddScheduleEntry,
   useBoard,
@@ -1146,6 +1146,7 @@ export function PlanningPage() {
             )}
           </div>
         )}
+        {blk.length === 0 && v.pmOverdue && <PmTag plate={v.plate} />}
       </div>
     );
   };

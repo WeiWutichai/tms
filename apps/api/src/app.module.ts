@@ -266,6 +266,7 @@ import { ReportsController } from './modules/reports/reports.controller';
 import { UnbilledReportService } from './modules/reports/unbilled-report.service';
 import { RevenueReportService } from './modules/reports/revenue-report.service';
 import { UnbilledReminderService } from './modules/reminders/unbilled-reminder.service';
+import { PmReminderService } from './modules/reminders/pm-reminder.service';
 import { InvoicePdfService } from './modules/invoices/invoice-pdf.service';
 import { InvoiceCancelService } from './modules/invoices/invoice-cancel.service';
 import { InvoiceStatusService } from './modules/invoices/invoice-status.service';
@@ -719,6 +720,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     ExpiryReminderService,
     PaymentDueReminderService,
     UnbilledReminderService,
+    PmReminderService,
     DepreciationService,
     UsageFinalizeService,
     QuotaAlertService,

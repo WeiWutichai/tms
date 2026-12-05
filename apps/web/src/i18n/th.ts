@@ -222,6 +222,10 @@ export const th = {
   'track.legend.done': 'ถึงจุดแล้ว',
   'track.legend.late': 'ล่าช้า',
   'track.legend.alert': 'นอกเส้นทาง / จอดนาน',
+  // DRV-243 แอปคนขับรายงานว่าไม่ให้สิทธิ์/ปิดระบบตำแหน่ง
+  'track.locOff': 'คนขับปิดตำแหน่ง',
+  'track.locOff.PERMISSION_DENIED': 'คนขับไม่ให้สิทธิ์ตำแหน่งในแอป ตั้งแต่ {at}',
+  'track.locOff.SERVICE_OFF': 'คนขับปิด GPS ของเครื่อง ตั้งแต่ {at}',
   'track.legend.sub': 'รถร่วม',
   'track.legend.plan': 'เส้นทางแผน',
   'track.legend.actual': 'วิ่งจริง',
@@ -1670,6 +1674,9 @@ export const th = {
   'noti.ev.reconcile.mismatch': 'ข้อมูลไม่ตรงกับระบบบัญชี',
   'noti.ev.delivery_order.unbilled': 'DO ยังไม่วางบิล',
   'noti.ev.payment.due': 'ครบกำหนดชำระ',
+  // P2 fleet-alerts (spec/06 FLT-064 · FLT-182)
+  'noti.ev.maintenance.due': 'รถครบกำหนดซ่อมบำรุง (PM)',
+  'noti.ev.fuel_tank.variance': 'วัดยอดถังน้ำมันผิดปกติ',
   'noti.ev.digest': 'สรุปรายวัน 08:00 น.',
   'noti.pending': 'ระบบจะเริ่มส่งเมื่อเปิดใช้งาน {task}',
   'noti.lineP1': 'LINE สำหรับทีมภายในจะเปิดใช้ในเฟสถัดไป',
@@ -5353,6 +5360,9 @@ export const th = {
   'plan.tag.leave': 'คนขับลา',
   'plan.tag.stop': 'ช่วงเวลาจุดส่ง',
   'plan.tag.other': 'ติดเงื่อนไข',
+  // P2 fleet-alerts ต้นแบบ v4 fleetWarn — งาน PM เกินกำหนด (เตือน ไม่บล็อก)
+  'plan.tag.pm': 'ซ่อม/ครบ PM',
+  'plan.tag.pmTip': 'มีงานซ่อมบำรุงตามระยะ (PM) เกินกำหนด — จัดงานได้ แต่ควรเปิดใบสั่งซ่อม',
   'plan.ack.title': 'ยืนยันจัดรถทั้งที่ติดเงื่อนไข',
   'plan.ack.desc': '{so} บนรถ {plate} ติดเงื่อนไข "{i}"{w} · เหตุผลจะบันทึกใน log',
   'plan.ack.weight': ' ({w} กก. บนรถพิกัด {c} กก. ผิดกฎหมายการบรรทุก)',

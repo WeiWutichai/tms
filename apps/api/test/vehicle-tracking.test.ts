@@ -505,4 +505,57 @@ describe('P2D-ST6-T04/T05 ตำแหน่งรถ + หน้าติดต
       await grant(tenantId, 'track');
     }
   });
+  it('DRV-243 สถานะตำแหน่งของเครื่อง: PUT /v1/driver/location-state → ป้าย "คนขับปิดตำแหน่ง" บนกระดาน · ค่าเก่าไม่ทับ · บริษัทอื่นไม่เห็น', async () => {
+    const s = await setup();
+    const put = (body: object, token = s.token) =>
+      api(app, token).put('/v1/driver/location-state').send(body);
+    const itemOf = async (token = admin) =>
+      (
+        (await api(app, token).get('/v1/tracking/vehicles').expect(200)).body.items as {
+          tripId: string;
+          driverLocation: { state: string; since: string } | null;
+        }[]
+      ).find((x) => x.tripId === s.tripId);
+    expect((await itemOf())!.driverLocation).toBeNull();
+
+    const off = await put({ state: 'SERVICE_OFF', occurredAt: at(-2) }).expect(200);
+    expect(off.body).toMatchObject({ state: 'SERVICE_OFF', applied: true });
+    expect((await itemOf())!.driverLocation).toMatchObject({
+      state: 'SERVICE_OFF',
+      since: expect.any(String),
+    });
+    const dev = await db.driverDevice.findFirst({
+      where: { driverId: uuid('driver', s.driver.id) },
+    });
+    expect(dev).toMatchObject({ tenantId, locationState: 'SERVICE_OFF' });
+    expect(dev!.locationStateReceivedAt!.getTime()).toBeGreaterThan(
+      dev!.locationStateAt!.getTime(),
+    );
+
+    // คิวส่งช้า: รายงานที่เก่ากว่าไม่ทับ
+    const old = await put({ state: 'ON', occurredAt: at(-5) }).expect(200);
+    expect(old.body).toMatchObject({ state: 'SERVICE_OFF', applied: false });
+    expect((await itemOf())!.driverLocation!.state).toBe('SERVICE_OFF');
+    // เปิดกลับ → ON (หน้าเว็บไม่แสดงป้าย)
+    await put({ state: 'ON', occurredAt: at(-1) }).expect(200);
+    expect((await itemOf())!.driverLocation!.state).toBe('ON');
+    await put({ state: 'PERMISSION_DENIED', occurredAt: at(0) }).expect(200);
+    expect((await itemOf())!.driverLocation!.state).toBe('PERMISSION_DENIED');
+
+    // ตรวจรูปแบบ / อนาคต / ไม่ใช่ token แอปคนขับ
+    const bad = await put({ state: 'OFF', occurredAt: at(0) }).expect(422);
+    expect(bad.body.errors[0].field).toBe('state');
+    const fut = await put({ state: 'ON', occurredAt: at(10) }).expect(422);
+    expect(fut.body.errors[0]).toMatchObject({ field: 'occurredAt', code: 'in_future' });
+    await put({ state: 'ON', occurredAt: at(0) }, admin).expect(403);
+
+    // เครื่องที่ถูกเพิกถอนไม่นับ
+    await db.driverDevice.updateMany({
+      where: { driverId: uuid('driver', s.driver.id) },
+      data: { revokedAt: new Date(), revokedBy: 'system', revokeReason: 'ทดสอบเพิกถอนเครื่อง' },
+    });
+    expect((await itemOf())!.driverLocation).toBeNull();
+    // บริษัทอื่นไม่เห็นเที่ยว/สถานะ
+    expect(await itemOf(other)).toBeUndefined();
+  });
 });

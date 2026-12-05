@@ -289,6 +289,7 @@ describe('มุมมองกระดาน (ST3-T13)', () => {
     status: 'READY',
     driver: null,
     blocks: [],
+    pmOverdue: false,
     ...o,
   });
   const sub = (plate: string, carrierName: string) =>

@@ -285,6 +285,26 @@ describe('ถังน้ำมันบริษัท (P2-FLEET-T03)', () => {
     ).body.data;
     expect(flagged.map((m: { id: string }) => m.id)).toEqual([d.body.id]);
 
+    // FLT-182 แจ้งผู้ปรับยอดตามวัดได้ (`fuel-logs:approve`) ทันที — ไม่แจ้งผู้บันทึก/ผู้ดูอย่างเดียว · ไม่มีมูลค่าเงิน
+    const notes = await db.notification.findMany({
+      where: { tenantId, templateCode: 'fuel_tank.variance', channel: 'in_app' },
+    });
+    const who = await db.appUser.findMany({
+      where: { id: { in: notes.map((n) => n.recipientId) } },
+      select: { name: true },
+    });
+    const roles = who.map((u) => u.name.split(' ')[0]).sort();
+    expect(roles).toEqual(expect.arrayContaining(['accounting', 'owner']));
+    expect(roles).not.toContain('dispatcher');
+    expect(roles).not.toContain('viewer');
+    expect(notes[0]).toMatchObject({
+      title: 'วัดยอดถังน้ำมันผิดปกติ',
+      link: '/fleet/fuel-tank',
+      relatedEntityType: 'fuel_tank_movement',
+      relatedEntityId: d.body.id,
+    });
+    expect(notes[0]!.body).toContain('ส่วนต่าง -50.00 ลิตร (เกณฑ์ ±20.00 ลิตร)');
+
     // บันทึกย้อนก่อนการวัดล่าสุดไม่ได้ (spec/06 FLT-J ข้อ 8)
     const back = await as('dispatcher')
       .post(`/v1/fuel-tanks/${tankId}/receipts`)

@@ -94,6 +94,11 @@ export class BoardVehicleDto {
       'วันในช่วงกระดานที่รถติดกฎห้ามจ่ายงาน (ST2-T20 `checkAssignability` — รถร่วมเอกสารบังคับหมด/ไม่มี) · ไม่มี = ว่าง',
   })
   blocks!: BoardBlockDayDto[];
+  @ApiProperty({
+    description:
+      'รถบริษัทมีงานซ่อมบำรุง (PM) เกินกำหนดที่ยังไม่มีใบสั่งซ่อม — ป้ายเตือน "ซ่อม/ครบ PM" **ไม่บล็อก**การจัดงาน (docs/04 B2 ข้อ 3)',
+  })
+  pmOverdue!: boolean;
 }
 
 class BoardOrderRefDto {
