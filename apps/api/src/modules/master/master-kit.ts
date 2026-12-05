@@ -307,6 +307,7 @@ const CODE_TABLES = [
   'unit',
   'product',
   'reason_code',
+  'vendor',
 ] as const;
 export type CodeTable = (typeof CODE_TABLES)[number];
 

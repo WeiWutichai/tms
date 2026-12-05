@@ -1,7 +1,7 @@
 <!-- index.md -->
 # TMS API v1
 
-เอกสาร Open API ของ TMS — endpoint ชุดเดียวกับที่เว็บของ TMS ใช้ (API-first) · เวอร์ชันพฤติกรรมล่าสุด `2026-11-28` · 486 endpoint
+เอกสาร Open API ของ TMS — endpoint ชุดเดียวกับที่เว็บของ TMS ใช้ (API-first) · เวอร์ชันพฤติกรรมล่าสุด `2026-11-28` · 502 endpoint
 
 เริ่มที่ [Quickstart](quickstart.md) (สร้าง order แรกใน Sandbox ภายใน 15 นาที) · ดาวน์โหลด [Postman collection](tms-api.postman_collection.json) · [OpenAPI](openapi.json) · สำหรับ AI/LLM: [llms.txt](llms.txt), [llms-full.txt](llms-full.txt) · ทุกหน้ามีฉบับ Markdown (`<หน้า>.md`)
 
@@ -66,9 +66,11 @@
 - [fuel-logs](ref-fuel-logs.md) — 6 endpoint: GET /v1/fuel-logs, POST /v1/fuel-logs, GET /v1/fuel-logs/summary, GET /v1/fuel-logs/{id}, POST /v1/fuel-logs/{id}/approve, POST /v1/fuel-logs/{id}/reject
 - [incidents](ref-incidents.md) — 12 endpoint: GET /v1/incidents, POST /v1/incidents, GET /v1/incidents/summary, GET /v1/incidents/{id}, GET /v1/incidents/{id}/history, POST /v1/incidents/{id}/file-claim, …
 - [invoices](ref-invoices.md) — 28 endpoint: GET /v1/invoices/queue, GET /v1/invoices/summary, POST /v1/invoices/preview, GET /v1/invoices, POST /v1/invoices, PUT /v1/invoices/external/{externalId}, …
+- [maintenance](ref-maintenance.md) — 8 endpoint: GET /v1/maintenance-plans, POST /v1/maintenance-plans, GET /v1/maintenance-plans/{id}, PATCH /v1/maintenance-plans/{id}, GET /v1/maintenance-plans/{id}/history, POST /v1/maintenance-plans/{id}/deactivate, …
 - [payments](ref-payments.md) — 9 endpoint: GET /v1/payments, POST /v1/payments, GET /v1/payments/summary, GET /v1/payments/aging, GET /v1/payments/{id}, PUT /v1/payments/external/{externalId}, …
 - [reports](ref-reports.md) — 2 endpoint: GET /v1/reports/revenue, GET /v1/reports/unbilled-delivery-orders
 - [usage](ref-usage.md) — 2 endpoint: GET /v1/usage/metrics, GET /v1/usage/active-vehicles
+- [vendors](ref-vendors.md) — 8 endpoint: GET /v1/vendors, POST /v1/vendors, GET /v1/vendors/summary, GET /v1/vendors/{id}, PATCH /v1/vendors/{id}, GET /v1/vendors/{id}/history, …
 - [work-orders](ref-work-orders.md) — 13 endpoint: GET /v1/work-orders, POST /v1/work-orders, GET /v1/work-orders/summary, GET /v1/work-orders/{id}, GET /v1/work-orders/{id}/history, POST /v1/work-orders/{id}/approve, …
 
 ## อ้างอิง
@@ -26769,6 +26771,430 @@ const { data, error } = await tms.POST('/v1/invoice-runs', {
 
 ---
 
+<!-- ref-maintenance.md -->
+# maintenance
+
+8 endpoint · ทุกคำขอส่ง `Authorization: Bearer <API key>` — ดู [ยืนยันตัวตน](authentication.md) และ [แนวทางการใช้ API](conventions.md)
+
+| Endpoint | scope |
+|---|---|
+| [`GET /v1/maintenance-plans`](#get-maintenance-plans) | `work-orders:read` |
+| [`POST /v1/maintenance-plans`](#post-maintenance-plans) | `work-orders:write` |
+| [`GET /v1/maintenance-plans/{id}`](#get-maintenance-plans-id) | `work-orders:read` |
+| [`PATCH /v1/maintenance-plans/{id}`](#patch-maintenance-plans-id) | `work-orders:write` |
+| [`GET /v1/maintenance-plans/{id}/history`](#get-maintenance-plans-id-history) | `work-orders:read` |
+| [`POST /v1/maintenance-plans/{id}/deactivate`](#post-maintenance-plans-id-deactivate) | `work-orders:write` |
+| [`POST /v1/maintenance-plans/{id}/activate`](#post-maintenance-plans-id-activate) | `work-orders:write` |
+| [`GET /v1/maintenance-schedules/due`](#get-maintenance-schedules-due) | `work-orders:read` |
+
+## GET /v1/maintenance-plans {#get-maintenance-plans}
+
+`GET /v1/maintenance-plans`
+
+scope: `work-orders:read` · operationId: `MaintenancePlans_list`
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `vehicleTypeId` | query |   | `string` | ประเภทรถ (`vty_…`) — รวมแผนที่ใช้กับทุกประเภท |
+| `status` | query |   | `string` | คั่นด้วย, (active,inactive) · ไม่ส่ง = เฉพาะ active |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` | เรียงตามลำดับในตาราง | `MaintenancePlanListDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`work-orders:read`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `422` | ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง (query/body) — [validation_failed](errors.md#validation_failed) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X GET "$TMS_BASE_URL/v1/maintenance-plans" \
+  -H "Authorization: Bearer $TMS_API_KEY"
+```
+
+```ts
+const { data, error } = await tms.GET('/v1/maintenance-plans');
+```
+
+## เพิ่มงานในแผน PM {#post-maintenance-plans}
+
+`POST /v1/maintenance-plans`
+
+scope: `work-orders:write` · operationId: `MaintenancePlans_create`
+
+อย่างน้อยหนึ่งในสอง: ทุก N กม. (500–500,000) / ทุก N วัน (7–1,825) — เงื่อนไขที่ถึงก่อน · ชื่องานห้ามซ้ำในประเภทรถเดียวกัน
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `Idempotency-Key` | header |   | `string` |   |
+
+**Request body** `CreateMaintenancePlanDto`
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `intervalKm` |   | `number` | ≥ 500 · ≤ 500000 · null ได้ | ทุก N กม. — อย่างน้อยหนึ่งในสอง (กม./วัน) · เงื่อนไขที่ถึงก่อน | `10000` |
+| `intervalDays` |   | `number` | ≥ 7 · ≤ 1825 · null ได้ | ทุก N วัน | `180` |
+| `leadKm` |   | `number` | ≥ 0 · ≤ 100000 | เตือนล่วงหน้า (กม.) · ค่าเริ่ม 1,000 | `1000` |
+| `leadDays` |   | `number` | ≥ 0 · ≤ 365 | เตือนล่วงหน้า (วัน) · ค่าเริ่ม 7 | `14` |
+| `estimatedCost` |   | `string` | null ได้ | ค่าใช้จ่ายประมาณ (บาท) | `2800.00` |
+| `sortOrder` |   | `number` |   | ลำดับในตาราง | `0` |
+| `name` | ใช่ | `string` | ยาว ≤ 120 |   | `เปลี่ยนน้ำมันเครื่อง` |
+| `vehicleTypeId` |   | `string` | null ได้ | ประเภทรถ — null/ไม่ส่ง = ทุกประเภท | `vty_…` |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `201` |   | `MaintenancePlanDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`work-orders:write`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `422` | ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง (query/body) — [validation_failed](errors.md#validation_failed) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X POST "$TMS_BASE_URL/v1/maintenance-plans" \
+  -H "Authorization: Bearer $TMS_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"leadKm":1000,"leadDays":14,"sortOrder":0,"name":"เปลี่ยนน้ำมันเครื่อง"}'
+```
+
+```ts
+const { data, error } = await tms.POST('/v1/maintenance-plans', {
+  body: {
+    "leadKm": 1000,
+    "leadDays": 14,
+    "sortOrder": 0,
+    "name": "เปลี่ยนน้ำมันเครื่อง"
+  },
+});
+```
+
+## GET /v1/maintenance-plans/{id} {#get-maintenance-plans-id}
+
+`GET /v1/maintenance-plans/{id}`
+
+scope: `work-orders:read` · operationId: `MaintenancePlans_get`
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `id` | path | ใช่ | `string` |   |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` |   | `MaintenancePlanDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`work-orders:read`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `404` | ไม่พบ (รวมข้อมูลของบริษัทอื่น — ไม่บอกว่ามีอยู่) — [not_found](errors.md#not_found) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X GET "$TMS_BASE_URL/v1/maintenance-plans/<id>" \
+  -H "Authorization: Bearer $TMS_API_KEY"
+```
+
+```ts
+const { data, error } = await tms.GET('/v1/maintenance-plans/{id}', {
+  params: { path: { id: "…" } },
+});
+```
+
+## แก้รอบ/เตือนล่วงหน้า — กำหนดครบทุกคันคำนวณใหม่จากจุดเริ่มรอบเดิม {#patch-maintenance-plans-id}
+
+`PATCH /v1/maintenance-plans/{id}`
+
+scope: `work-orders:write` · operationId: `MaintenancePlans_update`
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `id` | path | ใช่ | `string` |   |
+| `If-Match` | header |   | `string` | ETag จาก GET — ไม่ตรง → 412 |
+
+**Request body** `UpdateMaintenancePlanDto`
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `intervalKm` |   | `number` | ≥ 500 · ≤ 500000 · null ได้ | ทุก N กม. — อย่างน้อยหนึ่งในสอง (กม./วัน) · เงื่อนไขที่ถึงก่อน | `10000` |
+| `intervalDays` |   | `number` | ≥ 7 · ≤ 1825 · null ได้ | ทุก N วัน | `180` |
+| `leadKm` |   | `number` | ≥ 0 · ≤ 100000 | เตือนล่วงหน้า (กม.) · ค่าเริ่ม 1,000 | `1000` |
+| `leadDays` |   | `number` | ≥ 0 · ≤ 365 | เตือนล่วงหน้า (วัน) · ค่าเริ่ม 7 | `14` |
+| `estimatedCost` |   | `string` | null ได้ | ค่าใช้จ่ายประมาณ (บาท) | `2800.00` |
+| `sortOrder` |   | `number` |   | ลำดับในตาราง | `0` |
+| `name` |   | `string` | ยาว ≤ 120 |   |   |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` |   | `MaintenancePlanDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`work-orders:write`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `404` | ไม่พบ (รวมข้อมูลของบริษัทอื่น — ไม่บอกว่ามีอยู่) — [not_found](errors.md#not_found) | `ProblemDto` |
+| `412` | If-Match ไม่ตรงกับ version ปัจจุบัน (ETag จาก GET) — [precondition_failed](errors.md#precondition_failed) | `ProblemDto` |
+| `422` | ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง (query/body) — [validation_failed](errors.md#validation_failed) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X PATCH "$TMS_BASE_URL/v1/maintenance-plans/<id>" \
+  -H "Authorization: Bearer $TMS_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"leadKm":1000,"leadDays":14,"sortOrder":0}'
+```
+
+```ts
+const { data, error } = await tms.PATCH('/v1/maintenance-plans/{id}', {
+  params: { path: { id: "…" } },
+  body: {
+    "leadKm": 1000,
+    "leadDays": 14,
+    "sortOrder": 0
+  },
+});
+```
+
+## GET /v1/maintenance-plans/{id}/history {#get-maintenance-plans-id-history}
+
+`GET /v1/maintenance-plans/{id}/history`
+
+scope: `work-orders:read` · operationId: `MaintenancePlans_history`
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `id` | path | ใช่ | `string` |   |
+| `limit` | query |   | `number` |   |
+| `cursor` | query |   | `string` | ค่า nextCursor จากหน้าก่อน |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` |   | `AuditPageDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`work-orders:read`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `404` | ไม่พบ (รวมข้อมูลของบริษัทอื่น — ไม่บอกว่ามีอยู่) — [not_found](errors.md#not_found) | `ProblemDto` |
+| `422` | ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง (query/body) — [validation_failed](errors.md#validation_failed) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X GET "$TMS_BASE_URL/v1/maintenance-plans/<id>/history" \
+  -H "Authorization: Bearer $TMS_API_KEY"
+```
+
+```ts
+const { data, error } = await tms.GET('/v1/maintenance-plans/{id}/history', {
+  params: { path: { id: "…" } },
+});
+```
+
+## ปิดใช้งานในแผน (เหตุผล ≥ 10) — ไม่แสดงในปฏิทินอีก · ประวัติคงเดิม {#post-maintenance-plans-id-deactivate}
+
+`POST /v1/maintenance-plans/{id}/deactivate`
+
+scope: `work-orders:write` · operationId: `MaintenancePlans_deactivate`
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `id` | path | ใช่ | `string` |   |
+| `If-Match` | header |   | `string` | ETag จาก GET — ไม่ตรง → 412 |
+
+**Request body** `MasterReasonDto`
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `reason` | ใช่ | `string` | ยาว ≤ 500 · ยาว ≥ 10 |   | `เลิกใช้บริการตั้งแต่ ธ.ค. 2569` |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` |   | `MaintenancePlanDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`work-orders:write`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `404` | ไม่พบ (รวมข้อมูลของบริษัทอื่น — ไม่บอกว่ามีอยู่) — [not_found](errors.md#not_found) | `ProblemDto` |
+| `412` | If-Match ไม่ตรงกับ version ปัจจุบัน (ETag จาก GET) — [precondition_failed](errors.md#precondition_failed) | `ProblemDto` |
+| `422` | ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง (query/body) — [validation_failed](errors.md#validation_failed) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X POST "$TMS_BASE_URL/v1/maintenance-plans/<id>/deactivate" \
+  -H "Authorization: Bearer $TMS_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"reason":"เลิกใช้บริการตั้งแต่ ธ.ค. 2569"}'
+```
+
+```ts
+const { data, error } = await tms.POST('/v1/maintenance-plans/{id}/deactivate', {
+  params: { path: { id: "…" } },
+  body: {
+    "reason": "เลิกใช้บริการตั้งแต่ ธ.ค. 2569"
+  },
+});
+```
+
+## POST /v1/maintenance-plans/{id}/activate {#post-maintenance-plans-id-activate}
+
+`POST /v1/maintenance-plans/{id}/activate`
+
+scope: `work-orders:write` · operationId: `MaintenancePlans_activate`
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `id` | path | ใช่ | `string` |   |
+| `If-Match` | header |   | `string` | ETag จาก GET — ไม่ตรง → 412 |
+
+**Request body** `MasterOptionalReasonDto`
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `reason` |   | `string` | ยาว ≤ 500 |   |   |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` |   | `MaintenancePlanDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`work-orders:write`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `404` | ไม่พบ (รวมข้อมูลของบริษัทอื่น — ไม่บอกว่ามีอยู่) — [not_found](errors.md#not_found) | `ProblemDto` |
+| `412` | If-Match ไม่ตรงกับ version ปัจจุบัน (ETag จาก GET) — [precondition_failed](errors.md#precondition_failed) | `ProblemDto` |
+| `422` | ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง (query/body) — [validation_failed](errors.md#validation_failed) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X POST "$TMS_BASE_URL/v1/maintenance-plans/<id>/activate" \
+  -H "Authorization: Bearer $TMS_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+```ts
+const { data, error } = await tms.POST('/v1/maintenance-plans/{id}/activate', {
+  params: { path: { id: "…" } },
+  body: {},
+});
+```
+
+## กำหนดครบ PM ทุกคัน × ทุกงานในแผนของประเภทรถนั้น (คำนวณตอนอ่าน) {#get-maintenance-schedules-due}
+
+`GET /v1/maintenance-schedules/due`
+
+scope: `work-orders:read` · operationId: `MaintenanceSchedules_due`
+
+จากเลขไมล์จริง + กม./วัน เฉลี่ย 30 วัน · ครบกำหนด = เข้าช่วงเตือน (กม.ปัจจุบัน ≥ ครบ − เตือนกม. หรือ วันนี้ ≥ ครบ − เตือนวัน — FLT-060) · รถร่วม/ปลดระวางไม่มี PM
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `vehicleId` | query |   | `string` | รถ (`veh_…`) |
+| `status` | query |   | `string` | คั่นด้วย, (OK, DUE_SOON, OVERDUE, SCHEDULED) |
+| `withinDays` | query |   | `number` | เฉพาะรายการที่ครบกำหนดภายใน N วัน (รวมที่เกินกำหนดแล้ว) — ไม่ส่ง = ทั้งหมด |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` |   | `PmDueListDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`work-orders:read`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `422` | ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง (query/body) — [validation_failed](errors.md#validation_failed) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X GET "$TMS_BASE_URL/v1/maintenance-schedules/due" \
+  -H "Authorization: Bearer $TMS_API_KEY"
+```
+
+```ts
+const { data, error } = await tms.GET('/v1/maintenance-schedules/due');
+```
+
+## Schema ของ response {#schemas}
+
+### AuditPageDto {#schema-AuditPageDto}
+
+
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `data` | ใช่ | `array<AuditEntryDto>` |   |   |   |
+| `nextCursor` | ใช่ | `string` | null ได้ |   |   |
+| `hasMore` | ใช่ | `boolean` |   |   |   |
+
+### MaintenancePlanDto {#schema-MaintenancePlanDto}
+
+
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `id` | ใช่ | `string` |   |   | `mpl_…` |
+| `name` | ใช่ | `string` |   |   |   |
+| `vehicleType` | ใช่ | `MaintenancePlanVehicleTypeDto` | null ได้ | null = ทุกประเภท |   |
+| `intervalKm` | ใช่ | `number` | null ได้ |   |   |
+| `intervalDays` | ใช่ | `number` | null ได้ |   |   |
+| `leadKm` | ใช่ | `number` |   |   |   |
+| `leadDays` | ใช่ | `number` |   |   |   |
+| `estimatedCost` | ใช่ | `string` | null ได้ |   |   |
+| `sortOrder` | ใช่ | `number` |   |   |   |
+| `status` | ใช่ | `string` | ค่า: `active`, `inactive` |   |   |
+| `version` | ใช่ | `number` |   |   |   |
+| `createdAt` | ใช่ | `string (date-time)` |   |   |   |
+| `updatedAt` | ใช่ | `string (date-time)` |   |   |   |
+
+### MaintenancePlanListDto {#schema-MaintenancePlanListDto}
+
+
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `data` | ใช่ | `array<MaintenancePlanDto>` |   |   |   |
+
+### PmDueListDto {#schema-PmDueListDto}
+
+
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `today` | ใช่ | `string (date)` |   | วันนี้ (เวลาไทย) ที่ใช้คำนวณ |   |
+| `data` | ใช่ | `array<PmDueItemDto>` |   | เรียงวันครบกำหนดก่อน (ประมาณไม่ได้อยู่ท้าย) |   |
+
+---
+
 <!-- ref-payments.md -->
 # payments
 
@@ -27566,6 +27992,437 @@ const { data, error } = await tms.GET('/v1/usage/active-vehicles');
 
 ---
 
+<!-- ref-vendors.md -->
+# vendors
+
+8 endpoint · ทุกคำขอส่ง `Authorization: Bearer <API key>` — ดู [ยืนยันตัวตน](authentication.md) และ [แนวทางการใช้ API](conventions.md)
+
+| Endpoint | scope |
+|---|---|
+| [`GET /v1/vendors`](#get-vendors) | `master:read` |
+| [`POST /v1/vendors`](#post-vendors) | `master:write` |
+| [`GET /v1/vendors/summary`](#get-vendors-summary) | `master:read` |
+| [`GET /v1/vendors/{id}`](#get-vendors-id) | `master:read` |
+| [`PATCH /v1/vendors/{id}`](#patch-vendors-id) | `master:write` |
+| [`GET /v1/vendors/{id}/history`](#get-vendors-id-history) | `master:read` |
+| [`POST /v1/vendors/{id}/deactivate`](#post-vendors-id-deactivate) | `master:write` |
+| [`POST /v1/vendors/{id}/activate`](#post-vendors-id-activate) | `master:write` |
+
+## GET /v1/vendors {#get-vendors}
+
+`GET /v1/vendors`
+
+scope: `master:read` · operationId: `Vendors_list`
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `limit` | query |   | `number` |   |
+| `cursor` | query |   | `string` | ค่า nextCursor จากหน้าก่อน (ใช้กับ sort เดิมเท่านั้น) |
+| `updatedAfter` | query |   | `string` | คืนเฉพาะแถวที่ updatedAt > ค่านี้ (incremental pull — ใช้คู่ includeDeleted=true เพื่อรับรายการที่ถูกลบ) |
+| `sort` | query |   | `string` ค่า: `code`, `updatedAt`, `-updatedAt` | code = เรียงตามรหัส (ค่าเริ่มต้นของหน้าจอ) · updatedAt/-updatedAt สำหรับ sync |
+| `fields` | query |   | `string` | รายชื่อ field คั่นด้วย, เช่น id,legalName |
+| `q` | query |   | `string` | ค้นหา — รหัส ชื่อ เลขผู้เสียภาษี หรือ externalId (ไม่สนตัวพิมพ์) |
+| `status` | query |   | `string` | คั่นด้วย, เช่น active,inactive |
+| `externalId` | query |   | `string` | externalId ตรงตัว (ใช้ตรวจว่ามีในระบบแล้วหรือยัง) |
+| `includeDeleted` | query |   | `string` | true = รวมรายการที่ถูกลบ (tombstone มี `deletedAt`) — ให้ระบบที่ดึงแบบ incremental รู้ว่ารายการถูกลบ |
+| `kind` | query |   | `string` ค่า: `GARAGE`, `TYRE_SHOP`, `PARTS_SHOP`, `FUEL_STATION`, `INSURER`, `TOWING`, `OTHER` | มีประเภทนี้ |
+| `workshop` | query |   | `string` | ผู้ขายที่เลือกเป็นอู่ของใบสั่งซ่อมได้ (อู่ / ร้านยาง / ร้านอะไหล่) — true = เฉพาะกลุ่มนี้ |
+| `name` | query |   | `string` | ชื่อมีคำนี้ |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` | เรียงตามรหัส · รวมที่ปิดใช้ (กรองด้วย status) | `VendorPageDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`master:read`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `422` | ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง (query/body) — [validation_failed](errors.md#validation_failed) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X GET "$TMS_BASE_URL/v1/vendors" \
+  -H "Authorization: Bearer $TMS_API_KEY"
+```
+
+```ts
+const { data, error } = await tms.GET('/v1/vendors');
+```
+
+## เพิ่มผู้ขาย / อู่ซ่อม {#post-vendors}
+
+`POST /v1/vendors`
+
+scope: `master:write` · operationId: `Vendors_create`
+
+ชื่อห้ามซ้ำ (ไม่สนตัวพิมพ์ → 409 `duplicate`) · เลขผู้เสียภาษี + สาขา ห้ามซ้ำ · รหัสไม่ส่ง = VEN-0001
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `Idempotency-Key` | header |   | `string` |   |
+
+**Request body** `CreateVendorDto`
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `taxId` |   | `string` | null ได้ | เลขผู้เสียภาษี 13 หลัก (ตรวจ check digit) — ไม่บังคับ | `0105548012345` |
+| `branchCode` |   | `string` |   | รหัสสาขา 5 หลัก (00000 = สำนักงานใหญ่) — ใช้เมื่อมีเลขผู้เสียภาษี (ไม่ส่ง = 00000) | `00000` |
+| `creditTermDays` |   | `number` | ≥ 0 · ≤ 180 | เครดิตเทอม (วัน) — 0 = เงินสด | `30` |
+| `priceNote` |   | `string` | ยาว ≤ 300 · null ได้ | ราคาตกลง / หมายเหตุ (ต้นแบบ "ราคาประจำ") | `ค่าแรงเปลี่ยนชุดเกียร์ ฿6,500.00` |
+| `name` | ใช่ | `string` | ยาว ≤ 200 |   | `อู่ ช.เจริญการช่าง` |
+| `kinds` | ใช่ | `array<string>` |   | ประเภท ≥ 1: GARAGE อู่ · TYRE_SHOP ร้านยาง · PARTS_SHOP ร้านอะไหล่ · FUEL_STATION ปั๊ม · INSURER ประกัน · TOWING รถยก · OTHER อื่น ๆ | `["GARAGE"]` |
+| `code` |   | `string` |   | รหัส (ไม่ส่ง = ระบบออกให้ VEN-0001) | `VEN-0001` |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `201` |   | `VendorDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`master:write`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `422` | ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง (query/body) — [validation_failed](errors.md#validation_failed) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X POST "$TMS_BASE_URL/v1/vendors" \
+  -H "Authorization: Bearer $TMS_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"branchCode":"00000","creditTermDays":30,"name":"อู่ ช.เจริญการช่าง","kinds":["GARAGE"],"code":"VEN-0001"}'
+```
+
+```ts
+const { data, error } = await tms.POST('/v1/vendors', {
+  body: {
+    "branchCode": "00000",
+    "creditTermDays": 30,
+    "name": "อู่ ช.เจริญการช่าง",
+    "kinds": [
+      "GARAGE"
+    ],
+    "code": "VEN-0001"
+  },
+});
+```
+
+## GET /v1/vendors/summary {#get-vendors-summary}
+
+`GET /v1/vendors/summary`
+
+scope: `master:read` · operationId: `Vendors_summary`
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` |   | `VendorSummaryDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`master:read`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X GET "$TMS_BASE_URL/v1/vendors/summary" \
+  -H "Authorization: Bearer $TMS_API_KEY"
+```
+
+```ts
+const { data, error } = await tms.GET('/v1/vendors/summary');
+```
+
+## GET /v1/vendors/{id} {#get-vendors-id}
+
+`GET /v1/vendors/{id}`
+
+scope: `master:read` · operationId: `Vendors_get`
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `id` | path | ใช่ | `string` |   |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` |   | `VendorDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`master:read`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `404` | ไม่พบ (รวมข้อมูลของบริษัทอื่น — ไม่บอกว่ามีอยู่) — [not_found](errors.md#not_found) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X GET "$TMS_BASE_URL/v1/vendors/<id>" \
+  -H "Authorization: Bearer $TMS_API_KEY"
+```
+
+```ts
+const { data, error } = await tms.GET('/v1/vendors/{id}', {
+  params: { path: { id: "…" } },
+});
+```
+
+## PATCH /v1/vendors/{id} {#patch-vendors-id}
+
+`PATCH /v1/vendors/{id}`
+
+scope: `master:write` · operationId: `Vendors_update`
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `id` | path | ใช่ | `string` |   |
+| `If-Match` | header |   | `string` | ETag จาก GET — ไม่ตรง → 412 |
+
+**Request body** `UpdateVendorDto`
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `taxId` |   | `string` | null ได้ | เลขผู้เสียภาษี 13 หลัก (ตรวจ check digit) — ไม่บังคับ | `0105548012345` |
+| `branchCode` |   | `string` |   | รหัสสาขา 5 หลัก (00000 = สำนักงานใหญ่) — ใช้เมื่อมีเลขผู้เสียภาษี (ไม่ส่ง = 00000) | `00000` |
+| `creditTermDays` |   | `number` | ≥ 0 · ≤ 180 | เครดิตเทอม (วัน) — 0 = เงินสด | `30` |
+| `priceNote` |   | `string` | ยาว ≤ 300 · null ได้ | ราคาตกลง / หมายเหตุ (ต้นแบบ "ราคาประจำ") | `ค่าแรงเปลี่ยนชุดเกียร์ ฿6,500.00` |
+| `name` |   | `string` | ยาว ≤ 200 |   |   |
+| `kinds` |   | `array<string>` |   |   |   |
+| `code` |   | `string` |   |   | `VEN-0001` |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` |   | `VendorDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`master:write`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `404` | ไม่พบ (รวมข้อมูลของบริษัทอื่น — ไม่บอกว่ามีอยู่) — [not_found](errors.md#not_found) | `ProblemDto` |
+| `412` | If-Match ไม่ตรงกับ version ปัจจุบัน (ETag จาก GET) — [precondition_failed](errors.md#precondition_failed) | `ProblemDto` |
+| `422` | ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง (query/body) — [validation_failed](errors.md#validation_failed) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X PATCH "$TMS_BASE_URL/v1/vendors/<id>" \
+  -H "Authorization: Bearer $TMS_API_KEY" \
+  -H "Content-Type: application/json" \
+  -d '{"branchCode":"00000","creditTermDays":30,"code":"VEN-0001"}'
+```
+
+```ts
+const { data, error } = await tms.PATCH('/v1/vendors/{id}', {
+  params: { path: { id: "…" } },
+  body: {
+    "branchCode": "00000",
+    "creditTermDays": 30,
+    "code": "VEN-0001"
+  },
+});
+```
+
+## GET /v1/vendors/{id}/history {#get-vendors-id-history}
+
+`GET /v1/vendors/{id}/history`
+
+scope: `master:read` · operationId: `Vendors_history`
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `id` | path | ใช่ | `string` |   |
+| `limit` | query |   | `number` |   |
+| `cursor` | query |   | `string` | ค่า nextCursor จากหน้าก่อน |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` | ประวัติการแก้จาก audit log ใหม่สุดก่อน | `AuditPageDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`master:read`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `404` | ไม่พบ (รวมข้อมูลของบริษัทอื่น — ไม่บอกว่ามีอยู่) — [not_found](errors.md#not_found) | `ProblemDto` |
+| `422` | ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง (query/body) — [validation_failed](errors.md#validation_failed) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X GET "$TMS_BASE_URL/v1/vendors/<id>/history" \
+  -H "Authorization: Bearer $TMS_API_KEY"
+```
+
+```ts
+const { data, error } = await tms.GET('/v1/vendors/{id}/history', {
+  params: { path: { id: "…" } },
+});
+```
+
+## POST /v1/vendors/{id}/deactivate {#post-vendors-id-deactivate}
+
+`POST /v1/vendors/{id}/deactivate`
+
+scope: `master:write` · operationId: `Vendors_deactivate`
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `id` | path | ใช่ | `string` |   |
+| `If-Match` | header |   | `string` | ETag จาก GET — ไม่ตรง → 412 |
+
+**Request body** `MasterReasonDto`
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `reason` | ใช่ | `string` | ยาว ≤ 500 · ยาว ≥ 10 |   | `เลิกใช้บริการตั้งแต่ ธ.ค. 2569` |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` |   | `VendorDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`master:write`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `404` | ไม่พบ (รวมข้อมูลของบริษัทอื่น — ไม่บอกว่ามีอยู่) — [not_found](errors.md#not_found) | `ProblemDto` |
+| `412` | If-Match ไม่ตรงกับ version ปัจจุบัน (ETag จาก GET) — [precondition_failed](errors.md#precondition_failed) | `ProblemDto` |
+| `422` | ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง (query/body) — [validation_failed](errors.md#validation_failed) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X POST "$TMS_BASE_URL/v1/vendors/<id>/deactivate" \
+  -H "Authorization: Bearer $TMS_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"reason":"เลิกใช้บริการตั้งแต่ ธ.ค. 2569"}'
+```
+
+```ts
+const { data, error } = await tms.POST('/v1/vendors/{id}/deactivate', {
+  params: { path: { id: "…" } },
+  body: {
+    "reason": "เลิกใช้บริการตั้งแต่ ธ.ค. 2569"
+  },
+});
+```
+
+## POST /v1/vendors/{id}/activate {#post-vendors-id-activate}
+
+`POST /v1/vendors/{id}/activate`
+
+scope: `master:write` · operationId: `Vendors_activate`
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `id` | path | ใช่ | `string` |   |
+| `If-Match` | header |   | `string` | ETag จาก GET — ไม่ตรง → 412 |
+
+**Request body** `MasterOptionalReasonDto`
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `reason` |   | `string` | ยาว ≤ 500 |   |   |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` |   | `VendorDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`master:write`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `404` | ไม่พบ (รวมข้อมูลของบริษัทอื่น — ไม่บอกว่ามีอยู่) — [not_found](errors.md#not_found) | `ProblemDto` |
+| `412` | If-Match ไม่ตรงกับ version ปัจจุบัน (ETag จาก GET) — [precondition_failed](errors.md#precondition_failed) | `ProblemDto` |
+| `422` | ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง (query/body) — [validation_failed](errors.md#validation_failed) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X POST "$TMS_BASE_URL/v1/vendors/<id>/activate" \
+  -H "Authorization: Bearer $TMS_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{}'
+```
+
+```ts
+const { data, error } = await tms.POST('/v1/vendors/{id}/activate', {
+  params: { path: { id: "…" } },
+  body: {},
+});
+```
+
+## Schema ของ response {#schemas}
+
+### AuditPageDto {#schema-AuditPageDto}
+
+
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `data` | ใช่ | `array<AuditEntryDto>` |   |   |   |
+| `nextCursor` | ใช่ | `string` | null ได้ |   |   |
+| `hasMore` | ใช่ | `boolean` |   |   |   |
+
+### VendorDto {#schema-VendorDto}
+
+
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `id` | ใช่ | `string` |   |   | `ven_…` |
+| `code` | ใช่ | `string` |   |   | `VEN-0001` |
+| `name` | ใช่ | `string` |   |   |   |
+| `taxId` | ใช่ | `string` | null ได้ |   |   |
+| `branchCode` | ใช่ | `string` | null ได้ |   |   |
+| `kinds` | ใช่ | `array<string>` |   |   |   |
+| `creditTermDays` | ใช่ | `number` |   | 0 = เงินสด |   |
+| `priceNote` | ใช่ | `string` | null ได้ |   |   |
+| `status` | ใช่ | `string` | ค่า: `active`, `inactive` |   |   |
+| `stats` | ใช่ | `VendorStatsDto` |   |   |   |
+| `version` | ใช่ | `number` |   |   |   |
+| `createdAt` | ใช่ | `string (date-time)` |   |   |   |
+| `updatedAt` | ใช่ | `string (date-time)` |   |   |   |
+
+### VendorPageDto {#schema-VendorPageDto}
+
+
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `data` | ใช่ | `array<VendorDto>` |   |   |   |
+| `nextCursor` | ใช่ | `string` | null ได้ |   |   |
+| `hasMore` | ใช่ | `boolean` |   |   |   |
+
+### VendorSummaryDto {#schema-VendorSummaryDto}
+
+
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `total` | ใช่ | `number` |   | ผู้ขายทั้งหมด (รวมที่ปิดใช้ — ตรงกับรายการ) |   |
+| `inactive` | ใช่ | `number` |   |   |   |
+| `garagesAndTyre` | ใช่ | `number` |   | อู่และร้านยาง (ต้นแบบการ์ด "อู่และร้านยาง") |   |
+| `byKind` | ใช่ | `VendorKindCountDto` |   | จำนวนต่อประเภท (ตัวนับแท็บ) |   |
+| `purchaseYtd` | ใช่ | `string` |   | ยอดซื้อปีนี้รวมทุกผู้ขาย | `1286400.00` |
+| `avgRating` | ใช่ | `number` | null ได้ | คะแนนเฉลี่ย — ยังไม่มี (null) |   |
+
+---
+
 <!-- ref-work-orders.md -->
 # work-orders
 
@@ -27603,6 +28460,7 @@ scope: `work-orders:read` · operationId: `WorkOrders_list`
 | `workType` | query |   | `string` | คั่นด้วย, (BREAKDOWN, PM, ACCIDENT, INSPECTION, OTHER) |
 | `origin` | query |   | `string` | คั่นด้วย, (PM, DRIVER_REPORT, INCIDENT, DVIR, MANUAL) |
 | `vehicleId` | query |   | `string` | รถ (`veh_…`) |
+| `vendorId` | query |   | `string` | ผู้ขาย / อู่ (`ven_…`) |
 | `woNo` | query |   | `string` | ค้นเลข WO (บางส่วน) |
 | `plate` | query |   | `string` | ค้นทะเบียน (บางส่วน) |
 | `symptom` | query |   | `string` | ค้นอาการ/งาน (บางส่วน) |
@@ -27654,7 +28512,9 @@ scope: `work-orders:write` · operationId: `WorkOrders_create`
 | `symptom` | ใช่ | `string` | ยาว ≤ 1000 · ยาว ≥ 5 |   | `แอร์ไม่เย็น มีแต่ลมร้อน` |
 | `priority` |   | `string` | ค่า: `LOW`, `NORMAL`, `URGENT` |   |   |
 | `workshopType` |   | `string` | ค่า: `INTERNAL`, `EXTERNAL` · null ได้ | อู่ภายใน / ภายนอก — ไม่ส่ง = เลือกตอนอนุมัติ |   |
-| `workshopName` |   | `string` | ยาว ≤ 120 · null ได้ | ชื่ออู่ภายนอก — บังคับเมื่อ EXTERNAL (ยังไม่มีทะเบียนผู้ขาย) |   |
+| `workshopName` |   | `string` | ยาว ≤ 120 · null ได้ | เลิกใช้ — ใช้ `vendorId` (ทะเบียนผู้ขาย) · ยังรับชื่ออู่ภายนอกแบบพิมพ์เองเพื่อ client เดิม (ไม่ผูกผู้ขาย) |   |
+| `vendorId` |   | `string` | null ได้ | อู่ภายนอกจากทะเบียนผู้ขาย (`GET /v1/vendors?workshop=true` — อู่/ร้านยาง/ร้านอะไหล่ ที่ใช้งานอยู่) — ส่ง = อู่ภายนอก | `ven_…` |
+| `maintenancePlanId` |   | `string` | null ได้ | เปิดจาก PM ครบกำหนด (งานในแผน PM ของประเภทรถคันนี้) → ที่มา PM · ประเภทงานต้องเป็น PM · รอบนี้มีใบที่ยังไม่ปิดอยู่แล้ว → 409 `pm_already_scheduled` | `mpl_…` |
 | `estimatedAmount` |   | `string` | null ได้ | ยอดประเมิน (บาท ทศนิยม 2 ตำแหน่ง · ไม่แยก VAT) | `4500.00` |
 | `odometerKm` |   | `number` | null ได้ | เลขไมล์ ณ วันแจ้ง — ไม่ส่ง = เลขไมล์ปัจจุบันของรถ | `182340` |
 | `photoDocumentIds` |   | `array<string>` | ≤ 10 รายการ | รูปอาการ (`doc_…` รูปที่อัปโหลดเสร็จแล้ว ยังไม่ผูกกับรายการอื่น) |   |
@@ -27807,7 +28667,8 @@ scope: `work-orders:approve` · operationId: `WorkOrders_approve`
 |---|---|---|---|---|---|
 | `reason` | ใช่ | `string` | ยาว ≤ 500 · ยาว ≥ 5 |   | `ตรวจแล้วตรงกับอาการที่แจ้ง` |
 | `workshopType` |   | `string` | ค่า: `INTERNAL`, `EXTERNAL` | อู่ภายใน / ภายนอก — บังคับถ้าใบยังไม่ได้เลือก |   |
-| `workshopName` |   | `string` | ยาว ≤ 120 · null ได้ | ชื่ออู่ภายนอก — บังคับเมื่อ EXTERNAL |   |
+| `workshopName` |   | `string` | ยาว ≤ 120 · null ได้ | เลิกใช้ — ใช้ `vendorId` · ยังรับชื่ออู่ภายนอกแบบพิมพ์เองเพื่อ client เดิม |   |
+| `vendorId` |   | `string` | null ได้ | อู่ภายนอกจากทะเบียนผู้ขาย (`GET /v1/vendors?workshop=true` — อู่/ร้านยาง/ร้านอะไหล่ ที่ใช้งานอยู่) — ส่ง = อู่ภายนอก | `ven_…` |
 | `estimatedAmount` |   | `string` | null ได้ |   | `4500.00` |
 
 **Responses**
@@ -28145,6 +29006,7 @@ scope: `work-orders:read` · operationId: `VehicleWorkOrders_list`
 | `status` | query |   | `string` | คั่นด้วย, (REPORTED, APPROVED, IN_PROGRESS, DONE, CLOSED, REJECTED, CANCELLED) |
 | `workType` | query |   | `string` | คั่นด้วย, (BREAKDOWN, PM, ACCIDENT, INSPECTION, OTHER) |
 | `origin` | query |   | `string` | คั่นด้วย, (PM, DRIVER_REPORT, INCIDENT, DVIR, MANUAL) |
+| `vendorId` | query |   | `string` | ผู้ขาย / อู่ (`ven_…`) |
 | `woNo` | query |   | `string` | ค้นเลข WO (บางส่วน) |
 | `plate` | query |   | `string` | ค้นทะเบียน (บางส่วน) |
 | `symptom` | query |   | `string` | ค้นอาการ/งาน (บางส่วน) |
@@ -28211,7 +29073,9 @@ const { data, error } = await tms.GET('/v1/vehicles/{id}/work-orders', {
 | `reportedBy` | ใช่ | `WorkOrderPersonDto` | null ได้ | ผู้แจ้ง (ผู้ใช้) |   |
 | `reportedByDriver` | ใช่ | `WorkOrderPersonDto` | null ได้ | คนขับที่แจ้ง (แอป/ลิงก์) |   |
 | `workshopType` | ใช่ | `string` | ค่า: `INTERNAL`, `EXTERNAL` · null ได้ |   |   |
-| `workshopName` | ใช่ | `string` | null ได้ |   |   |
+| `workshopName` | ใช่ | `string` | null ได้ | ชื่ออู่ภายนอก ณ เวลาเลือก (snapshot) — ใบก่อนมีทะเบียนผู้ขาย = ชื่อที่พิมพ์เอง |   |
+| `vendor` | ใช่ | `WorkOrderVendorDto` | null ได้ | ผู้ขาย / อู่ภายนอก — null = อู่ภายใน/ยังไม่เลือก/ใบเดิมที่พิมพ์ชื่อเอง |   |
+| `maintenancePlan` | ใช่ | `WorkOrderPmPlanDto` | null ได้ | งานในแผน PM ที่เปิดใบนี้ |   |
 | `odometerKm` | ใช่ | `number` | null ได้ | เลขไมล์ ณ วันแจ้ง (กม.) |   |
 | `estimatedAmount` | ใช่ | `string` | null ได้ |   | `4500.00` |
 | `totalAmount` | ใช่ | `string` | null ได้ | ยอดจริงตอนปิดงาน | `4820.00` |
@@ -29255,7 +30119,9 @@ const { data, error } = await tms.GET('/v1/vehicles/{id}/work-orders', {
 | `reportedBy` | ใช่ | `WorkOrderPersonDto` | null ได้ | ผู้แจ้ง (ผู้ใช้) |   |
 | `reportedByDriver` | ใช่ | `WorkOrderPersonDto` | null ได้ | คนขับที่แจ้ง (แอป/ลิงก์) |   |
 | `workshopType` | ใช่ | `string` | ค่า: `INTERNAL`, `EXTERNAL` · null ได้ |   |   |
-| `workshopName` | ใช่ | `string` | null ได้ |   |   |
+| `workshopName` | ใช่ | `string` | null ได้ | ชื่ออู่ภายนอก ณ เวลาเลือก (snapshot) — ใบก่อนมีทะเบียนผู้ขาย = ชื่อที่พิมพ์เอง |   |
+| `vendor` | ใช่ | `WorkOrderVendorDto` | null ได้ | ผู้ขาย / อู่ภายนอก — null = อู่ภายใน/ยังไม่เลือก/ใบเดิมที่พิมพ์ชื่อเอง |   |
+| `maintenancePlan` | ใช่ | `WorkOrderPmPlanDto` | null ได้ | งานในแผน PM ที่เปิดใบนี้ |   |
 | `odometerKm` | ใช่ | `number` | null ได้ | เลขไมล์ ณ วันแจ้ง (กม.) |   |
 | `actualInAt` | ใช่ | `string (date-time)` | null ได้ | รถเข้าอู่ (เริ่มซ่อม) |   |
 | `actualOutAt` | ใช่ | `string (date-time)` | null ได้ | ซ่อมเสร็จ (ออกจากอู่) |   |
@@ -29560,7 +30426,7 @@ HTTP `401` · ไม่พบการสมัครนี้หรือหม
 
 HTTP `401` · ต้องเข้าสู่ระบบ
 
-พบใน: [`GET /v1/exports/tenant`](ref-exports.md#get-exports-tenant), [`POST /v1/exports/tenant`](ref-exports.md#post-exports-tenant), [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences`](ref-document-sequences.md#get-document-sequences), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs) และอีก 468 endpoint
+พบใน: [`GET /v1/exports/tenant`](ref-exports.md#get-exports-tenant), [`POST /v1/exports/tenant`](ref-exports.md#post-exports-tenant), [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences`](ref-document-sequences.md#get-document-sequences), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs) และอีก 484 endpoint
 
 ## api_disabled_by_platform {#api_disabled_by_platform}
 
@@ -29662,7 +30528,7 @@ HTTP `403` · ส่วนต่างเกินวงเงินที่ต
 
 HTTP `403` · ไม่มีสิทธิ์ทำรายการนี้
 
-พบใน: [`GET /v1/exports/tenant`](ref-exports.md#get-exports-tenant), [`POST /v1/exports/tenant`](ref-exports.md#post-exports-tenant), [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences`](ref-document-sequences.md#get-document-sequences), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs) และอีก 468 endpoint
+พบใน: [`GET /v1/exports/tenant`](ref-exports.md#get-exports-tenant), [`POST /v1/exports/tenant`](ref-exports.md#post-exports-tenant), [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences`](ref-document-sequences.md#get-document-sequences), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs) และอีก 484 endpoint
 
 ## sandbox_only {#sandbox_only}
 
@@ -29740,7 +30606,7 @@ HTTP `403` · บัญชีนี้ต้องตั้งการยืน
 
 HTTP `404` · ไม่พบข้อมูล
 
-พบใน: [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/documents/{id}`](ref-documents.md#get-documents-id), [`GET /v1/documents/{id}/content`](ref-documents.md#get-documents-id-content), [`PUT /v1/documents/{id}/content`](ref-documents.md#put-documents-id-content), [`GET /v1/jobs/{id}`](ref-jobs.md#get-jobs-id), [`PATCH /v1/customers/external/{externalId}`](ref-customers.md#patch-customers-external-externalId), [`GET /v1/customers/{id}`](ref-customers.md#get-customers-id), [`PATCH /v1/customers/{id}`](ref-customers.md#patch-customers-id), [`GET /v1/customers/{id}/history`](ref-customers.md#get-customers-id-history) และอีก 302 endpoint
+พบใน: [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/documents/{id}`](ref-documents.md#get-documents-id), [`GET /v1/documents/{id}/content`](ref-documents.md#get-documents-id-content), [`PUT /v1/documents/{id}/content`](ref-documents.md#put-documents-id-content), [`GET /v1/jobs/{id}`](ref-jobs.md#get-jobs-id), [`PATCH /v1/customers/external/{externalId}`](ref-customers.md#patch-customers-external-externalId), [`GET /v1/customers/{id}`](ref-customers.md#get-customers-id), [`PATCH /v1/customers/{id}`](ref-customers.md#patch-customers-id), [`GET /v1/customers/{id}/history`](ref-customers.md#get-customers-id-history) และอีก 312 endpoint
 
 ## method_not_allowed {#method_not_allowed}
 
@@ -30346,7 +31212,7 @@ HTTP `409` · จำนวน webhook endpoint ครบตามแพ็กเ
 
 HTTP `412` · ข้อมูลถูกแก้ไขโดยผู้อื่นแล้ว กรุณาโหลดใหม่
 
-พบใน: [`PUT /v1/customers/external/{externalId}`](ref-customers.md#put-customers-external-externalId), [`PATCH /v1/customers/external/{externalId}`](ref-customers.md#patch-customers-external-externalId), [`PATCH /v1/customers/{id}`](ref-customers.md#patch-customers-id), [`POST /v1/customers/{id}/deactivate`](ref-customers.md#post-customers-id-deactivate), [`POST /v1/customers/{id}/activate`](ref-customers.md#post-customers-id-activate), [`POST /v1/customers/{id}/delete`](ref-customers.md#post-customers-id-delete), [`PUT /v1/orders/external/{externalId}`](ref-orders.md#put-orders-external-externalId), [`PATCH /v1/orders/external/{externalId}`](ref-orders.md#patch-orders-external-externalId), [`PATCH /v1/orders/{id}`](ref-orders.md#patch-orders-id), [`POST /v1/orders/{id}/cancel`](ref-orders.md#post-orders-id-cancel), [`POST /v1/orders/{id}/source-changes/{changeId}/accept`](ref-orders.md#post-orders-id-source-changes-changeId-accept), [`POST /v1/orders/{id}/source-changes/{changeId}/reject`](ref-orders.md#post-orders-id-source-changes-changeId-reject) และอีก 163 endpoint
+พบใน: [`PUT /v1/customers/external/{externalId}`](ref-customers.md#put-customers-external-externalId), [`PATCH /v1/customers/external/{externalId}`](ref-customers.md#patch-customers-external-externalId), [`PATCH /v1/customers/{id}`](ref-customers.md#patch-customers-id), [`POST /v1/customers/{id}/deactivate`](ref-customers.md#post-customers-id-deactivate), [`POST /v1/customers/{id}/activate`](ref-customers.md#post-customers-id-activate), [`POST /v1/customers/{id}/delete`](ref-customers.md#post-customers-id-delete), [`PUT /v1/orders/external/{externalId}`](ref-orders.md#put-orders-external-externalId), [`PATCH /v1/orders/external/{externalId}`](ref-orders.md#patch-orders-external-externalId), [`PATCH /v1/orders/{id}`](ref-orders.md#patch-orders-id), [`POST /v1/orders/{id}/cancel`](ref-orders.md#post-orders-id-cancel), [`POST /v1/orders/{id}/source-changes/{changeId}/accept`](ref-orders.md#post-orders-id-source-changes-changeId-accept), [`POST /v1/orders/{id}/source-changes/{changeId}/reject`](ref-orders.md#post-orders-id-source-changes-changeId-reject) และอีก 169 endpoint
 
 ## payload_too_large {#payload_too_large}
 
@@ -30442,7 +31308,7 @@ HTTP `422` · ลำดับจุดไม่ถูกต้อง — จุ�
 
 HTTP `422` · ข้อมูลไม่ถูกต้อง
 
-พบใน: [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs), [`POST /v1/documents`](ref-documents.md#post-documents), [`PUT /v1/documents/{id}/content`](ref-documents.md#put-documents-id-content), [`GET /v1/customers`](ref-customers.md#get-customers), [`POST /v1/customers`](ref-customers.md#post-customers), [`GET /v1/customers/export`](ref-customers.md#get-customers-export), [`PUT /v1/customers/external/{externalId}`](ref-customers.md#put-customers-external-externalId), [`PATCH /v1/customers/external/{externalId}`](ref-customers.md#patch-customers-external-externalId) และอีก 334 endpoint
+พบใน: [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs), [`POST /v1/documents`](ref-documents.md#post-documents), [`PUT /v1/documents/{id}/content`](ref-documents.md#put-documents-id-content), [`GET /v1/customers`](ref-customers.md#get-customers), [`POST /v1/customers`](ref-customers.md#post-customers), [`GET /v1/customers/export`](ref-customers.md#get-customers-export), [`PUT /v1/customers/external/{externalId}`](ref-customers.md#put-customers-external-externalId), [`PATCH /v1/customers/external/{externalId}`](ref-customers.md#patch-customers-external-externalId) และอีก 347 endpoint
 
 ## webhook_event_expired {#webhook_event_expired}
 

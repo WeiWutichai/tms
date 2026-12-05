@@ -715,7 +715,8 @@ model VehicleType {
   createdAt         DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt         DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  vehicles Vehicle[]
+  vehicles         Vehicle[]
+  maintenancePlans MaintenancePlan[]
 
   rateCards   RateCard[]
   salesOrders SalesOrder[]
@@ -909,6 +910,7 @@ model Vehicle {
   workOrders         WorkOrder[]
   incidents          Incident[]
   dvirReports        DvirReport[]
+  pmSchedules        MaintenanceSchedule[]
 
   @@unique([tenantId, externalId])
   @@index([tenantId, updatedAt, id])
@@ -1004,7 +1006,7 @@ model Driver {
   cashAdvances       CashAdvance[]
   fuelLogs           FuelLog[]
   devices            DriverDevice[]
-  stopEvents        StopEvent[]
+  stopEvents         StopEvent[]
 
   @@unique([tenantId, externalId])
   @@unique([tenantId, code])
@@ -1186,52 +1188,57 @@ enum WorkOrderStatus {
 /// ส่วนที่แอปคนขับต้องใช้ (DR-23): ยังไม่มีรายการงาน/อะไหล่/ค่าแรง (`work_order_line`), วงเงินอนุมัติ, PM, ผู้ขาย (vendor), AP
 /// ไม่มี hard delete (REVOKE DELETE) · ปิดแล้วแก้ไม่ได้ (CLOSED immutable — แก้ด้วยใบใหม่/แถวกลับรายการใน vehicle_cost)
 model WorkOrder {
-  id                      String          @id @default(uuid()) @db.Uuid
-  tenantId                String          @map("tenant_id") @db.Uuid
-  woNo                    String          @map("wo_no") /// ชุดเลข WO (document_series) ออกตอนสร้าง
-  vehicleId               String          @map("vehicle_id") @db.Uuid
-  vehicle                 Vehicle         @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  id                      String                @id @default(uuid()) @db.Uuid
+  tenantId                String                @map("tenant_id") @db.Uuid
+  woNo                    String                @map("wo_no") /// ชุดเลข WO (document_series) ออกตอนสร้าง
+  vehicleId               String                @map("vehicle_id") @db.Uuid
+  vehicle                 Vehicle               @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
   origin                  String /// PM / DRIVER_REPORT / INCIDENT / DVIR / MANUAL (docs/01 §3.8)
-  workType                String          @map("work_type") /// BREAKDOWN / PM / ACCIDENT / INSPECTION / OTHER (spec/06 FLT-E type)
-  incidentId              String?         @map("incident_id") @db.Uuid /// เคสอุบัติเหตุที่ผูก (P2D-ST5-T02 — เปิดจากเคส origin INCIDENT หรือผูกใบที่มีอยู่)
-  incident                Incident?       @relation(fields: [incidentId], references: [id], onDelete: Restrict)
+  workType                String                @map("work_type") /// BREAKDOWN / PM / ACCIDENT / INSPECTION / OTHER (spec/06 FLT-E type)
+  incidentId              String?               @map("incident_id") @db.Uuid /// เคสอุบัติเหตุที่ผูก (P2D-ST5-T02 — เปิดจากเคส origin INCIDENT หรือผูกใบที่มีอยู่)
+  incident                Incident?             @relation(fields: [incidentId], references: [id], onDelete: Restrict)
   dvirReports             DvirReport[]
-  reportedByDriverId      String?         @map("reported_by_driver_id") @db.Uuid
-  reportedByDriver        Driver?         @relation(fields: [reportedByDriverId], references: [id], onDelete: Restrict)
-  reportedVia             String?         @map("reported_via") /// APP / LINK / WEB
-  reportedBy              String?         @map("reported_by") /// ผู้แจ้ง (actor id — ผู้ใช้/คนขับ) ใช้ตรวจ "ผู้อนุมัติ ≠ ผู้แจ้ง"
-  reportedAt              DateTime        @default(now()) @map("reported_at") @db.Timestamptz(3) /// occurredAt (เวลาที่แจ้งจริง — อุปกรณ์ส่งมาได้) · ms = ใช้เป็น cursor ได้ตรง
-  clientEventId           String?         @map("client_event_id") /// id ฝั่งอุปกรณ์ (แจ้งจากแอปซ้ำ = ใบเดิม — P2D-ST5-T03)
+  reportedByDriverId      String?               @map("reported_by_driver_id") @db.Uuid
+  reportedByDriver        Driver?               @relation(fields: [reportedByDriverId], references: [id], onDelete: Restrict)
+  reportedVia             String?               @map("reported_via") /// APP / LINK / WEB
+  reportedBy              String?               @map("reported_by") /// ผู้แจ้ง (actor id — ผู้ใช้/คนขับ) ใช้ตรวจ "ผู้อนุมัติ ≠ ผู้แจ้ง"
+  reportedAt              DateTime              @default(now()) @map("reported_at") @db.Timestamptz(3) /// occurredAt (เวลาที่แจ้งจริง — อุปกรณ์ส่งมาได้) · ms = ใช้เป็น cursor ได้ตรง
+  clientEventId           String?               @map("client_event_id") /// id ฝั่งอุปกรณ์ (แจ้งจากแอปซ้ำ = ใบเดิม — P2D-ST5-T03)
   symptom                 String
-  symptomPhotoDocumentIds String[]        @default([]) @map("symptom_photo_document_ids") @db.Uuid
-  priority                String          @default("NORMAL") /// LOW / NORMAL / URGENT (รถวิ่งไม่ได้)
-  workshopType            String?         @map("workshop_type") /// INTERNAL / EXTERNAL — เลือกตอนเปิดใบหรืออนุมัติ
-  workshopName            String?         @map("workshop_name") /// ชื่ออู่ภายนอก (ยังไม่มีทะเบียนผู้ขาย — vendor_id ภายหลัง)
-  odometerKm              Decimal?        @map("odometer_km") @db.Decimal(10, 1) /// เลขไมล์ ณ วันแจ้ง/เข้าซ่อม (snapshot)
-  estimatedAmount         Decimal?        @map("estimated_amount") @db.Decimal(14, 2) /// ยอดประเมิน (ไม่แยก VAT — OPEN)
-  totalAmount             Decimal?        @map("total_amount") @db.Decimal(14, 2) /// ยอดจริงรวมตอนปิด → vehicle_cost REPAIR
-  scheduledInAt           DateTime?       @map("scheduled_in_at") @db.Timestamptz(6)
-  actualInAt              DateTime?       @map("actual_in_at") @db.Timestamptz(6)
-  expectedOutAt           DateTime?       @map("expected_out_at") @db.Timestamptz(6)
-  actualOutAt             DateTime?       @map("actual_out_at") @db.Timestamptz(6)
-  approvedBy              String?         @map("approved_by")
-  approvedAt              DateTime?       @map("approved_at") @db.Timestamptz(6)
-  approvalNote            String?         @map("approval_note")
-  rejectedReasonCodeId    String?         @map("rejected_reason_code_id") @db.Uuid /// docs/01 §4.6 reason_code WORK_ORDER_REJECT
-  rejectedReasonCode      ReasonCode?     @relation(fields: [rejectedReasonCodeId], references: [id], onDelete: Restrict)
-  rejectedReasonSnapshot  Json?           @map("rejected_reason_snapshot") /// snapshot ของเหตุผล ณ เวลาเลือก (reason-codes/snapshot.ts)
-  rejectedReason          String?         @map("rejected_reason") /// รายละเอียดเพิ่ม (ข้อความอิสระ)
-  cancelledReason         String?         @map("cancelled_reason")
-  vendorInvoiceNo         String?         @map("vendor_invoice_no")
-  vendorInvoiceDocumentId String?         @map("vendor_invoice_document_id") @db.Uuid
-  vehicleStatusBefore     VehicleStatus?  @map("vehicle_status_before") /// สถานะรถก่อนเข้าซ่อม (คืนค่าเมื่อซ่อมเสร็จ)
-  status                  WorkOrderStatus @default(REPORTED)
-  closedBy                String?         @map("closed_by")
-  closedAt                DateTime?       @map("closed_at") @db.Timestamptz(6)
-  createdBy               String?         @map("created_by")
-  version                 Int             @default(1)
-  createdAt               DateTime        @default(now()) @map("created_at") @db.Timestamptz(6) /// receivedAt
-  updatedAt               DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  symptomPhotoDocumentIds String[]              @default([]) @map("symptom_photo_document_ids") @db.Uuid
+  priority                String                @default("NORMAL") /// LOW / NORMAL / URGENT (รถวิ่งไม่ได้)
+  workshopType            String?               @map("workshop_type") /// INTERNAL / EXTERNAL — เลือกตอนเปิดใบหรืออนุมัติ
+  workshopName            String?               @map("workshop_name") /// ชื่ออู่ภายนอก — ใบใหม่ = snapshot ชื่อผู้ขาย ณ เวลาเลือก · ใบก่อนมีทะเบียนผู้ขาย = ชื่อที่พิมพ์เอง
+  vendorId                String?               @map("vendor_id") @db.Uuid /// อู่ภายนอก (docs/01 §3.8 `vendor_id → vendor` — migration 0232)
+  vendor                  Vendor?               @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  maintenanceScheduleId   String?               @map("maintenance_schedule_id") @db.Uuid /// เปิดจาก PM ครบกำหนด (docs/01 §3.8 · origin PM)
+  maintenanceSchedule     MaintenanceSchedule?  @relation("WorkOrderPmSchedule", fields: [maintenanceScheduleId], references: [id], onDelete: Restrict)
+  pmSchedules             MaintenanceSchedule[] @relation("PmScheduleWorkOrder")
+  odometerKm              Decimal?              @map("odometer_km") @db.Decimal(10, 1) /// เลขไมล์ ณ วันแจ้ง/เข้าซ่อม (snapshot)
+  estimatedAmount         Decimal?              @map("estimated_amount") @db.Decimal(14, 2) /// ยอดประเมิน (ไม่แยก VAT — OPEN)
+  totalAmount             Decimal?              @map("total_amount") @db.Decimal(14, 2) /// ยอดจริงรวมตอนปิด → vehicle_cost REPAIR
+  scheduledInAt           DateTime?             @map("scheduled_in_at") @db.Timestamptz(6)
+  actualInAt              DateTime?             @map("actual_in_at") @db.Timestamptz(6)
+  expectedOutAt           DateTime?             @map("expected_out_at") @db.Timestamptz(6)
+  actualOutAt             DateTime?             @map("actual_out_at") @db.Timestamptz(6)
+  approvedBy              String?               @map("approved_by")
+  approvedAt              DateTime?             @map("approved_at") @db.Timestamptz(6)
+  approvalNote            String?               @map("approval_note")
+  rejectedReasonCodeId    String?               @map("rejected_reason_code_id") @db.Uuid /// docs/01 §4.6 reason_code WORK_ORDER_REJECT
+  rejectedReasonCode      ReasonCode?           @relation(fields: [rejectedReasonCodeId], references: [id], onDelete: Restrict)
+  rejectedReasonSnapshot  Json?                 @map("rejected_reason_snapshot") /// snapshot ของเหตุผล ณ เวลาเลือก (reason-codes/snapshot.ts)
+  rejectedReason          String?               @map("rejected_reason") /// รายละเอียดเพิ่ม (ข้อความอิสระ)
+  cancelledReason         String?               @map("cancelled_reason")
+  vendorInvoiceNo         String?               @map("vendor_invoice_no")
+  vendorInvoiceDocumentId String?               @map("vendor_invoice_document_id") @db.Uuid
+  vehicleStatusBefore     VehicleStatus?        @map("vehicle_status_before") /// สถานะรถก่อนเข้าซ่อม (คืนค่าเมื่อซ่อมเสร็จ)
+  status                  WorkOrderStatus       @default(REPORTED)
+  closedBy                String?               @map("closed_by")
+  closedAt                DateTime?             @map("closed_at") @db.Timestamptz(6)
+  createdBy               String?               @map("created_by")
+  version                 Int                   @default(1)
+  createdAt               DateTime              @default(now()) @map("created_at") @db.Timestamptz(6) /// receivedAt
+  updatedAt               DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@unique([tenantId, woNo])
   @@unique([tenantId, clientEventId])
@@ -1240,7 +1247,89 @@ model WorkOrder {
   @@index([tenantId, reportedAt, id])
   @@index([tenantId, id])
   @@index([tenantId, incidentId])
+  @@index([tenantId, vendorId])
   @@map("work_order")
+}
+
+/// ผู้ขาย / อู่ซ่อม (spec/02 §7 · spec/10 Vendor · docs/01 §3.8 "vendor = master ผู้ขาย/ผู้ให้บริการ ใช้ร่วมกับ AP; รถร่วมคือ carrier ไม่ใช่ vendor")
+/// ไม่มี hard delete — ปิดใช้พร้อมเหตุผล (audit) · AP/ภาษีหัก ณ ที่จ่ายค่าซ่อมยังไม่ทำ (Q-A13 / FLT-Q2 OPEN)
+model Vendor {
+  id             String       @id @default(uuid()) @db.Uuid
+  tenantId       String       @map("tenant_id") @db.Uuid
+  code           String /// VEN-0001 (spec/02 §7) — unique ต่อ tenant
+  name           String /// unique ต่อ tenant ไม่สนตัวพิมพ์ (ต้นแบบ cfVend "มีผู้ขายชื่อนี้แล้ว" — index ใน migration)
+  taxId          String?      @map("tax_id") /// เลขผู้เสียภาษี 13 หลัก (ไม่บังคับ — spec/02 §7) · unique คู่สาขา (index ใน migration)
+  branchCode     String?      @map("branch_code") /// สาขา 5 หลัก (00000 = สำนักงานใหญ่) — มีเมื่อมีเลขผู้เสียภาษี
+  kinds          String[] /// GARAGE / TYRE_SHOP / PARTS_SHOP / FUEL_STATION / INSURER / TOWING / OTHER (≥ 1)
+  creditTermDays Int          @default(30) @map("credit_term_days") /// 0 = เงินสด · 0–180
+  priceNote      String?      @map("price_note") /// ราคาตกลง / หมายเหตุ (ต้นแบบ "ราคาประจำ")
+  status         ActiveStatus @default(ACTIVE)
+  createdBy      String?      @map("created_by")
+  version        Int          @default(1)
+  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  workOrders     WorkOrder[]
+
+  @@unique([tenantId, code])
+  @@index([tenantId, updatedAt, id])
+  @@index([tenantId, id])
+  @@map("vendor")
+}
+
+/// แผน PM ต่อประเภทรถ (docs/01 §3.8 `maintenance_plan` · docs/04 B2 ข้อ 3 · spec/06 FLT-D) — ไม่มี hard delete (ปิดใช้)
+model MaintenancePlan {
+  id            String                @id @default(uuid()) @db.Uuid
+  tenantId      String                @map("tenant_id") @db.Uuid
+  name          String /// งาน เช่น "เปลี่ยนน้ำมันเครื่อง"
+  vehicleTypeId String?               @map("vehicle_type_id") @db.Uuid /// null = ทุกประเภท
+  vehicleType   VehicleType?          @relation(fields: [vehicleTypeId], references: [id], onDelete: Restrict)
+  intervalKm    Int?                  @map("interval_km") /// อย่างน้อยหนึ่งในสอง (CHECK) — เงื่อนไขที่ถึงก่อน
+  intervalDays  Int?                  @map("interval_days")
+  leadKm        Int                   @default(1000) @map("lead_km") /// เตือนล่วงหน้า
+  leadDays      Int                   @default(7) @map("lead_days")
+  estimatedCost Decimal?              @map("estimated_cost") @db.Decimal(14, 2)
+  status        ActiveStatus          @default(ACTIVE)
+  sortOrder     Int                   @default(0) @map("sort_order")
+  createdBy     String?               @map("created_by")
+  version       Int                   @default(1)
+  createdAt     DateTime              @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt     DateTime              @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  schedules     MaintenanceSchedule[]
+
+  @@index([tenantId, vehicleTypeId, sortOrder])
+  @@index([tenantId, id])
+  @@map("maintenance_plan")
+}
+
+/// กำหนดการ PM ต่อคัน (docs/01 §3.8 `maintenance_schedule`) — PENDING = รอบที่เปิดอยู่ (มีได้ 1 ต่อรถ×แผน — partial unique ใน migration)
+/// DUE_SOON / OVERDUE คำนวณตอนอ่านจากเลขไมล์จริงและวันที่ (ไม่เก็บ) · ปิดใบสั่งซ่อม → DONE (done_km/done_at = จุดเริ่มรอบถัดไป FLT-061)
+model MaintenanceSchedule {
+  id                String          @id @default(uuid()) @db.Uuid
+  tenantId          String          @map("tenant_id") @db.Uuid
+  maintenancePlanId String          @map("maintenance_plan_id") @db.Uuid
+  plan              MaintenancePlan @relation(fields: [maintenancePlanId], references: [id], onDelete: Restrict)
+  vehicleId         String          @map("vehicle_id") @db.Uuid
+  vehicle           Vehicle         @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  lastDoneKm        Decimal?        @map("last_done_km") @db.Decimal(10, 1) /// จุดเริ่มของรอบนี้
+  lastDoneAt        DateTime?       @map("last_done_at") @db.Timestamptz(6)
+  dueKm             Decimal?        @map("due_km") @db.Decimal(10, 1) /// snapshot ตอนเปิดใบสั่งซ่อม
+  dueDate           DateTime?       @map("due_date") @db.Date
+  status            String          @default("PENDING") /// PENDING / DONE / SKIPPED (TEXT + CHECK)
+  workOrderId       String?         @map("work_order_id") @db.Uuid /// ใบสั่งซ่อมที่เปิดจากรอบนี้ (ยกเลิก/ไม่อนุมัติ → null กลับ PENDING)
+  workOrder         WorkOrder?      @relation("PmScheduleWorkOrder", fields: [workOrderId], references: [id], onDelete: Restrict)
+  doneKm            Decimal?        @map("done_km") @db.Decimal(10, 1)
+  doneAt            DateTime?       @map("done_at") @db.Timestamptz(6)
+  skippedReason     String?         @map("skipped_reason")
+  createdBy         String?         @map("created_by")
+  version           Int             @default(1)
+  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt         DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  workOrders        WorkOrder[]     @relation("WorkOrderPmSchedule")
+
+  @@index([tenantId, vehicleId, maintenancePlanId, status])
+  @@index([tenantId, workOrderId])
+  @@index([tenantId, id])
+  @@map("maintenance_schedule")
 }
 
 /// สถานะเคสอุบัติเหตุ (docs/01 §3.8 `incident.status` — P2D-ST5-T02)
@@ -2316,7 +2405,7 @@ model DeliveryOrderPod {
   createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
 
   /// P2D-ST2-T04 event ของแอปที่สร้างฉบับนี้ (ไฟล์มาครบภายหลัง → เติมได้เฉพาะเมื่อฉบับล่าสุดยังเป็นของ event นี้)
-  stopEventId         String?       @map("stop_event_id") @db.Uuid
+  stopEventId String? @map("stop_event_id") @db.Uuid
 
   @@unique([tenantId, deliveryOrderId, version])
   @@index([tenantId, tripStopId])
@@ -5628,54 +5717,54 @@ model CashAdvanceReview {
 /// ผูกเงินเบิก (`cash_advance_id`) → ค่าใช้จ่ายของเงินเบิก (source FUEL_LOG) สถานะตามรายการนี้ · ยอดตามที่กรอก (ไม่แยก VAT — X-07)
 /// ไม่มีการลบ · อนุมัติแล้ว/ตีกลับแล้วแก้ไม่ได้
 model FuelLog {
-  id                String          @id @default(uuid()) @db.Uuid
-  tenantId          String          @map("tenant_id") @db.Uuid
-  logNo             String          @map("log_no") /// document_series FX
-  vehicleId         String          @map("vehicle_id") @db.Uuid
-  vehicle           Vehicle         @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
-  driverId          String?         @map("driver_id") @db.Uuid
-  driver            Driver?         @relation(fields: [driverId], references: [id], onDelete: Restrict)
-  tripId            String?         @map("trip_id") @db.Uuid
-  trip              Trip?           @relation(fields: [tripId], references: [id], onDelete: Restrict)
-  entryType         String          @map("entry_type") /// FUEL / TOLL / FINE / PARKING / OTHER (CHECK)
-  filledAt          DateTime        @map("filled_at") @db.Timestamptz(6) /// เวลาที่เติม/จ่ายจริง (occurredAt)
-  liters            Decimal?        @db.Decimal(10, 2)
-  pricePerLiter     Decimal?        @map("price_per_liter") @db.Decimal(10, 2)
-  amount            Decimal         @db.Decimal(14, 2)
-  fuelType          String?         @map("fuel_type") /// ต้องตรงกับ vehicle.fuel_type มิฉะนั้น flag
-  odometerKm        Decimal?        @map("odometer_km") @db.Decimal(10, 1)
-  isFullTank        Boolean         @default(false) @map("is_full_tank")
-  station           String?
-  stationLat        Decimal?        @map("station_lat") @db.Decimal(9, 6)
-  stationLng        Decimal?        @map("station_lng") @db.Decimal(9, 6)
-  source            String          @default("MANUAL") /// MANUAL / DRIVER_APP / DRIVER_LINK / FLEET_CARD_IMPORT / CASH_ADVANCE / GPS_SENSOR (CHECK)
-  importBatchId     String?         @map("import_batch_id") @db.Uuid
+  id                   String          @id @default(uuid()) @db.Uuid
+  tenantId             String          @map("tenant_id") @db.Uuid
+  logNo                String          @map("log_no") /// document_series FX
+  vehicleId            String          @map("vehicle_id") @db.Uuid
+  vehicle              Vehicle         @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  driverId             String?         @map("driver_id") @db.Uuid
+  driver               Driver?         @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  tripId               String?         @map("trip_id") @db.Uuid
+  trip                 Trip?           @relation(fields: [tripId], references: [id], onDelete: Restrict)
+  entryType            String          @map("entry_type") /// FUEL / TOLL / FINE / PARKING / OTHER (CHECK)
+  filledAt             DateTime        @map("filled_at") @db.Timestamptz(6) /// เวลาที่เติม/จ่ายจริง (occurredAt)
+  liters               Decimal?        @db.Decimal(10, 2)
+  pricePerLiter        Decimal?        @map("price_per_liter") @db.Decimal(10, 2)
+  amount               Decimal         @db.Decimal(14, 2)
+  fuelType             String?         @map("fuel_type") /// ต้องตรงกับ vehicle.fuel_type มิฉะนั้น flag
+  odometerKm           Decimal?        @map("odometer_km") @db.Decimal(10, 1)
+  isFullTank           Boolean         @default(false) @map("is_full_tank")
+  station              String?
+  stationLat           Decimal?        @map("station_lat") @db.Decimal(9, 6)
+  stationLng           Decimal?        @map("station_lng") @db.Decimal(9, 6)
+  source               String          @default("MANUAL") /// MANUAL / DRIVER_APP / DRIVER_LINK / FLEET_CARD_IMPORT / CASH_ADVANCE / GPS_SENSOR (CHECK)
+  importBatchId        String?         @map("import_batch_id") @db.Uuid
   /// เลขรายการภายนอก (บัตรฟลีท · CASH_ADVANCE = id ค่าใช้จ่ายของเงินเบิก) — unique ต่อ source กันลงซ้ำ
-  externalRef       String?         @map("external_ref")
+  externalRef          String?         @map("external_ref")
   /// แอปคนขับ: id ของ event จากเครื่อง (idempotent ต่อคนขับ — ส่งซ้ำได้รายการเดิม)
-  clientEventId     String?         @map("client_event_id")
-  receiptDocumentId String?         @map("receipt_document_id") @db.Uuid
-  receiptDocument   StoredDocument? @relation(fields: [receiptDocumentId], references: [id], onDelete: Restrict)
-  cashAdvanceId     String?         @map("cash_advance_id") @db.Uuid
-  cashAdvance       CashAdvance?    @relation(fields: [cashAdvanceId], references: [id], onDelete: Restrict)
-  kmPerLiterCalc    Decimal?        @map("km_per_liter_calc") @db.Decimal(8, 2)
+  clientEventId        String?         @map("client_event_id")
+  receiptDocumentId    String?         @map("receipt_document_id") @db.Uuid
+  receiptDocument      StoredDocument? @relation(fields: [receiptDocumentId], references: [id], onDelete: Restrict)
+  cashAdvanceId        String?         @map("cash_advance_id") @db.Uuid
+  cashAdvance          CashAdvance?    @relation(fields: [cashAdvanceId], references: [id], onDelete: Restrict)
+  kmPerLiterCalc       Decimal?        @map("km_per_liter_calc") @db.Decimal(8, 2)
   /// รอบเต็มถัง→เต็มถังที่ใช้คิด กม./ลิตร (ระยะ กม. / ลิตรรวม) — ค่าเฉลี่ยถ่วงน้ำหนัก = Σ ระยะ ÷ Σ ลิตร
-  cycleDistanceKm   Decimal?        @map("cycle_distance_km") @db.Decimal(10, 1)
-  cycleLiters       Decimal?        @map("cycle_liters") @db.Decimal(10, 2)
+  cycleDistanceKm      Decimal?        @map("cycle_distance_km") @db.Decimal(10, 1)
+  cycleLiters          Decimal?        @map("cycle_liters") @db.Decimal(10, 2)
   /// ค่าเฉลี่ย กม./ลิตร ของรถ ณ ตอนบันทึก (ค่าที่ใช้ตัดสิน KMPL_LOW/HIGH — แสดงในหน้าจอ)
-  vehicleAvgKmPerLiter Decimal?     @map("vehicle_avg_km_per_liter") @db.Decimal(8, 2)
-  anomalyFlag       Boolean         @default(false) @map("anomaly_flag")
+  vehicleAvgKmPerLiter Decimal?        @map("vehicle_avg_km_per_liter") @db.Decimal(8, 2)
+  anomalyFlag          Boolean         @default(false) @map("anomaly_flag")
   /// รหัสคั่นด้วย , (OVER_TANK / ODOMETER_BACKWARDS / FUEL_TYPE_MISMATCH / KMPL_LOW / KMPL_HIGH)
-  anomalyReason     String?         @map("anomaly_reason")
-  status            String          @default("PENDING") /// PENDING / APPROVED / REJECTED (CHECK)
-  decidedBy         String?         @map("decided_by")
-  decidedAt         DateTime?       @map("decided_at") @db.Timestamptz(6)
-  decisionReason    String?         @map("decision_reason")
-  note              String?
-  version           Int             @default(1)
-  createdBy         String?         @map("created_by")
-  createdAt         DateTime        @default(now()) @map("created_at") @db.Timestamptz(6) /// receivedAt
-  updatedAt         DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  anomalyReason        String?         @map("anomaly_reason")
+  status               String          @default("PENDING") /// PENDING / APPROVED / REJECTED (CHECK)
+  decidedBy            String?         @map("decided_by")
+  decidedAt            DateTime?       @map("decided_at") @db.Timestamptz(6)
+  decisionReason       String?         @map("decision_reason")
+  note                 String?
+  version              Int             @default(1)
+  createdBy            String?         @map("created_by")
+  createdAt            DateTime        @default(now()) @map("created_at") @db.Timestamptz(6) /// receivedAt
+  updatedAt            DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@unique([tenantId, logNo])
   @@unique([tenantId, source, externalRef])

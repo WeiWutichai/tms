@@ -66,6 +66,11 @@ export const WorkOrdersPage = named(
   () => import('./features/work-orders/WorkOrdersPage'),
   'WorkOrdersPage',
 );
+export const VendorsPage = named(() => import('./features/vendors/VendorsPage'), 'VendorsPage');
+export const MaintenanceCalendarPage = named(
+  () => import('./features/maintenance/MaintenanceCalendarPage'),
+  'MaintenanceCalendarPage',
+);
 export const IncidentsPage = named(
   () => import('./features/incidents/IncidentsPage'),
   'IncidentsPage',

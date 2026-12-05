@@ -127,6 +127,12 @@ export const ID_PREFIX = {
   fuelLog: 'fuel',
   /** P2-ST2-T01 เครื่องที่คนขับใช้แอปคนขับ (driver_device — docs/01 §3.9 `dev_`) */
   driverDevice: 'dev',
+  /** ผู้ขาย / อู่ซ่อม (vendor — PLAN §11.1 · docs ไม่ได้ระบุ prefix) */
+  vendor: 'ven',
+  /** แผน PM ต่อประเภทรถ (maintenance_plan — docs/01 §3.8 `mpl_`) */
+  maintenancePlan: 'mpl',
+  /** กำหนดการ PM ต่อคัน (maintenance_schedule — docs/01 §3.8 `msc_`) */
+  maintenanceSchedule: 'msc',
 } as const;
 export type IdKind = keyof typeof ID_PREFIX;
 
