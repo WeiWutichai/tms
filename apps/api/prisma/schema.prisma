@@ -911,6 +911,7 @@ model Vehicle {
   incidents          Incident[]
   dvirReports        DvirReport[]
   pmSchedules        MaintenanceSchedule[]
+  tankDispenses      FuelTankMovement[]
 
   @@unique([tenantId, externalId])
   @@index([tenantId, updatedAt, id])
@@ -1005,6 +1006,7 @@ model Driver {
   dvirReports        DvirReport[]
   cashAdvances       CashAdvance[]
   fuelLogs           FuelLog[]
+  tankDispenses      FuelTankMovement[]
   devices            DriverDevice[]
   stopEvents         StopEvent[]
 
@@ -1269,6 +1271,7 @@ model Vendor {
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   workOrders     WorkOrder[]
+  tankReceipts   FuelTankMovement[]
 
   @@unique([tenantId, code])
   @@index([tenantId, updatedAt, id])
@@ -5766,6 +5769,8 @@ model FuelLog {
   createdAt            DateTime        @default(now()) @map("created_at") @db.Timestamptz(6) /// receivedAt
   updatedAt            DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
+  tankMovements     FuelTankMovement[]
+
   @@unique([tenantId, logNo])
   @@unique([tenantId, source, externalRef])
   @@unique([tenantId, driverId, clientEventId])
@@ -5777,6 +5782,78 @@ model FuelLog {
   /// keyset อ่านทั้ง tenant ตาม id (ส่งออกข้อมูลทั้งบริษัท)
   @@index([tenantId, id])
   @@map("fuel_log")
+}
+
+/// P2-FLEET-T03 ถังน้ำมันบริษัท (spec/06 FLT-J · spec/10 `FuelTank` · ต้นแบบ v4 `tank`) — ยอดตามระบบ/ต้นทุนเฉลี่ยคำนวณจากรายการ (ไม่เก็บซ้ำ)
+model FuelTank {
+  id           String             @id @default(uuid()) @db.Uuid
+  tenantId     String             @map("tenant_id") @db.Uuid
+  name         String
+  fuelType     String?            @map("fuel_type") /// ชนิดน้ำมันในถัง (ค่าเดียวกับ vehicle.fuel_type) — ส่งต่อให้บันทึกน้ำมันตรวจชนิดไม่ตรง
+  capacityL    Decimal            @map("capacity_l") @db.Decimal(10, 2)
+  toleranceL   Decimal            @default(20) @map("tolerance_l") @db.Decimal(10, 2) /// FLT-182 ค่าเผื่อลิตร
+  tolerancePct Decimal            @default(0.5) @map("tolerance_pct") @db.Decimal(5, 2) /// FLT-182 ค่าเผื่อ % ของลิตรที่จ่ายตั้งแต่วัดครั้งก่อน
+  version      Int                @default(1)
+  createdBy    String?            @map("created_by")
+  createdAt    DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt    DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  movements    FuelTankMovement[]
+
+  @@unique([tenantId, name])
+  @@index([tenantId, id])
+  @@map("fuel_tank")
+}
+
+/// P2-FLEET-T03 รายการเข้า-ออกถัง (spec/10 `TankMovement` APPEND) — แก้ไม่ได้ · ปรับยอดตามวัด/ยกเลิก (+ เหตุผล) เขียนได้ครั้งเดียว
+model FuelTankMovement {
+  id              String    @id @default(uuid()) @db.Uuid
+  tenantId        String    @map("tenant_id") @db.Uuid
+  tankId          String    @map("tank_id") @db.Uuid
+  tank            FuelTank  @relation(fields: [tankId], references: [id], onDelete: Restrict)
+  movementNo      String    @map("movement_no") /// TK-0001 (ต้นแบบ TK-501) เลขภายในต่อ tenant
+  type            String /// OPENING / RECEIVE / DISPENSE / DIP (CHECK)
+  occurredAt      DateTime  @map("occurred_at") @db.Timestamptz(6)
+  liters          Decimal?  @db.Decimal(10, 2) /// OPENING/RECEIVE/DISPENSE
+  pricePerLiter   Decimal?  @map("price_per_liter") @db.Decimal(14, 4) /// OPENING/RECEIVE ราคาซื้อ · DISPENSE ต้นทุนเฉลี่ย ณ เวลาจ่าย
+  amount          Decimal?  @db.Decimal(14, 2) /// ลิตร × ราคา (ปัดครึ่งขึ้น)
+  vendorId        String?   @map("vendor_id") @db.Uuid /// ผู้ขายประเภทปั๊ม (รับเข้า — 0234)
+  vendor          Vendor?   @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  vendorName      String?   @map("vendor_name") /// ชื่อผู้ขาย snapshot ณ ตอนบันทึก (แถวก่อน 0234 = ชื่อพิมพ์เอง)
+  docNo           String?   @map("doc_no") /// เลขใบกำกับ
+  vehicleId       String?   @map("vehicle_id") @db.Uuid
+  vehicle         Vehicle?  @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  driverId        String?   @map("driver_id") @db.Uuid
+  driver          Driver?   @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  odometerKm      Decimal?  @map("odometer_km") @db.Decimal(10, 1)
+  meterBefore     Decimal?  @map("meter_before") @db.Decimal(12, 2) /// มิเตอร์หัวจ่าย (ไม่บังคับ — FLT-185)
+  meterAfter      Decimal?  @map("meter_after") @db.Decimal(12, 2)
+  meterGap        Boolean   @default(false) @map("meter_gap") /// มิเตอร์ไม่ต่อเนื่องกับรายการก่อน (เตือน)
+  fuelLogId       String?   @map("fuel_log_id") @db.Uuid
+  fuelLog         FuelLog?  @relation(fields: [fuelLogId], references: [id], onDelete: Restrict)
+  bookL           Decimal?  @map("book_l") @db.Decimal(10, 2) /// DIP ยอดตามระบบ ณ เวลาวัด
+  measuredL       Decimal?  @map("measured_l") @db.Decimal(10, 2)
+  varianceL       Decimal?  @map("variance_l") @db.Decimal(10, 2) /// measured − book
+  thresholdL      Decimal?  @map("threshold_l") @db.Decimal(10, 2) /// เกณฑ์ที่ใช้ตัดสิน ณ เวลาวัด
+  flagged         Boolean   @default(false) /// ส่วนต่างผิดปกติ
+  reconciled      Boolean   @default(false) /// ปรับยอดตามวัดแล้ว (FLT-183)
+  reconciledBy    String?   @map("reconciled_by")
+  reconciledAt    DateTime? @map("reconciled_at") @db.Timestamptz(6)
+  reconcileReason String?   @map("reconcile_reason")
+  note            String?
+  voidedBy        String?   @map("voided_by")
+  voidedAt        DateTime? @map("voided_at") @db.Timestamptz(6)
+  voidReason      String?   @map("void_reason")
+  version         Int       @default(1)
+  createdBy       String?   @map("created_by")
+  createdAt       DateTime  @default(now()) @map("created_at") @db.Timestamptz(6) /// receivedAt
+  updatedAt       DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([tenantId, movementNo])
+  @@index([tenantId, tankId, occurredAt, id])
+  @@index([tenantId, fuelLogId])
+  @@index([tenantId, vendorId])
+  @@index([tenantId, id])
+  @@map("fuel_tank_movement")
 }
 
 /// P2-ST2-T01 แพลตฟอร์มของเครื่องที่คนขับใช้ (docs/01 §3.9 `driver_device.platform`) — WEB สงวนไว้ให้ M10 (ยังไม่ใช้)

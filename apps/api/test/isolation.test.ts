@@ -1068,6 +1068,33 @@ const FIXTURES: Record<string, (db: PrismaClient, tenantId: string, n: number) =
       });
       return encodeId('fuelLog', f.id);
     },
+    // P2-FLEET-T03 ถังน้ำมันบริษัท (ฟีเจอร์ fleetx — เปิดให้ทั้งสอง tenant ใน beforeAll)
+    fuelTank: async (db, tenantId, n) => {
+      const t = await db.fuelTank.create({
+        data: { tenantId, name: `ถัง ISO ${n}`, capacityL: '20000' },
+      });
+      return encodeId('fuelTank', t.id);
+    },
+    fuelTankMovement: async (db, tenantId, n) => {
+      const t = await db.fuelTank.create({
+        data: { tenantId, name: `ถัง ISO M${n}`, capacityL: '20000' },
+      });
+      const m = await db.fuelTankMovement.create({
+        data: {
+          tenantId,
+          tankId: t.id,
+          movementNo: `TK-ISO-${n}`,
+          type: 'DIP',
+          occurredAt: new Date('2026-12-01T03:00:00Z'),
+          bookL: '0',
+          measuredL: '50',
+          varianceL: '50',
+          thresholdL: '20',
+          flagged: true,
+        },
+      });
+      return encodeId('fuelTankMovement', m.id);
+    },
     tripCost: async (db, tenantId, n) => {
       const t = await db.trip.create({
         data: { tenantId, tripNo: `TRP-ISO-C${n}`, tripDate: new Date('2026-11-17') },
@@ -1346,6 +1373,21 @@ const BODY_FOR_SUFFIX: Record<string, object> = {
 
 /** body เฉพาะ route (suffix เดียวกันแต่ validation ต่างกัน) — มาก่อน BODY_FOR_SUFFIX */
 const BODY_FOR_PATH: Record<string, object> = {
+  // P2-FLEET-T03 ถังน้ำมันบริษัท
+  '/v1/fuel-tanks/:id/receipts': {
+    liters: '1.00',
+    pricePerLiter: '30.00',
+    vendorName: 'isolation',
+    docNo: 'ISO-1',
+  },
+  '/v1/fuel-tanks/:id/dispenses': {
+    vehicleId: `veh_${'0'.repeat(32)}`,
+    liters: '1.00',
+    odometerKm: 1,
+  },
+  '/v1/fuel-tanks/:id/dips': { measuredLiters: '1.00' },
+  '/v1/fuel-tank-movements/:id/reconcile': { reason: 'isolation test reason' },
+  '/v1/fuel-tank-movements/:id/void': { reason: 'isolation test reason' },
   // P2D-ST5-T01 ปิดงานใบสั่งซ่อม (body ผ่าน validation → ไปถึงการตรวจ tenant)
   '/v1/work-orders/:id/close': { totalAmount: '1.00' },
   '/v1/work-orders/:id/reject': { reasonCodeId: `rsn_${'0'.repeat(32)}` },
@@ -1517,6 +1559,11 @@ describe('tenant isolation harness', () => {
       },
     });
     driverTokenB = (await driverTokenFor(plat, tenantB, dB.id)).token;
+    // P2-FLEET-T03 ถังน้ำมันบริษัท = ฟีเจอร์ fleetx (Growth = add-on) — เปิดให้ทั้งสองฝั่ง ให้ route ไปถึงการหา resource จริง
+    for (const t of [tenantA, tenantB])
+      await plat.tenantEntitlementOverride.create({
+        data: { tenantId: t, featureKey: 'fleetx', mode: 'grant', reason: 'isolation test' },
+      });
     app.get(EntitlementService).invalidate();
     stepUpB = await signStepUpToken('user-test', tenantB);
   });
@@ -1683,6 +1730,11 @@ describe('tenant isolation harness', () => {
    */
   it('(4b) สลับบริษัทแล้ว request ถัดไปเห็นเฉพาะข้อมูลบริษัทใหม่ (ทุก resource)', async () => {
     const second = (await createTenant(plat, 'A-second')).id;
+    // P2-FLEET-T03 fleetx (ถังน้ำมัน) เปิดเหมือน A/B — ให้ GET :id ไปถึงการหา resource (404) ไม่ใช่ 403 แพ็กเกจ
+    await plat.tenantEntitlementOverride.create({
+      data: { tenantId: second, featureKey: 'fleetx', mode: 'grant', reason: 'isolation test' },
+    });
+    app.get(EntitlementService).invalidate();
     // สลับโดยไม่ถามรหัสได้เฉพาะเมื่อ hash รหัสผ่านเท่ากัน (review B1)
     await plat.appUser.update({ where: { id: OWNER_A }, data: { passwordHash: 'iso-same-hash' } });
     const u = await plat.appUser.create({

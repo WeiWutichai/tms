@@ -539,6 +539,13 @@
 
 ## บันทึกรายวัน
 
+### 5 ธ.ค. 2569 (lane tank: P2-FLEET-T03 ถังน้ำมันบริษัท API + web — `p2/fleet-fuel-tank` · migration **0233_fuel_tank**) **[เสร็จ 5 ธ.ค. 2569 — รอ review/merge]**
+
+- **ทำอะไร:** หน้า "ถังน้ำมันบริษัท" ของต้นแบบ v4 `tank` (PLAN §11.1 · PO "ทำให้จบ") — **FACT:** spec/06 §10 FLT-J + spec/10 มีอยู่ (PLAN เดิมเขียนว่าไม่มี — แก้แล้ว) · ตาราง `fuel_tank` + `fuel_tank_movement` (append-only, trigger กันแก้, REVOKE DELETE, RLS) · `/v1/fuel-tanks` (list/create/get/patch + receipts/dispenses/dips/movements) · `/v1/fuel-tank-movements/{id}` (+ reconcile/void/history) · ฟีเจอร์ `fleetx` · ต้นทุนเฉลี่ย moving average + ยอดตามระบบคำนวณจากรายการ (`packages/domain/fuel-tank.ts` — จำนวนเต็มทั้งหมด) · จ่ายออก → `fuel_log` source `COMPANY_TANK` (รอตรวจ — ต้นทุนรถเกิดตอนตรวจตามเดิม) · ส่วนต่างผิดปกติตาม spec (20 ลิตร / 0.5 % ของลิตรที่จ่ายตั้งแต่วัดครั้งก่อน) · ปรับยอดตามวัด/ยกเลิก (เหตุผล ≥ 10 + audit) · badge เมนู `tank` · หน้าเว็บตามต้นแบบ (การ์ด 4 · แท็บ 5 · ตาราง · drawer vPanelG `tk` · ฟอร์ม cfTank 3 แบบ) + ตั้งค่าถังเมื่อยังไม่มี · หน้าน้ำมันเพิ่มที่มา "ถังบริษัท"
+- **ไฟล์:** `apps/api/prisma/migrations/0233_fuel_tank`, `schema.prisma`, `apps/api/src/modules/fuel-tanks/*`, `fuel-logs/fuel-logs.service.ts` (`recordFromTank`/`voidFromTank`/`statusOf`), `me/nav-badges.controller.ts`, `exports/tenant-export.service.ts`, `common/ids.ts` (`ftnk_`, `ftmv_`), `packages/domain/src/{fuel-tank,fuel-log}.ts`, `apps/web/src/features/fuel-tank/*`, `features/fuel/fuel.ts`, `nav.ts`, `App.tsx`, `help/routes.ts`, `shell/CommandPalette.tsx`, `master/HistoryTab.tsx`, `i18n/th.ts`, `apps/web/scripts/compare-tank.mjs`, test `apps/api/test/fuel-tanks.test.ts` + `isolation.test.ts` (fixture + เปิด fleetx ให้ tenant ทดสอบ)
+- **DECISION/OPEN:** spec/12 §3 แถว "ถังน้ำมันบริษัท" 3 แถว · OPEN: ช่องมิเตอร์หัวจ่าย/คนขับในฟอร์มจ่าย (spec บังคับ ต้นแบบไม่มี) · แจ้งเตือน + webhook ส่วนต่าง · UI ค่าเผื่อ/หลายถัง · ค่าใช้จ่ายน้ำมันสูญหายของเดือน · plan/14 แถว P2-FLEET-T03
+- **แก้ตาม review + หลัง merge fleet2 (5 ธ.ค. 2569):** คงเหลือ/ต้นทุน ณ เวลา + ตรวจทั้งเส้นเวลา · migration **0234_fuel_tank_vendor** (`vendor_id` → ทะเบียนผู้ขายประเภทปั๊ม, ชื่อ snapshot, ยอดซื้อปีนี้ของผู้ขายรวมรับเข้าถัง) · บทความ help center `fuel-tank` + หมวด "รถ" (ย้ายผู้ขาย/อู่ซ่อม, ปฏิทินซ่อมบำรุง, ถังน้ำมัน) · หน้า tank ผ่าน `lazyPages`
+- **ค้าง:** ไม่ได้รัน `pnpm ci:local` เต็ม (ตามคำสั่ง lead) · ภาพเทียบ — ดู PR body
 ### 5 ธ.ค. 2569 (lane fleet2: ผู้ขาย / อู่ซ่อม + ปฏิทินซ่อมบำรุง (PM) — `p2/fleet-vendors-pm` · migration **0232_vendors_pm**) **[เสร็จ 5 ธ.ค. 2569 — รอ review/merge]**
 
 - **ที่มา:** PLAN §11.1 + PO 5 ธ.ค. "ทำให้จบ" → plan/14 แถว **P2-FLEET-T01/T02** (กลุ่ม fleet เพิ่ม)
