@@ -161,7 +161,7 @@ export class VendorStatsDto {
   @ApiProperty({
     example: '486200.00',
     description:
-      'ยอดซื้อปีนี้ = ยอดรวมใบสั่งซ่อมที่ปิดงานปีนี้ (เวลาไทย) ที่ใช้ผู้ขายรายนี้ — ยอดตามใบเสร็จรวม VAT (ใบสั่งซ่อมไม่แยก VAT) · น้ำมัน/ยาง/อะไหล่ยังไม่ผูกผู้ขาย',
+      'ยอดซื้อปีนี้ = ยอดรวมใบสั่งซ่อมที่ปิดงานปีนี้ (เวลาไทย) ที่ใช้ผู้ขายรายนี้ + มูลค่ารับน้ำมันเข้าถังบริษัทปีนี้ (ไม่นับที่ยกเลิก) — ยอดตามใบเสร็จรวม VAT · ยาง/อะไหล่ยังไม่ผูกผู้ขาย',
   })
   purchaseYtd!: string;
   @ApiProperty({ description: 'จำนวนใบสั่งซ่อมที่ใช้ผู้ขายรายนี้ (ไม่นับไม่อนุมัติ/ยกเลิก)' })
@@ -220,7 +220,10 @@ export class VendorSummaryDto {
   garagesAndTyre!: number;
   @ApiProperty({ type: VendorKindCountDto, description: 'จำนวนต่อประเภท (ตัวนับแท็บ)' })
   byKind!: VendorKindCountDto;
-  @ApiProperty({ example: '1286400.00', description: 'ยอดซื้อปีนี้รวมทุกผู้ขาย' })
+  @ApiProperty({
+    example: '1286400.00',
+    description: 'ยอดซื้อปีนี้รวมทุกผู้ขาย (ใบสั่งซ่อม + รับน้ำมันเข้าถัง)',
+  })
   purchaseYtd!: string;
   @ApiProperty({ nullable: true, type: Number, description: 'คะแนนเฉลี่ย — ยังไม่มี (null)' })
   avgRating!: number | null;

@@ -343,8 +343,23 @@ export class FuelTanksService {
         code: 'out_of_range',
         message: 'pricePerLiter must be > 0',
       });
-    if (!input.vendorName.trim())
-      errors.push({ field: 'vendorName', code: 'required', message: 'vendorName is required' });
+    // ผู้ขายจากทะเบียน (ปั๊มที่ใช้งานอยู่) — ชื่อเก็บเป็น snapshot · vendorName พิมพ์เอง = แบบเดิม (deprecated)
+    let vendor: { id: string; name: string } | null = null;
+    if (input.vendorId) {
+      const vid = tryDecodeId('vendor', input.vendorId);
+      const v = vid ? await this.db.tx.vendor.findUnique({ where: { id: vid } }) : null;
+      if (!v) errors.push({ field: 'vendorId', code: 'not_found', message: 'vendor not found' });
+      else if (v.status !== 'ACTIVE')
+        errors.push({ field: 'vendorId', code: 'vendor_inactive', message: 'vendor is inactive' });
+      else if (!v.kinds.includes('FUEL_STATION'))
+        errors.push({
+          field: 'vendorId',
+          code: 'vendor_not_fuel_station',
+          message: 'vendor must be a fuel station',
+        });
+      else vendor = { id: v.id, name: v.name };
+    } else if (!input.vendorName?.trim())
+      errors.push({ field: 'vendorId', code: 'required', message: 'vendorId is required' });
     if (!input.docNo.trim())
       errors.push({ field: 'docNo', code: 'required', message: 'docNo is required' });
     const rows = await this.rows(tankId);
@@ -376,7 +391,8 @@ export class FuelTanksService {
       liters: input.liters,
       pricePerLiter: p4ToPrice(p),
       amount: decimalFromSatang(tankAmountSatang(L, p)),
-      vendorName: input.vendorName.trim(),
+      vendorId: vendor?.id ?? null,
+      vendorName: vendor?.name ?? input.vendorName!.trim(),
       docNo: input.docNo.trim(),
       note: input.note?.trim() || null,
     });
@@ -723,6 +739,7 @@ export class FuelTanksService {
       liters?: string;
       pricePerLiter?: string;
       amount?: string;
+      vendorId?: string | null;
       vendorName?: string;
       docNo?: string;
       vehicleId?: string;
@@ -757,6 +774,7 @@ export class FuelTanksService {
         liters: x.liters ?? null,
         pricePerLiter: x.pricePerLiter ?? null,
         amount: x.amount ?? null,
+        vendorId: x.vendorId ?? null,
         vendorName: x.vendorName ?? null,
         docNo: x.docNo ?? null,
         vehicleId: x.vehicleId ?? null,
@@ -792,6 +810,7 @@ export class FuelTanksService {
         liters: x.liters ?? null,
         pricePerLiter: x.pricePerLiter ?? null,
         amount: x.amount ?? null,
+        vendorId: x.vendorId ?? null,
         vendorName: x.vendorName ?? null,
         docNo: x.docNo ?? null,
         vehicleId: x.vehicleId ?? null,
@@ -892,6 +911,7 @@ export class FuelTanksService {
       liters: ltr(r.liters),
       pricePerLiter: r.pricePerLiter?.toFixed(4) ?? null,
       amount: r.amount?.toFixed(2) ?? null,
+      vendorId: r.vendorId ? encodeId('vendor', r.vendorId) : null,
       vendorName: r.vendorName,
       docNo: r.docNo,
       vehicle: r.vehicle

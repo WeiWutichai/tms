@@ -251,7 +251,8 @@ scope: `fuel-logs:write` · operationId: `FuelTanks_receive`
 |---|---|---|---|---|---|
 | `liters` | ใช่ | `string` |   |   | `6000.00` |
 | `pricePerLiter` | ใช่ | `string` |   | ราคาซื้อ บาท/ลิตร (≤ 4 ตำแหน่ง) | `31.94` |
-| `vendorName` | ใช่ | `string` | ยาว ≤ 200 |   | `PTT สาขาบางนา กม.5` |
+| `vendorId` |   | `string` |   | ผู้ขาย (ทะเบียนผู้ขาย — ใช้งานอยู่ + ประเภท FUEL_STATION) · ต้องส่ง vendorId หรือ vendorName อย่างใดอย่างหนึ่ง | `ven_…` |
+| `vendorName` |   | `string` | ยาว ≤ 200 | ชื่อผู้ขายพิมพ์เอง (เลิกใช้ — ใช้ vendorId) · ส่ง vendorId แล้วไม่ต้องส่ง | `PTT สาขาบางนา กม.5` |
 | `docNo` | ใช่ | `string` | ยาว ≤ 100 | เลขใบกำกับ | `IV6912-00412` |
 | `receivedAt` |   | `string (date-time)` |   | เวลารับเข้า (ค่าเริ่ม = ตอนนี้) |   |
 | `note` |   | `string` | ยาว ≤ 500 |   |   |
@@ -274,7 +275,7 @@ curl -sS -X POST "$TMS_BASE_URL/v1/fuel-tanks/<id>/receipts" \
   -H "Authorization: Bearer $TMS_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
-  -d '{"liters":"6000.00","pricePerLiter":"31.94","vendorName":"PTT สาขาบางนา กม.5","docNo":"IV6912-00412"}'
+  -d '{"liters":"6000.00","pricePerLiter":"31.94","vendorId":"ven_…","vendorName":"PTT สาขาบางนา กม.5","docNo":"IV6912-00412"}'
 ```
 
 ```ts
@@ -283,6 +284,7 @@ const { data, error } = await tms.POST('/v1/fuel-tanks/{id}/receipts', {
   body: {
     "liters": "6000.00",
     "pricePerLiter": "31.94",
+    "vendorId": "ven_…",
     "vendorName": "PTT สาขาบางนา กม.5",
     "docNo": "IV6912-00412"
   },
@@ -637,7 +639,8 @@ const { data, error } = await tms.POST('/v1/fuel-tank-movements/{id}/void', {
 | `liters` | ใช่ | `string` | null ได้ |   | `180.00` |
 | `pricePerLiter` | ใช่ | `string` | null ได้ | รับเข้า/ยกมา = ราคาซื้อ · จ่ายออก = ต้นทุนเฉลี่ย ณ เวลาจ่าย | `31.9400` |
 | `amount` | ใช่ | `string` | null ได้ |   | `5749.20` |
-| `vendorName` | ใช่ | `string` | null ได้ |   |   |
+| `vendorId` | ใช่ | `string` | null ได้ |   | `ven_…` |
+| `vendorName` | ใช่ | `string` | null ได้ | ชื่อผู้ขาย ณ ตอนบันทึก |   |
 | `docNo` | ใช่ | `string` | null ได้ |   |   |
 | `vehicle` | ใช่ | `TankMovementVehicleDto` | null ได้ |   |   |
 | `driverId` | ใช่ | `string` | null ได้ |   | `drv_…` |

@@ -12,10 +12,12 @@ import { escapeHtml, renderMarkdown } from '@tms/api-docs';
 import type { Article } from './inputs';
 import { connectorEntries, connectorErrorsArticle, errorsArticle, problemCodes } from './errors';
 
-/** หมวดในเมนูซ้ายตามลำดับการใช้งาน (สมัคร → ตั้งค่า → งานขนส่ง → การเงิน → เชื่อมระบบบัญชี → แพ็กเกจ → อ้างอิง) */
+/** หมวดในเมนูซ้ายตามลำดับการใช้งาน (สมัคร → ตั้งค่า → งานขนส่ง → รถ → การเงิน → เชื่อมระบบบัญชี → แพ็กเกจ → อ้างอิง) */
 export const GROUPS = [
   'เริ่มต้นใช้งาน',
   'งานขนส่ง',
+  // P2-FLEET (lead 5 ธ.ค. 2569): ผู้ขาย/อู่ซ่อม · ปฏิทินซ่อมบำรุง · ถังน้ำมันบริษัท
+  'รถ',
   'การเงิน',
   'เชื่อมระบบบัญชี',
   'บัญชีและแพ็กเกจ',

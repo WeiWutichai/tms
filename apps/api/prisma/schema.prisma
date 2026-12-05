@@ -1271,6 +1271,7 @@ model Vendor {
   createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt      DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   workOrders     WorkOrder[]
+  tankReceipts   FuelTankMovement[]
 
   @@unique([tenantId, code])
   @@index([tenantId, updatedAt, id])
@@ -5815,7 +5816,9 @@ model FuelTankMovement {
   liters          Decimal?  @db.Decimal(10, 2) /// OPENING/RECEIVE/DISPENSE
   pricePerLiter   Decimal?  @map("price_per_liter") @db.Decimal(14, 4) /// OPENING/RECEIVE ราคาซื้อ · DISPENSE ต้นทุนเฉลี่ย ณ เวลาจ่าย
   amount          Decimal?  @db.Decimal(14, 2) /// ลิตร × ราคา (ปัดครึ่งขึ้น)
-  vendorName      String?   @map("vendor_name") /// ผู้ขาย (ยังไม่มีทะเบียนผู้ขาย — ชื่อพิมพ์เอง)
+  vendorId        String?   @map("vendor_id") @db.Uuid /// ผู้ขายประเภทปั๊ม (รับเข้า — 0234)
+  vendor          Vendor?   @relation(fields: [vendorId], references: [id], onDelete: Restrict)
+  vendorName      String?   @map("vendor_name") /// ชื่อผู้ขาย snapshot ณ ตอนบันทึก (แถวก่อน 0234 = ชื่อพิมพ์เอง)
   docNo           String?   @map("doc_no") /// เลขใบกำกับ
   vehicleId       String?   @map("vehicle_id") @db.Uuid
   vehicle         Vehicle?  @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
@@ -5848,6 +5851,7 @@ model FuelTankMovement {
   @@unique([tenantId, movementNo])
   @@index([tenantId, tankId, occurredAt, id])
   @@index([tenantId, fuelLogId])
+  @@index([tenantId, vendorId])
   @@index([tenantId, id])
   @@map("fuel_tank_movement")
 }

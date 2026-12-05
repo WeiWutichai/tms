@@ -136,9 +136,20 @@ export class VendorsService {
        WHERE vendor_id = ANY(${ids}::uuid[])
          AND status NOT IN ('REJECTED', 'CANCELLED')
        GROUP BY vendor_id`;
+    // P2-FLEET-T03 ยอดซื้อปีนี้รวมรับน้ำมันเข้าถังบริษัท (ไม่นับที่ยกเลิก) — ไม่นับเป็นจำนวนใบสั่งซ่อม
+    const tank = await tx.$queryRaw<{ vendor_id: string; buy: Prisma.Decimal | null }[]>`
+      SELECT vendor_id::text AS vendor_id, sum(amount) AS buy
+        FROM fuel_tank_movement
+       WHERE vendor_id = ANY(${ids}::uuid[]) AND type = 'RECEIVE' AND voided_at IS NULL
+         AND occurred_at >= ${from}
+       GROUP BY vendor_id`;
+    const tankBuy = new Map(tank.map((r) => [r.vendor_id, new Prisma.Decimal(r.buy ?? 0)]));
+    for (const [id, buy] of tankBuy)
+      if (!rows.some((r) => r.vendor_id === id))
+        out.set(id, { ...NO_STATS, purchaseYtd: buy.toFixed(2) });
     for (const r of rows)
       out.set(r.vendor_id, {
-        purchaseYtd: new Prisma.Decimal(r.buy ?? 0).toFixed(2),
+        purchaseYtd: new Prisma.Decimal(r.buy ?? 0).plus(tankBuy.get(r.vendor_id) ?? 0).toFixed(2),
         workOrders: Number(r.n),
         avgRepairDays: r.days === null ? null : Math.round(r.days * 10) / 10,
         rating: null,
@@ -178,13 +189,24 @@ export class VendorsService {
         closedAt: { gte: bangkokYearStart(this.clock.now()) },
       },
     });
+    const tankBuy = await tx.fuelTankMovement.aggregate({
+      _sum: { amount: true },
+      where: {
+        vendorId: { not: null },
+        type: 'RECEIVE',
+        voidedAt: null,
+        occurredAt: { gte: bangkokYearStart(this.clock.now()) },
+      },
+    });
     return {
       total: all.length,
       inactive: all.filter((v) => v.status === 'INACTIVE').length,
       garagesAndTyre: all.filter((v) => v.kinds.some((k) => k === 'GARAGE' || k === 'TYRE_SHOP'))
         .length,
       byKind,
-      purchaseYtd: (buy._sum.totalAmount ?? new Prisma.Decimal(0)).toFixed(2),
+      purchaseYtd: (buy._sum.totalAmount ?? new Prisma.Decimal(0))
+        .plus(tankBuy._sum.amount ?? 0)
+        .toFixed(2),
       avgRating: null,
     };
   }

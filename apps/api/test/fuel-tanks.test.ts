@@ -571,6 +571,62 @@ describe('ถังน้ำมันบริษัท — เส้นเว�
     expect(v.body.errors[0]).toMatchObject({ code: 'receipt_cost_used' });
   });
 
+  it('รับเข้าเลือกผู้ขายจากทะเบียน (ปั๊มที่ใช้งานอยู่) → ชื่อ snapshot + ยอดซื้อปีนี้ของผู้ขายรวมรับเข้าถัง (ไม่นับที่ยกเลิก)', async () => {
+    const pump = (
+      await as()
+        .post('/v1/vendors')
+        .send({ name: 'PTT ทดสอบถัง', kinds: ['FUEL_STATION'] })
+        .expect(201)
+    ).body;
+    const garage = (
+      await as()
+        .post('/v1/vendors')
+        .send({ name: 'อู่ ทดสอบถัง', kinds: ['GARAGE'] })
+        .expect(201)
+    ).body;
+    const t = await newTank();
+    const body = { liters: '100', pricePerLiter: '30', docNo: 'V-1' };
+    const r = await as()
+      .post(`/v1/fuel-tanks/${t}/receipts`)
+      .send({ ...body, vendorId: pump.id })
+      .expect(201);
+    expect(r.body).toMatchObject({
+      vendorId: pump.id,
+      vendorName: 'PTT ทดสอบถัง',
+      amount: '3000.00',
+    });
+    const bad = await as()
+      .post(`/v1/fuel-tanks/${t}/receipts`)
+      .send({ ...body, vendorId: garage.id });
+    expect(bad.status).toBe(422);
+    expect(bad.body.errors[0]).toMatchObject({
+      field: 'vendorId',
+      code: 'vendor_not_fuel_station',
+    });
+    const none = await as().post(`/v1/fuel-tanks/${t}/receipts`).send(body);
+    expect(none.status).toBe(422);
+    expect(none.body.errors[0]).toMatchObject({ field: 'vendorId', code: 'required' });
+    const r2 = await as()
+      .post(`/v1/fuel-tanks/${t}/receipts`)
+      .send({ ...body, vendorId: pump.id })
+      .expect(201);
+    await as()
+      .post(`/v1/fuel-tank-movements/${r2.body.id}/void`)
+      .send({ reason: 'ใบกำกับซ้ำ ยกเลิก' })
+      .expect(200);
+    const v = (await as().get(`/v1/vendors/${pump.id}`).expect(200)).body;
+    expect(v.stats).toMatchObject({ purchaseYtd: '3000.00', workOrders: 0 });
+    const sum = (await as().get('/v1/vendors/summary').expect(200)).body;
+    expect(sum.purchaseYtd).toBe('3000.00');
+    // vendor_id แก้ตรงในฐานไม่ได้ (append-only)
+    await expect(
+      db.fuelTankMovement.update({
+        where: { id: tryDecodeId('fuelTankMovement', r.body.id)! },
+        data: { vendorId: null },
+      }),
+    ).rejects.toThrow();
+  });
+
   it('จ่ายพร้อมกัน 2 × 600 จาก 1,000 → สำเร็จ 1 ได้ 422 1', async () => {
     const t = await newTank();
     await receive(t, '1000', '30').expect(201);

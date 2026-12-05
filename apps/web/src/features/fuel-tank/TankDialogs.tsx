@@ -82,6 +82,19 @@ export function TankFormDrawer({
         }),
       ),
   });
+  // ต้นแบบ cfTank('in'): ผู้ขาย = รายการผู้ขายประเภทปั๊ม (ค่าเริ่ม = รายแรก)
+  const vendors = useQuery({
+    queryKey: ['vendors', 'fuel-stations'],
+    enabled: kind === 'in',
+    queryFn: () =>
+      unwrap(
+        api.GET('/v1/vendors', {
+          params: { query: { kind: 'FUEL_STATION', status: 'active', limit: 200 } as never },
+        }),
+      ),
+  });
+  const vendorOpts = vendors.data?.data ?? [];
+  const vendorSel = vendor || vendorOpts[0]?.id || '';
   const bal = cl(tank.bookLiters) ?? 0n;
   const cap = cl(tank.capacityL) ?? 0n;
   const balText = litersNum(tank.bookLiters);
@@ -89,7 +102,7 @@ export function TankFormDrawer({
   const local: Record<string, string> = {};
   const req = t('field.required');
   if (kind === 'in') {
-    if (!vendor.trim()) local.vendorName = req;
+    if (!vendorSel) local.vendorId = req;
     if (!liters.trim()) local.liters = req;
     else if (!L || L <= 0n) local.liters = t('tank.err.num');
     else if (L > (cap * 102n) / 100n - bal)
@@ -144,7 +157,7 @@ export function TankFormDrawer({
           ...common,
           kind,
           body: {
-            vendorName: vendor.trim(),
+            vendorId: vendorSel,
             liters: toL(L!),
             pricePerLiter: clean(ppl),
             docNo: doc.trim(),
@@ -209,15 +222,26 @@ export function TankFormDrawer({
       <FormSection title="">
         {kind === 'in' && (
           <>
-            <FormField label={t('tank.f.vendor')} required span={2} error={errs.vendorName}>
+            <FormField
+              label={t('tank.f.vendor')}
+              required
+              span={2}
+              error={errs.vendorId}
+              {...(vendors.isSuccess && !vendorOpts.length ? { hint: t('tank.f.noVendor') } : {})}
+            >
               {(p) => (
-                <TextInput
+                <select
                   {...p}
-                  value={vendor}
-                  maxLength={200}
-                  placeholder={t('tank.f.vendorPh')}
+                  className="tms-select"
+                  value={vendorSel}
                   onChange={(e) => setVendor(e.target.value)}
-                />
+                >
+                  {vendorOpts.map((v) => (
+                    <option key={v.id} value={v.id}>
+                      {v.name}
+                    </option>
+                  ))}
+                </select>
               )}
             </FormField>
             <FormField label={t('tank.f.L')} required error={errs.liters}>

@@ -21501,7 +21501,7 @@
             "description": "scope: fuel-logs:write",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"liters\": \"6000.00\",\n  \"pricePerLiter\": \"31.94\",\n  \"vendorName\": \"PTT สาขาบางนา กม.5\",\n  \"docNo\": \"IV6912-00412\"\n}",
+              "raw": "{\n  \"liters\": \"6000.00\",\n  \"pricePerLiter\": \"31.94\",\n  \"vendorId\": \"ven_…\",\n  \"vendorName\": \"PTT สาขาบางนา กม.5\",\n  \"docNo\": \"IV6912-00412\"\n}",
               "options": {
                 "raw": {
                   "language": "json"

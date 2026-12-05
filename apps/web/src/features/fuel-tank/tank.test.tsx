@@ -64,6 +64,7 @@ const move = (over: Partial<TankMove> = {}): TankMove => ({
   liters: null,
   pricePerLiter: null,
   amount: null,
+  vendorId: null,
   vendorName: null,
   docNo: null,
   vehicle: null,
@@ -182,6 +183,34 @@ describe('ถังน้ำมันบริษัท — หน้า', () =>
 });
 
 describe('ถังน้ำมันบริษัท — ฟอร์มและ drawer', () => {
+  it('รับเข้าถัง: ผู้ขาย = รายการปั๊มจากทะเบียนผู้ขาย (ค่าเริ่มรายแรก) → ส่ง vendorId', async () => {
+    GET.mockImplementation(async () =>
+      ok({
+        data: [
+          { id: 'ven_1', name: 'PTT สาขาบางนา กม.5' },
+          { id: 'ven_2', name: 'บางจาก ลาดกระบัง' },
+        ],
+      }),
+    );
+    POST.mockImplementation(async () =>
+      ok(move({ type: 'RECEIVE', liters: '100.00', vendorId: 'ven_1', actions: [] })),
+    );
+    wrap(<TankFormDrawer kind="in" tank={tank} onClose={() => {}} onDone={() => {}} />);
+    expect(await screen.findByRole('option', { name: 'PTT สาขาบางนา กม.5' })).toBeTruthy();
+    expect(GET.mock.calls[0]![1]).toMatchObject({
+      params: { query: { kind: 'FUEL_STATION', status: 'active' } },
+    });
+    const [liters, ppl, doc] = screen.getAllByRole('textbox');
+    fireEvent.change(liters!, { target: { value: '100' } });
+    fireEvent.change(ppl!, { target: { value: '31.94' } });
+    fireEvent.change(doc!, { target: { value: 'IV-1' } });
+    fireEvent.click(screen.getByRole('button', { name: 'บันทึก' }));
+    await waitFor(() => expect(POST).toHaveBeenCalled());
+    expect(POST.mock.calls[0]![1]).toMatchObject({
+      body: { vendorId: 'ven_1', liters: '100.00', pricePerLiter: '31.94', docNo: 'IV-1' },
+    });
+  });
+
   it('จ่ายน้ำมันเกินคงเหลือ = "น้ำมันในถังไม่พอ" ไม่ส่งคำขอ · หัวฟอร์มแสดงคงเหลือ', async () => {
     GET.mockImplementation(async () =>
       ok({ data: [{ id: 'veh_1', plate: '70-1234', plateProvince: 'TH-10', odometerKm: 1000 }] }),

@@ -228,11 +228,26 @@ export class CreateTankReceiptDto {
   @Matches(PRICE, { message: 'pricePerLiter must be ≤ 9999.9999 with up to 4 decimals' })
   pricePerLiter!: string;
 
-  @ApiProperty({ maxLength: 200, example: 'PTT สาขาบางนา กม.5' })
+  @ApiPropertyOptional({
+    example: 'ven_…',
+    description:
+      'ผู้ขาย (ทะเบียนผู้ขาย — ใช้งานอยู่ + ประเภท FUEL_STATION) · ต้องส่ง vendorId หรือ vendorName อย่างใดอย่างหนึ่ง',
+  })
+  @IsOptional()
+  @IsString()
+  vendorId?: string;
+
+  @ApiPropertyOptional({
+    maxLength: 200,
+    example: 'PTT สาขาบางนา กม.5',
+    deprecated: true,
+    description: 'ชื่อผู้ขายพิมพ์เอง (เลิกใช้ — ใช้ vendorId) · ส่ง vendorId แล้วไม่ต้องส่ง',
+  })
+  @IsOptional()
   @CleanText()
   @IsString()
   @MaxLength(200)
-  vendorName!: string;
+  vendorName?: string;
 
   @ApiProperty({ maxLength: 100, example: 'IV6912-00412', description: 'เลขใบกำกับ' })
   @CleanText()
@@ -371,7 +386,9 @@ export class FuelTankMovementDto {
   })
   pricePerLiter!: string | null;
   @ApiProperty({ nullable: true, type: String, example: '5749.20' }) amount!: string | null;
-  @ApiProperty({ nullable: true, type: String }) vendorName!: string | null;
+  @ApiProperty({ nullable: true, type: String, example: 'ven_…' }) vendorId!: string | null;
+  @ApiProperty({ nullable: true, type: String, description: 'ชื่อผู้ขาย ณ ตอนบันทึก' })
+  vendorName!: string | null;
   @ApiProperty({ nullable: true, type: String }) docNo!: string | null;
   @ApiProperty({ nullable: true, type: TankMovementVehicleDto })
   vehicle!: TankMovementVehicleDto | null;

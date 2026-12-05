@@ -82172,10 +82172,17 @@
             "example": "31.94",
             "description": "ราคาซื้อ บาท/ลิตร (≤ 4 ตำแหน่ง)"
           },
+          "vendorId": {
+            "type": "string",
+            "example": "ven_…",
+            "description": "ผู้ขาย (ทะเบียนผู้ขาย — ใช้งานอยู่ + ประเภท FUEL_STATION) · ต้องส่ง vendorId หรือ vendorName อย่างใดอย่างหนึ่ง"
+          },
           "vendorName": {
             "type": "string",
             "maxLength": 200,
-            "example": "PTT สาขาบางนา กม.5"
+            "example": "PTT สาขาบางนา กม.5",
+            "deprecated": true,
+            "description": "ชื่อผู้ขายพิมพ์เอง (เลิกใช้ — ใช้ vendorId) · ส่ง vendorId แล้วไม่ต้องส่ง"
           },
           "docNo": {
             "type": "string",
@@ -82196,7 +82203,6 @@
         "required": [
           "liters",
           "pricePerLiter",
-          "vendorName",
           "docNo"
         ]
       },
@@ -87755,9 +87761,15 @@
             "nullable": true,
             "example": "5749.20"
           },
+          "vendorId": {
+            "type": "string",
+            "nullable": true,
+            "example": "ven_…"
+          },
           "vendorName": {
             "type": "string",
-            "nullable": true
+            "nullable": true,
+            "description": "ชื่อผู้ขาย ณ ตอนบันทึก"
           },
           "docNo": {
             "type": "string",
@@ -87900,6 +87912,7 @@
           "liters",
           "pricePerLiter",
           "amount",
+          "vendorId",
           "vendorName",
           "docNo",
           "vehicle",
@@ -109069,7 +109082,7 @@
           "purchaseYtd": {
             "type": "string",
             "example": "486200.00",
-            "description": "ยอดซื้อปีนี้ = ยอดรวมใบสั่งซ่อมที่ปิดงานปีนี้ (เวลาไทย) ที่ใช้ผู้ขายรายนี้ — ยอดตามใบเสร็จรวม VAT (ใบสั่งซ่อมไม่แยก VAT) · น้ำมัน/ยาง/อะไหล่ยังไม่ผูกผู้ขาย"
+            "description": "ยอดซื้อปีนี้ = ยอดรวมใบสั่งซ่อมที่ปิดงานปีนี้ (เวลาไทย) ที่ใช้ผู้ขายรายนี้ + มูลค่ารับน้ำมันเข้าถังบริษัทปีนี้ (ไม่นับที่ยกเลิก) — ยอดตามใบเสร็จรวม VAT · ยาง/อะไหล่ยังไม่ผูกผู้ขาย"
           },
           "workOrders": {
             "type": "number",
@@ -109119,7 +109132,7 @@
           "purchaseYtd": {
             "type": "string",
             "example": "1286400.00",
-            "description": "ยอดซื้อปีนี้รวมทุกผู้ขาย"
+            "description": "ยอดซื้อปีนี้รวมทุกผู้ขาย (ใบสั่งซ่อม + รับน้ำมันเข้าถัง)"
           },
           "avgRating": {
             "type": "number",
