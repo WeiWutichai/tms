@@ -271,6 +271,17 @@ export const NAV: NavGroup[] = [
         stage: 'P2D-ST5',
       },
       {
+        // P2-FLEET-T03 ถังน้ำมันบริษัท (ต้นแบบ vNav kid('tank') — หลังอะไหล่ ก่อนหางพ่วง; ระหว่างทางยังไม่มี = ต่อจากอุบัติเหตุ)
+        // ฟีเจอร์แพ็กเกจ fleetx (ต้นแบบ LOCK tank: 'fleetx' — ยาง อะไหล่ ถังน้ำมัน)
+        key: 'tank',
+        feature: 'fleetx',
+        perm: ['fuel-logs:read'],
+        page: 'tank',
+        label: 'nav.fleet.tank',
+        path: '/fleet/fuel-tank',
+        stage: 'P2-FLEET',
+      },
+      {
         key: 'veh',
         perm: ['master:read'],
         page: 'veh',

@@ -310,7 +310,7 @@ const { data, error } = await tms.POST('/v1/fuel-logs/{id}/reject', {
 | `logNo` | ใช่ | `string` |   |   | `FX-2612-0001` |
 | `entryType` | ใช่ | `string` | ค่า: `FUEL`, `TOLL`, `FINE`, `PARKING`, `OTHER` |   |   |
 | `status` | ใช่ | `string` | ค่า: `PENDING`, `APPROVED`, `REJECTED` | PENDING รอตรวจ · APPROVED ตรวจแล้ว (ลงต้นทุนรถแล้ว) · REJECTED แจ้งผิดปกติ (ไม่ลงต้นทุน) |   |
-| `source` | ใช่ | `string` | ค่า: `MANUAL`, `DRIVER_APP`, `DRIVER_LINK`, `FLEET_CARD_IMPORT`, `CASH_ADVANCE`, `GPS_SENSOR` |   |   |
+| `source` | ใช่ | `string` | ค่า: `MANUAL`, `DRIVER_APP`, `DRIVER_LINK`, `FLEET_CARD_IMPORT`, `CASH_ADVANCE`, `GPS_SENSOR`, `COMPANY_TANK` |   |   |
 | `vehicle` | ใช่ | `FuelLogVehicleDto` |   |   |   |
 | `driverId` | ใช่ | `string` | null ได้ |   | `drv_…` |
 | `driverName` | ใช่ | `string` | null ได้ |   |   |

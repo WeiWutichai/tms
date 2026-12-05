@@ -50570,6 +50570,1844 @@
         ]
       }
     },
+    "/v1/fuel-tanks": {
+      "get": {
+        "operationId": "FuelTanks_list",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FuelTankListDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "ไม่มีสิทธิ์ หรือแพ็กเกจไม่มีฟีเจอร์ `fleetx` (ยาง อะไหล่ ถังน้ำมัน)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "feature_not_in_plan": {
+                    "value": {
+                      "code": "feature_not_in_plan",
+                      "status": 403
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ถังน้ำมันบริษัท + คงเหลือตามระบบ / ต้นทุนเฉลี่ย / วัดล่าสุด / ตัวเลขเดือนนี้ / จำนวนต่อแท็บ",
+        "tags": [
+          "fuel-tanks"
+        ],
+        "x-required-scopes": [
+          "fuel-logs:read"
+        ]
+      },
+      "post": {
+        "operationId": "FuelTanks_create",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateFuelTankDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FuelTankDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "ไม่มีสิทธิ์ หรือแพ็กเกจไม่มีฟีเจอร์ `fleetx` (ยาง อะไหล่ ถังน้ำมัน)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "feature_not_in_plan": {
+                    "value": {
+                      "code": "feature_not_in_plan",
+                      "status": 403
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "validation_failed": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/validation_failed",
+                      "title": "ข้อมูลไม่ถูกต้อง",
+                      "status": 422,
+                      "code": "validation_failed",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…",
+                      "errors": [
+                        {
+                          "field": "deliveryOrderIds[0]",
+                          "code": "invalid_reference",
+                          "message": "not found"
+                        },
+                        {
+                          "field": "plannedEndAt",
+                          "code": "outside_trip_date",
+                          "message": "must be on tripDate"
+                        }
+                      ]
+                    }
+                  },
+                  "idempotency_mismatch": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/idempotency_mismatch",
+                      "title": "Idempotency-Key นี้เคยใช้กับข้อมูลอื่น",
+                      "status": 422,
+                      "code": "idempotency_mismatch",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ตั้งค่าถังน้ำมัน (ชื่อ ความจุ ชนิดน้ำมัน ค่าเผื่อส่วนต่าง) + ยอดยกมา (ไม่บังคับ)",
+        "tags": [
+          "fuel-tanks"
+        ],
+        "x-required-scopes": [
+          "fuel-logs:approve"
+        ]
+      }
+    },
+    "/v1/fuel-tanks/{id}": {
+      "get": {
+        "operationId": "FuelTanks_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FuelTankDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "ไม่มีสิทธิ์ หรือแพ็กเกจไม่มีฟีเจอร์ `fleetx` (ยาง อะไหล่ ถังน้ำมัน)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "feature_not_in_plan": {
+                    "value": {
+                      "code": "feature_not_in_plan",
+                      "status": 403
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ไม่พบถัง/รายการ (รวมของบริษัทอื่น)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "code": "not_found",
+                      "status": 404
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "fuel-tanks"
+        ],
+        "x-required-scopes": [
+          "fuel-logs:read"
+        ]
+      },
+      "patch": {
+        "operationId": "FuelTanks_update",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag (version) — ไม่ตรง → 412",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UpdateFuelTankDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FuelTankDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "ไม่มีสิทธิ์ หรือแพ็กเกจไม่มีฟีเจอร์ `fleetx` (ยาง อะไหล่ ถังน้ำมัน)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "feature_not_in_plan": {
+                    "value": {
+                      "code": "feature_not_in_plan",
+                      "status": 403
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ไม่พบถัง/รายการ (รวมของบริษัทอื่น)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "code": "not_found",
+                      "status": 404
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "If-Match ไม่ตรง version",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "precondition_failed": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/precondition_failed",
+                      "title": "ข้อมูลถูกแก้ไขโดยผู้อื่นแล้ว กรุณาโหลดใหม่",
+                      "status": 412,
+                      "code": "precondition_failed",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "validation_failed": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/validation_failed",
+                      "title": "ข้อมูลไม่ถูกต้อง",
+                      "status": 422,
+                      "code": "validation_failed",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…",
+                      "errors": [
+                        {
+                          "field": "deliveryOrderIds[0]",
+                          "code": "invalid_reference",
+                          "message": "not found"
+                        },
+                        {
+                          "field": "plannedEndAt",
+                          "code": "outside_trip_date",
+                          "message": "must be on tripDate"
+                        }
+                      ]
+                    }
+                  },
+                  "idempotency_mismatch": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/idempotency_mismatch",
+                      "title": "Idempotency-Key นี้เคยใช้กับข้อมูลอื่น",
+                      "status": 422,
+                      "code": "idempotency_mismatch",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "แก้ชื่อ / ความจุ / ชนิดน้ำมัน / ค่าเผื่อส่วนต่าง (มีผลกับการวัดครั้งถัดไป)",
+        "tags": [
+          "fuel-tanks"
+        ],
+        "x-required-scopes": [
+          "fuel-logs:approve"
+        ]
+      }
+    },
+    "/v1/fuel-tanks/{id}/movements": {
+      "get": {
+        "operationId": "FuelTanks_movements",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 200,
+              "default": 50,
+              "type": "number"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "ค่า nextCursor จากหน้าก่อน",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "sort",
+            "required": false,
+            "in": "query",
+            "description": "เวลาเกิดใหม่สุดก่อน (ค่าเดียว)",
+            "schema": {
+              "default": "-occurredAt",
+              "type": "string",
+              "enum": [
+                "-occurredAt"
+              ]
+            }
+          },
+          {
+            "name": "type",
+            "required": false,
+            "in": "query",
+            "description": "ชนิด คั่นด้วย , (OPENING, RECEIVE, DISPENSE, DIP) — แท็บของหน้า",
+            "schema": {
+              "example": "OPENING,RECEIVE",
+              "type": "string"
+            }
+          },
+          {
+            "name": "flagged",
+            "required": false,
+            "in": "query",
+            "description": "true = เฉพาะการวัดที่ส่วนต่างผิดปกติ (ไม่นับที่ยกเลิก)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "q",
+            "required": false,
+            "in": "query",
+            "description": "ค้นผู้ขาย / ทะเบียนรถ (บางส่วน)",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FuelTankMovementPageDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "ไม่มีสิทธิ์ หรือแพ็กเกจไม่มีฟีเจอร์ `fleetx` (ยาง อะไหล่ ถังน้ำมัน)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "feature_not_in_plan": {
+                    "value": {
+                      "code": "feature_not_in_plan",
+                      "status": 403
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ไม่พบถัง/รายการ (รวมของบริษัทอื่น)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "code": "not_found",
+                      "status": 404
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "validation_failed": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/validation_failed",
+                      "title": "ข้อมูลไม่ถูกต้อง",
+                      "status": 422,
+                      "code": "validation_failed",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…",
+                      "errors": [
+                        {
+                          "field": "deliveryOrderIds[0]",
+                          "code": "invalid_reference",
+                          "message": "not found"
+                        },
+                        {
+                          "field": "plannedEndAt",
+                          "code": "outside_trip_date",
+                          "message": "must be on tripDate"
+                        }
+                      ]
+                    }
+                  },
+                  "idempotency_mismatch": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/idempotency_mismatch",
+                      "title": "Idempotency-Key นี้เคยใช้กับข้อมูลอื่น",
+                      "status": 422,
+                      "code": "idempotency_mismatch",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "รายการเข้า-ออกถัง (ใหม่สุดก่อน) — กรองชนิด / ส่วนต่างผิดปกติ / ค้นผู้ขาย-ทะเบียน",
+        "tags": [
+          "fuel-tanks"
+        ],
+        "x-required-scopes": [
+          "fuel-logs:read"
+        ]
+      }
+    },
+    "/v1/fuel-tanks/{id}/receipts": {
+      "post": {
+        "operationId": "FuelTanks_receive",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTankReceiptDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FuelTankMovementDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "ไม่มีสิทธิ์ หรือแพ็กเกจไม่มีฟีเจอร์ `fleetx` (ยาง อะไหล่ ถังน้ำมัน)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "feature_not_in_plan": {
+                    "value": {
+                      "code": "feature_not_in_plan",
+                      "status": 403
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ไม่พบถัง/รายการ (รวมของบริษัทอื่น)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "code": "not_found",
+                      "status": 404
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "validation_failed": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/validation_failed",
+                      "title": "ข้อมูลไม่ถูกต้อง",
+                      "status": 422,
+                      "code": "validation_failed",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…",
+                      "errors": [
+                        {
+                          "field": "deliveryOrderIds[0]",
+                          "code": "invalid_reference",
+                          "message": "not found"
+                        },
+                        {
+                          "field": "plannedEndAt",
+                          "code": "outside_trip_date",
+                          "message": "must be on tripDate"
+                        }
+                      ]
+                    }
+                  },
+                  "idempotency_mismatch": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/idempotency_mismatch",
+                      "title": "Idempotency-Key นี้เคยใช้กับข้อมูลอื่น",
+                      "status": 422,
+                      "code": "idempotency_mismatch",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "รับน้ำมันเข้าถัง — ลิตร ≤ ความจุ × 102 % − คงเหลือ · ราคาซื้อเข้าต้นทุนเฉลี่ย (moving average)",
+        "tags": [
+          "fuel-tanks"
+        ],
+        "x-required-scopes": [
+          "fuel-logs:write"
+        ]
+      }
+    },
+    "/v1/fuel-tanks/{id}/dispenses": {
+      "post": {
+        "description": "ลิตร > คงเหลือ = 422 `tank_insufficient` · รถร่วม = 422 `vehicle_not_own` · มิเตอร์หัวจ่าย (ไม่บังคับ) หลัง − ก่อน ≠ ลิตร ± 0.5 = 422 · ไม่ต่อเนื่องกับรายการก่อน = `meterGap` (เตือน) · บันทึกก่อนการวัดล่าสุด = 422 `tank_before_last_dip`",
+        "operationId": "FuelTanks_dispense",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTankDispenseDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FuelTankMovementDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "ไม่มีสิทธิ์ หรือแพ็กเกจไม่มีฟีเจอร์ `fleetx` (ยาง อะไหล่ ถังน้ำมัน)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "feature_not_in_plan": {
+                    "value": {
+                      "code": "feature_not_in_plan",
+                      "status": 403
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ไม่พบถัง/รายการ (รวมของบริษัทอื่น)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "code": "not_found",
+                      "status": 404
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "validation_failed": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/validation_failed",
+                      "title": "ข้อมูลไม่ถูกต้อง",
+                      "status": 422,
+                      "code": "validation_failed",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…",
+                      "errors": [
+                        {
+                          "field": "deliveryOrderIds[0]",
+                          "code": "invalid_reference",
+                          "message": "not found"
+                        },
+                        {
+                          "field": "plannedEndAt",
+                          "code": "outside_trip_date",
+                          "message": "must be on tripDate"
+                        }
+                      ]
+                    }
+                  },
+                  "idempotency_mismatch": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/idempotency_mismatch",
+                      "title": "Idempotency-Key นี้เคยใช้กับข้อมูลอื่น",
+                      "status": 422,
+                      "code": "idempotency_mismatch",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "จ่ายน้ำมันให้รถบริษัท → บันทึกน้ำมันของรถ (source COMPANY_TANK, ต้นทุนเฉลี่ย) \"รอตรวจ\"",
+        "tags": [
+          "fuel-tanks"
+        ],
+        "x-required-scopes": [
+          "fuel-logs:write"
+        ]
+      }
+    },
+    "/v1/fuel-tanks/{id}/dips": {
+      "post": {
+        "operationId": "FuelTanks_dip",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateTankDipDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FuelTankMovementDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "ไม่มีสิทธิ์ หรือแพ็กเกจไม่มีฟีเจอร์ `fleetx` (ยาง อะไหล่ ถังน้ำมัน)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "feature_not_in_plan": {
+                    "value": {
+                      "code": "feature_not_in_plan",
+                      "status": 403
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ไม่พบถัง/รายการ (รวมของบริษัทอื่น)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "code": "not_found",
+                      "status": 404
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "validation_failed": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/validation_failed",
+                      "title": "ข้อมูลไม่ถูกต้อง",
+                      "status": 422,
+                      "code": "validation_failed",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…",
+                      "errors": [
+                        {
+                          "field": "deliveryOrderIds[0]",
+                          "code": "invalid_reference",
+                          "message": "not found"
+                        },
+                        {
+                          "field": "plannedEndAt",
+                          "code": "outside_trip_date",
+                          "message": "must be on tripDate"
+                        }
+                      ]
+                    }
+                  },
+                  "idempotency_mismatch": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/idempotency_mismatch",
+                      "title": "Idempotency-Key นี้เคยใช้กับข้อมูลอื่น",
+                      "status": 422,
+                      "code": "idempotency_mismatch",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "บันทึกวัดยอดถัง — ส่วนต่าง = วัดได้ − ยอดตามระบบ · เกิน max(ค่าเผื่อลิตร, ค่าเผื่อ % × ลิตรที่จ่ายตั้งแต่วัดครั้งก่อน) = ผิดปกติ",
+        "tags": [
+          "fuel-tanks"
+        ],
+        "x-required-scopes": [
+          "fuel-logs:write"
+        ]
+      }
+    },
+    "/v1/fuel-tank-movements/{id}": {
+      "get": {
+        "operationId": "FuelTanks_getMovement",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FuelTankMovementDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "ไม่มีสิทธิ์ หรือแพ็กเกจไม่มีฟีเจอร์ `fleetx` (ยาง อะไหล่ ถังน้ำมัน)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "feature_not_in_plan": {
+                    "value": {
+                      "code": "feature_not_in_plan",
+                      "status": 403
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ไม่พบถัง/รายการ (รวมของบริษัทอื่น)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "code": "not_found",
+                      "status": 404
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "fuel-tanks"
+        ],
+        "x-required-scopes": [
+          "fuel-logs:read"
+        ]
+      }
+    },
+    "/v1/fuel-tank-movements/{id}/history": {
+      "get": {
+        "operationId": "FuelTanks_history",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "limit",
+            "required": false,
+            "in": "query",
+            "schema": {
+              "minimum": 1,
+              "maximum": 100,
+              "default": 50,
+              "type": "number"
+            }
+          },
+          {
+            "name": "cursor",
+            "required": false,
+            "in": "query",
+            "description": "ค่า nextCursor จากหน้าก่อน",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AuditPageDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "ไม่มีสิทธิ์ หรือแพ็กเกจไม่มีฟีเจอร์ `fleetx` (ยาง อะไหล่ ถังน้ำมัน)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "feature_not_in_plan": {
+                    "value": {
+                      "code": "feature_not_in_plan",
+                      "status": 403
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ไม่พบถัง/รายการ (รวมของบริษัทอื่น)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "code": "not_found",
+                      "status": 404
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "fuel-tanks"
+        ],
+        "x-required-scopes": [
+          "fuel-logs:read"
+        ]
+      }
+    },
+    "/v1/fuel-tank-movements/{id}/reconcile": {
+      "post": {
+        "operationId": "FuelTanks_reconcile",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag (version) — ไม่ตรง → 412",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TankReasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FuelTankMovementDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "ไม่มีสิทธิ์ หรือแพ็กเกจไม่มีฟีเจอร์ `fleetx` (ยาง อะไหล่ ถังน้ำมัน)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "feature_not_in_plan": {
+                    "value": {
+                      "code": "feature_not_in_plan",
+                      "status": 403
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ไม่พบถัง/รายการ (รวมของบริษัทอื่น)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "code": "not_found",
+                      "status": 404
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "สถานะไม่ให้ทำรายการนี้ / ชนกับการแก้ไขพร้อมกัน",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "invalid_state_transition": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/invalid_state_transition",
+                      "title": "ทำรายการนี้ไม่ได้ในสถานะปัจจุบัน",
+                      "status": 409,
+                      "code": "invalid_state_transition",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…",
+                      "from": "PLANNING",
+                      "event": "dispatch"
+                    }
+                  },
+                  "concurrent_update": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/concurrent_update",
+                      "title": "มีการแก้ไขข้อมูลเดียวกันพร้อมกัน กรุณาลองใหม่อีกครั้ง",
+                      "status": 409,
+                      "code": "concurrent_update",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  },
+                  "idempotency_in_progress": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/idempotency_in_progress",
+                      "title": "คำขอเดียวกันกำลังประมวลผลอยู่",
+                      "status": 409,
+                      "code": "idempotency_in_progress",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "If-Match ไม่ตรง version",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "precondition_failed": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/precondition_failed",
+                      "title": "ข้อมูลถูกแก้ไขโดยผู้อื่นแล้ว กรุณาโหลดใหม่",
+                      "status": 412,
+                      "code": "precondition_failed",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "validation_failed": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/validation_failed",
+                      "title": "ข้อมูลไม่ถูกต้อง",
+                      "status": 422,
+                      "code": "validation_failed",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…",
+                      "errors": [
+                        {
+                          "field": "deliveryOrderIds[0]",
+                          "code": "invalid_reference",
+                          "message": "not found"
+                        },
+                        {
+                          "field": "plannedEndAt",
+                          "code": "outside_trip_date",
+                          "message": "must be on tripDate"
+                        }
+                      ]
+                    }
+                  },
+                  "idempotency_mismatch": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/idempotency_mismatch",
+                      "title": "Idempotency-Key นี้เคยใช้กับข้อมูลอื่น",
+                      "status": 422,
+                      "code": "idempotency_mismatch",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ปรับยอดตามวัด (การวัดล่าสุด) — ยอดตามระบบ = ที่วัดได้ · เหตุผล ≥ 10 ตัวอักษร + audit",
+        "tags": [
+          "fuel-tanks"
+        ],
+        "x-required-scopes": [
+          "fuel-logs:approve"
+        ]
+      }
+    },
+    "/v1/fuel-tank-movements/{id}/void": {
+      "post": {
+        "description": "มีการวัดยอดหลังรายการนี้ = 409 (ยกเลิกการวัดก่อน) · จ่ายออกที่บันทึกน้ำมันตรวจแล้ว (ลงต้นทุนรถแล้ว) = 409 · จ่ายออกที่บันทึกน้ำมันยังรอตรวจ → บันทึกนั้นถูกแจ้งผิดปกติด้วยเหตุผลเดียวกัน · ยกเลิกรับเข้าแล้วคงเหลือติดลบ = 409",
+        "operationId": "FuelTanks_void",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "If-Match",
+            "in": "header",
+            "description": "ETag (version) — ไม่ตรง → 412",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/TankReasonDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FuelTankMovementDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "ไม่มีสิทธิ์ หรือแพ็กเกจไม่มีฟีเจอร์ `fleetx` (ยาง อะไหล่ ถังน้ำมัน)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "feature_not_in_plan": {
+                    "value": {
+                      "code": "feature_not_in_plan",
+                      "status": 403
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ไม่พบถัง/รายการ (รวมของบริษัทอื่น)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "code": "not_found",
+                      "status": 404
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "409": {
+            "description": "สถานะไม่ให้ทำรายการนี้ / ชนกับการแก้ไขพร้อมกัน",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "invalid_state_transition": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/invalid_state_transition",
+                      "title": "ทำรายการนี้ไม่ได้ในสถานะปัจจุบัน",
+                      "status": 409,
+                      "code": "invalid_state_transition",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…",
+                      "from": "PLANNING",
+                      "event": "dispatch"
+                    }
+                  },
+                  "concurrent_update": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/concurrent_update",
+                      "title": "มีการแก้ไขข้อมูลเดียวกันพร้อมกัน กรุณาลองใหม่อีกครั้ง",
+                      "status": 409,
+                      "code": "concurrent_update",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  },
+                  "idempotency_in_progress": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/idempotency_in_progress",
+                      "title": "คำขอเดียวกันกำลังประมวลผลอยู่",
+                      "status": 409,
+                      "code": "idempotency_in_progress",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "412": {
+            "description": "If-Match ไม่ตรง version",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "precondition_failed": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/precondition_failed",
+                      "title": "ข้อมูลถูกแก้ไขโดยผู้อื่นแล้ว กรุณาโหลดใหม่",
+                      "status": 412,
+                      "code": "precondition_failed",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "validation_failed": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/validation_failed",
+                      "title": "ข้อมูลไม่ถูกต้อง",
+                      "status": 422,
+                      "code": "validation_failed",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…",
+                      "errors": [
+                        {
+                          "field": "deliveryOrderIds[0]",
+                          "code": "invalid_reference",
+                          "message": "not found"
+                        },
+                        {
+                          "field": "plannedEndAt",
+                          "code": "outside_trip_date",
+                          "message": "must be on tripDate"
+                        }
+                      ]
+                    }
+                  },
+                  "idempotency_mismatch": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/idempotency_mismatch",
+                      "title": "Idempotency-Key นี้เคยใช้กับข้อมูลอื่น",
+                      "status": 422,
+                      "code": "idempotency_mismatch",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ยกเลิกรายการ (ไม่มีการลบ) — เหตุผล ≥ 10 ตัวอักษร + audit",
+        "tags": [
+          "fuel-tanks"
+        ],
+        "x-required-scopes": [
+          "fuel-logs:approve"
+        ]
+      }
+    },
     "/v1/orders/{id}/revenue-lines": {
       "get": {
         "description": "ระบบสร้างจากราคาของใบสั่ง (`SO_CHARGE` — rate card snapshot / ราคาที่กำหนดเอง **แบ่งลงใบส่งของ** ตามปริมาณของใบ: ลูกค้าวางบิลตามยอดส่งจริง = ยอดส่งจริง (ยังไม่บันทึก = แผน `provisional`), ยังไม่มีใบส่งของ = ระดับใบสั่ง) และค่าใช้จ่ายหน้างานที่ยืนยันแล้ว (`DO_SURCHARGE`) · แก้ใบสั่ง → บรรทัดระบบคิดใหม่ บรรทัดที่คนเพิ่ม (`MANUAL`) คงไว้ · บรรทัดที่อยู่ในเอกสารที่ออกเลขแล้ว `locked` = ไม่เปลี่ยน · ไม่คำนวณภาษี (มีเฉพาะ vatType/whtRate ต่อบรรทัด) · รวมบรรทัดที่ยกเลิก (`status` VOIDED)",
@@ -104723,9 +106561,10 @@
               "wo",
               "acc",
               "dvr",
+              "tank",
               "rate"
             ],
-            "description": "เมนู: plan กระดานวางแผน (SO รอจัด) · track ติดตามรถ (P2D-ST6-T05: เที่ยวล่าช้า + ออกนอกเส้นทาง + จอดนาน — ต้นแบบ `counts().track`; นิยามเดียวกับ `GET /tracking/vehicles` `summary.late + summary.alert` ของวันนี้ — cache ต่อบริษัท 30 วิ) · exc ศูนย์ข้อยกเว้น (ธงรอตัดสิน) · so ใบสั่งขนส่ง (ค้าง: รอกำหนดเส้นทาง + ยังไม่จับคู่ลูกค้า) · bill วางบิล (DO พร้อมวางบิล) · pay รับชำระ (ใบแจ้งหนี้เกินกำหนด) · settle Settlement รถร่วม (รอตรวจ + รออนุมัติ) · adv เงินเบิกคนขับ (P2D-ST5-T04: รอเคลียร์ + รออนุมัติ — ต้นแบบ `counts().adv`) · sub จ่ายงานรถร่วม (รอตอบ — ต้นแบบ `counts().sub`; นิยามเดียวกับ `GET /subcon-offers/summary` `offered`) · erp คิวเชื่อมระบบบัญชี (ST8-T12: เนื้อหาเอกสารไม่ตรงที่ยังเปิด — ไม่ตรง + รออนุมัติ + รอส่งซ้ำ · PO #86 24 พ.ย. 2569: + แท็บล้มเหลวของคิว ST7-T19 ทุก connector ที่ยังเชื่อม) · fdoc เอกสารรถ (หมดอายุ/จะหมดใน 30 วัน) · wo ใบสั่งซ่อม (รออนุมัติ = REPORTED — P2D-ST5-T01) · acc อุบัติเหตุและเคลม (เคสเปิดอยู่ = ยังไม่ปิด — P2D-ST5-T02) · dvr ผลตรวจรถก่อนออก (รถที่ใบตรวจล่าสุดของวันนี้ไม่ผ่าน = การ์ดไม่ผ่าน — P2D-ST7-T01) · rate Rate card (รออนุมัติ)"
+            "description": "เมนู: plan กระดานวางแผน (SO รอจัด) · track ติดตามรถ (P2D-ST6-T05: เที่ยวล่าช้า + ออกนอกเส้นทาง + จอดนาน — ต้นแบบ `counts().track`; นิยามเดียวกับ `GET /tracking/vehicles` `summary.late + summary.alert` ของวันนี้ — cache ต่อบริษัท 30 วิ) · exc ศูนย์ข้อยกเว้น (ธงรอตัดสิน) · so ใบสั่งขนส่ง (ค้าง: รอกำหนดเส้นทาง + ยังไม่จับคู่ลูกค้า) · bill วางบิล (DO พร้อมวางบิล) · pay รับชำระ (ใบแจ้งหนี้เกินกำหนด) · settle Settlement รถร่วม (รอตรวจ + รออนุมัติ) · adv เงินเบิกคนขับ (P2D-ST5-T04: รอเคลียร์ + รออนุมัติ — ต้นแบบ `counts().adv`) · sub จ่ายงานรถร่วม (รอตอบ — ต้นแบบ `counts().sub`; นิยามเดียวกับ `GET /subcon-offers/summary` `offered`) · erp คิวเชื่อมระบบบัญชี (ST8-T12: เนื้อหาเอกสารไม่ตรงที่ยังเปิด — ไม่ตรง + รออนุมัติ + รอส่งซ้ำ · PO #86 24 พ.ย. 2569: + แท็บล้มเหลวของคิว ST7-T19 ทุก connector ที่ยังเชื่อม) · fdoc เอกสารรถ (หมดอายุ/จะหมดใน 30 วัน) · wo ใบสั่งซ่อม (รออนุมัติ = REPORTED — P2D-ST5-T01) · acc อุบัติเหตุและเคลม (เคสเปิดอยู่ = ยังไม่ปิด — P2D-ST5-T02) · dvr ผลตรวจรถก่อนออก (รถที่ใบตรวจล่าสุดของวันนี้ไม่ผ่าน = การ์ดไม่ผ่าน — P2D-ST7-T01) · tank ถังน้ำมันบริษัท (การวัดยอดที่ส่วนต่างผิดปกติ ยังไม่ปรับยอด/ยกเลิก — P2-FLEET-T03 ต้นแบบ `counts().tank`) · rate Rate card (รออนุมัติ)"
           },
           "count": {
             "type": "number",
@@ -123918,7 +125757,8 @@
               "DRIVER_LINK",
               "FLEET_CARD_IMPORT",
               "CASH_ADVANCE",
-              "GPS_SENSOR"
+              "GPS_SENSOR",
+              "COMPANY_TANK"
             ]
           },
           "vehicle": {
@@ -124299,6 +126139,692 @@
             "minLength": 10,
             "maxLength": 500,
             "example": "ตรวจใบเสร็จแล้ว ยอดตรงกับลิตร"
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
+      "FuelTankLastDipDto": {
+        "type": "object",
+        "properties": {
+          "measuredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "measuredLiters": {
+            "type": "string",
+            "example": "12120.00"
+          },
+          "varianceLiters": {
+            "type": "string",
+            "example": "40.00",
+            "description": "วัดได้ − ยอดตามระบบ"
+          },
+          "flagged": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "measuredAt",
+          "measuredLiters",
+          "varianceLiters",
+          "flagged"
+        ]
+      },
+      "FuelTankTabCountsDto": {
+        "type": "object",
+        "properties": {
+          "all": {
+            "type": "number",
+            "description": "ทั้งหมด (รวมแถวที่ยกเลิก — ตรงกับรายการ)"
+          },
+          "in": {
+            "type": "number",
+            "description": "รับเข้าถัง (รวมยอดยกมา)"
+          },
+          "out": {
+            "type": "number",
+            "description": "จ่ายออก"
+          },
+          "meas": {
+            "type": "number",
+            "description": "กระทบยอด (วัดยอด)"
+          },
+          "flag": {
+            "type": "number",
+            "description": "ส่วนต่างผิดปกติ (ไม่นับที่ยกเลิก)"
+          }
+        },
+        "required": [
+          "all",
+          "in",
+          "out",
+          "meas",
+          "flag"
+        ]
+      },
+      "FuelTankDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "ftnk_…"
+          },
+          "name": {
+            "type": "string"
+          },
+          "fuelType": {
+            "type": "string",
+            "nullable": true,
+            "enum": [
+              "DIESEL",
+              "GASOLINE",
+              "NGV",
+              "LPG",
+              "EV",
+              "HYBRID"
+            ]
+          },
+          "capacityL": {
+            "type": "string",
+            "example": "20000.00"
+          },
+          "toleranceL": {
+            "type": "string",
+            "example": "20.00"
+          },
+          "tolerancePct": {
+            "type": "string",
+            "example": "0.50"
+          },
+          "bookLiters": {
+            "type": "string",
+            "example": "12080.00",
+            "description": "คงเหลือตามระบบ = รับ/ยกมา − จ่าย + ส่วนต่างที่ปรับยอดแล้ว (FLT-181)"
+          },
+          "avgCostPerLiter": {
+            "type": "string",
+            "nullable": true,
+            "example": "31.6429",
+            "description": "ต้นทุนเฉลี่ย/ลิตร แบบ moving average (FLT-180) — null = ยังไม่มีการรับเข้า"
+          },
+          "lastDip": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/FuelTankLastDipDto"
+              }
+            ]
+          },
+          "month": {
+            "type": "string",
+            "example": "2026-12",
+            "description": "เดือนของตัวเลข \"เดือนนี้\" (เวลาไทย)"
+          },
+          "receivedThisMonthL": {
+            "type": "string",
+            "example": "6000.00",
+            "description": "รับเข้าเดือนนี้ (ลิตร — ไม่นับยอดยกมา)"
+          },
+          "dispensedThisMonthL": {
+            "type": "string",
+            "example": "1610.00",
+            "description": "จ่ายออกเดือนนี้ (ลิตร)"
+          },
+          "flaggedOpen": {
+            "type": "number",
+            "description": "การวัดที่ส่วนต่างผิดปกติและยังไม่ปรับยอด (badge เมนู)"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/FuelTankTabCountsDto"
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "fuelType",
+          "capacityL",
+          "toleranceL",
+          "tolerancePct",
+          "bookLiters",
+          "avgCostPerLiter",
+          "lastDip",
+          "month",
+          "receivedThisMonthL",
+          "dispensedThisMonthL",
+          "flaggedOpen",
+          "counts",
+          "version"
+        ]
+      },
+      "FuelTankListDto": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FuelTankDto"
+            }
+          }
+        },
+        "required": [
+          "data"
+        ]
+      },
+      "CreateFuelTankDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100,
+            "example": "ถังน้ำมันบริษัท"
+          },
+          "capacityL": {
+            "type": "string",
+            "example": "20000.00",
+            "description": "ความจุ (ลิตร)"
+          },
+          "fuelType": {
+            "type": "string",
+            "enum": [
+              "DIESEL",
+              "GASOLINE",
+              "NGV",
+              "LPG",
+              "EV",
+              "HYBRID"
+            ],
+            "description": "ชนิดน้ำมันในถัง — ไม่ตรงกับรถที่จ่ายให้ = บันทึกน้ำมันเตือนผิดปกติ"
+          },
+          "toleranceL": {
+            "type": "string",
+            "example": "20.00",
+            "description": "ค่าเผื่อส่วนต่าง (ลิตร) — ค่าเริ่ม 20.00"
+          },
+          "tolerancePct": {
+            "type": "string",
+            "example": "0.50",
+            "description": "ค่าเผื่อส่วนต่าง (% ของลิตรที่จ่ายออกตั้งแต่วัดครั้งก่อน) — ใช้ค่าที่มากกว่า · ค่าเริ่ม 0.50"
+          },
+          "openingLiters": {
+            "type": "string",
+            "example": "4600.00",
+            "description": "ยอดยกมา (ลิตร)"
+          },
+          "openingPricePerLiter": {
+            "type": "string",
+            "example": "31.4200",
+            "description": "ต้นทุน/ลิตร ของยอดยกมา (บังคับเมื่อมียอดยกมา)"
+          }
+        },
+        "required": [
+          "name",
+          "capacityL"
+        ]
+      },
+      "UpdateFuelTankDto": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "maxLength": 100
+          },
+          "capacityL": {
+            "type": "string",
+            "example": "20000.00"
+          },
+          "fuelType": {
+            "type": "string",
+            "enum": [
+              "DIESEL",
+              "GASOLINE",
+              "NGV",
+              "LPG",
+              "EV",
+              "HYBRID"
+            ],
+            "nullable": true
+          },
+          "toleranceL": {
+            "type": "string",
+            "example": "20.00"
+          },
+          "tolerancePct": {
+            "type": "string",
+            "example": "0.50"
+          }
+        }
+      },
+      "TankMovementVehicleDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "veh_…"
+          },
+          "plate": {
+            "type": "string",
+            "example": "70-1234"
+          },
+          "plateProvince": {
+            "type": "string",
+            "example": "TH-10"
+          }
+        },
+        "required": [
+          "id",
+          "plate",
+          "plateProvince"
+        ]
+      },
+      "TankMovementFuelLogDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "fuel_…"
+          },
+          "logNo": {
+            "type": "string",
+            "example": "FX-2612-0001"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "logNo",
+          "status"
+        ]
+      },
+      "FuelTankMovementDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "ftmv_…"
+          },
+          "movementNo": {
+            "type": "string",
+            "example": "TK-0001"
+          },
+          "tankId": {
+            "type": "string",
+            "example": "ftnk_…"
+          },
+          "type": {
+            "type": "string",
+            "enum": [
+              "OPENING",
+              "RECEIVE",
+              "DISPENSE",
+              "DIP"
+            ],
+            "description": "OPENING ยอดยกมา · RECEIVE รับเข้าถัง · DISPENSE จ่ายออก · DIP วัดยอด"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "liters": {
+            "type": "string",
+            "nullable": true,
+            "example": "180.00"
+          },
+          "pricePerLiter": {
+            "type": "string",
+            "nullable": true,
+            "example": "31.9400",
+            "description": "รับเข้า/ยกมา = ราคาซื้อ · จ่ายออก = ต้นทุนเฉลี่ย ณ เวลาจ่าย"
+          },
+          "amount": {
+            "type": "string",
+            "nullable": true,
+            "example": "5749.20"
+          },
+          "vendorId": {
+            "type": "string",
+            "nullable": true,
+            "example": "ven_…"
+          },
+          "vendorName": {
+            "type": "string",
+            "nullable": true,
+            "description": "ชื่อผู้ขาย ณ ตอนบันทึก"
+          },
+          "docNo": {
+            "type": "string",
+            "nullable": true
+          },
+          "vehicle": {
+            "nullable": true,
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TankMovementVehicleDto"
+              }
+            ]
+          },
+          "driverId": {
+            "type": "string",
+            "nullable": true,
+            "example": "drv_…"
+          },
+          "driverName": {
+            "type": "string",
+            "nullable": true
+          },
+          "odometerKm": {
+            "type": "number",
+            "nullable": true
+          },
+          "meterBefore": {
+            "type": "string",
+            "nullable": true
+          },
+          "meterAfter": {
+            "type": "string",
+            "nullable": true
+          },
+          "meterGap": {
+            "type": "boolean",
+            "description": "มิเตอร์หัวจ่ายไม่ต่อเนื่องกับรายการก่อน (FLT-185 — เตือน)"
+          },
+          "fuelLog": {
+            "nullable": true,
+            "description": "บันทึกน้ำมันของรถที่สร้างจากการจ่ายครั้งนี้",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TankMovementFuelLogDto"
+              }
+            ]
+          },
+          "bookLiters": {
+            "type": "string",
+            "nullable": true,
+            "description": "วัดยอด: ยอดตามระบบ ณ เวลาวัด"
+          },
+          "measuredLiters": {
+            "type": "string",
+            "nullable": true
+          },
+          "varianceLiters": {
+            "type": "string",
+            "nullable": true,
+            "description": "วัดได้ − ยอดตามระบบ"
+          },
+          "thresholdLiters": {
+            "type": "string",
+            "nullable": true,
+            "description": "เกณฑ์ = max(ค่าเผื่อลิตร, ค่าเผื่อ % × ลิตรที่จ่ายตั้งแต่วัดครั้งก่อน)"
+          },
+          "flagged": {
+            "type": "boolean",
+            "description": "ส่วนต่างเกินเกณฑ์"
+          },
+          "reconciled": {
+            "type": "boolean",
+            "description": "ปรับยอดตามวัดแล้ว (ส่วนต่างเข้ายอดตามระบบ)"
+          },
+          "reconciledAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "reconciledByName": {
+            "type": "string",
+            "nullable": true
+          },
+          "reconcileReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "note": {
+            "type": "string",
+            "nullable": true
+          },
+          "voided": {
+            "type": "boolean"
+          },
+          "voidedAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          },
+          "voidedByName": {
+            "type": "string",
+            "nullable": true
+          },
+          "voidReason": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdByName": {
+            "type": "string",
+            "nullable": true
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "เวลาที่ระบบรับ (receivedAt)"
+          },
+          "actions": {
+            "type": "array",
+            "description": "สิ่งที่ทำได้ตอนนี้ (ไม่รวมสิทธิ์ผู้เรียก)",
+            "items": {
+              "type": "string",
+              "enum": [
+                "reconcile",
+                "void"
+              ]
+            }
+          },
+          "version": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "id",
+          "movementNo",
+          "tankId",
+          "type",
+          "occurredAt",
+          "liters",
+          "pricePerLiter",
+          "amount",
+          "vendorId",
+          "vendorName",
+          "docNo",
+          "vehicle",
+          "driverId",
+          "driverName",
+          "odometerKm",
+          "meterBefore",
+          "meterAfter",
+          "meterGap",
+          "fuelLog",
+          "bookLiters",
+          "measuredLiters",
+          "varianceLiters",
+          "thresholdLiters",
+          "flagged",
+          "reconciled",
+          "reconciledAt",
+          "reconciledByName",
+          "reconcileReason",
+          "note",
+          "voided",
+          "voidedAt",
+          "voidedByName",
+          "voidReason",
+          "createdByName",
+          "createdAt",
+          "actions",
+          "version"
+        ]
+      },
+      "FuelTankMovementPageDto": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FuelTankMovementDto"
+            }
+          },
+          "nextCursor": {
+            "type": "string",
+            "nullable": true
+          },
+          "hasMore": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "data",
+          "nextCursor",
+          "hasMore"
+        ]
+      },
+      "CreateTankReceiptDto": {
+        "type": "object",
+        "properties": {
+          "liters": {
+            "type": "string",
+            "example": "6000.00"
+          },
+          "pricePerLiter": {
+            "type": "string",
+            "example": "31.94",
+            "description": "ราคาซื้อ บาท/ลิตร (≤ 4 ตำแหน่ง)"
+          },
+          "vendorId": {
+            "type": "string",
+            "example": "ven_…",
+            "description": "ผู้ขาย (ทะเบียนผู้ขาย — ใช้งานอยู่ + ประเภท FUEL_STATION) · ต้องส่ง vendorId หรือ vendorName อย่างใดอย่างหนึ่ง"
+          },
+          "vendorName": {
+            "type": "string",
+            "maxLength": 200,
+            "example": "PTT สาขาบางนา กม.5",
+            "deprecated": true,
+            "description": "ชื่อผู้ขายพิมพ์เอง (เลิกใช้ — ใช้ vendorId) · ส่ง vendorId แล้วไม่ต้องส่ง"
+          },
+          "docNo": {
+            "type": "string",
+            "maxLength": 100,
+            "example": "IV6912-00412",
+            "description": "เลขใบกำกับ"
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "เวลารับเข้า (ค่าเริ่ม = ตอนนี้)"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "liters",
+          "pricePerLiter",
+          "docNo"
+        ]
+      },
+      "CreateTankDispenseDto": {
+        "type": "object",
+        "properties": {
+          "vehicleId": {
+            "type": "string",
+            "example": "veh_…",
+            "description": "รถบริษัทเท่านั้น"
+          },
+          "liters": {
+            "type": "string",
+            "example": "180.00"
+          },
+          "odometerKm": {
+            "type": "number",
+            "example": 125400,
+            "description": "เลขไมล์รถ (กม.)"
+          },
+          "driverId": {
+            "type": "string",
+            "example": "drv_…",
+            "description": "คนขับที่รับน้ำมัน"
+          },
+          "dispensedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "เวลาจ่าย (ค่าเริ่ม = ตอนนี้)"
+          },
+          "meterBefore": {
+            "type": "string",
+            "example": "12340.00",
+            "description": "มิเตอร์หัวจ่ายก่อนจ่าย (ไม่บังคับ — ใส่คู่กับ meterAfter; หลัง − ก่อน = ลิตร ± 0.5)"
+          },
+          "meterAfter": {
+            "type": "string",
+            "example": "12520.00"
+          },
+          "isFullTank": {
+            "type": "boolean",
+            "description": "เติมเต็มถังรถ (คิด กม./ลิตร — spec/06 FuelTransaction.fullTank) · ไม่ส่ง = true · ฟอร์มเว็บส่ง false (ต้นแบบไม่มีช่อง)"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "vehicleId",
+          "liters",
+          "odometerKm"
+        ]
+      },
+      "CreateTankDipDto": {
+        "type": "object",
+        "properties": {
+          "measuredLiters": {
+            "type": "string",
+            "example": "12120.00",
+            "description": "ปริมาณที่วัดได้ (ลิตร)"
+          },
+          "measuredAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "เวลาวัด (ค่าเริ่ม = ตอนนี้)"
+          },
+          "note": {
+            "type": "string",
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "measuredLiters"
+        ]
+      },
+      "TankReasonDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 500,
+            "example": "วัดซ้ำแล้วยอดตรง ปรับตามจริง"
           }
         },
         "required": [
@@ -142439,7 +144965,7 @@
           "purchaseYtd": {
             "type": "string",
             "example": "486200.00",
-            "description": "ยอดซื้อปีนี้ = ยอดรวมใบสั่งซ่อมที่ปิดงานปีนี้ (เวลาไทย) ที่ใช้ผู้ขายรายนี้ — ยอดตามใบเสร็จรวม VAT (ใบสั่งซ่อมไม่แยก VAT) · น้ำมัน/ยาง/อะไหล่ยังไม่ผูกผู้ขาย"
+            "description": "ยอดซื้อปีนี้ = ยอดรวมใบสั่งซ่อมที่ปิดงานปีนี้ (เวลาไทย) ที่ใช้ผู้ขายรายนี้ + มูลค่ารับน้ำมันเข้าถังบริษัทปีนี้ (ไม่นับที่ยกเลิก) — ยอดตามใบเสร็จรวม VAT · ยาง/อะไหล่ยังไม่ผูกผู้ขาย"
           },
           "workOrders": {
             "type": "number",
@@ -142630,7 +145156,7 @@
           "purchaseYtd": {
             "type": "string",
             "example": "1286400.00",
-            "description": "ยอดซื้อปีนี้รวมทุกผู้ขาย"
+            "description": "ยอดซื้อปีนี้รวมทุกผู้ขาย (ใบสั่งซ่อม + รับน้ำมันเข้าถัง)"
           },
           "avgRating": {
             "type": "number",

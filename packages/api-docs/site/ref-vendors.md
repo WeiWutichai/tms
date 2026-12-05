@@ -423,5 +423,5 @@ const { data, error } = await tms.POST('/v1/vendors/{id}/activate', {
 | `inactive` | ใช่ | `number` |   |   |   |
 | `garagesAndTyre` | ใช่ | `number` |   | อู่และร้านยาง (ต้นแบบการ์ด "อู่และร้านยาง") |   |
 | `byKind` | ใช่ | `VendorKindCountDto` |   | จำนวนต่อประเภท (ตัวนับแท็บ) |   |
-| `purchaseYtd` | ใช่ | `string` |   | ยอดซื้อปีนี้รวมทุกผู้ขาย | `1286400.00` |
+| `purchaseYtd` | ใช่ | `string` |   | ยอดซื้อปีนี้รวมทุกผู้ขาย (ใบสั่งซ่อม + รับน้ำมันเข้าถัง) | `1286400.00` |
 | `avgRating` | ใช่ | `number` | null ได้ | คะแนนเฉลี่ย — ยังไม่มี (null) |   |

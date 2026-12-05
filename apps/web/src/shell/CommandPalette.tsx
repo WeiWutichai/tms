@@ -25,6 +25,7 @@ export const PAGE_ICON: [string, string][] = [
   ['fcal', 'calendar-cog'],
   ['acc', 'siren'],
   ['dvr', 'clipboard-check'],
+  ['tank', 'fuel'],
   ['fdoc', 'file-badge'],
   ['so', 'clipboard-list'],
   ['bill', 'receipt'],
