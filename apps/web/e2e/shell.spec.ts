@@ -21,8 +21,9 @@ test.describe('shell', () => {
     await expect(page.getByText('ตัวอย่างขนส่ง (DEMO)')).toBeVisible();
     await expect(page.getByRole('heading', { level: 1, name: 'ภาพรวม' })).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'breadcrumb' })).toContainText('หลัก');
-    // เมนูที่อยู่นอกเฟส 0 ต้องไม่มี
-    await expect(page.getByRole('button', { name: 'ติดตามรถ', exact: true })).toHaveCount(0);
+    // เมนูที่ยังนอกขอบเขต (กล่องรับงาน — D-48 หลังเฟส 1) ต้องไม่มี · ติดตามรถเปิดแล้ว (PO 5 ธ.ค. 2569)
+    await expect(page.getByRole('button', { name: 'กล่องรับงาน', exact: true })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'ติดตามรถ', exact: true })).toHaveCount(1);
     // D68-89: ชื่อปุ่มเมนูรวมตัวเลข badge งานค้าง
     await expect(page.getByRole('button', { name: /^ใบสั่งขนส่ง \(SO\)\s?\d*$/ })).toBeVisible();
   });
