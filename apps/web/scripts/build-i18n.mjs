@@ -78,6 +78,17 @@ const SIGNUP_PROBLEMS = [
   const src = `// สร้างอัตโนมัติโดย scripts/build-i18n.mjs — อย่าแก้มือ (แก้ใน th.ts หรือ extra.mjs แล้วรันใหม่)\nimport type { Catalogs } from './core';\n\n/** ข้อความของ landing (P1-ST2-T01) — ชุดย่อยของ th/en/zh */\nexport const LANDING_CATALOGS: Catalogs = {\n  th: {\n${block(th)}\n  },\n  en: {\n${block(out.en)}\n  },\n  zh: {\n${block(out.zh)}\n  },\n};\n`;
   writeFileSync(file, await format(src, { ...(await resolveConfig(file)), filepath: file }));
 }
+// PLAN §11 ข้อ 4: ข้อความหน้าผิดพลาดตอนโหลดแอปไม่สำเร็จ (main.tsx → BootError) — อยู่ใน entry chunk จึงเก็บเฉพาะ key ที่ใช้
+{
+  const BOOT_KEYS = ['error.title', 'error.desc', 'error.reload', 'shell.loading'];
+  const block = (o) =>
+    BOOT_KEYS.filter((k) => o[k])
+      .map((k) => `    '${k}': ${JSON.stringify(o[k].replace(/\\'/g, "'"))},`)
+      .join('\n');
+  const file = root + 'src/i18n/boot.gen.ts';
+  const src = `// สร้างอัตโนมัติโดย scripts/build-i18n.mjs — อย่าแก้มือ (แก้ใน th.ts หรือ extra.mjs แล้วรันใหม่)\nimport type { Catalogs } from './core';\n\n/** ข้อความของหน้าผิดพลาดตอนโหลดแอป (main.tsx → BootError) — ชุดย่อยของ th/en/zh */\nexport const BOOT_CATALOGS: Catalogs = {\n  th: {\n${block(th)}\n  },\n  en: {\n${block(out.en)}\n  },\n  zh: {\n${block(out.zh)}\n  },\n};\n`;
+  writeFileSync(file, await format(src, { ...(await resolveConfig(file)), filepath: file }));
+}
 console.log(
   `en ${Object.keys(out.en).length}/${Object.keys(th).length}, zh ${Object.keys(out.zh).length}/${Object.keys(th).length}`,
 );

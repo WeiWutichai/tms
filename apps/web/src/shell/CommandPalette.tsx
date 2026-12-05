@@ -8,6 +8,7 @@ import { invoiceDisplayStatus } from '../features/billing/billing';
 import { billingNoteStatusLabel } from '../features/billing/BillingNoteDrawer';
 import { invoiceStatusLabel } from '../features/billing/InvoiceDrawer';
 import { problemText } from '../features/master/problems';
+import { SECTION_TOPICS, settingsMenu } from '../features/settings/sections';
 import { useI18n, type T } from '../i18n';
 import type { MessageKey } from '../i18n/th';
 import { can, canAny, navFor, permOf } from '../nav';
@@ -15,11 +16,12 @@ import { can, canAny, navFor, permOf } from '../nav';
 export type SearchHit = Schemas['SearchHitDto'];
 
 /** ไอคอนของหน้าตามรายการหน้าใน vCmd() ของต้นแบบ TMS v4 (ลำดับเดียวกัน) — หน้าที่ต้นแบบไม่มีต่อท้าย ใช้ไอคอนกลุ่มเมนู */
-const PAGE_ICON: [string, string][] = [
+export const PAGE_ICON: [string, string][] = [
   ['dash', 'layout-dashboard'],
   ['plan', 'calendar-range'],
   ['fveh', 'truck'],
   ['wo', 'wrench'],
+  ['fcal', 'calendar-cog'],
   ['acc', 'siren'],
   ['dvr', 'clipboard-check'],
   ['tank', 'fuel'],
@@ -123,6 +125,35 @@ export function hitSub(h: SearchHit, t: T): string {
   }
 }
 
+/**
+ * หัวข้อ + หัวข้อย่อยในหน้าตั้งค่าเป็นผลกลุ่ม "หน้า" (PLAN §11 ข้อ 3 — PO สั่ง 4 ธ.ค. 2569 เกินต้นแบบ vCmd(), spec/12 §3)
+ * กรองตามกฎเดียวกับเมนูตั้งค่า (`settingsMenu`) · หัวข้อที่เป็นลิงก์ไปหน้าอื่น (`go`) อยู่ในเมนูหลักแล้ว ไม่ซ้ำ
+ * ปลายทาง = `/settings?sec=<หัวข้อ>` (กลไกเลือกหัวข้อเดิมของหน้าตั้งค่า)
+ */
+export function settingsHits(
+  scopes: readonly string[],
+  who: { isOwner: boolean; cancelled: boolean },
+  t: T,
+): { key: string; l: string; sub: string; i: string; path: string }[] {
+  const base = t('nav.setg.settings');
+  return settingsMenu(scopes, who)
+    .filter((s) => !s.go)
+    .flatMap((s) => {
+      const sec = t(`set.menu.${s.k}` as MessageKey);
+      const path = `/settings?sec=${s.k}`;
+      return [
+        { key: `s:${s.k}`, l: sec, sub: base, i: s.icon, path },
+        ...(SECTION_TOPICS[s.k] ?? []).map((k) => ({
+          key: `s:${s.k}:${k}`,
+          l: t(k),
+          sub: `${base} · ${sec}`,
+          i: s.icon,
+          path,
+        })),
+      ];
+    });
+}
+
 interface Item {
   key: string;
   l: string;
@@ -177,6 +208,15 @@ function Palette({ onClose, scopes }: { onClose: () => void; scopes: readonly st
   const q = raw.trim();
   const ql = q.toLowerCase();
   const search = useSearch(q);
+  // ข้อมูลผู้ใช้จาก cache ของ shell (ไม่ยิงซ้ำ) — owner/บัญชียกเลิก ใช้กรองหัวข้อตั้งค่าแบบเมนูตั้งค่า
+  const me = useQuery({
+    queryKey: ['me'],
+    queryFn: () => unwrap(api.GET('/v1/me')),
+    enabled: false,
+  }).data;
+  const isOwner = me?.account?.canExportTenant ?? false;
+  const cancelled = me?.tenant?.status === 'cancelled';
+  const who = useMemo(() => ({ isOwner, cancelled }), [isOwner, cancelled]);
   useEscapeLayer(true, onClose);
   useModalFocus(true, box);
   const input = useRef<HTMLInputElement>(null);
@@ -192,7 +232,10 @@ function Palette({ onClose, scopes }: { onClose: () => void; scopes: readonly st
   };
 
   const groups = useMemo(() => {
-    const m = (it: Item) => !ql || `${it.l} ${it.sub}`.toLowerCase().includes(ql);
+    const m = (it: Item) =>
+      !ql ||
+      // หัวข้อตั้งค่า (`s:*`) จับเฉพาะชื่อ — บรรทัดรอง "ตั้งค่าระบบ · …" ไม่นับ (ไม่ให้ทุกหัวข้อย่อยขึ้นเมื่อพิมพ์ชื่อหัวข้อแม่)
+      (it.key.startsWith('s:') ? it.l : `${it.l} ${it.sub}`).toLowerCase().includes(ql);
     const cmds: Item[] = [
       ...(can(scopes, 'orders:write')
         ? [
@@ -235,6 +278,10 @@ function Palette({ onClose, scopes }: { onClose: () => void; scopes: readonly st
         i: PAGE_ICON.find(([k]) => k === p.page)?.[1] ?? p.icon,
         run: () => go(p.path),
       }));
+    // หัวข้อตั้งค่าแสดงเฉพาะเมื่อพิมพ์ (ยังไม่พิมพ์ = รายการหน้าตามต้นแบบ) — ต่อท้ายหน้าจากเมนูหลัก
+    const sets: Item[] = q
+      ? settingsHits(scopes, who, t).map(({ path, ...x }) => ({ ...x, run: () => go(path) }))
+      : [];
     const hits = search.enabled && q.length >= 2 ? (search.data?.data ?? []) : [];
     const toItem = (h: SearchHit, i: string, mono: boolean): Item => ({
       key: `${h.type}:${h.id}`,
@@ -255,7 +302,7 @@ function Palette({ onClose, scopes }: { onClose: () => void; scopes: readonly st
     const vehs = hits.filter((h) => h.type === 'vehicle').map((h) => toItem(h, 'truck', true));
     const G: [MessageKey, Item[], number][] = [
       ['cmdk.g.cmd', cmds.filter(m), 4],
-      ['cmdk.g.page', pages.filter(m), q ? 5 : 4],
+      ['cmdk.g.page', [...pages, ...sets].filter(m), q ? 5 : 4],
       ['cmdk.g.doc', docs, q ? 6 : 3],
       ['cmdk.g.cust', custs, q ? 4 : 0],
       ['cmdk.g.veh', vehs, q ? 4 : 0],
@@ -265,7 +312,7 @@ function Palette({ onClose, scopes }: { onClose: () => void; scopes: readonly st
     );
     // go/navigate คงที่ต่อการเปิด palette
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [scopes, t, ql, q, search.data, search.enabled]);
+  }, [scopes, who, t, ql, q, search.data, search.enabled]);
 
   const flat = groups.flatMap((g) => g.items);
   const cur = Math.min(qi, Math.max(0, flat.length - 1));

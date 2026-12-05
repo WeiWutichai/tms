@@ -1,11 +1,48 @@
 import type { ReactNode } from 'react';
-import { I18nCoreProvider, type Catalogs, type Lang, type T } from './core';
-import { en } from './en';
+import {
+  I18nCoreProvider,
+  storedLang,
+  type Catalog,
+  type Catalogs,
+  type Lang,
+  type T,
+} from './core';
 import { th, type MessageKey } from './th';
-import { zh } from './zh';
 
 export { useI18n, type Lang, type T } from './core';
-const CATALOG: Catalogs = { th, en, zh };
+
+/**
+ * PLAN §11 ข้อ 4: ไทย (ภาษาหลัก) อยู่ใน bundle เสมอ · EN/中文 เป็น chunk แยก โหลดเมื่อผู้ใช้เลือกภาษานั้น
+ * (เดิม import ทั้ง 3 ภาษาใน AppRoot) — ชุดที่โหลดแล้วเก็บไว้ที่นี่ ใช้ซ้ำทุก provider
+ */
+const CATALOG: Partial<Catalogs> & Pick<Catalogs, 'th'> = { th };
+const pending: Partial<Record<Lang, Promise<Catalog>>> = {};
+
+export function loadCatalog(l: Lang): Promise<Catalog> {
+  const have = CATALOG[l];
+  if (have) return Promise.resolve(have);
+  const p =
+    pending[l] ??
+    (l === 'en'
+      ? import('./en').then((m) => m.en)
+      : l === 'zh'
+        ? import('./zh').then((m) => m.zh)
+        : Promise.resolve(th));
+  pending[l] = p.then(
+    (c) => (CATALOG[l] = c),
+    (e: unknown) => {
+      delete pending[l]; // ลองใหม่ได้ครั้งหน้า
+      throw e;
+    },
+  );
+  return pending[l]!;
+}
+
+// ภาษาที่จำไว้ไม่ใช่ไทย → เริ่มโหลดทันทีที่โมดูลนี้ถูกประเมิน (ขนานกับการ render ครั้งแรก)
+{
+  const l = storedLang();
+  if (l !== 'th') loadCatalog(l).catch(() => undefined);
+}
 
 /**
  * ST7-T07 ป้ายของค่า enum จาก API — API เพิ่มค่า enum ใหม่ได้โดยไม่ถือว่า breaking (docs/04 G1)
@@ -22,7 +59,7 @@ export function enumLabel(t: T, prefix: string, value: unknown): string {
 /** i18n (ST0-T15): ทุกข้อความผ่าน key; ภาษาที่ไม่มีคำแปล → ไทย (D-11) — ชุดข้อความเต็มของแอป */
 export function I18nProvider({ children, lang }: { children: ReactNode; lang?: Lang }) {
   return (
-    <I18nCoreProvider lang={lang} catalogs={CATALOG}>
+    <I18nCoreProvider lang={lang} catalogs={CATALOG} load={loadCatalog}>
       {children}
     </I18nCoreProvider>
   );

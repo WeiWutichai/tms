@@ -353,6 +353,11 @@ export class PlatformFeatureDto {
   @ApiProperty({ nullable: true, type: String }) unit!: string | null;
   @ApiProperty({ description: 'ฟีเจอร์พื้นฐาน — included ทุกแพ็กเกจ แก้ไม่ได้ (PLT-061)' })
   isBasic!: boolean;
+  @ApiProperty({
+    description:
+      'ยังไม่มีโมดูลจริง — แสดงป้าย "เร็ว ๆ นี้" (ธงแสดงผล สิทธิ์แพ็กเกจไม่เปลี่ยน — PLAN §11 ข้อ 2)',
+  })
+  comingSoon!: boolean;
   @ApiProperty() sortOrder!: number;
 }
 
@@ -450,6 +455,7 @@ export class PlatformPlansController {
       type: f.type,
       unit: f.unit,
       isBasic: f.isBasic,
+      comingSoon: f.comingSoon,
       sortOrder: f.sortOrder,
     }));
   }

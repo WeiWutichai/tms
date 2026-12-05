@@ -28,6 +28,7 @@ const opt = (o: Record<string, unknown>) => ({
   isCurrent: false,
   isFirst: false,
   addedFeatures: [],
+  addedFeaturesComingSoon: [],
   direction: 'upgrade',
   effective: 'immediate',
   effectiveAt: '2026-11-16T03:00:00.000Z',
@@ -85,7 +86,8 @@ const OPTIONS = {
       pricePerVehicleMonthly: '220.00',
       vehicleMin: 61,
       vehicleMax: 200,
-      addedFeatures: ['หลายนิติบุคคล'],
+      addedFeatures: ['หลายนิติบุคคล', 'Customer portal'],
+      addedFeaturesComingSoon: ['Customer portal'],
       proration: {
         period: '2026-11',
         day: 16,
@@ -168,7 +170,10 @@ describe('dialog เปลี่ยนแพ็กเกจ (P1-ST3-T05)', () =>
     const dlg = screen.getByTestId('bla-pl');
     expect(within(dlg).getByText('คิดตามรถ active 12 คันในเดือนนี้')).toBeInTheDocument();
     expect(within(screen.getByTestId('bla-pl-card-std')).getByText('ปัจจุบัน')).toBeInTheDocument();
-    expect(screen.getByTestId('bla-pl-card-biz')).toHaveTextContent('+ หลายนิติบุคคล');
+    // PLAN §11 ข้อ 2: ฟีเจอร์ที่ยังไม่มีโมดูลจริงต่อท้าย "(เร็ว ๆ นี้)"
+    expect(screen.getByTestId('bla-pl-card-biz')).toHaveTextContent(
+      '+ หลายนิติบุคคล, Customer portal (เร็ว ๆ นี้)',
+    );
     // แพ็กเกจปัจจุบันเลือกอยู่ = ปุ่มหลักกดไม่ได้
     expect(screen.getByTestId('bla-pl-ok')).toBeDisabled();
     fireEvent.click(screen.getByTestId('bla-pl-card-biz'));
