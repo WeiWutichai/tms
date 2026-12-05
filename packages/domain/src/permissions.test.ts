@@ -224,6 +224,8 @@ const A3: Array<[string, string, RoleCode[]]> = [
     'incidents:write',
     ['owner', 'admin', 'manager', 'planner', 'dispatcher', 'accounting'],
   ],
+  // P2-FLEET-DSCORE คะแนนการขับ (spec/06 FLT-M; ข้อมูลส่วนบุคคล FLT-245) [DECISION — lead 5 ธ.ค. 2569, ย้อนได้]
+  ['คะแนนการขับ: ดู', 'driving-scores:read', ['owner', 'admin', 'manager']],
 ];
 
 describe('A3 role × permission', () => {

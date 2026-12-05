@@ -79,6 +79,11 @@ export const IncidentsPage = named(
 );
 export const DvirPage = named(() => import('./features/dvir/DvirPage'), 'DvirPage');
 export const TankPage = named(() => import('./features/fuel-tank/TankPage'), 'TankPage');
+// P2-FLEET-DSCORE คะแนนการขับขี่
+export const DrivingScorePage = named(
+  () => import('./features/driving-score/DrivingScorePage'),
+  'DrivingScorePage',
+);
 export const VehicleProfilePage = named(
   () => import('./features/vehicles/VehicleProfilePage'),
   'VehicleProfilePage',

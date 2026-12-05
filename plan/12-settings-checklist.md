@@ -66,6 +66,14 @@
 | 52 | ประกาศความเป็นส่วนตัว: ระยะเวลาเก็บ (DRV-241) | `driverApp.privacyRetention` | แอปคนขับ | UI | P2D-ST2-T05 · [DECISION — lead 1 ธ.ค. 2569, ย้อนได้] ประกอบจากโครงสร้างหน้าตั้งค่าต้นแบบ v4 (DR-20, D-83) · แอปอ่านผ่าน `GET /v1/driver/today` `appSettings` |
 | 53 | บังคับตรวจรถก่อนออก DVIR (docs `dvir_required`, E2 M7) | `dvir.required` | — | API-only | P2D-ST7-T01 · ต้นแบบยังไม่มีช่องในหน้าตั้งค่า — ตั้งผ่าน `PATCH /v1/settings` · แอปอ่านผ่าน `GET /v1/driver/dvir/template` |
 | 54 | checklist ตรวจรถต่อประเภทรถ (docs `dvir_template`) | `dvir.template` | — | API-only | P2D-ST7-T01 · ต้นแบบยังไม่มีหน้าแก้ checklist — ตั้งผ่าน `PATCH /v1/settings` · ไม่ตั้ง = ชุดของระบบ 10 ข้อ |
+| 55 | คะแนนการขับ: เพดานความเร็ว (FLT-240) | `drivingScore.speedLimitKmh` | — | API-only | P2-FLEET-DSCORE · ต้นแบบหน้า `dscore` ไม่มีช่องตั้งค่า — ตั้งผ่าน `PATCH /v1/settings` · มีผลรอบคำนวณถัดไป (02:00) ของเดือนที่ยังไม่ปิด |
+| 56 | คะแนนการขับ: ขับเร็วเกินต่อเนื่องอย่างน้อย (วินาที) | `drivingScore.speedingMinSeconds` | — | API-only | P2-FLEET-DSCORE · ต้นแบบหน้า `dscore` ไม่มีช่องตั้งค่า — ตั้งผ่าน `PATCH /v1/settings` · มีผลรอบคำนวณถัดไป (02:00) ของเดือนที่ยังไม่ปิด |
+| 57 | คะแนนการขับ: ขับต่อเนื่องได้ไม่เกิน (นาที) | `drivingScore.continuousMaxMinutes` | — | API-only | P2-FLEET-DSCORE · ต้นแบบหน้า `dscore` ไม่มีช่องตั้งค่า — ตั้งผ่าน `PATCH /v1/settings` · มีผลรอบคำนวณถัดไป (02:00) ของเดือนที่ยังไม่ปิด |
+| 58 | คะแนนการขับ: พักต่อเนื่องอย่างน้อย (นาที) | `drivingScore.restMinMinutes` | — | API-only | P2-FLEET-DSCORE · ต้นแบบหน้า `dscore` ไม่มีช่องตั้งค่า — ตั้งผ่าน `PATCH /v1/settings` · มีผลรอบคำนวณถัดไป (02:00) ของเดือนที่ยังไม่ปิด |
+| 59 | คะแนนการขับ: ชั่วโมงขับต่อวันไม่เกิน | `drivingScore.dailyMaxHours` | — | API-only | P2-FLEET-DSCORE · ต้นแบบหน้า `dscore` ไม่มีช่องตั้งค่า — ตั้งผ่าน `PATCH /v1/settings` · มีผลรอบคำนวณถัดไป (02:00) ของเดือนที่ยังไม่ปิด |
+| 60 | คะแนนการขับ: น้ำหนักหักขับเร็วเกิน (FLT-242) | `drivingScore.weightSpeeding` | — | API-only | P2-FLEET-DSCORE · ต้นแบบหน้า `dscore` ไม่มีช่องตั้งค่า — ตั้งผ่าน `PATCH /v1/settings` · มีผลรอบคำนวณถัดไป (02:00) ของเดือนที่ยังไม่ปิด |
+| 61 | คะแนนการขับ: น้ำหนักหักขับต่อเนื่องเกิน (FLT-242) | `drivingScore.weightContinuous` | — | API-only | P2-FLEET-DSCORE · ต้นแบบหน้า `dscore` ไม่มีช่องตั้งค่า — ตั้งผ่าน `PATCH /v1/settings` · มีผลรอบคำนวณถัดไป (02:00) ของเดือนที่ยังไม่ปิด |
+| 62 | คะแนนการขับ: ระยะขั้นต่ำเพื่อจัดอันดับ (กม.) | `drivingScore.minRankKm` | — | API-only | P2-FLEET-DSCORE · ต้นแบบหน้า `dscore` ไม่มีช่องตั้งค่า — ตั้งผ่าน `PATCH /v1/settings` · มีผลรอบคำนวณถัดไป (02:00) ของเดือนที่ยังไม่ปิด |
 
 ## 2. ค่าตั้งองค์กรที่เป็น resource แยก (ไม่อยู่ใน registry)
 

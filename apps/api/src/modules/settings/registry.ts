@@ -19,6 +19,7 @@ import {
   MAX_AUTO_RESCHEDULES_LIMIT,
   parsePodRequirements,
 } from '@tms/domain';
+import { DRIVING_SCORE_DEFAULTS as DS } from '@tms/domain';
 import {
   FINANCE_DOCUMENT_RETENTION,
   RETENTION_MAX,
@@ -91,7 +92,8 @@ export interface SettingDef {
     | 'retention'
     | 'settlement'
     | 'reminders'
-    | 'driverApp';
+    | 'driverApp'
+    | 'drivingScore';
   store?: { table: 'tenant'; column: 'name' | 'yearStyle' };
   description: string;
 }
@@ -493,6 +495,62 @@ export const SETTINGS = {
     default: FINANCE_DOCUMENT_RETENTION.defaultYears,
     description:
       'ระยะเก็บเอกสารที่ออกเลขแล้ว (ใบแจ้งหนี้ ใบวางบิล ใบสำคัญจ่าย รับชำระ) และ PDF ณ วันออก (ปี) — ขั้นต่ำ 5 ปี ค่าเริ่ม 7 ปี; ระบบไม่ลบเอกสารกลุ่มนี้ระหว่างใช้งาน (ค่านี้ใช้เมื่อมีงานลบ/archive ภายหลัง)',
+  },
+  // P2-FLEET-DSCORE คะแนนการขับ (spec/06 FLT-240/242 "ทุกค่าเป็น config" — ค่าเริ่ม [PROPOSED]; 80 กม./ชม., 4 ชม./30 นาที/8 ชม. = [OPEN] FLT-Q5)
+  // ตั้งระดับบริษัท (spec "ต่อประเภทรถ" = ภายหลัง) · ค่าใหม่มีผลกับการคำนวณรอบถัดไป (02:00) ของเดือนที่ยังไม่ปิด — เดือน FINAL คงค่าเดิม
+  'drivingScore.speedLimitKmh': {
+    group: 'drivingScore',
+    type: { kind: 'int', min: 30, max: 150 },
+    default: DS.speedLimitKmh,
+    description:
+      'คะแนนการขับ: เพดานความเร็ว (กม./ชม.) — เกินต่อเนื่องตาม `drivingScore.speedingMinSeconds` = ขับเร็วเกิน 1 ครั้ง (FLT-240 ค่าเริ่ม 80 · เพดานตามกฎหมายต่อประเภทรถ/ถนน = OPEN FLT-Q5)',
+  },
+  'drivingScore.speedingMinSeconds': {
+    group: 'drivingScore',
+    type: { kind: 'int', min: 0, max: 600 },
+    default: DS.speedingMinSeconds,
+    description: 'คะแนนการขับ: ขับเร็วเกินต้องต่อเนื่องอย่างน้อยกี่วินาที (FLT-240 ค่าเริ่ม 30)',
+  },
+  'drivingScore.continuousMaxMinutes': {
+    group: 'drivingScore',
+    type: { kind: 'int', min: 60, max: 720 },
+    default: DS.continuousMaxMinutes,
+    description:
+      'คะแนนการขับ: ขับต่อเนื่อง (ความเร็ว ≥ 5 กม./ชม.) ได้ไม่เกินกี่นาทีโดยไม่พัก (FLT-240 ค่าเริ่ม 240 = 4 ชม. — OPEN FLT-Q5)',
+  },
+  'drivingScore.restMinMinutes': {
+    group: 'drivingScore',
+    type: { kind: 'int', min: 5, max: 180 },
+    default: DS.restMinMinutes,
+    description:
+      'คะแนนการขับ: พักต่อเนื่องอย่างน้อยกี่นาทีจึงเริ่มนับขับต่อเนื่องใหม่ (FLT-240 ค่าเริ่ม 30 — OPEN FLT-Q5)',
+  },
+  'drivingScore.dailyMaxHours': {
+    group: 'drivingScore',
+    type: { kind: 'int', min: 1, max: 24 },
+    default: DS.dailyMaxHours,
+    description:
+      'คะแนนการขับ: ชั่วโมงขับต่อวันไม่เกิน (FLT-240 ค่าเริ่ม 8 — OPEN FLT-Q5) · แสดงจำนวนวันที่เกินอย่างเดียว ไม่หักคะแนน (FLT-242 ไม่มีน้ำหนัก)',
+  },
+  'drivingScore.weightSpeeding': {
+    group: 'drivingScore',
+    type: { kind: 'int', min: 0, max: 100 },
+    default: DS.weightSpeeding,
+    description: 'คะแนนการขับ: น้ำหนักหักต่อการขับเร็วเกิน 1 ครั้งต่อ 100 กม. (FLT-242 ค่าเริ่ม 5)',
+  },
+  'drivingScore.weightContinuous': {
+    group: 'drivingScore',
+    type: { kind: 'int', min: 0, max: 100 },
+    default: DS.weightContinuous,
+    description:
+      'คะแนนการขับ: น้ำหนักหักต่อการขับต่อเนื่องเกินกำหนด 1 ครั้ง (ไม่หารกม. — FLT-242 ค่าเริ่ม 10)',
+  },
+  'drivingScore.minRankKm': {
+    group: 'drivingScore',
+    type: { kind: 'int', min: 0, max: 100000 },
+    default: DS.minRankKm,
+    description:
+      'คะแนนการขับ: ระยะขั้นต่ำต่อเดือน (กม.) จึงจัดอันดับ — น้อยกว่านี้มีคะแนนแต่ไม่อยู่ในอันดับ (FLT-242 ค่าเริ่ม 300)',
   },
 } as const satisfies Record<string, SettingDef>;
 

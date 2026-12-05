@@ -55,6 +55,7 @@ import {
   SitesPage,
   SubPage,
   TankPage,
+  DrivingScorePage,
   TrackingPage,
   TrackPage,
   TripsPage,
@@ -129,6 +130,7 @@ const READY: Record<string, () => ReactNode> = {
   '/fleet/incidents': () => <IncidentsPage />,
   '/fleet/dvir': () => <DvirPage />,
   '/fleet/fuel-tank': () => <TankPage />,
+  '/fleet/driving-score': () => <DrivingScorePage />,
   '/settings/api': () => <ApiKeysPage />,
   // P1-ST3-T03 (ปลายทางปุ่ม "เลือกแพ็กเกจ/ชำระเงิน" ของแถบสถานะ P1-ST1-T05 ด้วย)
   '/billing': () => <BillingAccountPage />,

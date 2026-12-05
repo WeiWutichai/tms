@@ -10,6 +10,7 @@ import { EntityAttachments } from '../master/EntityAttachments';
 import { fieldErrors, isStale, problemText } from '../master/problems';
 import { RefPicker, type RefOption } from '../master/RefPicker';
 import { vehPlate } from '../vehicles/useVehicles';
+import { DriverScoreTab } from '../driving-score/DriverScoreTab';
 import { DriverAppSection } from './DriverAppSection';
 import {
   EMPLOYMENT_TYPES,
@@ -594,9 +595,17 @@ export function DriverDrawer({
           )}
         </>
       )}
-      {tab === 'score' && (
-        <EmptyState icon="gauge" title={t('drv.score.empty')} description={t('drv.score.emptyD')} />
-      )}
+      {tab === 'score' &&
+        (d ? (
+          // P2-FLEET-DSCORE คะแนนเดือนนี้ (ต้นแบบ P.sc) — ไม่มีคะแนน/สิทธิ์/แพ็กเกจ = empty state เดิม
+          <DriverScoreTab driverId={d.id} />
+        ) : (
+          <EmptyState
+            icon="gauge"
+            title={t('drv.score.empty')}
+            description={t('drv.score.emptyD')}
+          />
+        ))}
       {tab === 'docs' &&
         (d ? (
           // PO 24 พ.ย. 2569 ประกอบจากโครงสร้างต้นแบบ: รูปใบขับขี่/บัตร (docs/04 B คนขับ)
