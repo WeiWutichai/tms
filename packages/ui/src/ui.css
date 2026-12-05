@@ -1820,6 +1820,76 @@ body:has(.tms-drawer__foot) .tms-toast {
 .tms-vdoc__bar--pad {
   padding: 16px 20px;
 }
+/* โปรไฟล์รถ → แท็บซ่อมบำรุง (ต้นแบบ vFProf pr.is.pm: แผน PM | ประวัติใบสั่งซ่อม) */
+.tms-vprof__pm {
+  padding: 20px;
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 20px;
+  align-items: start;
+}
+.tms-vprof__h3 {
+  margin: 0;
+  font-size: 15px;
+  font-weight: 600;
+  color: #13213f;
+}
+.tms-vprof__pmcard {
+  border: 1px solid #e4e6e0;
+  border-radius: 12px;
+  padding: 12px 14px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.tms-vprof__bar {
+  height: 8px;
+  border-radius: 4px;
+  background: #eef0ec;
+  overflow: hidden;
+}
+.tms-vprof__bar > div {
+  height: 100%;
+  border-radius: 4px;
+}
+.tms-vprof__mkwo {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 30px;
+  padding: 0 12px;
+  border: 1px solid #9db6e3;
+  border-radius: 999px;
+  background: #ffffff;
+  color: #2257c4;
+  font: inherit;
+  font-weight: 500;
+  font-size: 13px;
+  cursor: pointer;
+  white-space: nowrap;
+}
+.tms-vprof__wo {
+  width: 100%;
+  border: 0;
+  border-bottom: 1px solid #eef0ec;
+  background: #ffffff;
+  padding: 10px 14px;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 2px 12px;
+  text-align: left;
+  cursor: pointer;
+  color: #101418;
+  font: inherit;
+}
+.tms-vprof__wo:hover {
+  background: #f4f5f2;
+}
+@media (max-width: 900px) {
+  .tms-vprof__pm {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
 /* คอลัมน์ "เอกสารใกล้หมด" ในทะเบียนรถ (ต้นแบบ cell isIco) */
 .tms-icocell {
   display: inline-flex;

@@ -1210,3 +1210,127 @@ export function DriverAppSection({ canWrite }: { canWrite: boolean }) {
     </Card>
   );
 }
+
+/** เกณฑ์คะแนนการขับ (registry `drivingScore.*` — ช่วงค่าเดียวกับ API) */
+const DSCORE_FIELDS: {
+  k: string;
+  label: MessageKey;
+  hint: MessageKey;
+  min: number;
+  max: number;
+}[] = [
+  {
+    k: 'drivingScore.speedLimitKmh',
+    label: 'dsset.speed',
+    hint: 'dsset.speedHint',
+    min: 30,
+    max: 150,
+  },
+  {
+    k: 'drivingScore.speedingMinSeconds',
+    label: 'dsset.speedSec',
+    hint: 'dsset.speedSecHint',
+    min: 0,
+    max: 600,
+  },
+  {
+    k: 'drivingScore.continuousMaxMinutes',
+    label: 'dsset.cont',
+    hint: 'dsset.contHint',
+    min: 60,
+    max: 720,
+  },
+  {
+    k: 'drivingScore.restMinMinutes',
+    label: 'dsset.rest',
+    hint: 'dsset.restHint',
+    min: 5,
+    max: 180,
+  },
+  {
+    k: 'drivingScore.dailyMaxHours',
+    label: 'dsset.daily',
+    hint: 'dsset.dailyHint',
+    min: 1,
+    max: 24,
+  },
+  {
+    k: 'drivingScore.weightSpeeding',
+    label: 'dsset.wSpeed',
+    hint: 'dsset.wSpeedHint',
+    min: 0,
+    max: 100,
+  },
+  {
+    k: 'drivingScore.weightContinuous',
+    label: 'dsset.wCont',
+    hint: 'dsset.wContHint',
+    min: 0,
+    max: 100,
+  },
+  {
+    k: 'drivingScore.minRankKm',
+    label: 'dsset.minKm',
+    hint: 'dsset.minKmHint',
+    min: 0,
+    max: 100_000,
+  },
+];
+
+/**
+ * ตั้งค่า → คะแนนการขับขี่ (follow-up P2-FLEET-DSCORE · spec/06 FLT-240/242 "ทุกค่าเป็น config")
+ * ต้นแบบ TMS v4 ไม่มีหัวข้อนี้ (หน้า `dscore` ไม่มีช่องตั้งค่า) — ประกอบจากโครงหัวข้อ "การจ่ายงานและติดตาม"
+ * (การ์ด/หัวข้อย่อย/ช่องตัวเลข/ปุ่มบันทึกลอย) [DECISION — lead 5 ธ.ค. 2569, ย้อนได้ spec/12 §3]
+ * แก้ได้ `settings:write` (owner/admin — กฎเดียวกับค่าตั้งองค์กรอื่น) · มีผลรอบคำนวณถัดไป (02:00) ของเดือนที่ยังไม่ปิด
+ */
+export function DrivingScoreSection({ canWrite }: { canWrite: boolean }) {
+  const { t } = useI18n();
+  const d = useDraft(DSCORE_FIELDS.map((f) => f.k));
+  const flow = useSaveFlow('set.menu.dscore', d);
+  const off = !canWrite || d.save.isPending;
+  const bad = Object.fromEntries(
+    DSCORE_FIELDS.map((f) => [
+      f.k,
+      intBad(d.draft[f.k], f.min, f.max)
+        ? t('dsset.e.range', {
+            min: f.min.toLocaleString('en-US'),
+            max: f.max.toLocaleString('en-US'),
+          })
+        : null,
+    ]),
+  );
+  const invalid = !!d.q.data && Object.values(bad).some(Boolean);
+  const field = (f: (typeof DSCORE_FIELDS)[number]) => (
+    <IntField
+      key={f.k}
+      label={t(f.label)}
+      hint={t(f.hint)}
+      value={d.draft[f.k]}
+      min={f.min}
+      max={f.max}
+      disabled={off}
+      bad={d.q.data ? (bad[f.k] ?? null) : null}
+      onChange={(v) => d.set(f.k, v)}
+    />
+  );
+  return (
+    <Card title={t('set.menu.dscore')} load={d.q}>
+      <span style={{ color: '#3B424C' }}>{t('dsset.note')}</span>
+      <span style={{ fontWeight: 600 }}>{t('dsset.events')}</span>
+      {DSCORE_FIELDS.slice(0, 5).map(field)}
+      <span style={{ fontWeight: 600 }}>{t('dsset.score')}</span>
+      {DSCORE_FIELDS.slice(5).map(field)}
+      {canWrite && (
+        <SaveBar
+          dirty={Object.keys(d.dirty).length > 0}
+          busy={d.busy}
+          invalid={invalid}
+          onSave={flow.onSave}
+          saved={flow.saved}
+          error={flow.error}
+          onDismiss={flow.dismiss}
+        />
+      )}
+    </Card>
+  );
+}

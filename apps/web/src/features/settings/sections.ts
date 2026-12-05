@@ -36,6 +36,9 @@ export const SECTIONS: Array<{
   // P2D-ST2-T05 ค่าตั้งแอปคนขับ (DR-20 — ต้นแบบไม่มีหัวข้อนี้ ประกอบจากโครงหัวข้อ ops ตาม D-83) · เห็นได้ก่อนเปิด add-on
   // (ต้องตั้งเบอร์ฝ่ายจัดรถก่อนเปิด add-on — plan/14 §4.1) [DECISION — lead 1 ธ.ค. 2569, ย้อนได้]
   { k: 'drvapp', icon: 'smartphone', perm: ['settings:read'] },
+  // follow-up P2-FLEET-DSCORE เกณฑ์คะแนนการขับ `drivingScore.*` (spec/06 FLT-240/242) — ต้นแบบไม่มีหัวข้อนี้ ประกอบจากโครงหัวข้อ ops
+  // เห็นได้ก่อนเปิดฟีเจอร์ Fleet เต็ม (ตั้งเกณฑ์ไว้ก่อนได้ — แบบแอปคนขับ) [DECISION — lead 5 ธ.ค. 2569, ย้อนได้]
+  { k: 'dscore', icon: 'gauge', perm: ['settings:read'] },
   { k: 'sec', icon: 'shield', perm: ['settings:read'] },
   // #40 (PO 24 พ.ย. 2569 ประกอบจากโครงสร้างต้นแบบ): ค่าตั้ง reminders.expiryAlerts
   { k: 'docalert', icon: 'bell-ring', perm: ['settings:read'] },
@@ -58,6 +61,7 @@ export const SECTION_TOPICS: Partial<Record<string, MessageKey[]>> = {
   pod: ['pod.title'],
   ops: ['ops.dispatch', 'ops.tracking'],
   drvapp: ['dapp.set.work', 'dapp.set.contact', 'dapp.set.login', 'dapp.set.privacy'],
+  dscore: ['dsset.events', 'dsset.score'],
   docalert: ['dal.title'],
 };
 
