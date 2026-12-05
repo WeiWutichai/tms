@@ -539,6 +539,10 @@
 
 ## บันทึกรายวัน
 
+### 5 ธ.ค. 2569 (แก้บั๊กจาก PO: เมนู ⋮ ของแถวตารางถูกกรอบตัด — `fix/rowmenu-clipped`)
+
+- **ทำอะไร:** PO แจ้งจาก staging — หน้า ตั้งค่า → ผู้ใช้และสิทธิ์ (มีแถวเดียว) กด ⋮ แล้วเห็นเมนูไม่ครบ เพราะเมนูเป็น `position: absolute` ในกรอบตารางที่ `overflow` ตัดทิ้ง · เพิ่ม `FloatingMenu` ใน `@tms/ui` (portal ที่ body + `position: fixed` ตามตำแหน่งปุ่ม · ที่ด้านล่างไม่พอ → พลิกขึ้น · เลื่อนหน้า/ย่อขยายจอ → เมนูขยับตามปุ่ม) ใช้ทั้ง `DataTable` (ทุกตาราง) และ `RowMenu` ของหน้าผู้ใช้ · หน้าตาเมนูเดิม (คลาส `tms-rowmenu`)
+- **ไฟล์:** `packages/ui/src/FloatingMenu.tsx` (+ test), `DataTable.tsx`, `index.ts`, `apps/web/src/features/settings/UserActions.tsx`
 ### 5 ธ.ค. 2569 (lane alerts: ปิด follow-up ของ #275–#278 — แจ้งเตือน PM รายวัน · ถังน้ำมันส่วนต่างผิดปกติ · ป้าย "คนขับปิดตำแหน่ง" — `p2/fleet-alerts-followups` · migration **0236_driver_location_state**) **[เสร็จ 5 ธ.ค. 2569 — รอ review/merge]**
 
 - **PM รายวัน (spec/06 FLT-064):** `apps/api/src/modules/reminders/pm-reminder.service.ts` job `maintenance.pm_due` 08:00 (worker ทุก 10 นาที · 1 job/บริษัท/วัน) · ชุด = ปฏิทินซ่อมบำรุง OVERDUE + DUE_SOON · ผู้รับ `work-orders:write` · 1 ฉบับ/คน/วัน (`expiry_reminder` level `PM_DAILY` — migration ขยาย CHECK) · ฟีเจอร์ `fleet` ปิด = ข้าม · template `maintenance.pm_due` + event `maintenance.due` ในตั้งค่าการแจ้งเตือน

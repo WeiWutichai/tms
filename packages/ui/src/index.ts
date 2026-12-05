@@ -2,6 +2,7 @@ import './ui.css';
 export * from './tokens';
 export * from './status-map';
 export * from './Icon';
+export * from './FloatingMenu';
 export { ICONS } from './icons.gen';
 export * from './components';
 export * from './DataTable';
