@@ -539,6 +539,11 @@
 
 ## บันทึกรายวัน
 
+### 5 ธ.ค. 2569 (แก้บั๊กจาก PO: เมนู ⋮ ของแถวตารางถูกกรอบตัด — `fix/rowmenu-clipped`)
+
+- **ทำอะไร:** PO แจ้งจาก staging — หน้า ตั้งค่า → ผู้ใช้และสิทธิ์ (มีแถวเดียว) กด ⋮ แล้วเห็นเมนูไม่ครบ เพราะเมนูเป็น `position: absolute` ในกรอบตารางที่ `overflow` ตัดทิ้ง · เพิ่ม `FloatingMenu` ใน `@tms/ui` (portal ที่ body + `position: fixed` ตามตำแหน่งปุ่ม · ที่ด้านล่างไม่พอ → พลิกขึ้น · เลื่อนหน้า/ย่อขยายจอ → ปิด) ใช้ทั้ง `DataTable` (ทุกตาราง) และ `RowMenu` ของหน้าผู้ใช้ · หน้าตาเมนูเดิม (คลาส `tms-rowmenu`)
+- **ไฟล์:** `packages/ui/src/FloatingMenu.tsx` (+ test), `DataTable.tsx`, `index.ts`, `apps/web/src/features/settings/UserActions.tsx`
+
 ### 5 ธ.ค. 2569 (เฟส 2 lane gps: P2D-ST6-T04 ส่วนแอป — ส่งตำแหน่งระหว่างมีเที่ยว · `p2/st6-t04-driver-gps` (ต่อจาก `p2/st6-t05-tracking-2d-3d`) · ไม่มี migration server) **[เสร็จ 5 ธ.ค. 2569 — รอ review/merge]**
 
 - **แอป (`apps/driver/src/gps/`):** `policy.ts` GPS adaptive (ใกล้จุดถัดไป < 2 กม. ทุก 15 วิ · ห่าง ทุก 2 นาที/≥ 1 กม. · จอด ≥ 3 นาที ทุก 5 นาที · ค่าที่ขอจากระบบ แม่นยำสูง 15 วิ / balanced 30 วิ) · `active.ts` เที่ยวที่กำลังทำจาก /today + event ในเครื่อง · `tracker.ts` เริ่ม/หยุด foreground service เฉพาะช่วงมีเที่ยว (DRV-242) หยุดเมื่อจบเที่ยว/ออกจากระบบ/S5/426/403 add-on ปิด · คิว `positions` (migration ฐานในเครื่อง #4) → `POST /v1/driver/positions` ชุด ≤ 100 (ครบ 50 จุด / 2 นาที / จบเที่ยว / เน็ตกลับมา) · 207 ต่อจุด · backoff เดียวกับ outbox · รอ event "เริ่มงาน" ใน outbox ส่งก่อน · `background.ts` interface + ของปลอม · `deviceBackground.ts` expo-location `startLocationUpdatesAsync` + `foregroundService` + **expo-task-manager (dependency ใหม่ ~58.0.14)** — `defineGpsTask()` ใน `index.ts`

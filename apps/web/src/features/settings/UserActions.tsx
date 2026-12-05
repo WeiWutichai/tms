@@ -7,6 +7,7 @@ import {
   ReasonDialog,
   TextInput,
   useEscapeLayer,
+  FloatingMenu,
 } from '@tms/ui';
 import { useInfiniteQuery, useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useEffect, useId, useState } from 'react';
@@ -93,6 +94,7 @@ const OPEN_EVENT = 'tms:user-rowmenu-open';
 /** ปุ่ม ⋮ + เมนูลอย — คลาสเดียวกับ DataTable (`tms-rowmenu-btn` / `tms-rowmenu`) */
 export function RowMenu({ items, label }: { items: MenuItem[]; label: string }) {
   const [open, setOpen] = useState(false);
+  const [anchor, setAnchor] = useState<HTMLElement | null>(null);
   const id = useId();
   useEffect(() => {
     if (!open) return;
@@ -119,30 +121,15 @@ export function RowMenu({ items, label }: { items: MenuItem[]; label: string }) 
         aria-expanded={open}
         onClick={(e) => {
           e.stopPropagation();
+          setAnchor(e.currentTarget);
           if (!open) window.dispatchEvent(new CustomEvent(OPEN_EVENT, { detail: id }));
           setOpen(!open);
         }}
       >
         <Icon n="ellipsis-vertical" s={18} />
       </button>
-      {open && (
-        <div className="tms-rowmenu" style={{ top: 36, right: 0 }} role="menu">
-          {items.map((m) => (
-            <button
-              key={m.label}
-              type="button"
-              role="menuitem"
-              onClick={(e) => {
-                e.stopPropagation();
-                setOpen(false);
-                m.run();
-              }}
-            >
-              <Icon n={m.icon} s={16} style={{ color: '#59606B' }} />
-              {m.label}
-            </button>
-          ))}
-        </div>
+      {open && anchor && (
+        <FloatingMenu anchor={anchor} items={items} onClose={() => setOpen(false)} />
       )}
     </div>
   );

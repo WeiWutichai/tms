@@ -1,5 +1,6 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from 'react';
 import { useEscapeLayer } from './escape';
+import { FloatingMenu } from './FloatingMenu';
 import { Icon } from './Icon';
 import { tone as toneColors, type Tone } from './tokens';
 import { statusOf } from './status-map';
@@ -128,6 +129,7 @@ export function DataTable<R>(p: DataTableProps<R>) {
   const [dense, setDense] = useState(false);
   const [sel, setSel] = useState<string[]>([]);
   const [menuFor, setMenuFor] = useState<string | null>(null);
+  const [menuAnchor, setMenuAnchor] = useState<HTMLElement | null>(null);
   const visible = p.columns.filter((c) => !hidden.includes(c.key));
   const ids = useMemo(() => p.rows.map(p.rowId), [p.rows, p.rowId]);
   const allOn = ids.length > 0 && ids.every((i) => sel.includes(i));
@@ -327,31 +329,19 @@ export function DataTable<R>(p: DataTableProps<R>) {
                           aria-label={p.labels.rowActions}
                           onClick={(e) => {
                             e.stopPropagation();
+                            setMenuAnchor(e.currentTarget);
                             setMenuFor(menuFor === id ? null : id);
                           }}
                         >
                           <Icon n="ellipsis-vertical" s={18} />
                         </button>
                       )}
-                      {menuFor === id && (
-                        <div className="tms-rowmenu" style={{ top: 44 }} role="menu">
-                          {menu.map((m) => (
-                            <button
-                              key={m.label}
-                              type="button"
-                              role="menuitem"
-                              onClick={(e) => {
-                                // ปิดเมนูก่อนทำงาน (เช่น เปิด dialog) — ไม่ให้เมนูค้างทับ dialog
-                                e.stopPropagation();
-                                setMenuFor(null);
-                                m.run();
-                              }}
-                            >
-                              <Icon n={m.icon} s={16} style={{ color: '#59606B' }} />
-                              {m.label}
-                            </button>
-                          ))}
-                        </div>
+                      {menuFor === id && menuAnchor && (
+                        <FloatingMenu
+                          anchor={menuAnchor}
+                          items={menu}
+                          onClose={() => setMenuFor(null)}
+                        />
                       )}
                     </td>
                   </tr>
