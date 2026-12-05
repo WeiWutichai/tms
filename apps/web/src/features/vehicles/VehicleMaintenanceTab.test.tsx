@@ -183,7 +183,8 @@ describe('โปรไฟล์รถ → แท็บซ่อมบำรุ�
     expect(within(x).getByText('4,820.00')).toBeTruthy();
     expect(within(x).getByText('เปลี่ยนผ้าเบรกหน้า')).toBeTruthy();
     expect(within(x).getByText('ปิดแล้ว')).toBeTruthy();
-    expect(within(y).getByText('—')).toBeTruthy();
+    // ต้นแบบ this.fmt(woCost) — ไม่มียอด = 0.00
+    expect(within(y).getByText('0.00')).toBeTruthy();
     const call = GET.mock.calls.find((c) => c[0] === '/v1/vehicles/{id}/work-orders')!;
     expect(call[1].params).toEqual({ path: { id: 'veh_1' }, query: { limit: 100 } });
     fireEvent.click(x);

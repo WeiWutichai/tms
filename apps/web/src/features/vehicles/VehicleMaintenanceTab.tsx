@@ -225,7 +225,8 @@ export function VehicleMaintenanceTab({ v, today }: { v: Vehicle; today: string 
             </span>
           </span>
           <span className="tms-num" style={{ fontSize: 13, textAlign: 'right' }}>
-            {c ? formatMoney(c) : '—'}
+            {/* ต้นแบบ this.fmt(this.woCost(w)) — ไม่มียอดแสดง 0.00 */}
+            {formatMoney(c ?? '0')}
           </span>
           <span
             style={{

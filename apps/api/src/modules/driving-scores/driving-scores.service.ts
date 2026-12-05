@@ -128,14 +128,16 @@ export class DrivingScoresService implements OnModuleInit {
     const scored = shaped.filter((r) => r.score != null);
     const sumKm = rows.reduce((a, r) => a.add(r.km), new Prisma.Decimal(0));
     const speeding = rows.reduce((a, r) => a + r.speedingEvents, 0);
-    const computed = rows.reduce<Date | null>(
-      (a, r) => (!a || r.computedAt > a ? r.computedAt : a),
-      null,
-    );
+    // สถานะ/เวลาคำนวณของเดือน = ทุกแถว (รวมกลุ่มไม่ทราบคนขับ — เดือนที่มีแค่แถวนั้นก็มีสถานะ)
+    const monthAll = [
+      ...rows.map((r) => ({ status: r.status, at: r.computedAt })),
+      ...(unknown ? [{ status: unknown.status, at: new Date(unknown.computedAt) }] : []),
+    ];
+    const computed = monthAll.reduce<Date | null>((a, r) => (!a || r.at > a ? r.at : a), null);
     return {
       month,
-      status: rows.length
-        ? rows.every((r) => r.status === 'FINAL') && (!unknown || unknown.status === 'FINAL')
+      status: monthAll.length
+        ? monthAll.every((r) => r.status === 'FINAL')
           ? 'FINAL'
           : 'PROVISIONAL'
         : null,

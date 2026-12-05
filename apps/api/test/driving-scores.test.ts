@@ -271,7 +271,7 @@ describe('คะแนนการขับ (P2-FLEET-DSCORE)', () => {
       db.drivingScoreMonthly.create({
         data: { ...row!, id: undefined, params: {} },
       }),
-    ).rejects.toThrow();
+    ).rejects.toThrow(/Unique constraint failed/);
     // กรองคนขับ → ไม่มีกลุ่มนี้
     const one = (
       await as('owner')
@@ -300,6 +300,35 @@ describe('คะแนนการขับ (P2-FLEET-DSCORE)', () => {
     r = (await as('owner').get('/v1/driving-scores?month=2026-11').expect(200)).body;
     expect(r.data).toHaveLength(3);
     expect(r.unknownDriver).toMatchObject({ trips: 1, speedingEvents: 1 });
+  });
+
+  it('เดือนที่มีแค่กลุ่มไม่ทราบคนขับ → สถานะ/เวลาคำนวณของเดือนมาจากแถวนั้น (review)', async () => {
+    const at = new Date('2026-08-05T00:00:00Z');
+    await db.drivingScoreMonthly.create({
+      data: {
+        tenantId,
+        driverId: null,
+        month: new Date('2026-08-01'),
+        status: 'FINAL',
+        km: '80.00',
+        drivingMinutes: 90,
+        drivingDays: 1,
+        dailyExceeded: 0,
+        speedingEvents: 0,
+        continuousEvents: 0,
+        trips: 1,
+        points: 90,
+        score: null,
+        params: {},
+        computedAt: at,
+        finalizedAt: at,
+      },
+    });
+    const r = (await as('owner').get('/v1/driving-scores?month=2026-08').expect(200)).body;
+    expect(r.data).toEqual([]);
+    expect(r.status).toBe('FINAL');
+    expect(r.computedAt).toBe(at.toISOString());
+    expect(r.unknownDriver).toMatchObject({ status: 'FINAL', trips: 1 });
   });
 
   it('ค่าตั้ง drivingScore.* เปลี่ยนเกณฑ์ในรอบคำนวณถัดไป (เดือนที่ยังไม่ปิด)', async () => {
