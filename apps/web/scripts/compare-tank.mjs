@@ -42,7 +42,10 @@ await P.locator('tbody tr').filter({ hasText: 'TK-508' }).first().click();
 await P.waitForTimeout(700);
 a.drawer = await P.screenshot();
 await proto();
-await P.locator('button').filter({ hasText: /^จ่ายน้ำมัน$/ }).first().click();
+await P.locator('button')
+  .filter({ hasText: /^จ่ายน้ำมัน$/ })
+  .first()
+  .click();
 await P.waitForTimeout(700);
 a.form = await P.screenshot();
 
@@ -107,6 +110,11 @@ if (!tank) {
       }),
     );
   const id = tank.id;
+  // ผู้ขายประเภทปั๊ม (ต้นแบบ vends type 'ปั๊ม')
+  const pumps = (await call('get', '/v1/vendors?kind=FUEL_STATION&status=active&limit=5')).data;
+  const pump =
+    pumps[0] ??
+    (await call('post', '/v1/vendors', { name: 'PTT สาขาบางนา กม.5', kinds: ['FUEL_STATION'] }));
   const T = `/v1/fuel-tanks/${id}`;
   const out_ = async (v, L, m) =>
     call('post', `${T}/dispenses`, {
@@ -119,7 +127,7 @@ if (!tank) {
   await call('post', `${T}/receipts`, {
     liters: '8000',
     pricePerLiter: '31.42',
-    vendorName: 'PTT สาขาบางนา กม.5',
+    vendorId: pump.id,
     docNo: 'IV6911-0412',
     receivedAt: min(600),
   });
@@ -134,7 +142,7 @@ if (!tank) {
   await call('post', `${T}/receipts`, {
     liters: '6000',
     pricePerLiter: '31.94',
-    vendorName: 'PTT สาขาบางนา กม.5',
+    vendorId: pump.id,
     docNo: 'IV6912-0058',
     receivedAt: min(510),
   });
@@ -156,7 +164,10 @@ await W.locator('.tms-drawer').getByText('ยอดในระบบ').waitFor(
 await W.waitForLoadState('networkidle');
 c.drawer = await W.screenshot();
 await real();
-await W.locator('button').filter({ hasText: /^จ่ายน้ำมัน$/ }).first().click();
+await W.locator('button')
+  .filter({ hasText: /^จ่ายน้ำมัน$/ })
+  .first()
+  .click();
 await W.getByRole('dialog').filter({ hasText: 'เลขไมล์' }).waitFor({ timeout: 60_000 });
 await W.waitForLoadState('networkidle');
 c.form = await W.screenshot();
