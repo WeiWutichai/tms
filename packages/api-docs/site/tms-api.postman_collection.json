@@ -21245,6 +21245,559 @@
       ]
     },
     {
+      "name": "fuel-tanks",
+      "item": [
+        {
+          "name": "ถังน้ำมันบริษัท + คงเหลือตามระบบ / ต้นทุนเฉลี่ย / วัดล่าสุด / ตัวเลขเดือนนี้ / จำนวนต่อแท็บ",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/fuel-tanks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "fuel-tanks"
+              ]
+            },
+            "description": "scope: fuel-logs:read"
+          }
+        },
+        {
+          "name": "ตั้งค่าถังน้ำมัน (ชื่อ ความจุ ชนิดน้ำมัน ค่าเผื่อส่วนต่าง) + ยอดยกมา (ไม่บังคับ)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/fuel-tanks",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "fuel-tanks"
+              ]
+            },
+            "description": "scope: fuel-logs:approve",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"name\": \"ถังน้ำมันบริษัท\",\n  \"capacityL\": \"20000.00\",\n  \"toleranceL\": \"20.00\",\n  \"tolerancePct\": \"0.50\",\n  \"openingLiters\": \"4600.00\",\n  \"openingPricePerLiter\": \"31.4200\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /v1/fuel-tanks/{id}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/fuel-tanks/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "fuel-tanks",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: fuel-logs:read"
+          }
+        },
+        {
+          "name": "แก้ชื่อ / ความจุ / ชนิดน้ำมัน / ค่าเผื่อส่วนต่าง (มีผลกับการวัดครั้งถัดไป)",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "If-Match",
+                "value": "",
+                "description": "ETag (version) — ไม่ตรง → 412",
+                "disabled": true
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/fuel-tanks/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "fuel-tanks",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: fuel-logs:approve",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"capacityL\": \"20000.00\",\n  \"toleranceL\": \"20.00\",\n  \"tolerancePct\": \"0.50\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "รายการเข้า-ออกถัง (ใหม่สุดก่อน) — กรองชนิด / ส่วนต่างผิดปกติ / ค้นผู้ขาย-ทะเบียน",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/fuel-tanks/:id/movements",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "fuel-tanks",
+                ":id",
+                "movements"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "",
+                  "description": "",
+                  "disabled": true
+                },
+                {
+                  "key": "cursor",
+                  "value": "",
+                  "description": "ค่า nextCursor จากหน้าก่อน",
+                  "disabled": true
+                },
+                {
+                  "key": "sort",
+                  "value": "",
+                  "description": "เวลาเกิดใหม่สุดก่อน (ค่าเดียว)",
+                  "disabled": true
+                },
+                {
+                  "key": "type",
+                  "value": "OPENING,RECEIVE",
+                  "description": "ชนิด คั่นด้วย, (OPENING, RECEIVE, DISPENSE, DIP) — แท็บของหน้า",
+                  "disabled": true
+                },
+                {
+                  "key": "flagged",
+                  "value": "",
+                  "description": "true = เฉพาะการวัดที่ส่วนต่างผิดปกติ (ไม่นับที่ยกเลิก)",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "description": "ค้นผู้ขาย / ทะเบียนรถ (บางส่วน)",
+                  "disabled": true
+                }
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: fuel-logs:read"
+          }
+        },
+        {
+          "name": "รับน้ำมันเข้าถัง — ลิตร ≤ ความจุ × 102 % − คงเหลือ · ราคาซื้อเข้าต้นทุนเฉลี่ย (moving average)",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/fuel-tanks/:id/receipts",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "fuel-tanks",
+                ":id",
+                "receipts"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: fuel-logs:write",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"liters\": \"6000.00\",\n  \"pricePerLiter\": \"31.94\",\n  \"vendorId\": \"ven_…\",\n  \"vendorName\": \"PTT สาขาบางนา กม.5\",\n  \"docNo\": \"IV6912-00412\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "จ่ายน้ำมันให้รถบริษัท → บันทึกน้ำมันของรถ (source COMPANY_TANK, ต้นทุนเฉลี่ย) \"รอตรวจ\"",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/fuel-tanks/:id/dispenses",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "fuel-tanks",
+                ":id",
+                "dispenses"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: fuel-logs:write\n\nลิตร > คงเหลือ = 422 `tank_insufficient` · รถร่วม = 422 `vehicle_not_own` · มิเตอร์หัวจ่าย (ไม่บังคับ) หลัง − ก่อน ≠ ลิตร ± 0.5 = 422 · ไม่ต่อเนื่องกับรายการก่อน = `meterGap` (เตือน) · บันทึกก่อนการวัดล่าสุด = 422 `tank_before_last_dip`",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"vehicleId\": \"veh_…\",\n  \"liters\": \"180.00\",\n  \"odometerKm\": 125400,\n  \"driverId\": \"drv_…\",\n  \"meterBefore\": \"12340.00\",\n  \"meterAfter\": \"12520.00\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "บันทึกวัดยอดถัง — ส่วนต่าง = วัดได้ − ยอดตามระบบ · เกิน max(ค่าเผื่อลิตร, ค่าเผื่อ % × ลิตรที่จ่ายตั้งแต่วัดครั้งก่อน) = ผิดปกติ",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/fuel-tanks/:id/dips",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "fuel-tanks",
+                ":id",
+                "dips"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: fuel-logs:write",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"measuredLiters\": \"12120.00\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /v1/fuel-tank-movements/{id}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/fuel-tank-movements/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "fuel-tank-movements",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: fuel-logs:read"
+          }
+        },
+        {
+          "name": "GET /v1/fuel-tank-movements/{id}/history",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/fuel-tank-movements/:id/history",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "fuel-tank-movements",
+                ":id",
+                "history"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "",
+                  "description": "",
+                  "disabled": true
+                },
+                {
+                  "key": "cursor",
+                  "value": "",
+                  "description": "ค่า nextCursor จากหน้าก่อน",
+                  "disabled": true
+                }
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: fuel-logs:read"
+          }
+        },
+        {
+          "name": "ปรับยอดตามวัด (การวัดล่าสุด) — ยอดตามระบบ = ที่วัดได้ · เหตุผล ≥ 10 ตัวอักษร + audit",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "If-Match",
+                "value": "",
+                "description": "ETag (version) — ไม่ตรง → 412",
+                "disabled": true
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/fuel-tank-movements/:id/reconcile",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "fuel-tank-movements",
+                ":id",
+                "reconcile"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: fuel-logs:approve",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"วัดซ้ำแล้วยอดตรง ปรับตามจริง\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "ยกเลิกรายการ (ไม่มีการลบ) — เหตุผล ≥ 10 ตัวอักษร + audit",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "If-Match",
+                "value": "",
+                "description": "ETag (version) — ไม่ตรง → 412",
+                "disabled": true
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/fuel-tank-movements/:id/void",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "fuel-tank-movements",
+                ":id",
+                "void"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: fuel-logs:approve\n\nมีการวัดยอดหลังรายการนี้ = 409 (ยกเลิกการวัดก่อน) · จ่ายออกที่บันทึกน้ำมันตรวจแล้ว (ลงต้นทุนรถแล้ว) = 409 · จ่ายออกที่บันทึกน้ำมันยังรอตรวจ → บันทึกนั้นถูกแจ้งผิดปกติด้วยเหตุผลเดียวกัน · ยกเลิกรับเข้าแล้วคงเหลือติดลบ = 409",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"วัดซ้ำแล้วยอดตรง ปรับตามจริง\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "incidents",
       "item": [
         {
@@ -23243,6 +23796,369 @@
       ]
     },
     {
+      "name": "maintenance",
+      "item": [
+        {
+          "name": "GET /v1/maintenance-plans",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/maintenance-plans",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "maintenance-plans"
+              ],
+              "query": [
+                {
+                  "key": "vehicleTypeId",
+                  "value": "",
+                  "description": "ประเภทรถ (`vty_…`) — รวมแผนที่ใช้กับทุกประเภท",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "description": "คั่นด้วย, (active,inactive) · ไม่ส่ง = เฉพาะ active",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "scope: work-orders:read"
+          }
+        },
+        {
+          "name": "เพิ่มงานในแผน PM",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/maintenance-plans",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "maintenance-plans"
+              ]
+            },
+            "description": "scope: work-orders:write\n\nอย่างน้อยหนึ่งในสอง: ทุก N กม. (500–500,000) / ทุก N วัน (7–1,825) — เงื่อนไขที่ถึงก่อน · ชื่องานห้ามซ้ำในประเภทรถเดียวกัน",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"leadKm\": 1000,\n  \"leadDays\": 14,\n  \"sortOrder\": 0,\n  \"name\": \"เปลี่ยนน้ำมันเครื่อง\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /v1/maintenance-plans/{id}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/maintenance-plans/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "maintenance-plans",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: work-orders:read"
+          }
+        },
+        {
+          "name": "แก้รอบ/เตือนล่วงหน้า — กำหนดครบทุกคันคำนวณใหม่จากจุดเริ่มรอบเดิม",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "If-Match",
+                "value": "",
+                "description": "ETag จาก GET — ไม่ตรง → 412",
+                "disabled": true
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/maintenance-plans/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "maintenance-plans",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: work-orders:write",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"leadKm\": 1000,\n  \"leadDays\": 14,\n  \"sortOrder\": 0\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /v1/maintenance-plans/{id}/history",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/maintenance-plans/:id/history",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "maintenance-plans",
+                ":id",
+                "history"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "",
+                  "description": "",
+                  "disabled": true
+                },
+                {
+                  "key": "cursor",
+                  "value": "",
+                  "description": "ค่า nextCursor จากหน้าก่อน",
+                  "disabled": true
+                }
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: work-orders:read"
+          }
+        },
+        {
+          "name": "ปิดใช้งานในแผน (เหตุผล ≥ 10) — ไม่แสดงในปฏิทินอีก · ประวัติคงเดิม",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "If-Match",
+                "value": "",
+                "description": "ETag จาก GET — ไม่ตรง → 412",
+                "disabled": true
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/maintenance-plans/:id/deactivate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "maintenance-plans",
+                ":id",
+                "deactivate"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: work-orders:write",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"เลิกใช้บริการตั้งแต่ ธ.ค. 2569\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /v1/maintenance-plans/{id}/activate",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "If-Match",
+                "value": "",
+                "description": "ETag จาก GET — ไม่ตรง → 412",
+                "disabled": true
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/maintenance-plans/:id/activate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "maintenance-plans",
+                ":id",
+                "activate"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: work-orders:write",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "กำหนดครบ PM ทุกคัน × ทุกงานในแผนของประเภทรถนั้น (คำนวณตอนอ่าน)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/maintenance-schedules/due",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "maintenance-schedules",
+                "due"
+              ],
+              "query": [
+                {
+                  "key": "vehicleId",
+                  "value": "",
+                  "description": "รถ (`veh_…`)",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "description": "คั่นด้วย, (OK, DUE_SOON, OVERDUE, SCHEDULED)",
+                  "disabled": true
+                },
+                {
+                  "key": "withinDays",
+                  "value": "",
+                  "description": "เฉพาะรายการที่ครบกำหนดภายใน N วัน (รวมที่เกินกำหนดแล้ว) — ไม่ส่ง = ทั้งหมด",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "scope: work-orders:read\n\nจากเลขไมล์จริง + กม./วัน เฉลี่ย 30 วัน · ครบกำหนด = เข้าช่วงเตือน (กม.ปัจจุบัน ≥ ครบ − เตือนกม. หรือ วันนี้ ≥ ครบ − เตือนวัน — FLT-060) · รถร่วม/ปลดระวางไม่มี PM"
+          }
+        }
+      ]
+    },
+    {
       "name": "payments",
       "item": [
         {
@@ -23932,6 +24848,409 @@
       ]
     },
     {
+      "name": "vendors",
+      "item": [
+        {
+          "name": "GET /v1/vendors",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/vendors",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "vendors"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "",
+                  "description": "",
+                  "disabled": true
+                },
+                {
+                  "key": "cursor",
+                  "value": "",
+                  "description": "ค่า nextCursor จากหน้าก่อน (ใช้กับ sort เดิมเท่านั้น)",
+                  "disabled": true
+                },
+                {
+                  "key": "updatedAfter",
+                  "value": "",
+                  "description": "คืนเฉพาะแถวที่ updatedAt > ค่านี้ (incremental pull — ใช้คู่ includeDeleted=true เพื่อรับรายการที่ถูกลบ)",
+                  "disabled": true
+                },
+                {
+                  "key": "sort",
+                  "value": "",
+                  "description": "code = เรียงตามรหัส (ค่าเริ่มต้นของหน้าจอ) · updatedAt/-updatedAt สำหรับ sync",
+                  "disabled": true
+                },
+                {
+                  "key": "fields",
+                  "value": "",
+                  "description": "รายชื่อ field คั่นด้วย, เช่น id,legalName",
+                  "disabled": true
+                },
+                {
+                  "key": "q",
+                  "value": "",
+                  "description": "ค้นหา — รหัส ชื่อ เลขผู้เสียภาษี หรือ externalId (ไม่สนตัวพิมพ์)",
+                  "disabled": true
+                },
+                {
+                  "key": "status",
+                  "value": "",
+                  "description": "คั่นด้วย, เช่น active,inactive",
+                  "disabled": true
+                },
+                {
+                  "key": "externalId",
+                  "value": "",
+                  "description": "externalId ตรงตัว (ใช้ตรวจว่ามีในระบบแล้วหรือยัง)",
+                  "disabled": true
+                },
+                {
+                  "key": "includeDeleted",
+                  "value": "",
+                  "description": "true = รวมรายการที่ถูกลบ (tombstone มี `deletedAt`) — ให้ระบบที่ดึงแบบ incremental รู้ว่ารายการถูกลบ",
+                  "disabled": true
+                },
+                {
+                  "key": "kind",
+                  "value": "",
+                  "description": "มีประเภทนี้",
+                  "disabled": true
+                },
+                {
+                  "key": "workshop",
+                  "value": "",
+                  "description": "ผู้ขายที่เลือกเป็นอู่ของใบสั่งซ่อมได้ (อู่ / ร้านยาง / ร้านอะไหล่) — true = เฉพาะกลุ่มนี้",
+                  "disabled": true
+                },
+                {
+                  "key": "name",
+                  "value": "",
+                  "description": "ชื่อมีคำนี้",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "scope: master:read"
+          }
+        },
+        {
+          "name": "เพิ่มผู้ขาย / อู่ซ่อม",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/vendors",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "vendors"
+              ]
+            },
+            "description": "scope: master:write\n\nชื่อห้ามซ้ำ (ไม่สนตัวพิมพ์ → 409 `duplicate`) · เลขผู้เสียภาษี + สาขา ห้ามซ้ำ · รหัสไม่ส่ง = VEN-0001",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"branchCode\": \"00000\",\n  \"creditTermDays\": 30,\n  \"name\": \"อู่ ช.เจริญการช่าง\",\n  \"kinds\": [\n    \"GARAGE\"\n  ],\n  \"code\": \"VEN-0001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /v1/vendors/summary",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/vendors/summary",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "vendors",
+                "summary"
+              ]
+            },
+            "description": "scope: master:read"
+          }
+        },
+        {
+          "name": "GET /v1/vendors/{id}",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/vendors/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "vendors",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: master:read"
+          }
+        },
+        {
+          "name": "PATCH /v1/vendors/{id}",
+          "request": {
+            "method": "PATCH",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "If-Match",
+                "value": "",
+                "description": "ETag จาก GET — ไม่ตรง → 412",
+                "disabled": true
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/vendors/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "vendors",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: master:write",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"branchCode\": \"00000\",\n  \"creditTermDays\": 30,\n  \"code\": \"VEN-0001\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "GET /v1/vendors/{id}/history",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/vendors/:id/history",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "vendors",
+                ":id",
+                "history"
+              ],
+              "query": [
+                {
+                  "key": "limit",
+                  "value": "",
+                  "description": "",
+                  "disabled": true
+                },
+                {
+                  "key": "cursor",
+                  "value": "",
+                  "description": "ค่า nextCursor จากหน้าก่อน",
+                  "disabled": true
+                }
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: master:read"
+          }
+        },
+        {
+          "name": "POST /v1/vendors/{id}/deactivate",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "If-Match",
+                "value": "",
+                "description": "ETag จาก GET — ไม่ตรง → 412",
+                "disabled": true
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/vendors/:id/deactivate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "vendors",
+                ":id",
+                "deactivate"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: master:write",
+            "body": {
+              "mode": "raw",
+              "raw": "{\n  \"reason\": \"เลิกใช้บริการตั้งแต่ ธ.ค. 2569\"\n}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        },
+        {
+          "name": "POST /v1/vendors/{id}/activate",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "If-Match",
+                "value": "",
+                "description": "ETag จาก GET — ไม่ตรง → 412",
+                "disabled": true
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              },
+              {
+                "key": "Content-Type",
+                "value": "application/json"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/vendors/:id/activate",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "vendors",
+                ":id",
+                "activate"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: master:write",
+            "body": {
+              "mode": "raw",
+              "raw": "{}",
+              "options": {
+                "raw": {
+                  "language": "json"
+                }
+              }
+            }
+          }
+        }
+      ]
+    },
+    {
       "name": "work-orders",
       "item": [
         {
@@ -23988,6 +25307,12 @@
                   "key": "vehicleId",
                   "value": "",
                   "description": "รถ (`veh_…`)",
+                  "disabled": true
+                },
+                {
+                  "key": "vendorId",
+                  "value": "",
+                  "description": "ผู้ขาย / อู่ (`ven_…`)",
                   "disabled": true
                 },
                 {
@@ -24581,6 +25906,12 @@
                   "key": "origin",
                   "value": "",
                   "description": "คั่นด้วย, (PM, DRIVER_REPORT, INCIDENT, DVIR, MANUAL)",
+                  "disabled": true
+                },
+                {
+                  "key": "vendorId",
+                  "value": "",
+                  "description": "ผู้ขาย / อู่ (`ven_…`)",
                   "disabled": true
                 },
                 {

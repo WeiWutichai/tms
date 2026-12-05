@@ -222,6 +222,16 @@ export const NAV: NavGroup[] = [
         stage: 'P2D-ST5',
       },
       {
+        // PLAN §11.1 ปฏิทินซ่อมบำรุง / PM (ต้นแบบ vNav kid('fcal') — ต่อจากใบสั่งซ่อม · LOCK fcal: 'fleet')
+        key: 'fcal',
+        feature: 'fleet',
+        perm: ['work-orders:read'],
+        page: 'fcal',
+        label: 'nav.fleet.fcal',
+        path: '/fleet/maintenance',
+        stage: 'P2-FLEET',
+      },
+      {
         // P2D-ST5-T06 น้ำมันและค่าใช้จ่าย (ต้นแบบ v4 kid('fuel') ระหว่างทะเบียนรถกับเอกสารรถ)
         key: 'fuel',
         feature: 'fleet',
@@ -259,6 +269,17 @@ export const NAV: NavGroup[] = [
         label: 'nav.fleet.acc',
         path: '/fleet/incidents',
         stage: 'P2D-ST5',
+      },
+      {
+        // P2-FLEET-T03 ถังน้ำมันบริษัท (ต้นแบบ vNav kid('tank') — หลังอะไหล่ ก่อนหางพ่วง; ระหว่างทางยังไม่มี = ต่อจากอุบัติเหตุ)
+        // ฟีเจอร์แพ็กเกจ fleetx (ต้นแบบ LOCK tank: 'fleetx' — ยาง อะไหล่ ถังน้ำมัน)
+        key: 'tank',
+        feature: 'fleetx',
+        perm: ['fuel-logs:read'],
+        page: 'tank',
+        label: 'nav.fleet.tank',
+        path: '/fleet/fuel-tank',
+        stage: 'P2-FLEET',
       },
       {
         key: 'veh',
@@ -334,6 +355,15 @@ export const NAV: NavGroup[] = [
         label: 'nav.master.accsr',
         path: '/master/accessorials',
         stage: 'ST2',
+      },
+      {
+        // PLAN §11.1 ผู้ขาย / อู่ซ่อม (ต้นแบบ vNav kid('vend') — ระหว่างค่าบริการเสริมกับ Rate card · ไม่ล็อกตามแพ็กเกจ)
+        key: 'vend',
+        perm: ['master:read'],
+        page: 'vend',
+        label: 'nav.master.vend',
+        path: '/master/vendors',
+        stage: 'P2-FLEET',
       },
       {
         key: 'rate',

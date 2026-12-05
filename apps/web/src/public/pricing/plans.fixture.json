@@ -84,6 +84,7 @@
       "type": "boolean",
       "unit": null,
       "isBasic": true,
+      "comingSoon": false,
       "cells": [
         {
           "kind": "yes",
@@ -111,6 +112,7 @@
       "type": "boolean",
       "unit": null,
       "isBasic": true,
+      "comingSoon": false,
       "cells": [
         {
           "kind": "yes",
@@ -138,6 +140,7 @@
       "type": "boolean",
       "unit": null,
       "isBasic": true,
+      "comingSoon": false,
       "cells": [
         {
           "kind": "yes",
@@ -165,6 +168,7 @@
       "type": "limit",
       "unit": "ตัว",
       "isBasic": false,
+      "comingSoon": true,
       "cells": [
         {
           "kind": "no",
@@ -192,6 +196,7 @@
       "type": "boolean",
       "unit": null,
       "isBasic": false,
+      "comingSoon": false,
       "cells": [
         {
           "kind": "no",
@@ -219,6 +224,7 @@
       "type": "boolean",
       "unit": null,
       "isBasic": false,
+      "comingSoon": true,
       "cells": [
         {
           "kind": "addon",
@@ -246,6 +252,7 @@
       "type": "limit",
       "unit": "req/นาที",
       "isBasic": false,
+      "comingSoon": false,
       "cells": [
         {
           "kind": "no",
@@ -273,6 +280,7 @@
       "type": "limit",
       "unit": "คน",
       "isBasic": true,
+      "comingSoon": false,
       "cells": [
         {
           "kind": "unlimited",

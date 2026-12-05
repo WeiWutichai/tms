@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n';
@@ -60,16 +60,18 @@ vi.mock('../api', async (orig) => ({
   api: { GET: (p: string, o: unknown) => GET(p, o) },
 }));
 
-const { CommandPalette, hitPath, hitSub, rankOf } = await import('./CommandPalette');
+const { CommandPalette, hitPath, hitSub, rankOf, settingsHits } = await import('./CommandPalette');
 
 function Where() {
   const l = useLocation();
   return <div data-testid="where">{l.pathname + l.search}</div>;
 }
-const show = (scopes: string[] = ['*']) => {
+const show = (scopes: string[] = ['*'], me?: unknown) => {
   const onClose = vi.fn();
+  const qc = new QueryClient();
+  if (me) qc.setQueryData(['me'], me);
   render(
-    <QueryClientProvider client={new QueryClient()}>
+    <QueryClientProvider client={qc}>
       <I18nProvider>
         <MemoryRouter initialEntries={['/']}>
           <Routes>
@@ -172,6 +174,73 @@ describe('CommandPalette (ST9-T09)', () => {
     expect(rankOf(h({ label: 'DO-1' }), 'do-1')).toBe(0);
     expect(rankOf(h({ label: 'DO-12' }), 'do-1')).toBe(1);
     expect(rankOf(h({ label: 'X-DO-1' }), 'do-1')).toBe(2);
+  });
+
+  it('PLAN §11 ข้อ 3: พิมพ์ "ติดตาม" → หัวข้อตั้งค่า (การจ่ายงานและติดตาม + หน้าติดตามของผู้รับ) ในกลุ่ม "หน้า" → เปิดหัวข้อนั้น', async () => {
+    GET.mockImplementation(() => ok({ q: 'ติดตาม', searched: [], data: [] }));
+    const onClose = show(['settings:read']);
+    const input = screen.getByRole('combobox');
+    fireEvent.change(input, { target: { value: 'ติดตาม' } });
+    const group = screen.getByRole('group', { name: 'หน้า' });
+    const sec = within(group).getByRole('option', { name: /^การจ่ายงานและติดตาม/ });
+    const topic = within(group).getByRole('option', { name: /^หน้าติดตามของผู้รับ/ });
+    expect(topic.textContent).toContain('ตั้งค่าระบบ · การจ่ายงานและติดตาม');
+    fireEvent.click(topic);
+    expect(onClose).toHaveBeenCalled();
+    expect(screen.getByTestId('where').textContent).toBe('/settings?sec=ops');
+    expect(sec).toBeTruthy();
+    // จับเฉพาะชื่อ: "การจ่ายงาน" (หัวข้อย่อยของ ops) ไม่มีคำว่า "ติดตาม" ในชื่อ → ไม่ขึ้น แม้บรรทัดรองมี
+    expect(
+      screen.getAllByRole('option').filter((o) => /^การจ่ายงานตั้งค่า/.test(o.textContent ?? '')),
+    ).toHaveLength(0);
+    GET.mockImplementation((_p: string, _o?: unknown) => ok(RESULT));
+  });
+
+  it('หัวข้อตั้งค่ากรองสิทธิ์แบบเมนูตั้งค่า · ยังไม่พิมพ์ไม่แสดง', () => {
+    const t = (k: string) => (th as Record<string, string>)[k] ?? k;
+    const keys = (scopes: string[], who = { isOwner: false, cancelled: false }) =>
+      settingsHits(scopes, who, t as never).map((x) => x.key);
+    // ไม่มี settings:read → เห็นแค่การแจ้งเตือนของตัวเอง (ไม่มี ops/ภาษี)
+    expect(keys([])).toEqual(['s:noti']);
+    expect(keys(['master:read'])).toEqual(['s:noti', 's:reason', 's:reason:rsn.title']);
+    const all = keys(['*']);
+    expect(all).toContain('s:ops:ops.tracking');
+    expect(all).toContain('s:tax');
+    // ลิงก์ไปหน้าอื่น (Open API, แพ็กเกจ) อยู่ในเมนูหลักแล้ว ไม่ซ้ำ · ส่งออกทั้งบริษัท = owner เท่านั้น
+    expect(all).not.toContain('s:api');
+    expect(all).not.toContain('s:billing');
+    expect(all).not.toContain('s:export');
+    expect(keys(['*'], { isOwner: true, cancelled: false })).toContain('s:export');
+    // บัญชียกเลิก: เหลือส่งออก (แพ็กเกจเป็นลิงก์เมนูหลัก)
+    expect(keys(['*'], { isOwner: true, cancelled: true })).toEqual(['s:export']);
+    expect(settingsHits(['*'], { isOwner: false, cancelled: false }, t as never)[0]).toMatchObject({
+      l: 'องค์กร',
+      sub: 'ตั้งค่าระบบ',
+      path: '/settings?sec=org',
+    });
+    // ยังไม่พิมพ์: กลุ่ม "หน้า" เป็นรายการหน้าตามต้นแบบเท่านั้น
+    show(['*']);
+    expect(screen.queryByRole('option', { name: /การจ่ายงานและติดตาม/ })).toBeNull();
+  });
+
+  it('หัวข้อตั้งค่า match เฉพาะชื่อ — พิมพ์ "ตั้งค่าระบบ" ไม่ดึงทุกหัวข้อตั้งค่ามา', () => {
+    GET.mockImplementation(() => ok({ q: 'x', searched: [], data: [] }));
+    show(['*']);
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'ตั้งค่าระบบ' } });
+    expect(screen.queryByRole('option', { name: /^องค์กร/ })).toBeNull();
+    expect(screen.queryByRole('option', { name: /^หน้าติดตามของผู้รับ/ })).toBeNull();
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'ภาษี' } });
+    expect(screen.getByRole('option', { name: /^ภาษี/ })).toBeInTheDocument();
+    GET.mockImplementation((_p: string, _o?: unknown) => ok(RESULT));
+  });
+
+  it('owner จาก /v1/me ใน cache ของ shell → เห็นหัวข้อส่งออกทั้งบริษัท (ไม่ยิง /v1/me ซ้ำ)', () => {
+    GET.mockImplementation(() => ok({ q: 'ส่งออก', searched: [], data: [] }));
+    show(['export:run'], { account: { canExportTenant: true }, tenant: { status: 'active' } });
+    fireEvent.change(screen.getByRole('combobox'), { target: { value: 'ส่งออกข้อมูล' } });
+    expect(screen.getByRole('option', { name: /ส่งออกข้อมูลทั้งบริษัท/ })).toBeInTheDocument();
+    expect(GET.mock.calls.some(([p]) => p === '/v1/me')).toBe(false);
+    GET.mockImplementation((_p: string, _o?: unknown) => ok(RESULT));
   });
 
   it('Esc ปิด', async () => {

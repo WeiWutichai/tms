@@ -1,0 +1,182 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>vendors · TMS API</title>
+<link rel="alternate" type="text/markdown" href="ref-vendors.md">
+<style>:root{--ink:#101418;--muted:#59606B;--line:#E4E6E0;--bg:#FFFFFF;--side:#F4F5F2;--accent:#2257C4;--code:#EEF0EC}
+*{box-sizing:border-box}
+body{margin:0;font-family:'IBM Plex Sans Thai Looped','IBM Plex Sans',system-ui,sans-serif;color:var(--ink);background:var(--bg);font-size:14px;line-height:1.6}
+a{color:var(--accent)}
+.layout{display:flex;min-height:100vh}
+nav{width:272px;flex:none;background:var(--side);border-right:1px solid var(--line);padding:20px 16px;position:sticky;top:0;height:100vh;overflow:auto}
+nav .brand{font-weight:600;font-size:15px;margin-bottom:12px;display:block;color:var(--ink);text-decoration:none}
+nav h4{font-size:12px;color:var(--muted);margin:16px 0 4px;font-weight:600}
+nav a{display:block;padding:3px 8px;border-radius:6px;text-decoration:none;color:var(--ink);font-size:13px}
+nav a.on{background:#FFFFFF;color:var(--accent);font-weight:600}
+main{flex:1;min-width:0;padding:28px 40px;max-width:1100px}
+main h1{font-size:24px;margin:0 0 8px}main h2{font-size:18px;margin:32px 0 8px;padding-top:12px;border-top:1px solid var(--line)}main h3{font-size:15px;margin:20px 0 6px}
+code{font-family:'IBM Plex Mono',monospace;font-size:12.5px;background:var(--code);padding:1px 4px;border-radius:4px}
+pre{background:var(--code);border:1px solid var(--line);border-radius:8px;padding:12px;overflow:auto}pre code{background:none;padding:0}
+.table{overflow-x:auto}table{border-collapse:collapse;width:100%;margin:8px 0;font-size:13px}th,td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}th{background:var(--side);font-weight:600}
+blockquote{margin:8px 0;padding:6px 12px;border-left:3px solid var(--accent);background:var(--side)}
+.md-link{float:right;font-size:12px}
+@media (max-width:800px){.layout{display:block}nav{position:static;width:auto;height:auto}main{padding:16px}}</style>
+</head>
+<body>
+<div class="layout">
+<nav><a class="brand" href="index.html">TMS API v1</a><h4>เริ่มต้นใช้งาน</h4><a href="quickstart.html">เริ่มต้นใช้งาน (Quickstart)</a><a href="authentication.html">ยืนยันตัวตน</a><h4>แนวทาง</h4><a href="conventions.html">แนวทางการใช้ API</a><a href="rate-limits.html">Rate limit</a><a href="versioning.html">เวอร์ชันของ API</a><a href="sandbox.html">Sandbox</a><a href="webhooks.html">Webhook และการตรวจลายเซ็น</a><a href="bulk-async.html">ทำทีละหลายรายการและงานเบื้องหลัง</a><a href="sdk.html">TypeScript SDK</a><a href="postman.html">Postman</a><h4>Resource</h4><a href="ref-orders.html">ใบสั่งขนส่ง (orders)</a><a href="ref-delivery-orders.html">ใบส่งของ (delivery-orders)</a><a href="ref-trips.html">เที่ยววิ่ง (trips)</a><a href="ref-stops.html">จุดส่ง (stops)</a><a href="ref-settlements.html">จ่ายรถร่วม (settlements)</a><a href="ref-documents.html">ไฟล์และเอกสาร (documents)</a><a href="ref-webhooks.html">Webhooks และ events</a><a href="ref-sandbox.html">Sandbox</a><a href="ref-jobs.html">งานเบื้องหลัง (jobs)</a><a href="ref-search.html">ค้นหา (search)</a><a href="ref-customers.html">ลูกค้า (customers)</a><a href="ref-customer-sites.html">สถานที่ (customer-sites)</a><a href="ref-products.html">สินค้า (products)</a><a href="ref-units.html">หน่วย (units)</a><a href="ref-vehicle-types.html">ประเภทรถ (vehicle-types)</a><a href="ref-service-items.html">รายการค่าบริการ (service-items)</a><a href="ref-reason-codes.html">รหัสเหตุผล (reason-codes)</a><a href="ref-routes.html">เส้นทาง (routes)</a><a href="ref-rate-cards.html">ตารางราคา (rate-cards)</a><a href="ref-carriers.html">รถร่วม (carriers)</a><a href="ref-vehicles.html">รถ (vehicles)</a><a href="ref-drivers.html">คนขับ (drivers)</a><a href="ref-vehicle-documents.html">เอกสารรถ (vehicle-documents)</a><a href="ref-carrier-docs.html">เอกสารรถร่วม (carrier-docs)</a><a href="ref-order-templates.html">แม่แบบใบสั่ง (order-templates)</a><a href="ref-planning.html">วางแผน (planning)</a><a href="ref-schedule.html">ตารางงาน (schedule)</a><a href="ref-exports.html">ส่งออกไฟล์ (exports)</a><a href="ref-connectors.html">Connector ERP (connectors)</a><a href="ref-messaging.html">ส่งข้อความ (messaging)</a><a href="ref-companies.html">นิติบุคคล (companies)</a><a href="ref-branches.html">สาขา (branches)</a><a href="ref-document-sequences.html">เลขที่เอกสาร (document-sequences)</a><a href="ref-settings.html">ตั้งค่า (settings)</a><a href="ref-audit.html">ประวัติการทำรายการ (audit)</a><a href="ref-auth.html">OAuth และระบบ (auth)</a><a href="ref-billing-account.html">billing-account</a><a href="ref-billing-notes.html">billing-notes</a><a href="ref-cash-advances.html">cash-advances</a><a href="ref-dvir.html">dvir</a><a href="ref-fuel-logs.html">fuel-logs</a><a href="ref-fuel-tanks.html">fuel-tanks</a><a href="ref-incidents.html">incidents</a><a href="ref-invoices.html">invoices</a><a href="ref-maintenance.html">maintenance</a><a href="ref-payments.html">payments</a><a href="ref-reports.html">reports</a><a href="ref-tracking.html">tracking</a><a href="ref-usage.html">usage</a><a href="ref-vendors.html" class="on">vendors</a><a href="ref-work-orders.html">work-orders</a><h4>อ้างอิง</h4><a href="webhook-events.html">Webhook events</a><a href="errors.html">รหัส error</a><a href="changelog.html">Changelog</a></nav>
+<main>
+<a class="md-link" href="ref-vendors.md">Markdown</a>
+<h1 id="vendors">vendors</h1>
+<p>8 endpoint · ทุกคำขอส่ง <code>Authorization: Bearer &lt;API key&gt;</code> — ดู <a href="authentication.html">ยืนยันตัวตน</a> และ <a href="conventions.html">แนวทางการใช้ API</a></p>
+<div class="table"><table><thead><tr><th>Endpoint</th><th>scope</th></tr></thead><tbody><tr><td>[<code>GET /v1/vendors</code>](#get-vendors)</td><td><code>master:read</code></td></tr><tr><td>[<code>POST /v1/vendors</code>](#post-vendors)</td><td><code>master:write</code></td></tr><tr><td>[<code>GET /v1/vendors/summary</code>](#get-vendors-summary)</td><td><code>master:read</code></td></tr><tr><td>[<code>GET /v1/vendors/{id}</code>](#get-vendors-id)</td><td><code>master:read</code></td></tr><tr><td>[<code>PATCH /v1/vendors/{id}</code>](#patch-vendors-id)</td><td><code>master:write</code></td></tr><tr><td>[<code>GET /v1/vendors/{id}/history</code>](#get-vendors-id-history)</td><td><code>master:read</code></td></tr><tr><td>[<code>POST /v1/vendors/{id}/deactivate</code>](#post-vendors-id-deactivate)</td><td><code>master:write</code></td></tr><tr><td>[<code>POST /v1/vendors/{id}/activate</code>](#post-vendors-id-activate)</td><td><code>master:write</code></td></tr></tbody></table></div>
+<h2 id="get-vendors">GET /v1/vendors</h2>
+<p><code>GET /v1/vendors</code></p>
+<p>scope: <code>master:read</code> · operationId: <code>Vendors_list</code></p>
+<p><strong>Parameters</strong></p>
+<div class="table"><table><thead><tr><th>ชื่อ</th><th>อยู่ที่</th><th>บังคับ</th><th>ชนิด</th><th>คำอธิบาย</th></tr></thead><tbody><tr><td><code>limit</code></td><td>query</td><td></td><td><code>number</code></td><td></td></tr><tr><td><code>cursor</code></td><td>query</td><td></td><td><code>string</code></td><td>ค่า nextCursor จากหน้าก่อน (ใช้กับ sort เดิมเท่านั้น)</td></tr><tr><td><code>updatedAfter</code></td><td>query</td><td></td><td><code>string</code></td><td>คืนเฉพาะแถวที่ updatedAt &gt; ค่านี้ (incremental pull — ใช้คู่ includeDeleted=true เพื่อรับรายการที่ถูกลบ)</td></tr><tr><td><code>sort</code></td><td>query</td><td></td><td><code>string</code> ค่า: <code>code</code>, <code>updatedAt</code>, <code>-updatedAt</code></td><td>code = เรียงตามรหัส (ค่าเริ่มต้นของหน้าจอ) · updatedAt/-updatedAt สำหรับ sync</td></tr><tr><td><code>fields</code></td><td>query</td><td></td><td><code>string</code></td><td>รายชื่อ field คั่นด้วย, เช่น id,legalName</td></tr><tr><td><code>q</code></td><td>query</td><td></td><td><code>string</code></td><td>ค้นหา — รหัส ชื่อ เลขผู้เสียภาษี หรือ externalId (ไม่สนตัวพิมพ์)</td></tr><tr><td><code>status</code></td><td>query</td><td></td><td><code>string</code></td><td>คั่นด้วย, เช่น active,inactive</td></tr><tr><td><code>externalId</code></td><td>query</td><td></td><td><code>string</code></td><td>externalId ตรงตัว (ใช้ตรวจว่ามีในระบบแล้วหรือยัง)</td></tr><tr><td><code>includeDeleted</code></td><td>query</td><td></td><td><code>string</code></td><td>true = รวมรายการที่ถูกลบ (tombstone มี <code>deletedAt</code>) — ให้ระบบที่ดึงแบบ incremental รู้ว่ารายการถูกลบ</td></tr><tr><td><code>kind</code></td><td>query</td><td></td><td><code>string</code> ค่า: <code>GARAGE</code>, <code>TYRE_SHOP</code>, <code>PARTS_SHOP</code>, <code>FUEL_STATION</code>, <code>INSURER</code>, <code>TOWING</code>, <code>OTHER</code></td><td>มีประเภทนี้</td></tr><tr><td><code>workshop</code></td><td>query</td><td></td><td><code>string</code></td><td>ผู้ขายที่เลือกเป็นอู่ของใบสั่งซ่อมได้ (อู่ / ร้านยาง / ร้านอะไหล่) — true = เฉพาะกลุ่มนี้</td></tr><tr><td><code>name</code></td><td>query</td><td></td><td><code>string</code></td><td>ชื่อมีคำนี้</td></tr></tbody></table></div>
+<p><strong>Responses</strong></p>
+<div class="table"><table><thead><tr><th>สถานะ</th><th>ความหมาย</th><th>body</th></tr></thead><tbody><tr><td><code>200</code></td><td>เรียงตามรหัส · รวมที่ปิดใช้ (กรองด้วย status)</td><td><code>VendorPageDto</code></td></tr><tr><td><code>401</code></td><td>ไม่มี/ผิด credential (Bearer JWT, <code>tk_live_…</code> / <code>tk_test_…</code>) — key ถูกเพิกถอน = <code>key_revoked</code>, หมดอายุ = <code>key_expired</code> — <a href="errors.html#unauthorized">unauthorized</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>403</code></td><td>ไม่มีสิทธิ์ (<code>master:read</code>) — <a href="errors.html#permission_denied">permission_denied</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>422</code></td><td>ข้อมูลไม่ถูกต้อง — <code>errors[]</code> รายช่อง (query/body) — <a href="errors.html#validation_failed">validation_failed</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>429</code></td><td>rate_limited — เรียกถี่เกินเพดาน (problem+json มี <code>scope</code>: tenant | key | user | endpoint | ip | link และ <code>retryAfter</code>) รอตาม Retry-After</td><td><code>ProblemDto</code></td></tr></tbody></table></div>
+<p><strong>ตัวอย่าง</strong></p>
+<pre><code class="language-bash">curl -sS -X GET &quot;$TMS_BASE_URL/v1/vendors&quot; \
+  -H &quot;Authorization: Bearer $TMS_API_KEY&quot;</code></pre>
+<pre><code class="language-ts">const { data, error } = await tms.GET('/v1/vendors');</code></pre>
+<h2 id="post-vendors">เพิ่มผู้ขาย / อู่ซ่อม</h2>
+<p><code>POST /v1/vendors</code></p>
+<p>scope: <code>master:write</code> · operationId: <code>Vendors_create</code></p>
+<p>ชื่อห้ามซ้ำ (ไม่สนตัวพิมพ์ → 409 <code>duplicate</code>) · เลขผู้เสียภาษี + สาขา ห้ามซ้ำ · รหัสไม่ส่ง = VEN-0001</p>
+<p><strong>Parameters</strong></p>
+<div class="table"><table><thead><tr><th>ชื่อ</th><th>อยู่ที่</th><th>บังคับ</th><th>ชนิด</th><th>คำอธิบาย</th></tr></thead><tbody><tr><td><code>Idempotency-Key</code></td><td>header</td><td></td><td><code>string</code></td><td></td></tr></tbody></table></div>
+<p><strong>Request body</strong> <code>CreateVendorDto</code></p>
+<div class="table"><table><thead><tr><th>ฟิลด์</th><th>บังคับ</th><th>ชนิด</th><th>กฎ</th><th>คำอธิบาย</th><th>ตัวอย่าง</th></tr></thead><tbody><tr><td><code>taxId</code></td><td></td><td><code>string</code></td><td>null ได้</td><td>เลขผู้เสียภาษี 13 หลัก (ตรวจ check digit) — ไม่บังคับ</td><td><code>0105548012345</code></td></tr><tr><td><code>branchCode</code></td><td></td><td><code>string</code></td><td></td><td>รหัสสาขา 5 หลัก (00000 = สำนักงานใหญ่) — ใช้เมื่อมีเลขผู้เสียภาษี (ไม่ส่ง = 00000)</td><td><code>00000</code></td></tr><tr><td><code>creditTermDays</code></td><td></td><td><code>number</code></td><td>≥ 0 · ≤ 180</td><td>เครดิตเทอม (วัน) — 0 = เงินสด</td><td><code>30</code></td></tr><tr><td><code>priceNote</code></td><td></td><td><code>string</code></td><td>ยาว ≤ 300 · null ได้</td><td>ราคาตกลง / หมายเหตุ (ต้นแบบ &quot;ราคาประจำ&quot;)</td><td><code>ค่าแรงเปลี่ยนชุดเกียร์ ฿6,500.00</code></td></tr><tr><td><code>name</code></td><td>ใช่</td><td><code>string</code></td><td>ยาว ≤ 200</td><td></td><td><code>อู่ ช.เจริญการช่าง</code></td></tr><tr><td><code>kinds</code></td><td>ใช่</td><td><code>array&lt;string&gt;</code></td><td></td><td>ประเภท ≥ 1: GARAGE อู่ · TYRE_SHOP ร้านยาง · PARTS_SHOP ร้านอะไหล่ · FUEL_STATION ปั๊ม · INSURER ประกัน · TOWING รถยก · OTHER อื่น ๆ</td><td><code>[&quot;GARAGE&quot;]</code></td></tr><tr><td><code>code</code></td><td></td><td><code>string</code></td><td></td><td>รหัส (ไม่ส่ง = ระบบออกให้ VEN-0001)</td><td><code>VEN-0001</code></td></tr></tbody></table></div>
+<p><strong>Responses</strong></p>
+<div class="table"><table><thead><tr><th>สถานะ</th><th>ความหมาย</th><th>body</th></tr></thead><tbody><tr><td><code>201</code></td><td></td><td><code>VendorDto</code></td></tr><tr><td><code>401</code></td><td>ไม่มี/ผิด credential (Bearer JWT, <code>tk_live_…</code> / <code>tk_test_…</code>) — key ถูกเพิกถอน = <code>key_revoked</code>, หมดอายุ = <code>key_expired</code> — <a href="errors.html#unauthorized">unauthorized</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>403</code></td><td>ไม่มีสิทธิ์ (<code>master:write</code>) — <a href="errors.html#permission_denied">permission_denied</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>422</code></td><td>ข้อมูลไม่ถูกต้อง — <code>errors[]</code> รายช่อง (query/body) — <a href="errors.html#validation_failed">validation_failed</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>429</code></td><td>rate_limited — เรียกถี่เกินเพดาน (problem+json มี <code>scope</code>: tenant | key | user | endpoint | ip | link และ <code>retryAfter</code>) รอตาม Retry-After</td><td><code>ProblemDto</code></td></tr></tbody></table></div>
+<p><strong>ตัวอย่าง</strong></p>
+<pre><code class="language-bash">curl -sS -X POST &quot;$TMS_BASE_URL/v1/vendors&quot; \
+  -H &quot;Authorization: Bearer $TMS_API_KEY&quot; \
+  -H &quot;Idempotency-Key: $(uuidgen)&quot; \
+  -H &quot;Content-Type: application/json&quot; \
+  -d '{&quot;branchCode&quot;:&quot;00000&quot;,&quot;creditTermDays&quot;:30,&quot;name&quot;:&quot;อู่ ช.เจริญการช่าง&quot;,&quot;kinds&quot;:[&quot;GARAGE&quot;],&quot;code&quot;:&quot;VEN-0001&quot;}'</code></pre>
+<pre><code class="language-ts">const { data, error } = await tms.POST('/v1/vendors', {
+  body: {
+    &quot;branchCode&quot;: &quot;00000&quot;,
+    &quot;creditTermDays&quot;: 30,
+    &quot;name&quot;: &quot;อู่ ช.เจริญการช่าง&quot;,
+    &quot;kinds&quot;: [
+      &quot;GARAGE&quot;
+    ],
+    &quot;code&quot;: &quot;VEN-0001&quot;
+  },
+});</code></pre>
+<h2 id="get-vendors-summary">GET /v1/vendors/summary</h2>
+<p><code>GET /v1/vendors/summary</code></p>
+<p>scope: <code>master:read</code> · operationId: <code>Vendors_summary</code></p>
+<p><strong>Responses</strong></p>
+<div class="table"><table><thead><tr><th>สถานะ</th><th>ความหมาย</th><th>body</th></tr></thead><tbody><tr><td><code>200</code></td><td></td><td><code>VendorSummaryDto</code></td></tr><tr><td><code>401</code></td><td>ไม่มี/ผิด credential (Bearer JWT, <code>tk_live_…</code> / <code>tk_test_…</code>) — key ถูกเพิกถอน = <code>key_revoked</code>, หมดอายุ = <code>key_expired</code> — <a href="errors.html#unauthorized">unauthorized</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>403</code></td><td>ไม่มีสิทธิ์ (<code>master:read</code>) — <a href="errors.html#permission_denied">permission_denied</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>429</code></td><td>rate_limited — เรียกถี่เกินเพดาน (problem+json มี <code>scope</code>: tenant | key | user | endpoint | ip | link และ <code>retryAfter</code>) รอตาม Retry-After</td><td><code>ProblemDto</code></td></tr></tbody></table></div>
+<p><strong>ตัวอย่าง</strong></p>
+<pre><code class="language-bash">curl -sS -X GET &quot;$TMS_BASE_URL/v1/vendors/summary&quot; \
+  -H &quot;Authorization: Bearer $TMS_API_KEY&quot;</code></pre>
+<pre><code class="language-ts">const { data, error } = await tms.GET('/v1/vendors/summary');</code></pre>
+<h2 id="get-vendors-id">GET /v1/vendors/{id}</h2>
+<p><code>GET /v1/vendors/{id}</code></p>
+<p>scope: <code>master:read</code> · operationId: <code>Vendors_get</code></p>
+<p><strong>Parameters</strong></p>
+<div class="table"><table><thead><tr><th>ชื่อ</th><th>อยู่ที่</th><th>บังคับ</th><th>ชนิด</th><th>คำอธิบาย</th></tr></thead><tbody><tr><td><code>id</code></td><td>path</td><td>ใช่</td><td><code>string</code></td><td></td></tr></tbody></table></div>
+<p><strong>Responses</strong></p>
+<div class="table"><table><thead><tr><th>สถานะ</th><th>ความหมาย</th><th>body</th></tr></thead><tbody><tr><td><code>200</code></td><td></td><td><code>VendorDto</code></td></tr><tr><td><code>401</code></td><td>ไม่มี/ผิด credential (Bearer JWT, <code>tk_live_…</code> / <code>tk_test_…</code>) — key ถูกเพิกถอน = <code>key_revoked</code>, หมดอายุ = <code>key_expired</code> — <a href="errors.html#unauthorized">unauthorized</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>403</code></td><td>ไม่มีสิทธิ์ (<code>master:read</code>) — <a href="errors.html#permission_denied">permission_denied</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>404</code></td><td>ไม่พบ (รวมข้อมูลของบริษัทอื่น — ไม่บอกว่ามีอยู่) — <a href="errors.html#not_found">not_found</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>429</code></td><td>rate_limited — เรียกถี่เกินเพดาน (problem+json มี <code>scope</code>: tenant | key | user | endpoint | ip | link และ <code>retryAfter</code>) รอตาม Retry-After</td><td><code>ProblemDto</code></td></tr></tbody></table></div>
+<p><strong>ตัวอย่าง</strong></p>
+<pre><code class="language-bash">curl -sS -X GET &quot;$TMS_BASE_URL/v1/vendors/&lt;id&gt;&quot; \
+  -H &quot;Authorization: Bearer $TMS_API_KEY&quot;</code></pre>
+<pre><code class="language-ts">const { data, error } = await tms.GET('/v1/vendors/{id}', {
+  params: { path: { id: &quot;…&quot; } },
+});</code></pre>
+<h2 id="patch-vendors-id">PATCH /v1/vendors/{id}</h2>
+<p><code>PATCH /v1/vendors/{id}</code></p>
+<p>scope: <code>master:write</code> · operationId: <code>Vendors_update</code></p>
+<p><strong>Parameters</strong></p>
+<div class="table"><table><thead><tr><th>ชื่อ</th><th>อยู่ที่</th><th>บังคับ</th><th>ชนิด</th><th>คำอธิบาย</th></tr></thead><tbody><tr><td><code>id</code></td><td>path</td><td>ใช่</td><td><code>string</code></td><td></td></tr><tr><td><code>If-Match</code></td><td>header</td><td></td><td><code>string</code></td><td>ETag จาก GET — ไม่ตรง → 412</td></tr></tbody></table></div>
+<p><strong>Request body</strong> <code>UpdateVendorDto</code></p>
+<div class="table"><table><thead><tr><th>ฟิลด์</th><th>บังคับ</th><th>ชนิด</th><th>กฎ</th><th>คำอธิบาย</th><th>ตัวอย่าง</th></tr></thead><tbody><tr><td><code>taxId</code></td><td></td><td><code>string</code></td><td>null ได้</td><td>เลขผู้เสียภาษี 13 หลัก (ตรวจ check digit) — ไม่บังคับ</td><td><code>0105548012345</code></td></tr><tr><td><code>branchCode</code></td><td></td><td><code>string</code></td><td></td><td>รหัสสาขา 5 หลัก (00000 = สำนักงานใหญ่) — ใช้เมื่อมีเลขผู้เสียภาษี (ไม่ส่ง = 00000)</td><td><code>00000</code></td></tr><tr><td><code>creditTermDays</code></td><td></td><td><code>number</code></td><td>≥ 0 · ≤ 180</td><td>เครดิตเทอม (วัน) — 0 = เงินสด</td><td><code>30</code></td></tr><tr><td><code>priceNote</code></td><td></td><td><code>string</code></td><td>ยาว ≤ 300 · null ได้</td><td>ราคาตกลง / หมายเหตุ (ต้นแบบ &quot;ราคาประจำ&quot;)</td><td><code>ค่าแรงเปลี่ยนชุดเกียร์ ฿6,500.00</code></td></tr><tr><td><code>name</code></td><td></td><td><code>string</code></td><td>ยาว ≤ 200</td><td></td><td></td></tr><tr><td><code>kinds</code></td><td></td><td><code>array&lt;string&gt;</code></td><td></td><td></td><td></td></tr><tr><td><code>code</code></td><td></td><td><code>string</code></td><td></td><td></td><td><code>VEN-0001</code></td></tr></tbody></table></div>
+<p><strong>Responses</strong></p>
+<div class="table"><table><thead><tr><th>สถานะ</th><th>ความหมาย</th><th>body</th></tr></thead><tbody><tr><td><code>200</code></td><td></td><td><code>VendorDto</code></td></tr><tr><td><code>401</code></td><td>ไม่มี/ผิด credential (Bearer JWT, <code>tk_live_…</code> / <code>tk_test_…</code>) — key ถูกเพิกถอน = <code>key_revoked</code>, หมดอายุ = <code>key_expired</code> — <a href="errors.html#unauthorized">unauthorized</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>403</code></td><td>ไม่มีสิทธิ์ (<code>master:write</code>) — <a href="errors.html#permission_denied">permission_denied</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>404</code></td><td>ไม่พบ (รวมข้อมูลของบริษัทอื่น — ไม่บอกว่ามีอยู่) — <a href="errors.html#not_found">not_found</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>412</code></td><td>If-Match ไม่ตรงกับ version ปัจจุบัน (ETag จาก GET) — <a href="errors.html#precondition_failed">precondition_failed</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>422</code></td><td>ข้อมูลไม่ถูกต้อง — <code>errors[]</code> รายช่อง (query/body) — <a href="errors.html#validation_failed">validation_failed</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>429</code></td><td>rate_limited — เรียกถี่เกินเพดาน (problem+json มี <code>scope</code>: tenant | key | user | endpoint | ip | link และ <code>retryAfter</code>) รอตาม Retry-After</td><td><code>ProblemDto</code></td></tr></tbody></table></div>
+<p><strong>ตัวอย่าง</strong></p>
+<pre><code class="language-bash">curl -sS -X PATCH &quot;$TMS_BASE_URL/v1/vendors/&lt;id&gt;&quot; \
+  -H &quot;Authorization: Bearer $TMS_API_KEY&quot; \
+  -H &quot;Content-Type: application/json&quot; \
+  -d '{&quot;branchCode&quot;:&quot;00000&quot;,&quot;creditTermDays&quot;:30,&quot;code&quot;:&quot;VEN-0001&quot;}'</code></pre>
+<pre><code class="language-ts">const { data, error } = await tms.PATCH('/v1/vendors/{id}', {
+  params: { path: { id: &quot;…&quot; } },
+  body: {
+    &quot;branchCode&quot;: &quot;00000&quot;,
+    &quot;creditTermDays&quot;: 30,
+    &quot;code&quot;: &quot;VEN-0001&quot;
+  },
+});</code></pre>
+<h2 id="get-vendors-id-history">GET /v1/vendors/{id}/history</h2>
+<p><code>GET /v1/vendors/{id}/history</code></p>
+<p>scope: <code>master:read</code> · operationId: <code>Vendors_history</code></p>
+<p><strong>Parameters</strong></p>
+<div class="table"><table><thead><tr><th>ชื่อ</th><th>อยู่ที่</th><th>บังคับ</th><th>ชนิด</th><th>คำอธิบาย</th></tr></thead><tbody><tr><td><code>id</code></td><td>path</td><td>ใช่</td><td><code>string</code></td><td></td></tr><tr><td><code>limit</code></td><td>query</td><td></td><td><code>number</code></td><td></td></tr><tr><td><code>cursor</code></td><td>query</td><td></td><td><code>string</code></td><td>ค่า nextCursor จากหน้าก่อน</td></tr></tbody></table></div>
+<p><strong>Responses</strong></p>
+<div class="table"><table><thead><tr><th>สถานะ</th><th>ความหมาย</th><th>body</th></tr></thead><tbody><tr><td><code>200</code></td><td>ประวัติการแก้จาก audit log ใหม่สุดก่อน</td><td><code>AuditPageDto</code></td></tr><tr><td><code>401</code></td><td>ไม่มี/ผิด credential (Bearer JWT, <code>tk_live_…</code> / <code>tk_test_…</code>) — key ถูกเพิกถอน = <code>key_revoked</code>, หมดอายุ = <code>key_expired</code> — <a href="errors.html#unauthorized">unauthorized</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>403</code></td><td>ไม่มีสิทธิ์ (<code>master:read</code>) — <a href="errors.html#permission_denied">permission_denied</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>404</code></td><td>ไม่พบ (รวมข้อมูลของบริษัทอื่น — ไม่บอกว่ามีอยู่) — <a href="errors.html#not_found">not_found</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>422</code></td><td>ข้อมูลไม่ถูกต้อง — <code>errors[]</code> รายช่อง (query/body) — <a href="errors.html#validation_failed">validation_failed</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>429</code></td><td>rate_limited — เรียกถี่เกินเพดาน (problem+json มี <code>scope</code>: tenant | key | user | endpoint | ip | link และ <code>retryAfter</code>) รอตาม Retry-After</td><td><code>ProblemDto</code></td></tr></tbody></table></div>
+<p><strong>ตัวอย่าง</strong></p>
+<pre><code class="language-bash">curl -sS -X GET &quot;$TMS_BASE_URL/v1/vendors/&lt;id&gt;/history&quot; \
+  -H &quot;Authorization: Bearer $TMS_API_KEY&quot;</code></pre>
+<pre><code class="language-ts">const { data, error } = await tms.GET('/v1/vendors/{id}/history', {
+  params: { path: { id: &quot;…&quot; } },
+});</code></pre>
+<h2 id="post-vendors-id-deactivate">POST /v1/vendors/{id}/deactivate</h2>
+<p><code>POST /v1/vendors/{id}/deactivate</code></p>
+<p>scope: <code>master:write</code> · operationId: <code>Vendors_deactivate</code></p>
+<p><strong>Parameters</strong></p>
+<div class="table"><table><thead><tr><th>ชื่อ</th><th>อยู่ที่</th><th>บังคับ</th><th>ชนิด</th><th>คำอธิบาย</th></tr></thead><tbody><tr><td><code>id</code></td><td>path</td><td>ใช่</td><td><code>string</code></td><td></td></tr><tr><td><code>If-Match</code></td><td>header</td><td></td><td><code>string</code></td><td>ETag จาก GET — ไม่ตรง → 412</td></tr></tbody></table></div>
+<p><strong>Request body</strong> <code>MasterReasonDto</code></p>
+<div class="table"><table><thead><tr><th>ฟิลด์</th><th>บังคับ</th><th>ชนิด</th><th>กฎ</th><th>คำอธิบาย</th><th>ตัวอย่าง</th></tr></thead><tbody><tr><td><code>reason</code></td><td>ใช่</td><td><code>string</code></td><td>ยาว ≤ 500 · ยาว ≥ 10</td><td></td><td><code>เลิกใช้บริการตั้งแต่ ธ.ค. 2569</code></td></tr></tbody></table></div>
+<p><strong>Responses</strong></p>
+<div class="table"><table><thead><tr><th>สถานะ</th><th>ความหมาย</th><th>body</th></tr></thead><tbody><tr><td><code>200</code></td><td></td><td><code>VendorDto</code></td></tr><tr><td><code>401</code></td><td>ไม่มี/ผิด credential (Bearer JWT, <code>tk_live_…</code> / <code>tk_test_…</code>) — key ถูกเพิกถอน = <code>key_revoked</code>, หมดอายุ = <code>key_expired</code> — <a href="errors.html#unauthorized">unauthorized</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>403</code></td><td>ไม่มีสิทธิ์ (<code>master:write</code>) — <a href="errors.html#permission_denied">permission_denied</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>404</code></td><td>ไม่พบ (รวมข้อมูลของบริษัทอื่น — ไม่บอกว่ามีอยู่) — <a href="errors.html#not_found">not_found</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>412</code></td><td>If-Match ไม่ตรงกับ version ปัจจุบัน (ETag จาก GET) — <a href="errors.html#precondition_failed">precondition_failed</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>422</code></td><td>ข้อมูลไม่ถูกต้อง — <code>errors[]</code> รายช่อง (query/body) — <a href="errors.html#validation_failed">validation_failed</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>429</code></td><td>rate_limited — เรียกถี่เกินเพดาน (problem+json มี <code>scope</code>: tenant | key | user | endpoint | ip | link และ <code>retryAfter</code>) รอตาม Retry-After</td><td><code>ProblemDto</code></td></tr></tbody></table></div>
+<p><strong>ตัวอย่าง</strong></p>
+<pre><code class="language-bash">curl -sS -X POST &quot;$TMS_BASE_URL/v1/vendors/&lt;id&gt;/deactivate&quot; \
+  -H &quot;Authorization: Bearer $TMS_API_KEY&quot; \
+  -H &quot;Idempotency-Key: $(uuidgen)&quot; \
+  -H &quot;Content-Type: application/json&quot; \
+  -d '{&quot;reason&quot;:&quot;เลิกใช้บริการตั้งแต่ ธ.ค. 2569&quot;}'</code></pre>
+<pre><code class="language-ts">const { data, error } = await tms.POST('/v1/vendors/{id}/deactivate', {
+  params: { path: { id: &quot;…&quot; } },
+  body: {
+    &quot;reason&quot;: &quot;เลิกใช้บริการตั้งแต่ ธ.ค. 2569&quot;
+  },
+});</code></pre>
+<h2 id="post-vendors-id-activate">POST /v1/vendors/{id}/activate</h2>
+<p><code>POST /v1/vendors/{id}/activate</code></p>
+<p>scope: <code>master:write</code> · operationId: <code>Vendors_activate</code></p>
+<p><strong>Parameters</strong></p>
+<div class="table"><table><thead><tr><th>ชื่อ</th><th>อยู่ที่</th><th>บังคับ</th><th>ชนิด</th><th>คำอธิบาย</th></tr></thead><tbody><tr><td><code>id</code></td><td>path</td><td>ใช่</td><td><code>string</code></td><td></td></tr><tr><td><code>If-Match</code></td><td>header</td><td></td><td><code>string</code></td><td>ETag จาก GET — ไม่ตรง → 412</td></tr></tbody></table></div>
+<p><strong>Request body</strong> <code>MasterOptionalReasonDto</code></p>
+<div class="table"><table><thead><tr><th>ฟิลด์</th><th>บังคับ</th><th>ชนิด</th><th>กฎ</th><th>คำอธิบาย</th><th>ตัวอย่าง</th></tr></thead><tbody><tr><td><code>reason</code></td><td></td><td><code>string</code></td><td>ยาว ≤ 500</td><td></td><td></td></tr></tbody></table></div>
+<p><strong>Responses</strong></p>
+<div class="table"><table><thead><tr><th>สถานะ</th><th>ความหมาย</th><th>body</th></tr></thead><tbody><tr><td><code>200</code></td><td></td><td><code>VendorDto</code></td></tr><tr><td><code>401</code></td><td>ไม่มี/ผิด credential (Bearer JWT, <code>tk_live_…</code> / <code>tk_test_…</code>) — key ถูกเพิกถอน = <code>key_revoked</code>, หมดอายุ = <code>key_expired</code> — <a href="errors.html#unauthorized">unauthorized</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>403</code></td><td>ไม่มีสิทธิ์ (<code>master:write</code>) — <a href="errors.html#permission_denied">permission_denied</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>404</code></td><td>ไม่พบ (รวมข้อมูลของบริษัทอื่น — ไม่บอกว่ามีอยู่) — <a href="errors.html#not_found">not_found</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>412</code></td><td>If-Match ไม่ตรงกับ version ปัจจุบัน (ETag จาก GET) — <a href="errors.html#precondition_failed">precondition_failed</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>422</code></td><td>ข้อมูลไม่ถูกต้อง — <code>errors[]</code> รายช่อง (query/body) — <a href="errors.html#validation_failed">validation_failed</a></td><td><code>ProblemDto</code></td></tr><tr><td><code>429</code></td><td>rate_limited — เรียกถี่เกินเพดาน (problem+json มี <code>scope</code>: tenant | key | user | endpoint | ip | link และ <code>retryAfter</code>) รอตาม Retry-After</td><td><code>ProblemDto</code></td></tr></tbody></table></div>
+<p><strong>ตัวอย่าง</strong></p>
+<pre><code class="language-bash">curl -sS -X POST &quot;$TMS_BASE_URL/v1/vendors/&lt;id&gt;/activate&quot; \
+  -H &quot;Authorization: Bearer $TMS_API_KEY&quot; \
+  -H &quot;Idempotency-Key: $(uuidgen)&quot; \
+  -H &quot;Content-Type: application/json&quot; \
+  -d '{}'</code></pre>
+<pre><code class="language-ts">const { data, error } = await tms.POST('/v1/vendors/{id}/activate', {
+  params: { path: { id: &quot;…&quot; } },
+  body: {},
+});</code></pre>
+<h2 id="schemas">Schema ของ response</h2>
+<h3 id="schema-AuditPageDto">AuditPageDto</h3>
+<div class="table"><table><thead><tr><th>ฟิลด์</th><th>บังคับ</th><th>ชนิด</th><th>กฎ</th><th>คำอธิบาย</th><th>ตัวอย่าง</th></tr></thead><tbody><tr><td><code>data</code></td><td>ใช่</td><td><code>array&lt;AuditEntryDto&gt;</code></td><td></td><td></td><td></td></tr><tr><td><code>nextCursor</code></td><td>ใช่</td><td><code>string</code></td><td>null ได้</td><td></td><td></td></tr><tr><td><code>hasMore</code></td><td>ใช่</td><td><code>boolean</code></td><td></td><td></td><td></td></tr></tbody></table></div>
+<h3 id="schema-VendorDto">VendorDto</h3>
+<div class="table"><table><thead><tr><th>ฟิลด์</th><th>บังคับ</th><th>ชนิด</th><th>กฎ</th><th>คำอธิบาย</th><th>ตัวอย่าง</th></tr></thead><tbody><tr><td><code>id</code></td><td>ใช่</td><td><code>string</code></td><td></td><td></td><td><code>ven_…</code></td></tr><tr><td><code>code</code></td><td>ใช่</td><td><code>string</code></td><td></td><td></td><td><code>VEN-0001</code></td></tr><tr><td><code>name</code></td><td>ใช่</td><td><code>string</code></td><td></td><td></td><td></td></tr><tr><td><code>taxId</code></td><td>ใช่</td><td><code>string</code></td><td>null ได้</td><td></td><td></td></tr><tr><td><code>branchCode</code></td><td>ใช่</td><td><code>string</code></td><td>null ได้</td><td></td><td></td></tr><tr><td><code>kinds</code></td><td>ใช่</td><td><code>array&lt;string&gt;</code></td><td></td><td></td><td></td></tr><tr><td><code>creditTermDays</code></td><td>ใช่</td><td><code>number</code></td><td></td><td>0 = เงินสด</td><td></td></tr><tr><td><code>priceNote</code></td><td>ใช่</td><td><code>string</code></td><td>null ได้</td><td></td><td></td></tr><tr><td><code>status</code></td><td>ใช่</td><td><code>string</code></td><td>ค่า: <code>active</code>, <code>inactive</code></td><td></td><td></td></tr><tr><td><code>stats</code></td><td>ใช่</td><td><code>VendorStatsDto</code></td><td></td><td></td><td></td></tr><tr><td><code>version</code></td><td>ใช่</td><td><code>number</code></td><td></td><td></td><td></td></tr><tr><td><code>createdAt</code></td><td>ใช่</td><td><code>string (date-time)</code></td><td></td><td></td><td></td></tr><tr><td><code>updatedAt</code></td><td>ใช่</td><td><code>string (date-time)</code></td><td></td><td></td><td></td></tr></tbody></table></div>
+<h3 id="schema-VendorPageDto">VendorPageDto</h3>
+<div class="table"><table><thead><tr><th>ฟิลด์</th><th>บังคับ</th><th>ชนิด</th><th>กฎ</th><th>คำอธิบาย</th><th>ตัวอย่าง</th></tr></thead><tbody><tr><td><code>data</code></td><td>ใช่</td><td><code>array&lt;VendorDto&gt;</code></td><td></td><td></td><td></td></tr><tr><td><code>nextCursor</code></td><td>ใช่</td><td><code>string</code></td><td>null ได้</td><td></td><td></td></tr><tr><td><code>hasMore</code></td><td>ใช่</td><td><code>boolean</code></td><td></td><td></td><td></td></tr></tbody></table></div>
+<h3 id="schema-VendorSummaryDto">VendorSummaryDto</h3>
+<div class="table"><table><thead><tr><th>ฟิลด์</th><th>บังคับ</th><th>ชนิด</th><th>กฎ</th><th>คำอธิบาย</th><th>ตัวอย่าง</th></tr></thead><tbody><tr><td><code>total</code></td><td>ใช่</td><td><code>number</code></td><td></td><td>ผู้ขายทั้งหมด (รวมที่ปิดใช้ — ตรงกับรายการ)</td><td></td></tr><tr><td><code>inactive</code></td><td>ใช่</td><td><code>number</code></td><td></td><td></td><td></td></tr><tr><td><code>garagesAndTyre</code></td><td>ใช่</td><td><code>number</code></td><td></td><td>อู่และร้านยาง (ต้นแบบการ์ด &quot;อู่และร้านยาง&quot;)</td><td></td></tr><tr><td><code>byKind</code></td><td>ใช่</td><td><code>VendorKindCountDto</code></td><td></td><td>จำนวนต่อประเภท (ตัวนับแท็บ)</td><td></td></tr><tr><td><code>purchaseYtd</code></td><td>ใช่</td><td><code>string</code></td><td></td><td>ยอดซื้อปีนี้รวมทุกผู้ขาย (ใบสั่งซ่อม + รับน้ำมันเข้าถัง)</td><td><code>1286400.00</code></td></tr><tr><td><code>avgRating</code></td><td>ใช่</td><td><code>number</code></td><td>null ได้</td><td>คะแนนเฉลี่ย — ยังไม่มี (null)</td><td></td></tr></tbody></table></div>
+</main>
+</div>
+</body>
+</html>

@@ -16,6 +16,7 @@ import { PlanningService } from '../planning/planning.service';
 import { StopEventsService } from '../stops/stop-events.service';
 import { SubconOfferListService } from '../trips/subcon-offer-list.service';
 import { dvirFailedToday } from '../dvir/dvir.service';
+import { FuelTanksService } from '../fuel-tanks/fuel-tanks.service';
 import { bangkokToday } from '../vehicle-documents/expiry';
 import { VehicleDocumentsService } from '../vehicle-documents/vehicle-documents.service';
 
@@ -39,6 +40,7 @@ export const NAV_BADGE_KEYS = [
   'wo',
   'acc',
   'dvr',
+  'tank',
   'rate',
 ] as const;
 export type NavBadgeKey = (typeof NAV_BADGE_KEYS)[number];
@@ -59,6 +61,7 @@ const ACCESS: Record<NavBadgeKey, { perm: string[]; feature?: string }> = {
   wo: { perm: ['work-orders:read'], feature: 'fleet' },
   acc: { perm: ['incidents:read'], feature: 'fleet' },
   dvr: { perm: ['work-orders:read'], feature: 'fleet' },
+  tank: { perm: ['fuel-logs:read'], feature: 'fleetx' },
   rate: { perm: ['master:read'] },
 };
 
@@ -66,7 +69,7 @@ export class NavBadgeDto {
   @ApiProperty({
     enum: NAV_BADGE_KEYS,
     description:
-      'เมนู: plan กระดานวางแผน (SO รอจัด) · track ติดตามรถ (P2D-ST6-T05: เที่ยวล่าช้า + ออกนอกเส้นทาง + จอดนาน — ต้นแบบ `counts().track`; นิยามเดียวกับ `GET /tracking/vehicles` `summary.late + summary.alert` ของวันนี้ — cache ต่อบริษัท 30 วิ) · exc ศูนย์ข้อยกเว้น (ธงรอตัดสิน) · so ใบสั่งขนส่ง (ค้าง: รอกำหนดเส้นทาง + ยังไม่จับคู่ลูกค้า) · bill วางบิล (DO พร้อมวางบิล) · pay รับชำระ (ใบแจ้งหนี้เกินกำหนด) · settle Settlement รถร่วม (รอตรวจ + รออนุมัติ) · adv เงินเบิกคนขับ (P2D-ST5-T04: รอเคลียร์ + รออนุมัติ — ต้นแบบ `counts().adv`) · sub จ่ายงานรถร่วม (รอตอบ — ต้นแบบ `counts().sub`; นิยามเดียวกับ `GET /subcon-offers/summary` `offered`) · erp คิวเชื่อมระบบบัญชี (ST8-T12: เนื้อหาเอกสารไม่ตรงที่ยังเปิด — ไม่ตรง + รออนุมัติ + รอส่งซ้ำ · PO #86 24 พ.ย. 2569: + แท็บล้มเหลวของคิว ST7-T19 ทุก connector ที่ยังเชื่อม) · fdoc เอกสารรถ (หมดอายุ/จะหมดใน 30 วัน) · wo ใบสั่งซ่อม (รออนุมัติ = REPORTED — P2D-ST5-T01) · acc อุบัติเหตุและเคลม (เคสเปิดอยู่ = ยังไม่ปิด — P2D-ST5-T02) · dvr ผลตรวจรถก่อนออก (รถที่ใบตรวจล่าสุดของวันนี้ไม่ผ่าน = การ์ดไม่ผ่าน — P2D-ST7-T01) · rate Rate card (รออนุมัติ)',
+      'เมนู: plan กระดานวางแผน (SO รอจัด) · track ติดตามรถ (P2D-ST6-T05: เที่ยวล่าช้า + ออกนอกเส้นทาง + จอดนาน — ต้นแบบ `counts().track`; นิยามเดียวกับ `GET /tracking/vehicles` `summary.late + summary.alert` ของวันนี้ — cache ต่อบริษัท 30 วิ) · exc ศูนย์ข้อยกเว้น (ธงรอตัดสิน) · so ใบสั่งขนส่ง (ค้าง: รอกำหนดเส้นทาง + ยังไม่จับคู่ลูกค้า) · bill วางบิล (DO พร้อมวางบิล) · pay รับชำระ (ใบแจ้งหนี้เกินกำหนด) · settle Settlement รถร่วม (รอตรวจ + รออนุมัติ) · adv เงินเบิกคนขับ (P2D-ST5-T04: รอเคลียร์ + รออนุมัติ — ต้นแบบ `counts().adv`) · sub จ่ายงานรถร่วม (รอตอบ — ต้นแบบ `counts().sub`; นิยามเดียวกับ `GET /subcon-offers/summary` `offered`) · erp คิวเชื่อมระบบบัญชี (ST8-T12: เนื้อหาเอกสารไม่ตรงที่ยังเปิด — ไม่ตรง + รออนุมัติ + รอส่งซ้ำ · PO #86 24 พ.ย. 2569: + แท็บล้มเหลวของคิว ST7-T19 ทุก connector ที่ยังเชื่อม) · fdoc เอกสารรถ (หมดอายุ/จะหมดใน 30 วัน) · wo ใบสั่งซ่อม (รออนุมัติ = REPORTED — P2D-ST5-T01) · acc อุบัติเหตุและเคลม (เคสเปิดอยู่ = ยังไม่ปิด — P2D-ST5-T02) · dvr ผลตรวจรถก่อนออก (รถที่ใบตรวจล่าสุดของวันนี้ไม่ผ่าน = การ์ดไม่ผ่าน — P2D-ST7-T01) · tank ถังน้ำมันบริษัท (การวัดยอดที่ส่วนต่างผิดปกติ ยังไม่ปรับยอด/ยกเลิก — P2-FLEET-T03 ต้นแบบ `counts().tank`) · rate Rate card (รออนุมัติ)',
   })
   key!: NavBadgeKey;
   @ApiProperty({ example: 3, description: 'จำนวนงานค้าง (0 = ไม่แสดง badge)' }) count!: number;
@@ -96,6 +99,7 @@ export class NavBadgesService {
     private readonly subOffers: SubconOfferListService,
     private readonly advances: CashAdvancesService,
     private readonly tracking: VehicleTrackingService,
+    private readonly tanks: FuelTanksService,
   ) {}
 
   private count(key: NavBadgeKey): Promise<number> {
@@ -137,6 +141,8 @@ export class NavBadgesService {
       case 'dvr':
         // = การ์ด "ไม่ผ่าน" ของหน้า (รถที่ใบตรวจล่าสุดของวันนี้เป็น FAIL — เวลาไทย)
         return dvirFailedToday(tx, this.clock.now());
+      case 'tank':
+        return this.tanks.badgeCount();
       case 'rate':
         // สถานะ "รออนุมัติ" ของหน้า Rate card (ร่าง + ส่งขออนุมัติ) ทั้งขาขายและขาซื้อ
         return tx.rateCard.count({

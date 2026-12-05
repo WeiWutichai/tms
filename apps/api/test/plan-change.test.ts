@@ -148,6 +148,12 @@ describe('เปลี่ยนแพ็กเกจ/ยกเลิก — /v1/
       difference: '150.00',
     });
     expect((by.std!.addedFeatures as string[]).length).toBeGreaterThan(0);
+    // PLAN §11 ข้อ 2: Growth เพิ่ม Customer portal / ส่งรายงานตามเวลา (ยังไม่มีโมดูล) → ชื่ออยู่ใน addedFeaturesComingSoon ด้วย
+    expect(by.std!.addedFeaturesComingSoon).toEqual(
+      expect.arrayContaining(['Customer portal', 'ส่งรายงานตามเวลา (อีเมล / LINE)']),
+    );
+    for (const n of by.std!.addedFeaturesComingSoon as string[])
+      expect(by.std!.addedFeatures).toContain(n);
   });
 
   it('อัปเกรดมีผลทันที: แพ็กเกจ + ฟีเจอร์ใหม่ใช้ได้ทันที + ประวัติ/audit พร้อมประมาณการ', async () => {

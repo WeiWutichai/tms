@@ -26,7 +26,10 @@ export type HistoryPath =
   | '/v1/connectors/{id}/history'
   | '/v1/work-orders/{id}/history'
   | '/v1/incidents/{id}/history'
-  | '/v1/dvir-reports/{id}/history';
+  | '/v1/dvir-reports/{id}/history'
+  | '/v1/vendors/{id}/history'
+  | '/v1/maintenance-plans/{id}/history'
+  | '/v1/fuel-tank-movements/{id}/history';
 
 const VERB: Record<
   string,

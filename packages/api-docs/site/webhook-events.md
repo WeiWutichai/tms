@@ -991,7 +991,9 @@
 | `reportedBy` | ใช่ | `WorkOrderPersonDto` | null ได้ | ผู้แจ้ง (ผู้ใช้) |   |
 | `reportedByDriver` | ใช่ | `WorkOrderPersonDto` | null ได้ | คนขับที่แจ้ง (แอป/ลิงก์) |   |
 | `workshopType` | ใช่ | `string` | ค่า: `INTERNAL`, `EXTERNAL` · null ได้ |   |   |
-| `workshopName` | ใช่ | `string` | null ได้ |   |   |
+| `workshopName` | ใช่ | `string` | null ได้ | ชื่ออู่ภายนอก ณ เวลาเลือก (snapshot) — ใบก่อนมีทะเบียนผู้ขาย = ชื่อที่พิมพ์เอง |   |
+| `vendor` | ใช่ | `WorkOrderVendorDto` | null ได้ | ผู้ขาย / อู่ภายนอก — null = อู่ภายใน/ยังไม่เลือก/ใบเดิมที่พิมพ์ชื่อเอง |   |
+| `maintenancePlan` | ใช่ | `WorkOrderPmPlanDto` | null ได้ | งานในแผน PM ที่เปิดใบนี้ |   |
 | `odometerKm` | ใช่ | `number` | null ได้ | เลขไมล์ ณ วันแจ้ง (กม.) |   |
 | `actualInAt` | ใช่ | `string (date-time)` | null ได้ | รถเข้าอู่ (เริ่มซ่อม) |   |
 | `actualOutAt` | ใช่ | `string (date-time)` | null ได้ | ซ่อมเสร็จ (ออกจากอู่) |   |

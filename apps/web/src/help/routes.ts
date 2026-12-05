@@ -20,6 +20,8 @@ export const HELP_ROUTES: Record<string, HelpTarget> = {
   // ปฏิบัติการ
   plan: { slug: 'dispatch', anchor: 'board' },
   trips: { slug: 'dispatch', anchor: 'trips' },
+  // P2D-ST6-T05 ติดตามรถ
+  track: { slug: 'tracking', anchor: 'overview' },
   exc: { slug: 'dispatch', anchor: 'warnings' },
   so: { slug: 'orders' },
   hold: { slug: 'orders', anchor: 'hold' },
@@ -39,10 +41,14 @@ export const HELP_ROUTES: Record<string, HelpTarget> = {
   fprof: { slug: 'import-data' },
   // P2D-ST5-T01 ใบสั่งซ่อม — ยังไม่มีบทความ (คู่มือผู้ดูแลแอปคนขับ = P2D-ST8-T04)
   wo: { slug: 'index' },
+  // PLAN §11.1 ปฏิทินซ่อมบำรุง (P2-FLEET-T02)
+  fcal: { slug: 'maintenance-calendar' },
   // P2D-ST5-T02 อุบัติเหตุและเคลม — ยังไม่มีบทความ (คู่มือผู้ดูแลแอปคนขับ = P2D-ST8-T04)
   acc: { slug: 'index' },
   // P2D-ST7-T01 ผลตรวจรถก่อนออก — ยังไม่มีบทความ (คู่มือผู้ดูแลแอปคนขับ = P2D-ST8-T04)
   dvr: { slug: 'index' },
+  // P2-FLEET-T03 ถังน้ำมันบริษัท
+  tank: { slug: 'fuel-tank' },
   fdoc: { slug: 'import-data' },
   veh: { slug: 'import-data' },
   // รายงาน — ยังไม่มีบทความ
@@ -54,6 +60,8 @@ export const HELP_ROUTES: Record<string, HelpTarget> = {
   prod: { slug: 'import-data' },
   vtype: { slug: 'import-data' },
   accsr: { slug: 'import-data' },
+  // PLAN §11.1 ผู้ขาย / อู่ซ่อม (P2-FLEET-T01)
+  vend: { slug: 'vendors' },
   rate: { slug: 'import-data' },
   // ตั้งค่า
   settings: { slug: 'company-setup' },

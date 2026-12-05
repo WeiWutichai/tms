@@ -284,13 +284,20 @@ function PopupBody({
   );
 }
 
+/** polygon หนึ่งชิ้นของกล่องรถ (GeoJSON Feature) */
+interface TruckFeature {
+  type: 'Feature';
+  properties: { c: string; h: number; b: number };
+  geometry: { type: 'Polygon'; coordinates: number[][][] };
+}
+
 /** กล่องรถ 3 มิติ (ต้นแบบ t3Frame ทาง fill-extrusion): ตัวรถ + หัวเก๋ง หมุนตาม heading ขยายตามซูม */
 function truckFeatures(map: MlMap, trips: TrackedTrip[], over: Map<string, ReplayView['point']>) {
   const z = map.getZoom();
   const lat0 = map.getCenter().lat;
   const mpp = (40075016.7 * Math.cos((lat0 * Math.PI) / 180)) / (512 * Math.pow(2, z));
   const k = Math.max(1, ((z > 12 ? 52 : 36) * mpp) / 9);
-  const F: GeoJSON.Feature[] = [];
+  const F: TruckFeature[] = [];
   for (const trip of trips) {
     const pt = over.get(trip.tripId) ?? markerPoint(trip);
     if (!pt) continue;

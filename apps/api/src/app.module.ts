@@ -234,6 +234,8 @@ import { CashAdvancesController } from './modules/cash-advances/cash-advances.co
 import { CashAdvancesService } from './modules/cash-advances/cash-advances.service';
 import { FuelLogsController } from './modules/fuel-logs/fuel-logs.controller';
 import { FuelLogsService } from './modules/fuel-logs/fuel-logs.service';
+import { FuelTanksController } from './modules/fuel-tanks/fuel-tanks.controller';
+import { FuelTanksService } from './modules/fuel-tanks/fuel-tanks.service';
 import {
   DeliveryOrderRevenueLinesController,
   OrderRevenueLinesController,
@@ -307,6 +309,13 @@ import {
   WorkOrdersController,
 } from './modules/work-orders/work-orders.controller';
 import { WorkOrdersService } from './modules/work-orders/work-orders.service';
+import { VendorsController } from './modules/vendors/vendors.controller';
+import { VendorsService } from './modules/vendors/vendors.service';
+import {
+  MaintenancePlansController,
+  MaintenanceSchedulesController,
+} from './modules/maintenance/maintenance.controller';
+import { MaintenanceService } from './modules/maintenance/maintenance.service';
 import { IncidentsController } from './modules/incidents/incidents.controller';
 import { IncidentsService } from './modules/incidents/incidents.service';
 import { DvirController } from './modules/dvir/dvir.controller';
@@ -468,6 +477,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     TripFieldChargesController,
     CashAdvancesController,
     FuelLogsController,
+    FuelTanksController,
     OrderRevenueLinesController,
     RevenueLinesController,
     SettlementsController,
@@ -516,6 +526,9 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     VehicleDocumentsController,
     WorkOrdersController,
     VehicleWorkOrdersController,
+    VendorsController,
+    MaintenancePlansController,
+    MaintenanceSchedulesController,
     IncidentsController,
     DvirController,
     CarrierDocsController,
@@ -600,6 +613,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     FieldChargesService,
     CashAdvancesService,
     FuelLogsService,
+    FuelTanksService,
     RevenueLinesService,
     SettlementQueueService,
     SettlementsService,
@@ -693,6 +707,8 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     RetentionService,
     VehicleDocumentsService,
     WorkOrdersService,
+    VendorsService,
+    MaintenanceService,
     IncidentsService,
     DvirService,
     Clock,

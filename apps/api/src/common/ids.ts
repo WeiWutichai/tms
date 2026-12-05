@@ -125,8 +125,18 @@ export const ID_PREFIX = {
   cashAdvanceMovement: 'cadm',
   /** P2D-ST5-T06 บันทึกน้ำมัน/ค่าใช้จ่ายเดินรถ (fuel_log — docs/01 §3.8 `fuel_`) */
   fuelLog: 'fuel',
+  /** P2-FLEET-T03 ถังน้ำมันบริษัท (fuel_tank — spec/10 `FuelTank`) */
+  fuelTank: 'ftnk',
+  /** P2-FLEET-T03 รายการเข้า-ออกถังน้ำมัน (fuel_tank_movement — spec/10 `TankMovement`) */
+  fuelTankMovement: 'ftmv',
   /** P2-ST2-T01 เครื่องที่คนขับใช้แอปคนขับ (driver_device — docs/01 §3.9 `dev_`) */
   driverDevice: 'dev',
+  /** ผู้ขาย / อู่ซ่อม (vendor — PLAN §11.1 · docs ไม่ได้ระบุ prefix) */
+  vendor: 'ven',
+  /** แผน PM ต่อประเภทรถ (maintenance_plan — docs/01 §3.8 `mpl_`) */
+  maintenancePlan: 'mpl',
+  /** กำหนดการ PM ต่อคัน (maintenance_schedule — docs/01 §3.8 `msc_`) */
+  maintenanceSchedule: 'msc',
 } as const;
 export type IdKind = keyof typeof ID_PREFIX;
 

@@ -127,6 +127,11 @@ export class BillingModuleDto {
   @ApiProperty({ type: String, nullable: true }) nameEn!: string | null;
   @ApiProperty({ enum: ['boolean', 'limit', 'metered'] }) type!: string;
   @ApiProperty({
+    description:
+      'ยังไม่มีโมดูลจริง — แสดงป้าย "เร็ว ๆ นี้" (ธงแสดงผล สิทธิ์แพ็กเกจไม่เปลี่ยน — PLAN §11 ข้อ 2)',
+  })
+  comingSoon!: boolean;
+  @ApiProperty({
     enum: MODULE_STATES,
     description:
       'included = แพ็กเกจรวม (✓) · addon = add-on ที่ซื้อแล้ว · grant = สิทธิ์พิเศษจากผู้ให้บริการ (override) · ' +

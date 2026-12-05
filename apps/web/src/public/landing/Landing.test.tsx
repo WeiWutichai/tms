@@ -199,11 +199,14 @@ describe('Landing (P1-ST2-T01)', () => {
     expect(document.querySelector('meta[property="og:title"]')).toBeNull();
   });
 
-  it('สลับภาษา EN จากแถบภาษาในหัวหน้า', () => {
+  it('สลับภาษา EN จากแถบภาษาในหัวหน้า', async () => {
     renderLanding();
     fireEvent.click(screen.getByRole('button', { name: 'EN' }));
-    expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
-      'Dispatch, track, collect POD,',
+    // I18nProvider ของแอปโหลด EN แบบ dynamic import (PLAN §11 ข้อ 4)
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { level: 1 })).toHaveTextContent(
+        'Dispatch, track, collect POD,',
+      ),
     );
   });
 });
