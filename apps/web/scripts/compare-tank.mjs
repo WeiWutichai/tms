@@ -2,7 +2,7 @@
 // ต้นแบบ: เมนู รถ → ถังน้ำมันบริษัท (specTank + kpisG('tank') + vPanelG kind tk + cfTank)
 // ต้องมี web dev + API dev ที่รันโค้ด P2-FLEET-T03 + seed และบริษัทเดโม A ต้องเปิดฟีเจอร์ fleetx (Growth = add-on):
 //   INSERT INTO tenant_entitlement_override (id, tenant_id, feature_key, mode, reason)
-//     SELECT gen_random_uuid(), id, 'fleetx', 'grant', 'ภาพเทียบ' FROM tenant WHERE name LIKE 'ตัวอย่างเอ%' ON CONFLICT DO NOTHING;
+//     SELECT gen_random_uuid(), id, 'fleetx', 'grant', 'ภาพเทียบหน้าถังน้ำมันบริษัท' FROM tenant WHERE name LIKE 'ตัวอย่างเอ%' ON CONFLICT DO NOTHING;
 // ใช้: WEB=http://localhost:4420 node scripts/compare-tank.mjs · ข้อมูลตัวอย่าง (สมมติ ตามต้นแบบ tankLog) สร้างครั้งแรกเท่านั้น
 import { chromium } from '@playwright/test';
 import { createHash, randomBytes } from 'node:crypto';
@@ -33,6 +33,12 @@ const P = await (await b.newContext({ viewport: vp, locale: 'th-TH' })).newPage(
 const proto = async () => {
   await P.goto(`http://localhost:${port}/TMS%20v4.dc.html`);
   await P.waitForTimeout(3000);
+  // ต้นแบบเริ่มที่แพ็กเกจมาตรฐาน (ถังน้ำมัน = fleetx ล็อก) → สลับเป็นแพ็กเกจองค์กรจากแถบเดโม
+  await P.locator('select')
+    .filter({ has: P.locator('option', { hasText: 'องค์กร' }) })
+    .first()
+    .selectOption({ label: 'องค์กร' });
+  await P.waitForTimeout(500);
   await vis(P, 'ถังน้ำมันบริษัท').click();
   await P.waitForTimeout(1200);
 };
@@ -94,8 +100,6 @@ if (!tank) {
     name: 'ถังน้ำมันบริษัท',
     capacityL: '20000',
     fuelType: 'DIESEL',
-    openingLiters: '4600',
-    openingPricePerLiter: '31.20',
   });
   const veh = [];
   for (const [i, plate] of ['70-1288', '71-4410', '72-0915', '73-6627', '74-3302'].entries())
@@ -124,6 +128,14 @@ if (!tank) {
       dispensedAt: min(m),
     });
   // ตามลำดับ tankLog ของต้นแบบ (ย่อเวลาเป็นนาทีที่ผ่านมา)
+  // ยอดตั้งต้น 4,600 ลิตรของต้นแบบ (tankBal) = รับเข้าก่อนรายการแรก (ยอดยกมาตอนตั้งค่าถังลงเวลาปัจจุบัน)
+  await call('post', `${T}/receipts`, {
+    liters: '4600',
+    pricePerLiter: '31.20',
+    vendorId: pump.id,
+    docNo: 'IV6911-0388',
+    receivedAt: min(700),
+  });
   await call('post', `${T}/receipts`, {
     liters: '8000',
     pricePerLiter: '31.42',

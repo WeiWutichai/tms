@@ -250,6 +250,7 @@ export function TankFormDrawer({
                   {...p}
                   inputMode="decimal"
                   style={NUM}
+                  placeholder="0"
                   value={liters}
                   onChange={(e) => setLiters(e.target.value)}
                 />
@@ -261,6 +262,7 @@ export function TankFormDrawer({
                   {...p}
                   inputMode="decimal"
                   style={NUM}
+                  placeholder="0"
                   value={ppl}
                   onChange={(e) => setPpl(e.target.value)}
                 />
@@ -294,7 +296,7 @@ export function TankFormDrawer({
                     if (v?.odometerKm != null) setOdo(v.odometerKm.toLocaleString('en-US'));
                   }}
                 >
-                  <option value="" />
+                  <option value="">{t('acc.f.pick')}</option>
                   {(vehicles.data?.data ?? []).map((v) => (
                     <option key={v.id} value={v.id}>
                       {vehPlate(t, v)}
@@ -309,6 +311,7 @@ export function TankFormDrawer({
                   {...p}
                   inputMode="decimal"
                   style={NUM}
+                  placeholder="0"
                   value={liters}
                   onChange={(e) => setLiters(e.target.value)}
                 />
@@ -320,6 +323,7 @@ export function TankFormDrawer({
                   {...p}
                   inputMode="decimal"
                   style={NUM}
+                  placeholder="0"
                   value={odo}
                   onChange={(e) => setOdo(e.target.value)}
                 />
@@ -341,6 +345,7 @@ export function TankFormDrawer({
                   {...p}
                   inputMode="decimal"
                   style={NUM}
+                  placeholder="0"
                   value={dip}
                   onChange={(e) => setDip(e.target.value)}
                 />
