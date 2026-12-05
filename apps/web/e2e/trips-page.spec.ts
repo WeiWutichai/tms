@@ -226,7 +226,8 @@ test.describe.serial('หน้าเที่ยวรถ /trips', () => {
     const n = num(await strip.locator('.tms-strip__v').textContent());
     expect(n).toBeGreaterThan(0);
     await strip.click();
-    expect(await countRows(page)).toBe(n);
+    // ตัวกรองจากการ์ดใช้เวลาเล็กน้อยก่อนตารางเริ่มโหลด (นับทันทีได้แถวของแท็บเดิม 50 แถว) → นับซ้ำจนตรง
+    await expect.poll(() => countRows(page), { timeout: 20_000 }).toBe(n);
     await page.getByRole('tab', { name: /ทั้งหมด/ }).click();
     await page.locator('thead').getByPlaceholder('ค้นหา').first().fill(tripA.tripNo);
     await expect(page.locator('tbody tr[aria-selected]')).toHaveCount(1, { timeout: 15_000 });
