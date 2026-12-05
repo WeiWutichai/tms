@@ -68,7 +68,9 @@ test.describe('deep link ไม่มีช่วงจอขาว (PLAN §11 �
     expect(box!.width).toBeGreaterThanOrEqual(1280);
     // session ผ่าน → shell จริง (sidebar คงอยู่) + โครงเนื้อหาระหว่างโหลด chunk ของหน้า
     await expect(page.getByTestId('page-skeleton')).toBeVisible();
-    await expect(page.getByText('ตัวอย่างขนส่ง (DEMO)')).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: /^ตัวอย่างขนส่ง \(DEMO\)/ }).first(),
+    ).toBeVisible();
     await expect(page.getByRole('heading', { level: 1, name: 'กระดานวางแผน' })).toBeVisible();
     await expect(page.locator(SKELETONS)).toHaveCount(0);
 
@@ -100,7 +102,9 @@ test.describe('deep link ไม่มีช่วงจอขาว (PLAN §11 �
     });
     expect(loads).toBe(2);
     // sidebar ของ shell ยังอยู่
-    await expect(page.getByText('ตัวอย่างขนส่ง (DEMO)')).toBeVisible();
+    await expect(
+      page.getByRole('button', { name: /^ตัวอย่างขนส่ง \(DEMO\)/ }).first(),
+    ).toBeVisible();
   });
 
   test('โหลด chunk ของแอปไม่สำเร็จ → reload 1 ครั้ง แล้วหน้าผิดพลาดพร้อมปุ่มโหลดใหม่ (ไม่ค้างที่โครงหน้า)', async ({
@@ -129,7 +133,9 @@ test.describe('deep link ไม่มีช่วงจอขาว (PLAN §11 �
     test(`${path}: ไม่มีเฟรมที่ #root ว่าง`, async ({ page, loggedIn: _ }) => {
       await recordFrames(page);
       await page.goto(path);
-      await expect(page.getByText('ตัวอย่างขนส่ง (DEMO)')).toBeVisible();
+      await expect(
+        page.getByRole('button', { name: /^ตัวอย่างขนส่ง \(DEMO\)/ }).first(),
+      ).toBeVisible();
       await expect(page.locator(SKELETONS)).toHaveCount(0);
       const seen = await frames(page);
       expect(seen, seen.join(' → ')).not.toContain('empty');
