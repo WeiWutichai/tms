@@ -7,6 +7,7 @@ import type { SignOutCheck, SyncEngine } from '../offline/sync';
 import type { TodayCache } from '../offline/todayCache';
 import { noLocation, type LocationGateway } from '../jobs/location';
 import type { Workspace } from '../jobs/store';
+import type { GpsTracker } from '../gps/tracker';
 import type { PermissionGateway } from './permissions';
 import { PRIVACY_NOTICE_VERSION, permDone, type PermRecord, type Prefs } from './prefs';
 
@@ -42,6 +43,11 @@ export interface EngineHandle {
   today?: TodayCache;
   /** ฐานของ tenant (meta ของจอ เช่น งานยกเลิกที่รับทราบแล้ว) */
   db?: SqlDb;
+  /**
+   * ตำแหน่งระหว่างมีเที่ยว (P2D-ST6-T04 — ฐานเดียวกับ outbox) · เริ่มเมื่อ engine ใช้ได้ · หยุดทันทีเมื่อ S5 / ออกจากระบบ
+   * (DRV-242) · ไม่ส่ง = ไม่เก็บตำแหน่ง
+   */
+  gps?: GpsTracker;
   /** ปิด handle ของฐาน (ต้องปิดก่อนเปิดตัวใหม่บนไฟล์เดียวกัน) */
   close(): Promise<void>;
   /** ลบฐาน + กุญแจของ tenant (เรียกหลัง close — ออกจากระบบสำเร็จ DRV-246) */
@@ -68,6 +74,11 @@ export interface AppDeps {
   newId?: () => string;
   /** error ที่กลืนไว้ไม่ให้แอปค้าง (log) */
   onError?: (e: unknown) => void;
+  /**
+   * หยุดการขอตำแหน่งที่ค้างจากรอบก่อน (ระบบคืน task เมื่อเปิดแอปใหม่) — เรียกเมื่อเปิดแอปแล้วไม่มี session
+   * (มี session: tracker ของ session หยุด/เริ่มเองตามเที่ยว — DRV-242)
+   */
+  stopStaleGps?: () => Promise<void>;
 }
 
 /**
@@ -107,6 +118,7 @@ export function createAppController(deps: AppDeps) {
     cur = null;
     c.h.engine.stop();
     try {
+      await c.h.gps?.stop(); // หยุดขอตำแหน่งก่อนปิดฐาน
       await c.h.close();
       if (o.wipe) await c.h.wipe();
     } catch (e) {
@@ -167,6 +179,7 @@ export function createAppController(deps: AppDeps) {
           return;
         }
         cur.usable = true;
+        await h.gps?.start();
       } catch (e) {
         deps.onError?.(e);
         await detach();
@@ -189,6 +202,8 @@ export function createAppController(deps: AppDeps) {
     newId: deps.newId,
     /** outbox ของคนขับปัจจุบัน — null = ไม่มีคิวให้ใช้ (ยังไม่ login / เปิดฐานไม่ได้ / คิวค้างของคนอื่น) */
     engine: (): SyncEngine | null => (cur?.usable ? cur.h.engine : null),
+    /** ตำแหน่งระหว่างมีเที่ยวของ session ปัจจุบัน (P2D-ST6-T04) — null เมื่อ engine() เป็น null */
+    gps: (): GpsTracker | null => (cur?.usable ? (cur.h.gps ?? null) : null),
     /** outbox + cache งานวันนี้ + ฐาน ของคนขับปัจจุบัน (M2/M3) — null เมื่อ engine() เป็น null */
     workspace: (): Workspace | null =>
       cur?.usable
@@ -202,6 +217,7 @@ export function createAppController(deps: AppDeps) {
         const s = await deps.api.restore();
         set({ knownDevice: known || !!s });
         if (!s) {
+          await deps.stopStaleGps?.().catch((e: unknown) => deps.onError?.(e));
           set({ phase: 'signedOut', session: null, relogin: null });
           return;
         }
@@ -213,6 +229,7 @@ export function createAppController(deps: AppDeps) {
         if (expiredDuringBoot || deps.api.state().kind === 'sessionExpired') showExpired();
       } catch (e) {
         deps.onError?.(e);
+        await deps.stopStaleGps?.().catch((x: unknown) => deps.onError?.(x));
         set({ phase: 'signedOut', session: null, relogin: null });
       }
     },
@@ -287,11 +304,14 @@ export function createAppController(deps: AppDeps) {
       if (c && own) {
         const check = await c.h.engine.prepareSignOut();
         if (!check.safe) return { ok: false, check };
+        // ตำแหน่งที่ค้าง: ส่งชุดเดียว (≤ 100 จุด) ไม่ขวางการออก (ไม่ใช่หลักฐานงาน — ลบไปพร้อมฐาน)
+        await c.h.gps?.flush({ all: true, once: true });
       }
       // ตั้งแต่นี้ UI ไม่ได้ engine แล้ว (กันบันทึกเพิ่มระหว่างรอ server) และหยุดส่ง
       if (c) {
         c.usable = false;
         c.h.engine.stop();
+        await c.h.gps?.stop(); // DRV-242: ออกจากระบบ = หยุดขอตำแหน่งทันที
         set({});
       }
       await deps.api.logout();

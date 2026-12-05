@@ -45,6 +45,8 @@ export const zh: Partial<Record<MessageKey, string>> = {
   'home.emptyDesc': '有新任务时调度会通知您',
   'gps.title': 'GPS 已关闭',
   'gps.enable': '开启 GPS',
+  'gps.serviceTitle': '执行任务期间正在发送位置',
+  'gps.serviceBody': '行程结束或退出登录时自动停止',
   'veh.title': '选择今日车辆',
   'veh.sub': '调度分配给您的车辆',
   'veh.default': '固定车辆',

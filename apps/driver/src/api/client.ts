@@ -12,6 +12,8 @@ import type {
   DriverBatchEvent,
   DriverChangeVehicle,
   DriverOtpRequestResult,
+  DriverPositionBatch,
+  DriverPositionBatchResult,
   DriverSyncBatch,
   DriverSyncBatchResult,
   DriverSyncResult,
@@ -464,6 +466,21 @@ export function createDriverApi(opts: DriverApiOptions) {
     ): Promise<DriverSyncBatchResult> {
       return (
         await call<DriverSyncBatchResult>('POST', '/v1/driver/events', {
+          body: batch,
+          idempotencyKey,
+        })
+      ).data;
+    },
+    /**
+     * `POST /v1/driver/positions` (P2D-ST6-T04) — ตำแหน่งเป็นชุด ≤ 100 จุด · 207 ผลต่อจุด (applied / duplicate / rejected)
+     * server ตัดซ้ำด้วย (รถ + occurredAt) จึงส่งซ้ำได้ปลอดภัย
+     */
+    async positions(
+      batch: DriverPositionBatch,
+      idempotencyKey: string,
+    ): Promise<DriverPositionBatchResult> {
+      return (
+        await call<DriverPositionBatchResult>('POST', '/v1/driver/positions', {
           body: batch,
           idempotencyKey,
         })

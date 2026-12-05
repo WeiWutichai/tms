@@ -6,7 +6,7 @@ import { toPermStatus, type PermissionGateway } from './permissions';
 
 /**
  * สิทธิ์ของเครื่องจริง (Expo SDK 58) — test ไม่ใช้ไฟล์นี้ (ใช้ fakePermissions)
- * - ตำแหน่ง: `expo-location` ขอแบบ foreground ("ขณะใช้แอป") เท่านั้น — background ขอภายหลังเฉพาะช่วงปฏิบัติงาน (DRV-242)
+ * - ตำแหน่ง: `expo-location` ขอแบบ foreground ("ขณะใช้แอป") เท่านั้น — ช่วงมีเที่ยวใช้ foreground service + การแจ้งเตือน (P2D-ST6-T04 / DRV-242) ไม่ขอ background
  * - กล้อง: `expo-camera` (ใช้ถ่ายรูป POD / ใบเสร็จ / สแกน QR ในงานถัดไป) — ไม่ขอไมโครโฟน
  * - แจ้งเตือน: `expo-notifications` (Android 13+ ต้องขอ POST_NOTIFICATIONS)
  */

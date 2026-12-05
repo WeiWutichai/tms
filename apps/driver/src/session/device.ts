@@ -9,6 +9,9 @@ import {
 import { Linking } from 'react-native';
 import { deviceLocation } from '../jobs/deviceLocation';
 import { createSyncEngine } from '../offline/sync';
+import { deviceBackgroundLocation } from '../gps/deviceBackground';
+import { createGpsTracker } from '../gps/tracker';
+import { t } from '../i18n';
 import { createTodayCache } from '../offline/todayCache';
 import { createAppController } from './controller';
 import { devicePermissions } from './devicePermissions';
@@ -43,6 +46,20 @@ export function createDeviceApp() {
         driverId,
         location: deviceLocation, // พิกัดแนบทุก event แม้ไม่ได้ส่งมาเอง (docs/04 E2.2)
       });
+      // P2D-ST6-T04 ตำแหน่งระหว่างมีเที่ยว — คิวในฐานเดียวกัน · event ส่งแล้ว → ส่งจุดที่รอ event ของเที่ยวต่อ
+      const gps = createGpsTracker({
+        db,
+        transport: { positions: (b, k) => api.positions(b, k) },
+        location: deviceBackgroundLocation,
+        clock: { now: Date.now },
+        network: deviceNetwork,
+        scheduler: deviceScheduler,
+        newId: randomUUID,
+        notice: { title: t('gps.serviceTitle'), body: t('gps.serviceBody') },
+        driverId,
+        onError: (e) => console.warn('[driver-app gps]', e),
+      });
+      engine.onChange(() => void gps.kick());
       const today = createTodayCache({
         db,
         api,
@@ -53,10 +70,12 @@ export function createDeviceApp() {
         engine,
         today,
         db,
+        gps,
         close: () => db.closeAsync(),
         wipe: () => wipeDeviceTenantDb(tenantId),
       };
     },
     onError: (e) => console.warn('[driver-app]', e),
+    stopStaleGps: () => deviceBackgroundLocation.stop(),
   });
 }

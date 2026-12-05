@@ -79,6 +79,21 @@ const MIGRATIONS: string[] = [
   `ALTER TABLE outbox ADD COLUMN clock_offset_ms INTEGER;`,
   // 3: คนขับเจ้าของรายการ (DRV-254) — ส่งเฉพาะรายการของคนขับใน session ปัจจุบัน (null = ไม่รู้เจ้าของ → ไม่ส่งเมื่อ engine รู้ตัวคนขับ)
   `ALTER TABLE outbox ADD COLUMN driver_id TEXT;`,
+  // 4: คิวตำแหน่ง GPS (P2D-ST6-T04) — แยกจาก outbox (ไม่ใช่ event ของงาน: ไม่อยู่ใน M17 / ไม่ขวางออกจากระบบ)
+  //    ส่งแล้ว (applied / duplicate / rejected) = ลบแถว · body = DriverPosition ที่ส่งจริง
+  `
+  CREATE TABLE positions (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    trip_id TEXT NOT NULL,
+    occurred_ms INTEGER NOT NULL,
+    body TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('pending', 'sending')),
+    attempts INTEGER NOT NULL DEFAULT 0,
+    driver_id TEXT,
+    created_ms INTEGER NOT NULL
+  );
+  CREATE INDEX positions_order ON positions (state, occurred_ms, seq);
+  `,
 ];
 
 export async function migrate(db: SqlDb): Promise<void> {
