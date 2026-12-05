@@ -1,4 +1,11 @@
-import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
+import {
+  useCallback,
+  useEffect,
+  useLayoutEffect,
+  useRef,
+  useState,
+  type CSSProperties,
+} from 'react';
 import { createPortal } from 'react-dom';
 import { Icon } from './Icon';
 
@@ -13,7 +20,7 @@ const GAP = 4;
 /**
  * เมนู ⋮ ของแถวตาราง (`tms-rowmenu`) แบบลอยเหนือหน้า — render ผ่าน portal ที่ body + `position: fixed`
  * ตามตำแหน่งปุ่ม เพื่อไม่ให้ถูกกรอบตาราง/การ์ดที่ `overflow` ตัดทิ้ง (ตารางแถวน้อย เมนูถูกซ่อนครึ่งหนึ่ง)
- * · ที่ด้านล่างไม่พอ → พลิกขึ้นเหนือปุ่ม · เลื่อนหน้า/ย่อขยายจอ → ปิดเมนู (ตำแหน่งไม่ตามปุ่มแล้ว)
+ * · ที่ด้านล่างไม่พอ → พลิกขึ้นเหนือปุ่ม · เลื่อนหน้า/ย่อขยายจอ → เมนูขยับตามปุ่ม
  * หน้าตาเดิมทุกอย่าง (คลาส `tms-rowmenu`) — เปลี่ยนแค่ตำแหน่ง
  */
 export function FloatingMenu({
@@ -28,23 +35,25 @@ export function FloatingMenu({
   const ref = useRef<HTMLDivElement>(null);
   const [pos, setPos] = useState<CSSProperties>({ visibility: 'hidden' });
 
-  useLayoutEffect(() => {
+  const place = useCallback(() => {
     const r = anchor.getBoundingClientRect();
     const h = ref.current?.offsetHeight ?? 0;
     const below = window.innerHeight - r.bottom;
     const top = below < h + GAP * 2 && r.top > below ? r.top - h - GAP : r.bottom + GAP;
     setPos({ top: Math.max(GAP, top), right: Math.max(GAP, window.innerWidth - r.right) });
-  }, [anchor, items.length]);
+  }, [anchor]);
 
+  useLayoutEffect(place, [place, items.length]);
+
+  // เลื่อนหน้า/ย่อขยายจอ → เมนูขยับตามปุ่ม (ไม่ปิด — เลื่อนนิดเดียวแล้วเมนูหายทำให้กดไม่ได้)
   useEffect(() => {
-    const close = () => onClose();
-    window.addEventListener('scroll', close, true);
-    window.addEventListener('resize', close);
+    window.addEventListener('scroll', place, true);
+    window.addEventListener('resize', place);
     return () => {
-      window.removeEventListener('scroll', close, true);
-      window.removeEventListener('resize', close);
+      window.removeEventListener('scroll', place, true);
+      window.removeEventListener('resize', place);
     };
-  }, [onClose]);
+  }, [place]);
 
   return createPortal(
     <div

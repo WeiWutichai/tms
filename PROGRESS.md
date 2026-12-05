@@ -541,7 +541,7 @@
 
 ### 5 ธ.ค. 2569 (แก้บั๊กจาก PO: เมนู ⋮ ของแถวตารางถูกกรอบตัด — `fix/rowmenu-clipped`)
 
-- **ทำอะไร:** PO แจ้งจาก staging — หน้า ตั้งค่า → ผู้ใช้และสิทธิ์ (มีแถวเดียว) กด ⋮ แล้วเห็นเมนูไม่ครบ เพราะเมนูเป็น `position: absolute` ในกรอบตารางที่ `overflow` ตัดทิ้ง · เพิ่ม `FloatingMenu` ใน `@tms/ui` (portal ที่ body + `position: fixed` ตามตำแหน่งปุ่ม · ที่ด้านล่างไม่พอ → พลิกขึ้น · เลื่อนหน้า/ย่อขยายจอ → ปิด) ใช้ทั้ง `DataTable` (ทุกตาราง) และ `RowMenu` ของหน้าผู้ใช้ · หน้าตาเมนูเดิม (คลาส `tms-rowmenu`)
+- **ทำอะไร:** PO แจ้งจาก staging — หน้า ตั้งค่า → ผู้ใช้และสิทธิ์ (มีแถวเดียว) กด ⋮ แล้วเห็นเมนูไม่ครบ เพราะเมนูเป็น `position: absolute` ในกรอบตารางที่ `overflow` ตัดทิ้ง · เพิ่ม `FloatingMenu` ใน `@tms/ui` (portal ที่ body + `position: fixed` ตามตำแหน่งปุ่ม · ที่ด้านล่างไม่พอ → พลิกขึ้น · เลื่อนหน้า/ย่อขยายจอ → เมนูขยับตามปุ่ม) ใช้ทั้ง `DataTable` (ทุกตาราง) และ `RowMenu` ของหน้าผู้ใช้ · หน้าตาเมนูเดิม (คลาส `tms-rowmenu`)
 - **ไฟล์:** `packages/ui/src/FloatingMenu.tsx` (+ test), `DataTable.tsx`, `index.ts`, `apps/web/src/features/settings/UserActions.tsx`
 ### 5 ธ.ค. 2569 (lane alerts: ปิด follow-up ของ #275–#278 — แจ้งเตือน PM รายวัน · ถังน้ำมันส่วนต่างผิดปกติ · ป้าย "คนขับปิดตำแหน่ง" — `p2/fleet-alerts-followups` · migration **0236_driver_location_state**) **[เสร็จ 5 ธ.ค. 2569 — รอ review/merge]**
 

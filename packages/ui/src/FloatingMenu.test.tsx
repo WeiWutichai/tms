@@ -49,13 +49,26 @@ describe('FloatingMenu', () => {
     vi.restoreAllMocks();
   });
 
-  it('กดรายการ → ปิดเมนูแล้วทำงาน · เลื่อนหน้า → ปิด', () => {
+  it('เลื่อนหน้า → เมนูขยับตามปุ่ม (ไม่ปิด) · กดรายการ → ปิดเมนูแล้วทำงาน', () => {
     const onClose = vi.fn();
-    render(<FloatingMenu anchor={anchorAt(100, 132)} items={items} onClose={onClose} />);
+    const a = anchorAt(100, 132);
+    render(<FloatingMenu anchor={a} items={items} onClose={onClose} />);
+    a.getBoundingClientRect = () =>
+      ({
+        top: 50,
+        bottom: 82,
+        left: 900,
+        right: 940,
+        width: 40,
+        height: 32,
+        x: 900,
+        y: 50,
+      }) as DOMRect;
+    fireEvent.scroll(window);
+    expect(onClose).not.toHaveBeenCalled();
+    expect(screen.getByRole('menu').style.top).toBe('86px');
     fireEvent.click(screen.getByRole('menuitem', { name: 'แก้ไข' }));
     expect(onClose).toHaveBeenCalledTimes(1);
     expect(items[0]!.run).toHaveBeenCalled();
-    fireEvent.scroll(window);
-    expect(onClose).toHaveBeenCalledTimes(2);
   });
 });
