@@ -103,6 +103,8 @@ export const TENANT_EXPORT_DATASETS: readonly {
   { table: 'incident', group: 'master' },
   { table: 'dvir_report', group: 'master' },
   { table: 'dvir_item', group: 'master' },
+  // P2-FLEET-DSCORE คะแนนการขับรายเดือน (snapshot — จุด GPS ดิบไม่ส่งออก)
+  { table: 'driving_score_monthly', group: 'master' },
   { table: 'driver', group: 'master' },
   { table: 'route', group: 'master' },
   { table: 'unit', group: 'master' },

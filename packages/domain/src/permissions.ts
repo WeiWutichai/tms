@@ -131,6 +131,12 @@ export const PERMISSIONS = [
    */
   'incidents:read',
   'incidents:write',
+  /**
+   * P2-FLEET-DSCORE คะแนนการขับ (spec/06 FLT-M `driving_score.view` = manager, fleet; docs/04 A3 ไม่มีแถว fleet)
+   * [DECISION — lead 5 ธ.ค. 2569, ย้อนได้ spec/12 §3 แถว P2-FLEET-DSCORE]: ข้อมูลพฤติกรรมการขับเป็นข้อมูลส่วนบุคคลของคนขับ
+   * (FLT-245) → ให้เฉพาะ owner, admin, manager (ยังไม่มี role fleet) · อ่านอย่างเดียว — ไม่มีการกระทำใดผูกกับคะแนน
+   */
+  'driving-scores:read',
 ] as const;
 export type Permission = (typeof PERMISSIONS)[number];
 
@@ -213,6 +219,8 @@ export const SYSTEM_ROLES: Record<RoleCode, { th: string; en: string; permission
         'work-orders:approve',
         'incidents:read',
         'incidents:write',
+        // P2-FLEET-DSCORE spec/06 FLT-M `driving_score.view` = manager, fleet
+        'driving-scores:read',
       ],
     },
     planner: {

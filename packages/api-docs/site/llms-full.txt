@@ -1,7 +1,7 @@
 <!-- index.md -->
 # TMS API v1
 
-เอกสาร Open API ของ TMS — endpoint ชุดเดียวกับที่เว็บของ TMS ใช้ (API-first) · เวอร์ชันพฤติกรรมล่าสุด `2026-11-28` · 516 endpoint
+เอกสาร Open API ของ TMS — endpoint ชุดเดียวกับที่เว็บของ TMS ใช้ (API-first) · เวอร์ชันพฤติกรรมล่าสุด `2026-11-28` · 518 endpoint
 
 เริ่มที่ [Quickstart](quickstart.md) (สร้าง order แรกใน Sandbox ภายใน 15 นาที) · ดาวน์โหลด [Postman collection](tms-api.postman_collection.json) · [OpenAPI](openapi.json) · สำหรับ AI/LLM: [llms.txt](llms.txt), [llms-full.txt](llms-full.txt) · ทุกหน้ามีฉบับ Markdown (`<หน้า>.md`)
 
@@ -62,6 +62,7 @@
 - [billing-account](ref-billing-account.md) — 5 endpoint: GET /v1/billing/summary, GET /v1/billing/invoices, GET /v1/billing/invoices/{id}/pdf, GET /v1/billing/contact, GET /v1/billing/plan-options
 - [billing-notes](ref-billing-notes.md) — 15 endpoint: GET /v1/billing-notes/summary, GET /v1/billing-notes/candidates, GET /v1/billing-notes, POST /v1/billing-notes, GET /v1/billing-notes/{id}, PATCH /v1/billing-notes/{id}, …
 - [cash-advances](ref-cash-advances.md) — 9 endpoint: GET /v1/cash-advances, POST /v1/cash-advances, GET /v1/cash-advances/summary, GET /v1/cash-advances/{id}, POST /v1/cash-advances/{id}/submit, POST /v1/cash-advances/{id}/approve, …
+- [driving-scores](ref-driving-scores.md) — 2 endpoint: GET /v1/driving-scores, GET /v1/driving-scores/{id}
 - [dvir](ref-dvir.md) — 8 endpoint: GET /v1/dvir-reports, POST /v1/dvir-reports, GET /v1/dvir-reports/daily, GET /v1/dvir-reports/template, GET /v1/dvir-reports/{id}, GET /v1/dvir-reports/{id}/history, …
 - [fuel-logs](ref-fuel-logs.md) — 6 endpoint: GET /v1/fuel-logs, POST /v1/fuel-logs, GET /v1/fuel-logs/summary, GET /v1/fuel-logs/{id}, POST /v1/fuel-logs/{id}/approve, POST /v1/fuel-logs/{id}/reject
 - [fuel-tanks](ref-fuel-tanks.md) — 12 endpoint: GET /v1/fuel-tanks, POST /v1/fuel-tanks, GET /v1/fuel-tanks/{id}, PATCH /v1/fuel-tanks/{id}, GET /v1/fuel-tanks/{id}/movements, POST /v1/fuel-tanks/{id}/receipts, …
@@ -23684,6 +23685,139 @@ const { data, error } = await tms.POST('/v1/cash-advances/{id}/cancel', {
 
 ---
 
+<!-- ref-driving-scores.md -->
+# driving-scores
+
+2 endpoint · ทุกคำขอส่ง `Authorization: Bearer <API key>` — ดู [ยืนยันตัวตน](authentication.md) และ [แนวทางการใช้ API](conventions.md)
+
+| Endpoint | scope |
+|---|---|
+| [`GET /v1/driving-scores`](#get-driving-scores) | `driving-scores:read` |
+| [`GET /v1/driving-scores/{id}`](#get-driving-scores-id) | `driving-scores:read` |
+
+## คะแนนการขับรายเดือนของทุกคนขับ (เรียงอันดับ) + สรุป KPI + จำนวนต่อระดับ — คำนวณจากจุด GPS แอปคนขับ ทุกวัน 02:00 {#get-driving-scores}
+
+`GET /v1/driving-scores`
+
+scope: `driving-scores:read` · operationId: `DrivingScores_list`
+
+สูตร: `max(0, 100 − น้ำหนักขับเร็ว × ครั้งต่อ 100 กม. − น้ำหนักขับต่อเนื่อง × ครั้ง)` · จัดอันดับเมื่อระยะ ≥ `minRankKm` · เกณฑ์/น้ำหนักตั้งได้ที่ค่าตั้ง `drivingScore.*` · เบรกแรง/เร่งแรง/จอดติดเครื่องต้องมี GPS connector — ตอนนี้เป็น `null`
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `month` | query |   | `string` | เดือน `YYYY-MM` (เวลาไทย) — ไม่ส่ง = เดือนนี้ |
+| `driver` | query |   | `string` | เฉพาะคนขับคนนี้ |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` |   | `DrivingScoreListDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ `driving-scores:read` หรือแพ็กเกจไม่มีฟีเจอร์ `fleetx` (fleet เต็ม — ยาง อะไหล่ ถังน้ำมัน คะแนนการขับ) — [feature_not_in_plan](errors.md#feature_not_in_plan) | `ProblemDto` |
+| `422` | เดือน/รหัสคนขับผิดรูปแบบ — [validation_failed](errors.md#validation_failed) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X GET "$TMS_BASE_URL/v1/driving-scores" \
+  -H "Authorization: Bearer $TMS_API_KEY"
+```
+
+```ts
+const { data, error } = await tms.GET('/v1/driving-scores');
+```
+
+## คะแนนการขับของคนขับหนึ่งคนในหนึ่งเดือน (อันดับ + แนวโน้ม 3 เดือน + คะแนนที่หักต่อหมวด) {#get-driving-scores-id}
+
+`GET /v1/driving-scores/{id}`
+
+scope: `driving-scores:read` · operationId: `DrivingScores_get`
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `id` | path | ใช่ | `string` |   |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` |   | `DrivingScoreDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ `driving-scores:read` หรือแพ็กเกจไม่มีฟีเจอร์ `fleetx` (fleet เต็ม — ยาง อะไหล่ ถังน้ำมัน คะแนนการขับ) — [feature_not_in_plan](errors.md#feature_not_in_plan) | `ProblemDto` |
+| `404` | ไม่พบคะแนน (รวมของบริษัทอื่น) — [not_found](errors.md#not_found) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X GET "$TMS_BASE_URL/v1/driving-scores/<id>" \
+  -H "Authorization: Bearer $TMS_API_KEY"
+```
+
+```ts
+const { data, error } = await tms.GET('/v1/driving-scores/{id}', {
+  params: { path: { id: "…" } },
+});
+```
+
+## Schema ของ response {#schemas}
+
+### DrivingScoreDto {#schema-DrivingScoreDto}
+
+
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `id` | ใช่ | `string` |   |   | `dscr_…` |
+| `driver` | ใช่ | `DrivingScoreDriverDto` |   |   |   |
+| `month` | ใช่ | `string` |   |   | `2026-11` |
+| `status` | ใช่ | `string` | ค่า: `PROVISIONAL`, `FINAL` | PROVISIONAL = เดือนยังไม่ปิด (คำนวณทุกวัน 02:00) · FINAL = ปิดแล้ววันที่ 3 ของเดือนถัดไป (FLT-243) |   |
+| `source` | ใช่ | `string` | ค่า: `driver_app` | แหล่งจุด GPS — driver_app = มือถือคนขับ (ความแม่นต่ำกว่า GPS ติดรถ — FLT-M §8) |   |
+| `km` | ใช่ | `string` |   | ระยะทาง (กม.) จากจุด GPS | `1234.56` |
+| `trips` | ใช่ | `number` |   | เที่ยวที่มีจุด GPS ในเดือน | `18` |
+| `drivingHours` | ใช่ | `number` |   | ชั่วโมงขับรวม (ความเร็ว ≥ 5 กม./ชม.) | `152.5` |
+| `drivingDays` | ใช่ | `number` |   | วันที่มีการขับ | `20` |
+| `avgHoursPerDay` | ใช่ | `number` | null ได้ | ชั่วโมงขับเฉลี่ยต่อวันที่ขับ | `7.6` |
+| `dailyExceeded` | ใช่ | `number` |   | วันที่ชั่วโมงขับเกิน `dailyMaxHours` (แสดงอย่างเดียว ไม่หักคะแนน) | `1` |
+| `speedingEvents` | ใช่ | `number` |   | ขับเร็วเกินกำหนด (ครั้ง) | `3` |
+| `speedingPer100Km` | ใช่ | `number` | null ได้ | ขับเร็วเกิน ครั้งต่อ 100 กม. | `0.24` |
+| `continuousEvents` | ใช่ | `number` |   | ขับต่อเนื่องเกินกำหนด (ครั้ง) | `1` |
+| `harshBrakeEvents` | ใช่ | `number` | null ได้ | เบรกแรง — ไม่มีข้อมูล (ต้องมี GPS connector) = null |   |
+| `harshAccelEvents` | ใช่ | `number` | null ได้ | เร่งแรง — ไม่มีข้อมูล (ต้องมี GPS connector) = null |   |
+| `idlingMinutes` | ใช่ | `number` | null ได้ | จอดติดเครื่อง (นาที) — ไม่มีสถานะเครื่องยนต์ = null |   |
+| `score` | ใช่ | `number` | null ได้ | 0–100 · ไม่มีระยะ = null | `86` |
+| `tier` | ใช่ | `string` | ค่า: `good`, `normal`, `poor` · null ได้ | good = ดีมาก (≥ 85) · normal = ปกติ (70–84) · poor = ต้องปรับปรุง (< 70) |   |
+| `rank` | ใช่ | `number` | null ได้ | อันดับในเดือน (คะแนนเท่ากันอันดับเดียวกัน) — ระยะ < `minRankKm` = null (FLT-242) |   |
+| `prevScore` | ใช่ | `number` | null ได้ | คะแนนเดือนก่อน |   |
+| `trend` | ใช่ | `array<DrivingScoreTrendDto>` |   | แนวโน้ม 3 เดือน (เก่า → ใหม่ รวมเดือนนี้) |   |
+| `penalties` | ใช่ | `DrivingScorePenaltiesDto` |   |   |   |
+| `params` | ใช่ | `DrivingScoreParamsDto` |   |   |   |
+| `computedAt` | ใช่ | `string (date-time)` |   |   |   |
+| `finalizedAt` | ใช่ | `string (date-time)` | null ได้ |   |   |
+
+### DrivingScoreListDto {#schema-DrivingScoreListDto}
+
+
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `month` | ใช่ | `string` |   |   | `2026-11` |
+| `status` | ใช่ | `string` | ค่า: `PROVISIONAL`, `FINAL` · null ได้ | สถานะของเดือน — ยังไม่มีการคำนวณ = null |   |
+| `computedAt` | ใช่ | `string (date-time)` | null ได้ | คำนวณล่าสุด |   |
+| `minRankKm` | ใช่ | `number` |   | ระยะขั้นต่ำต่อเดือนเพื่อจัดอันดับ | `300` |
+| `continuousMaxMinutes` | ใช่ | `number` |   | เกณฑ์ขับต่อเนื่อง (นาที) ที่ใช้ | `240` |
+| `summary` | ใช่ | `DrivingScoreSummaryDto` |   |   |   |
+| `counts` | ใช่ | `DrivingScoreCountsDto` |   |   |   |
+| `data` | ใช่ | `array<DrivingScoreDto>` |   | ทุกคนขับที่มีข้อมูลในเดือน เรียงตามอันดับ (ไม่จัดอันดับต่อท้าย เรียงคะแนน) — ไม่แบ่งหน้า (1 แถว/คนขับ) |   |
+
+---
+
 <!-- ref-dvir.md -->
 # dvir
 
@@ -31227,7 +31361,7 @@ HTTP `401` · ไม่พบการสมัครนี้หรือหม
 
 HTTP `401` · ต้องเข้าสู่ระบบ
 
-พบใน: [`GET /v1/exports/tenant`](ref-exports.md#get-exports-tenant), [`POST /v1/exports/tenant`](ref-exports.md#post-exports-tenant), [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences`](ref-document-sequences.md#get-document-sequences), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs) และอีก 498 endpoint
+พบใน: [`GET /v1/exports/tenant`](ref-exports.md#get-exports-tenant), [`POST /v1/exports/tenant`](ref-exports.md#post-exports-tenant), [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences`](ref-document-sequences.md#get-document-sequences), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs) และอีก 500 endpoint
 
 ## api_disabled_by_platform {#api_disabled_by_platform}
 
@@ -31293,7 +31427,7 @@ HTTP `403` · ผู้ขอแทนที่เอกสารในระบ
 
 HTTP `403` · แพ็กเกจปัจจุบันยังไม่มีฟีเจอร์นี้
 
-พบใน: [`GET /v1/fuel-tanks`](ref-fuel-tanks.md#get-fuel-tanks), [`POST /v1/fuel-tanks`](ref-fuel-tanks.md#post-fuel-tanks), [`GET /v1/fuel-tanks/{id}`](ref-fuel-tanks.md#get-fuel-tanks-id), [`PATCH /v1/fuel-tanks/{id}`](ref-fuel-tanks.md#patch-fuel-tanks-id), [`GET /v1/fuel-tanks/{id}/movements`](ref-fuel-tanks.md#get-fuel-tanks-id-movements), [`POST /v1/fuel-tanks/{id}/receipts`](ref-fuel-tanks.md#post-fuel-tanks-id-receipts), [`POST /v1/fuel-tanks/{id}/dispenses`](ref-fuel-tanks.md#post-fuel-tanks-id-dispenses), [`POST /v1/fuel-tanks/{id}/dips`](ref-fuel-tanks.md#post-fuel-tanks-id-dips), [`GET /v1/fuel-tank-movements/{id}`](ref-fuel-tanks.md#get-fuel-tank-movements-id), [`GET /v1/fuel-tank-movements/{id}/history`](ref-fuel-tanks.md#get-fuel-tank-movements-id-history), [`POST /v1/fuel-tank-movements/{id}/reconcile`](ref-fuel-tanks.md#post-fuel-tank-movements-id-reconcile), [`POST /v1/fuel-tank-movements/{id}/void`](ref-fuel-tanks.md#post-fuel-tank-movements-id-void) และอีก 2 endpoint
+พบใน: [`GET /v1/fuel-tanks`](ref-fuel-tanks.md#get-fuel-tanks), [`POST /v1/fuel-tanks`](ref-fuel-tanks.md#post-fuel-tanks), [`GET /v1/fuel-tanks/{id}`](ref-fuel-tanks.md#get-fuel-tanks-id), [`PATCH /v1/fuel-tanks/{id}`](ref-fuel-tanks.md#patch-fuel-tanks-id), [`GET /v1/fuel-tanks/{id}/movements`](ref-fuel-tanks.md#get-fuel-tanks-id-movements), [`POST /v1/fuel-tanks/{id}/receipts`](ref-fuel-tanks.md#post-fuel-tanks-id-receipts), [`POST /v1/fuel-tanks/{id}/dispenses`](ref-fuel-tanks.md#post-fuel-tanks-id-dispenses), [`POST /v1/fuel-tanks/{id}/dips`](ref-fuel-tanks.md#post-fuel-tanks-id-dips), [`GET /v1/fuel-tank-movements/{id}`](ref-fuel-tanks.md#get-fuel-tank-movements-id), [`GET /v1/fuel-tank-movements/{id}/history`](ref-fuel-tanks.md#get-fuel-tank-movements-id-history), [`POST /v1/fuel-tank-movements/{id}/reconcile`](ref-fuel-tanks.md#post-fuel-tank-movements-id-reconcile), [`POST /v1/fuel-tank-movements/{id}/void`](ref-fuel-tanks.md#post-fuel-tank-movements-id-void) และอีก 4 endpoint
 
 ## forbidden {#forbidden}
 
@@ -31407,7 +31541,7 @@ HTTP `403` · บัญชีนี้ต้องตั้งการยืน
 
 HTTP `404` · ไม่พบข้อมูล
 
-พบใน: [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/documents/{id}`](ref-documents.md#get-documents-id), [`GET /v1/documents/{id}/content`](ref-documents.md#get-documents-id-content), [`PUT /v1/documents/{id}/content`](ref-documents.md#put-documents-id-content), [`GET /v1/jobs/{id}`](ref-jobs.md#get-jobs-id), [`PATCH /v1/customers/external/{externalId}`](ref-customers.md#patch-customers-external-externalId), [`GET /v1/customers/{id}`](ref-customers.md#get-customers-id), [`PATCH /v1/customers/{id}`](ref-customers.md#patch-customers-id), [`GET /v1/customers/{id}/history`](ref-customers.md#get-customers-id-history) และอีก 323 endpoint
+พบใน: [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/documents/{id}`](ref-documents.md#get-documents-id), [`GET /v1/documents/{id}/content`](ref-documents.md#get-documents-id-content), [`PUT /v1/documents/{id}/content`](ref-documents.md#put-documents-id-content), [`GET /v1/jobs/{id}`](ref-jobs.md#get-jobs-id), [`PATCH /v1/customers/external/{externalId}`](ref-customers.md#patch-customers-external-externalId), [`GET /v1/customers/{id}`](ref-customers.md#get-customers-id), [`PATCH /v1/customers/{id}`](ref-customers.md#patch-customers-id), [`GET /v1/customers/{id}/history`](ref-customers.md#get-customers-id-history) และอีก 324 endpoint
 
 ## method_not_allowed {#method_not_allowed}
 
@@ -32109,7 +32243,7 @@ HTTP `422` · ลำดับจุดไม่ถูกต้อง — จุ�
 
 HTTP `422` · ข้อมูลไม่ถูกต้อง
 
-พบใน: [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs), [`POST /v1/documents`](ref-documents.md#post-documents), [`PUT /v1/documents/{id}/content`](ref-documents.md#put-documents-id-content), [`GET /v1/customers`](ref-customers.md#get-customers), [`POST /v1/customers`](ref-customers.md#post-customers), [`GET /v1/customers/export`](ref-customers.md#get-customers-export), [`PUT /v1/customers/external/{externalId}`](ref-customers.md#put-customers-external-externalId), [`PATCH /v1/customers/external/{externalId}`](ref-customers.md#patch-customers-external-externalId) และอีก 358 endpoint
+พบใน: [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs), [`POST /v1/documents`](ref-documents.md#post-documents), [`PUT /v1/documents/{id}/content`](ref-documents.md#put-documents-id-content), [`GET /v1/customers`](ref-customers.md#get-customers), [`POST /v1/customers`](ref-customers.md#post-customers), [`GET /v1/customers/export`](ref-customers.md#get-customers-export), [`PUT /v1/customers/external/{externalId}`](ref-customers.md#put-customers-external-externalId), [`PATCH /v1/customers/external/{externalId}`](ref-customers.md#patch-customers-external-externalId) และอีก 359 endpoint
 
 ## webhook_event_expired {#webhook_event_expired}
 

@@ -271,6 +271,17 @@ export const NAV: NavGroup[] = [
         stage: 'P2D-ST5',
       },
       {
+        // P2-FLEET-DSCORE คะแนนการขับขี่ (ต้นแบบ vNav kid('dscore') — หลังอุบัติเหตุ/ใบสั่ง ก่อนอะไหล่/ถังน้ำมัน)
+        // ฟีเจอร์ fleetx ตาม spec/06 ("fleet เต็ม") — ต้นแบบ LOCK dscore: 'fleet' [DECISION — lead 5 ธ.ค. 2569 spec/12 §3]
+        key: 'dscore',
+        feature: 'fleetx',
+        perm: ['driving-scores:read'],
+        page: 'dscore',
+        label: 'nav.fleet.dscore',
+        path: '/fleet/driving-score',
+        stage: 'P2-FLEET',
+      },
+      {
         // P2-FLEET-T03 ถังน้ำมันบริษัท (ต้นแบบ vNav kid('tank') — หลังอะไหล่ ก่อนหางพ่วง; ระหว่างทางยังไม่มี = ต่อจากอุบัติเหตุ)
         // ฟีเจอร์แพ็กเกจ fleetx (ต้นแบบ LOCK tank: 'fleetx' — ยาง อะไหล่ ถังน้ำมัน)
         key: 'tank',

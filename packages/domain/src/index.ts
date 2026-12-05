@@ -42,5 +42,6 @@ export * from './maintenance';
 export * from './cash-advance';
 export * from './fuel-log';
 export * from './fuel-tank';
+export * from './driving-score';
 export * from './vehicle-cost';
 export * from './vehicle-tracking';
