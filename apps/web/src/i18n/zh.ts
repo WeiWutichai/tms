@@ -1666,6 +1666,7 @@ export const zh: Partial<Record<MessageKey, string>> = {
   'plan.tag.licExpired': '驾照过期',
   'plan.tag.licClass': '驾照不符',
   'plan.tag.clash': '时间冲突',
+  'plan.tag.pm': '维修 / 保养到期',
   'plan.ack.field': '条款',
   'plan.ack.after': '新',
   'plan.bp.close': '关闭',

@@ -43,7 +43,7 @@ vi.mock('../../api', async (orig) => ({
   ...(await orig<typeof import('../../api')>()),
   api: { GET },
 }));
-const { TrackPage } = await import('./TrackPage');
+const { TrackPage, LocOffBadge } = await import('./TrackPage');
 const { alertsOf, etaText, markerPoint, planLine, pointAt, visibleTrips } =
   await import('./trackModel');
 
@@ -119,6 +119,7 @@ const trip = (o: Partial<TrackedTrip> & { tripId: string }): TrackedTrip => ({
   lastEventType: 'COMPLETE',
   lastEventAt: new Date(NOW - 30 * 60_000).toISOString(),
   plannedRoute: null,
+  driverLocation: null,
   ...o,
 });
 
@@ -275,6 +276,27 @@ describe('ติดตามรถ — ตัวแปลงข้อมูล',
 });
 
 describe('ติดตามรถ — หน้า', () => {
+  it('DRV-243 ป้าย "คนขับปิดตำแหน่ง": แสดงเมื่อแอปรายงานไม่ให้สิทธิ์/ปิด GPS · ON/ไม่เคยรายงาน = ไม่แสดง', () => {
+    const since = new Date(NOW - 5 * 60_000).toISOString();
+    const v = wrap(
+      <>
+        <LocOffBadge
+          trip={trip({ tripId: 'a', driverLocation: { state: 'SERVICE_OFF', since } })}
+        />
+        <LocOffBadge trip={trip({ tripId: 'b', driverLocation: { state: 'ON', since } })} />
+        <LocOffBadge trip={trip({ tripId: 'c' })} />
+        <LocOffBadge
+          trip={trip({ tripId: 'd', driverLocation: { state: 'PERMISSION_DENIED', since } })}
+        />
+      </>,
+    );
+    const b = v.getAllByTestId('track-loc-off');
+    expect(b).toHaveLength(2);
+    expect(b[0]!.textContent).toBe('คนขับปิดตำแหน่ง');
+    expect(b[0]!.title).toBe('คนขับปิด GPS ของเครื่อง ตั้งแต่ 09:55');
+    expect(b[1]!.title).toBe('คนขับไม่ให้สิทธิ์ตำแหน่งในแอป ตั้งแต่ 09:55');
+  });
+
   it('KPI 4 ใบ + แท็บพร้อมจำนวน + การ์ดตามต้นแบบ', async () => {
     wrap(<TrackPage />);
     await waitFor(() => expect(cards()).toHaveLength(5));

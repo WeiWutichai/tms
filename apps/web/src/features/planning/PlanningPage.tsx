@@ -78,6 +78,7 @@ import {
   span,
   STATUS_COLOR,
   tripColor,
+  pmWarn,
   tripMoveBlock,
   dropWindow,
   weekDropWindow,
@@ -121,7 +122,7 @@ import { ScheduleDialog } from './ScheduleDialog';
 import { BoardViewMenu } from './BoardViewMenu';
 import { BulkFailDialog } from './BulkFailDialog';
 import { SendAllDialog } from './SendAllDialog';
-import { BlockedDialog, ruleTagKey, type BlockedReason } from './RuleDialogs';
+import { BlockedDialog, PmTag, ruleTagKey, type BlockedReason } from './RuleDialogs';
 import {
   useAddScheduleEntry,
   useBoard,
@@ -495,6 +496,8 @@ export function PlanningPage() {
   const orderOf = (id: string) => b?.pool.find((o) => o.id === id);
   const tripOf = (id: string) => b?.trips.find((x) => x.id === id);
   const vehOf = (id: string | null) => b?.vehicles.find((v) => v.id === id);
+  /** ต้นแบบ fleetWarn — เที่ยวบนรถที่ PM เกินกำหนด (เตือน ไม่บล็อก) */
+  const pmOf = (x: BoardTrip) => pmWarn(x, b?.vehicles ?? []);
   const blkOn = blocksOn;
   /** เที่ยวบนรถ `v` (วันที่แสดง) ที่ค้างบล็อกเอกสารรถ + กฎเหล่านั้น — ยกเว้นจาก (i) ของแถวรถ */
   const docBlocked = (v: BoardVehicle) =>
@@ -1174,6 +1177,7 @@ export function PlanningPage() {
       ...((x.pendingRules ?? []).length
         ? [t('plan.rule.tip', { i: (x.pendingRules ?? []).map((r) => r.message).join(' · ') })]
         : []),
+      ...(pmOf(x) ? [t('plan.rule.tip', { i: t('plan.tag.pm') })] : []),
       // ST3-T17 bulk (PLN-047) — วิธีเลือกหลายเที่ยว
       ...(canPlan && movable(x) ? [t('plan.bulk.hint')] : []),
     ].join('\n');
@@ -1218,6 +1222,7 @@ export function PlanningPage() {
    */
   const rulePill = (x: BoardTrip) => {
     const st = ruleState(x);
+    if (pmOf(x)) return <PmTag trip={x.tripNo ?? x.id} />;
     if (st === 'block') {
       // บล็อกผูกรถ (เอกสารรถ) = "ต้องย้ายรถ" · ผูกคนขับ (ใบขับขี่) = "ต้องเปลี่ยนคนขับ" (QA L2)
       const blocks = (x.pendingRules ?? []).filter((r) => r.severity === 'block');
@@ -1370,7 +1375,7 @@ export function PlanningPage() {
       borderTop: side,
       borderRight: side,
       borderBottom: side,
-      borderLeft: `3px solid ${tripColor(x)}`,
+      borderLeft: `3px solid ${tripColor(x, pmOf(x))}`,
       boxShadow: on
         ? '0 0 0 2px #9DB6E3, 0 1px 2px rgba(16,20,24,.06)'
         : '0 1px 2px rgba(16,20,24,.06)',
@@ -1786,7 +1791,7 @@ export function PlanningPage() {
                       style={{
                         background: '#FFFFFF',
                         border: '1px solid #CDD1C8',
-                        borderLeft: `3px solid ${tripColor(x)}`,
+                        borderLeft: `3px solid ${tripColor(x, pmOf(x))}`,
                         borderRadius: 8,
                         padding: '6px 8px',
                         display: 'flex',

@@ -1,6 +1,11 @@
 import type { DriverApi } from '../api/client';
 import { ApiProblemError, NetworkError, SessionExpiredError } from '../api/errors';
-import type { DriverChangeVehicle, DriverToday, DriverVehicleChangeResult } from '../api/types';
+import type {
+  DriverChangeVehicle,
+  DriverLocationState,
+  DriverToday,
+  DriverVehicleChangeResult,
+} from '../api/types';
 import type { MessageKey } from '../i18n';
 import { getMeta, setMeta, type SqlDb } from '../offline/db';
 import type { Gps, StopEventInput, SyncEngine } from '../offline/sync';
@@ -22,7 +27,7 @@ export interface Workspace {
 }
 
 export interface JobsDeps {
-  api: Pick<DriverApi, 'today' | 'changeVehicle'>;
+  api: Pick<DriverApi, 'today' | 'changeVehicle'> & Partial<Pick<DriverApi, 'locationState'>>;
   /** คิว/ฐานของคนขับปัจจุบัน — null = ไม่มีคิว (คิวค้างของคนอื่น / เปิดฐานไม่ได้): ดูงานได้ บันทึกไม่ได้ */
   workspace: () => Workspace | null;
   location: LocationGateway;
@@ -174,6 +179,11 @@ export function createJobsStore(deps: JobsDeps) {
         if (changed.size !== snap.changed.size) void writeSet(CHANGED_KEY, changed);
         set({ data, changed });
       }
+      // /today ตอบจาก server สำเร็จ = session/เน็ตใช้ได้ → ส่งสถานะตำแหน่งที่ค้างได้ (DRV-243)
+      if (!snap.error) {
+        online = true;
+        if (gpsKnown && !stopped) reportGps(snap.gps);
+      }
     } catch (e) {
       if (e instanceof SessionExpiredError) deps.noteError?.(e);
       else if (!(e instanceof NetworkError)) deps.onError?.(e);
@@ -189,14 +199,39 @@ export function createJobsStore(deps: JobsDeps) {
     return refreshing;
   }
 
+  /**
+   * สถานะตำแหน่งที่ส่งให้ server แล้ว (DRV-243) — undefined = ยังไม่ส่ง/ส่งไม่สำเร็จ (ลองใหม่รอบตรวจถัดไป)
+   * ส่งหลัง /today ตอบสำเร็จอย่างน้อยครั้งหนึ่งเท่านั้น (ไม่เป็นคำขอแรกตอนเปิดแอป — ไม่ไปกระตุ้น S5/ต่อ token ก่อนจองาน)
+   */
+  let reported: GpsStatus | undefined;
+  let online = false;
+  let gpsKnown = false;
+  function reportGps(gps: GpsStatus): void {
+    if (!online || gps === reported || !deps.api.locationState) return;
+    reported = gps;
+    const state: DriverLocationState =
+      gps === 'on' ? 'ON' : gps === 'off' ? 'SERVICE_OFF' : 'PERMISSION_DENIED';
+    deps.api.locationState(state, new Date().toISOString()).catch((e: unknown) => {
+      // เน็ตหลุด/token หมด → ส่งใหม่รอบตรวจถัดไป · ปัญหาอื่น (เช่น 422 นาฬิกาเครื่องเพี้ยน) ไม่ส่งซ้ำจนกว่าสถานะเปลี่ยน
+      if (e instanceof NetworkError || e instanceof SessionExpiredError) {
+        if (reported === gps) reported = undefined;
+      } else deps.onError?.(e);
+    });
+  }
+
   async function checkGps(): Promise<GpsStatus> {
     let gps: GpsStatus = 'denied';
+    let known = true;
     try {
       gps = await deps.location.status();
     } catch (e) {
+      known = false;
       deps.onError?.(e);
     }
     if (gps !== snap.gps) set({ gps });
+    if (known) gpsKnown = true;
+    // DRV-243 ผู้จ่ายงานเห็นป้าย "คนขับปิดตำแหน่ง" — ส่งเมื่อเริ่ม/สถานะเปลี่ยน (ไม่ส่งตอนอ่านสถานะไม่ได้)
+    if (known && !stopped) reportGps(gps);
     return gps;
   }
 

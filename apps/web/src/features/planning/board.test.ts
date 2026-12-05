@@ -8,6 +8,7 @@ import {
   axisBox,
   blocksOn,
   boardStats,
+  pmWarn,
   cellState,
   driverLeaveOn,
   notesOn,
@@ -263,6 +264,33 @@ describe('SO รอจัด + สรุป', () => {
     const b2 = { ...b, trips: [trip({ missingLegs: 1 })] } as unknown as Board;
     expect(boardStats(b2, [D]).kmIncomplete).toBe(true);
   });
+  it('ต้นแบบ fleetWarn: เที่ยวบนรถ PM เกินกำหนด = ขอบส้ม + นับปัญหารอแก้ · มีกฎ/ซ้อนเวลาอื่นแสดงข้อนั้นแทน', () => {
+    const vehicles = [
+      { id: 'veh_1', status: 'READY', driver: null, pmOverdue: true },
+      { id: 'veh_2', status: 'READY', driver: null, pmOverdue: false },
+    ];
+    const a = trip();
+    const other = trip({ id: 'trp_2', vehicleId: 'veh_2' });
+    const ruled = trip({
+      id: 'trp_3',
+      pendingRules: [{ key: 'k', code: 'OVERWEIGHT', severity: 'warning', message: 'x' }],
+    } as Partial<BoardTrip>);
+    expect(pmWarn(a, vehicles)).toBe(true);
+    expect(pmWarn(other, vehicles)).toBe(false);
+    expect(pmWarn(ruled, vehicles)).toBe(false);
+    expect(pmWarn(trip({ overlapsWith: ['TRP-9'] }), vehicles)).toBe(false);
+    expect(tripColor(a, true)).toBe('#8F5500');
+    const b = {
+      from: D,
+      to: D,
+      today: D,
+      vehicles,
+      trips: [a, other],
+      pool: [],
+      schedule: [],
+    } as unknown as Board;
+    expect(boardStats(b, [D]).iss).toBe(1);
+  });
   it('วันที่รถติดกฎห้ามจ่ายงาน', () => {
     const v = {
       blocks: [{ date: D, issues: [{ code: 'DOC_MISSING', message: 'ยังไม่มี ประกันภัย' }] }],
@@ -289,6 +317,7 @@ describe('มุมมองกระดาน (ST3-T13)', () => {
     status: 'READY',
     driver: null,
     blocks: [],
+    pmOverdue: false,
     ...o,
   });
   const sub = (plate: string, carrierName: string) =>

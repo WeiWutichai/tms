@@ -1257,20 +1257,20 @@ model WorkOrder {
 /// ผู้ขาย / อู่ซ่อม (spec/02 §7 · spec/10 Vendor · docs/01 §3.8 "vendor = master ผู้ขาย/ผู้ให้บริการ ใช้ร่วมกับ AP; รถร่วมคือ carrier ไม่ใช่ vendor")
 /// ไม่มี hard delete — ปิดใช้พร้อมเหตุผล (audit) · AP/ภาษีหัก ณ ที่จ่ายค่าซ่อมยังไม่ทำ (Q-A13 / FLT-Q2 OPEN)
 model Vendor {
-  id             String       @id @default(uuid()) @db.Uuid
-  tenantId       String       @map("tenant_id") @db.Uuid
+  id             String             @id @default(uuid()) @db.Uuid
+  tenantId       String             @map("tenant_id") @db.Uuid
   code           String /// VEN-0001 (spec/02 §7) — unique ต่อ tenant
   name           String /// unique ต่อ tenant ไม่สนตัวพิมพ์ (ต้นแบบ cfVend "มีผู้ขายชื่อนี้แล้ว" — index ใน migration)
-  taxId          String?      @map("tax_id") /// เลขผู้เสียภาษี 13 หลัก (ไม่บังคับ — spec/02 §7) · unique คู่สาขา (index ใน migration)
-  branchCode     String?      @map("branch_code") /// สาขา 5 หลัก (00000 = สำนักงานใหญ่) — มีเมื่อมีเลขผู้เสียภาษี
+  taxId          String?            @map("tax_id") /// เลขผู้เสียภาษี 13 หลัก (ไม่บังคับ — spec/02 §7) · unique คู่สาขา (index ใน migration)
+  branchCode     String?            @map("branch_code") /// สาขา 5 หลัก (00000 = สำนักงานใหญ่) — มีเมื่อมีเลขผู้เสียภาษี
   kinds          String[] /// GARAGE / TYRE_SHOP / PARTS_SHOP / FUEL_STATION / INSURER / TOWING / OTHER (≥ 1)
-  creditTermDays Int          @default(30) @map("credit_term_days") /// 0 = เงินสด · 0–180
-  priceNote      String?      @map("price_note") /// ราคาตกลง / หมายเหตุ (ต้นแบบ "ราคาประจำ")
-  status         ActiveStatus @default(ACTIVE)
-  createdBy      String?      @map("created_by")
-  version        Int          @default(1)
-  createdAt      DateTime     @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt      DateTime     @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  creditTermDays Int                @default(30) @map("credit_term_days") /// 0 = เงินสด · 0–180
+  priceNote      String?            @map("price_note") /// ราคาตกลง / หมายเหตุ (ต้นแบบ "ราคาประจำ")
+  status         ActiveStatus       @default(ACTIVE)
+  createdBy      String?            @map("created_by")
+  version        Int                @default(1)
+  createdAt      DateTime           @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt      DateTime           @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   workOrders     WorkOrder[]
   tankReceipts   FuelTankMovement[]
 
@@ -5775,7 +5775,7 @@ model FuelLog {
   createdAt            DateTime        @default(now()) @map("created_at") @db.Timestamptz(6) /// receivedAt
   updatedAt            DateTime        @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  tankMovements     FuelTankMovement[]
+  tankMovements FuelTankMovement[]
 
   @@unique([tenantId, logNo])
   @@unique([tenantId, source, externalRef])
@@ -5876,40 +5876,53 @@ enum DriverDevicePlatform {
 /// - refresh token เก็บเฉพาะ sha256 (`refreshTokenHash`) — หมุนทุกครั้งที่ต่ออายุ (spec/04 DRV-102) · ตัวก่อนหน้าเก็บไว้ตรวจการใช้ซ้ำ
 /// - `trustedUntil` = เวลา login + 30 วัน (ต่ออายุ token ไม่ยืดวัน) · เพิกถอน = `revokedAt` + เหตุผล + audit (ไม่มี hard delete)
 model DriverDevice {
-  id                   String               @id @default(uuid()) @db.Uuid
-  tenantId             String               @map("tenant_id") @db.Uuid
-  driverId             String               @map("driver_id") @db.Uuid
-  driver               Driver               @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  id                      String               @id @default(uuid()) @db.Uuid
+  tenantId                String               @map("tenant_id") @db.Uuid
+  driverId                String               @map("driver_id") @db.Uuid
+  driver                  Driver               @relation(fields: [driverId], references: [id], onDelete: Restrict)
   /// installationId ที่แอปสร้างและเก็บในเครื่อง (คงอยู่ข้ามการเปิดแอป)
-  deviceId             String               @map("device_id") @db.VarChar(100)
-  platform             DriverDevicePlatform
-  osVersion            String?              @map("os_version") @db.VarChar(40)
-  deviceModel          String?              @map("device_model") @db.VarChar(100)
-  appVersion           String               @map("app_version") @db.VarChar(40)
-  pushToken            String?              @map("push_token") @db.VarChar(4096)
-  pushTokenUpdatedAt   DateTime?            @map("push_token_updated_at") @db.Timestamptz(6)
+  deviceId                String               @map("device_id") @db.VarChar(100)
+  platform                DriverDevicePlatform
+  osVersion               String?              @map("os_version") @db.VarChar(40)
+  deviceModel             String?              @map("device_model") @db.VarChar(100)
+  appVersion              String               @map("app_version") @db.VarChar(40)
+  pushToken               String?              @map("push_token") @db.VarChar(4096)
+  pushTokenUpdatedAt      DateTime?            @map("push_token_updated_at") @db.Timestamptz(6)
   /// sha256(base64url) ของ refresh token ปัจจุบัน
-  refreshTokenHash     String               @unique @map("refresh_token_hash")
+  refreshTokenHash        String               @unique @map("refresh_token_hash")
   /// sha256 ของ refresh token ตัวก่อน (ใช้ซ้ำหลังพ้น grace = ถูกขโมย → เพิกถอนเครื่อง)
-  prevRefreshTokenHash String?              @unique @map("prev_refresh_token_hash")
-  refreshRotatedAt     DateTime?            @map("refresh_rotated_at") @db.Timestamptz(6)
+  prevRefreshTokenHash    String?              @unique @map("prev_refresh_token_hash")
+  refreshRotatedAt        DateTime?            @map("refresh_rotated_at") @db.Timestamptz(6)
   /// true = ผู้ใช้เลือก "จำเครื่องนี้ 30 วัน" · false = จำถึงสิ้นกะ (12 ชม.)
-  remembered           Boolean              @default(true)
-  trustedUntil         DateTime             @map("trusted_until") @db.Timestamptz(6)
-  lastSeenAt           DateTime?            @map("last_seen_at") @db.Timestamptz(6)
-  lastIp               String?              @map("last_ip") @db.VarChar(64)
-  locale               String               @default("th") @db.VarChar(5)
-  revokedAt            DateTime?            @map("revoked_at") @db.Timestamptz(6)
+  remembered              Boolean              @default(true)
+  trustedUntil            DateTime             @map("trusted_until") @db.Timestamptz(6)
+  lastSeenAt              DateTime?            @map("last_seen_at") @db.Timestamptz(6)
+  lastIp                  String?              @map("last_ip") @db.VarChar(64)
+  locale                  String               @default("th") @db.VarChar(5)
+  revokedAt               DateTime?            @map("revoked_at") @db.Timestamptz(6)
   /// ผู้เพิกถอน (app_user / `driver:<id>` / `system`) — ข้อความ (ไม่ใช่ FK)
-  revokedBy            String?              @map("revoked_by")
-  revokeReason         String?              @map("revoke_reason")
-  createdAt            DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt            DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  revokedBy               String?              @map("revoked_by")
+  revokeReason            String?              @map("revoke_reason")
+  /// P2-ALERTS (DRV-243) สถานะตำแหน่งล่าสุดที่แอปรายงาน (`PUT /v1/driver/location-state`) — null = ยังไม่เคยรายงาน
+  locationState           DriverLocationState? @map("location_state")
+  /// เวลาที่เครื่องเห็นสถานะนี้ (occurredAt) — รายงานที่เก่ากว่าค่านี้ไม่ทับ
+  locationStateAt         DateTime?            @map("location_state_at") @db.Timestamptz(6)
+  /// เวลาที่ server รับ (receivedAt)
+  locationStateReceivedAt DateTime?            @map("location_state_received_at") @db.Timestamptz(6)
+  createdAt               DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt               DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   stopEvents StopEvent[]
 
   @@index([tenantId, driverId, createdAt])
   @@map("driver_device")
+}
+
+/// P2-ALERTS (DRV-243) สถานะตำแหน่งของเครื่องคนขับ: ON = อนุญาต + เปิดระบบตำแหน่ง · PERMISSION_DENIED = ไม่ให้สิทธิ์ · SERVICE_OFF = ปิดระบบตำแหน่งของเครื่อง
+enum DriverLocationState {
+  ON
+  PERMISSION_DENIED
+  SERVICE_OFF
 }
 
 /// P2D-ST2-T03 ตัวนับผล sync ของแอปคนขับต่อบริษัท × วัน (เวลาไทย) — ใช้วัดเกณฑ์ (ข) "event sync สำเร็จ ≥ 99.5%" (plan/14 §7)

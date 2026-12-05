@@ -87,6 +87,39 @@ function Badge({ trip, h = 22 }: { trip: TrackedTrip; h?: number }) {
   );
 }
 
+/**
+ * DRV-243 ป้าย "คนขับปิดตำแหน่ง" — แอปคนขับรายงานว่าไม่ให้สิทธิ์/ปิด GPS ของเครื่อง (`driverLocation.state` ≠ ON)
+ * ต้นแบบหน้าติดตามไม่มีป้ายนี้ → ใช้รูปป้ายเดียวกับ Badge (โทน err + ไอคอน locate-off ของต้นแบบแอปคนขับ S2) [DECISION spec/12 §3]
+ */
+export function LocOffBadge({ trip }: { trip: TrackedTrip }) {
+  const { t } = useI18n();
+  const l = trip.driverLocation;
+  if (!l || l.state === 'ON') return null;
+  return (
+    <span
+      data-testid="track-loc-off"
+      title={t(`track.locOff.${l.state}` as const, { at: hhmm(l.since) })}
+      style={{
+        display: 'inline-flex',
+        alignItems: 'center',
+        gap: 4,
+        height: 22,
+        padding: '0 8px',
+        borderRadius: 999,
+        background: TONE.err.bg,
+        color: TONE.err.c,
+        fontSize: 12,
+        fontWeight: 600,
+        whiteSpace: 'nowrap',
+        flexShrink: 0,
+      }}
+    >
+      <Icon n="locate-off" s={12} />
+      {t('track.locOff')}
+    </span>
+  );
+}
+
 function IconBtn({
   icon,
   title,
@@ -1239,6 +1272,7 @@ function TripCard({ trip, now, onClick }: { trip: TrackedTrip; now: number; onCl
         <Icon n="user" s={14} style={{ color: '#59606B' }} />
         {trip.driver.name ?? '—'}
         {isSub(trip) && trip.carrierName && <span>· {trip.carrierName}</span>}
+        <LocOffBadge trip={trip} />
       </div>
       <div style={{ display: 'flex', alignItems: 'center', gap: 10, width: '100%' }}>
         <span
@@ -1422,6 +1456,7 @@ function Detail({
                 }}
               >
                 <span>{trip.driver.name ?? '—'}</span>
+                <LocOffBadge trip={trip} />
                 {trip.driver.phone && (
                   <span
                     style={{ fontSize: 12, color: '#3B424C', fontVariantNumeric: 'tabular-nums' }}

@@ -1,7 +1,7 @@
 import { fireEvent, render, screen } from '@testing-library/react';
 import { describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../../i18n';
-import { BlockedDialog, ruleTagKey } from './RuleDialogs';
+import { BlockedDialog, PmTag, ruleTagKey } from './RuleDialogs';
 
 const REASONS = [
   { key: 'DOC_CMI_EXPIRED|v=1', code: 'DOC_CMI_EXPIRED', message: 'พ.ร.บ. หมดอายุ 15 พ.ย. 2569' },
@@ -86,4 +86,19 @@ describe('ruleTagKey — ป้ายสั้นของกฎ (ต้นแ�
     ['vehicle_not_ready', 'plan.tag.notReady'],
     ['SOMETHING_NEW', 'plan.tag.other'],
   ])('%s → %s', (code, key) => expect(ruleTagKey(code)).toBe(key));
+});
+
+describe('ป้าย "ซ่อม/ครบ PM" บนการ์ดเที่ยว (ต้นแบบ fleetWarn — เตือน ไม่บล็อก)', () => {
+  it('ข้อความ/สี warn ตามต้นแบบ · ไม่มี "ขออนุมัติ" · tooltip อธิบาย', () => {
+    render(
+      <I18nProvider lang="th">
+        <PmTag trip="TRP-1" />
+      </I18nProvider>,
+    );
+    const tag = screen.getByTestId('plan-pm-TRP-1');
+    expect(tag.textContent).toBe('ซ่อม/ครบ PM');
+    expect(tag.style.background).toBe('rgb(252, 240, 220)');
+    expect(tag.style.color).toBe('rgb(143, 85, 0)');
+    expect(tag.title).toContain('เกินกำหนด');
+  });
 });

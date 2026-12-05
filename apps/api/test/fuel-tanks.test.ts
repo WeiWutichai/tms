@@ -1,8 +1,10 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { SYSTEM_ROLES, type RoleCode } from '@tms/domain';
+import { signAccessToken } from '../src/auth/tokens';
 import { tryDecodeId } from '../src/common/ids';
 import { EntitlementService } from '../src/modules/entitlements/entitlement.service';
+import { NotificationService } from '../src/modules/notifications/notification.service';
 import { createTenantWithDefaults } from '../src/modules/tenants/bootstrap';
 import { api, bootApp, platform, tokenFor, truncateAll, validTaxId } from './helpers';
 
@@ -285,6 +287,26 @@ describe('ถังน้ำมันบริษัท (P2-FLEET-T03)', () => {
     ).body.data;
     expect(flagged.map((m: { id: string }) => m.id)).toEqual([d.body.id]);
 
+    // FLT-182 แจ้งผู้ปรับยอดตามวัดได้ (`fuel-logs:approve`) ทันที — ไม่แจ้งผู้บันทึก/ผู้ดูอย่างเดียว · ไม่มีมูลค่าเงิน
+    const notes = await db.notification.findMany({
+      where: { tenantId, templateCode: 'fuel_tank.variance', channel: 'in_app' },
+    });
+    const who = await db.appUser.findMany({
+      where: { id: { in: notes.map((n) => n.recipientId) } },
+      select: { name: true },
+    });
+    const roles = who.map((u) => u.name.split(' ')[0]).sort();
+    expect(roles).toEqual(expect.arrayContaining(['accounting', 'owner']));
+    expect(roles).not.toContain('dispatcher');
+    expect(roles).not.toContain('viewer');
+    expect(notes[0]).toMatchObject({
+      title: 'วัดยอดถังน้ำมันผิดปกติ',
+      link: '/fleet/fuel-tank',
+      relatedEntityType: 'fuel_tank_movement',
+      relatedEntityId: d.body.id,
+    });
+    expect(notes[0]!.body).toContain('ส่วนต่าง -50.00 ลิตร (เกณฑ์ ±20.00 ลิตร)');
+
     // บันทึกย้อนก่อนการวัดล่าสุดไม่ได้ (spec/06 FLT-J ข้อ 8)
     const back = await as('dispatcher')
       .post(`/v1/fuel-tanks/${tankId}/receipts`)
@@ -342,6 +364,60 @@ describe('ถังน้ำมันบริษัท (P2-FLEET-T03)', () => {
         data: { measuredL: '1' },
       }),
     ).rejects.toThrow();
+  });
+
+  it('FLT-182 แจ้งเตือนส่วนต่าง: ไม่แจ้งผู้บันทึกเอง · แจ้งล้ม → การวัดยังบันทึก (savepoint)', async () => {
+    const t = (
+      await as('owner')
+        .post('/v1/fuel-tanks')
+        .send({ name: 'ถังแจ้งเตือน', capacityL: '1000' })
+        .expect(201)
+    ).body.id as string;
+    const notesOf = (movementId: string) =>
+      db.notification.findMany({
+        where: { tenantId, templateCode: 'fuel_tank.variance', relatedEntityId: movementId },
+      });
+    const roleOf = async (ids: string[]) =>
+      (await db.appUser.findMany({ where: { id: { in: ids } }, select: { name: true } })).map(
+        (u) => u.name.split(' ')[0],
+      );
+    // บัญชีบันทึกเองด้วย token ผู้ใช้จริง (pt=user — ผู้ขอเองไม่ได้แจ้งเตือน) → บัญชีไม่ได้รับ · owner ได้รับ
+    const acc = await db.appUser.findFirstOrThrow({
+      where: { tenantId, name: { startsWith: 'accounting ' } },
+    });
+    const accToken = await signAccessToken({
+      sub: acc.id,
+      tid: tenantId,
+      // scope ของ token เฉพาะที่ใช้วัดยอด (สิทธิ์สำคัญต้องตั้ง 2FA — D-78) · role ในฐานยังมี fuel-logs:approve = เป็นผู้รับได้
+      scope: 'fuel-logs:read fuel-logs:write',
+      pt: 'user',
+      tv: acc.tokenVersion,
+    });
+    const d1 = await api(app, accToken)
+      .post(`/v1/fuel-tanks/${t}/dips`)
+      .send({ measuredLiters: '100' });
+    expect(d1.status, JSON.stringify(d1.body)).toBe(201);
+    expect(d1.body.flagged).toBe(true);
+    const r1 = await roleOf((await notesOf(d1.body.id)).map((n) => n.recipientId));
+    expect(r1).toContain('owner');
+    expect(r1).not.toContain('accounting');
+    // ระบบแจ้งเตือนล้ม → ยังบันทึกการวัด
+    const spy = vi
+      .spyOn(app.get(NotificationService), 'notify')
+      .mockRejectedValueOnce(new Error('notify down'));
+    try {
+      const d2 = await as('owner')
+        .post(`/v1/fuel-tanks/${t}/dips`)
+        .send({ measuredLiters: '300' })
+        .expect(201);
+      expect(d2.body).toMatchObject({ type: 'DIP', flagged: true });
+      expect(spy).toHaveBeenCalled();
+      expect(await notesOf(d2.body.id)).toHaveLength(0);
+      const m = await as('viewer').get(`/v1/fuel-tanks/${t}/movements`).expect(200);
+      expect(m.body.data.map((x: { id: string }) => x.id)).toContain(d2.body.id);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   it('ยกเลิก: มีการวัดหลังรายการ = 409 · ยกเลิกการวัดแล้วยอดคืน · จ่ายออกที่ยังรอตรวจ → บันทึกน้ำมันถูกแจ้งผิดปกติ · ตรวจแล้ว = 409', async () => {

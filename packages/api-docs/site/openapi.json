@@ -76910,6 +76910,10 @@
             "items": {
               "$ref": "#/components/schemas/BoardBlockDayDto"
             }
+          },
+          "pmOverdue": {
+            "type": "boolean",
+            "description": "รถบริษัทมีงานซ่อมบำรุง (PM) เกินกำหนดที่ยังไม่มีใบสั่งซ่อม — ป้ายเตือน \"ซ่อม/ครบ PM\" **ไม่บล็อก**การจัดงาน"
           }
         },
         "required": [
@@ -76923,7 +76927,8 @@
           "carrierName",
           "status",
           "driver",
-          "blocks"
+          "blocks",
+          "pmOverdue"
         ]
       },
       "BranchDto": {
@@ -103686,6 +103691,29 @@
           }
         }
       },
+      "TrackedDriverLocationDto": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "enum": [
+              "ON",
+              "PERMISSION_DENIED",
+              "SERVICE_OFF"
+            ],
+            "description": "สถานะล่าสุดจากเครื่องของคนขับที่รายงานล่าสุด (ไม่นับเครื่องที่ถูกเพิกถอน) — ไม่ใช่ `ON` = แสดงป้าย \"คนขับปิดตำแหน่ง\""
+          },
+          "since": {
+            "type": "string",
+            "format": "date-time",
+            "description": "เวลาที่เครื่องเห็นสถานะนี้"
+          }
+        },
+        "required": [
+          "state",
+          "since"
+        ]
+      },
       "TrackedPersonDto": {
         "type": "object",
         "properties": {
@@ -103978,6 +104006,16 @@
                 "$ref": "#/components/schemas/PlannedRouteDto"
               }
             ]
+          },
+          "driverLocation": {
+            "nullable": true,
+            "description": "สถานะตำแหน่งที่แอปคนขับรายงาน (DRV-243) — null = คนขับไม่ได้ใช้แอป/ยังไม่เคยรายงาน · เฉพาะเที่ยวที่ยังไม่จบ",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/TrackedDriverLocationDto"
+              }
+            ]
           }
         },
         "required": [
@@ -104003,7 +104041,8 @@
           "position",
           "lastEventType",
           "lastEventAt",
-          "plannedRoute"
+          "plannedRoute",
+          "driverLocation"
         ]
       },
       "TrackedVehicleDto": {

@@ -20,6 +20,8 @@ export const NOTIFICATION_EVENTS = [
   'reconcile.mismatch',
   'delivery_order.unbilled',
   'payment.due',
+  'maintenance.due',
+  'fuel_tank.variance',
 ] as const;
 export type NotificationEvent = (typeof NOTIFICATION_EVENTS)[number];
 
@@ -98,6 +100,18 @@ export const EVENT_CATALOGUE: Record<NotificationEvent, EventDefinition> = {
   // ST5-T22 สรุปเตือนครบกำหนดชำระรายวัน 08:00 (BIL-121) → ผู้ดูแลลูกค้า (ไม่มี/ใช้ไม่ได้ → ผู้บันทึกรับชำระ `payments:record`)
   'payment.due': {
     templates: ['invoice.payment_due'],
+    defaults: { in_app: true, email: true },
+    pending: null,
+  },
+  // P2 fleet-alerts (spec/06 FLT-064) สรุปครบกำหนด PM ทุกเช้า 08:00 ที่ยังมีงานครบ/เกินกำหนด → ผู้เปิดใบสั่งซ่อมได้ (`work-orders:write`)
+  'maintenance.due': {
+    templates: ['maintenance.pm_due'],
+    defaults: { in_app: true, email: true },
+    pending: null,
+  },
+  // P2 fleet-alerts (spec/06 FLT-182) วัดยอดถังน้ำมันส่วนต่างเกินเกณฑ์ → ผู้ปรับยอดตามวัดได้ (`fuel-logs:approve`) ทันที
+  'fuel_tank.variance': {
+    templates: ['fuel_tank.variance'],
     defaults: { in_app: true, email: true },
     pending: null,
   },

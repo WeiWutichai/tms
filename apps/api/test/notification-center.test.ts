@@ -127,6 +127,8 @@ describe('notification center (ST9-T08)', () => {
       'reconcile.mismatch',
       'delivery_order.unbilled',
       'payment.due',
+      'maintenance.due',
+      'fuel_tank.variance',
     ]);
     expect(by['order.on_hold']).toEqual({
       event: 'order.on_hold',

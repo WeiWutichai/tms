@@ -28,6 +28,7 @@ import { ProblemException, type FieldError } from '../../common/problem';
 import { requestContext } from '../../common/request-context';
 import { DbService } from '../../db/db.service';
 import { FuelLogsService } from '../fuel-logs/fuel-logs.service';
+import { NotificationEvents } from '../notifications/notification-events';
 import { lockKey } from '../master/master-kit';
 import type {
   CreateFuelTankDto,
@@ -98,6 +99,7 @@ export class FuelTanksService {
     private readonly audit: AuditService,
     private readonly clock: Clock,
     private readonly fuel: FuelLogsService,
+    private readonly events: NotificationEvents,
   ) {}
 
   // ---------- ถัง ----------
@@ -555,6 +557,7 @@ export class FuelTanksService {
       tank.tolerancePct.toFixed(2),
       dispensed,
     );
+    const flagged = tankVarianceFlagged(variance, threshold);
     const id = await this.insertMovement(tank, {
       type: 'DIP',
       occurredAt: at,
@@ -562,10 +565,23 @@ export class FuelTanksService {
       measuredL: clToLiters(measured!),
       varianceL: clToLiters(variance),
       thresholdL: clToLiters(threshold),
-      flagged: tankVarianceFlagged(variance, threshold),
+      flagged,
       note: input.note?.trim() || null,
     });
-    return this.getMovement(id);
+    const dto = await this.getMovement(id);
+    // FLT-182 ส่วนต่างเกินเกณฑ์ → แจ้ง (แจ้งไม่สำเร็จไม่ย้อนการวัด — savepoint ใน NotificationEvents)
+    if (flagged)
+      await this.events.fuelTankVariance(this.db.tx, {
+        tenantId: tank.tenantId,
+        movementId: id,
+        tank: tank.name,
+        movementNo: dto.movementNo,
+        measuredL: clToLiters(measured!),
+        bookL: clToLiters(bookCl),
+        varianceL: clToLiters(variance),
+        thresholdL: clToLiters(threshold),
+      });
+    return dto;
   }
 
   /** ปรับยอดตามวัด (FLT-183) — ส่วนต่างเข้ายอดตามระบบ · เฉพาะการวัดล่าสุดที่ยังไม่ยกเลิก */
