@@ -105,6 +105,27 @@ export const driverOtpPerPhonePerHour = () => env('DRIVER_OTP_RATE_LIMIT_PER_PHO
 export const driverOtpPerIpPerHour = () => env('DRIVER_OTP_RATE_LIMIT_PER_IP_HOUR', 30);
 export const driverVerifyPerIpPerHour = () => env('DRIVER_OTP_VERIFY_RATE_LIMIT_PER_IP_HOUR', 60);
 
+/**
+ * [PO สั่ง 5 ธ.ค. 2569] `DRIVER_OTP_LOG=1` — **staging เท่านั้น** (ทดสอบแอปคนขับบนมือถือจริงก่อนมีผู้ให้บริการ SMS X-04):
+ * ช่อง OTP ไม่ใช่ `sms` → เขียนรหัสลง log ของ API (เบอร์ปิดบัง) · ไม่เปลี่ยนการเก็บ (HMAC) และการตรวจรหัส
+ * ใช้ได้เมื่อ `NODE_ENV` = staging / development / test · ตั้งใน production (หรือ NODE_ENV อื่น/ไม่ตั้ง) = API ไม่ยอมเริ่ม
+ * (fail closed — คู่กับ `scripts/deploy/check-env.sh` G-14) · ค่าอื่นนอกจาก `1`/`0`/ว่าง = ไม่ยอมเริ่ม
+ */
+export const DRIVER_OTP_LOG_ENVS = ['staging', 'development', 'test'] as const;
+export function driverOtpLogEnabled(e: Record<string, string | undefined> = process.env): boolean {
+  const v = (e.DRIVER_OTP_LOG ?? '').trim();
+  if (v === '' || v === '0') return false;
+  if (v !== '1') throw new Error(`DRIVER_OTP_LOG ไม่รู้จัก: '${v}' (ใช้ 1 หรือไม่ตั้ง)`);
+  if (!(DRIVER_OTP_LOG_ENVS as readonly string[]).includes(e.NODE_ENV ?? ''))
+    throw new Error(
+      `DRIVER_OTP_LOG=1 ใช้ได้เฉพาะ NODE_ENV=staging/development (ตอนนี้ '${e.NODE_ENV ?? ''}') — ห้ามตั้งใน production (G-14)`,
+    );
+  return true;
+}
+/** บรรทัด log ของ `DRIVER_OTP_LOG` — เบอร์เหลือ 4 ตัวท้าย */
+export const driverOtpLogLine = (e164: string, code: string) =>
+  `driver OTP (staging log) phone=***${e164.slice(-4)} code=${code}`;
+
 export interface DriverClient {
   ip?: string;
 }
@@ -166,6 +187,8 @@ const isUniqueViolation = (e: unknown) =>
 export class DriverAuthService {
   private readonly log = new Logger('DriverAuth');
   private readonly key = otpKey();
+  /** ตรวจตอนสร้าง service — ตั้งผิดสภาพแวดล้อม = API ไม่ยอมเริ่ม */
+  private readonly otpLog = driverOtpLogEnabled();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -279,7 +302,9 @@ export class DriverAuthService {
       return;
     }
     // [OPEN X-04] ยังไม่มีผู้ให้บริการ SMS — dev แสดงรหัสใน log ให้ทดสอบแอปได้ · นอก dev ส่งไม่ได้ (เตือนทีมงาน)
-    if (process.env.NODE_ENV === 'development')
+    // · staging ที่ตั้ง DRIVER_OTP_LOG=1 เขียนรหัสลง log (PO สั่ง 5 ธ.ค. 2569 — ระดับ warn ให้ออกแม้ LOG_LEVEL=warn)
+    if (this.otpLog) this.log.warn(driverOtpLogLine(e164, code));
+    else if (process.env.NODE_ENV === 'development')
       this.log.log(`[dev] รหัส OTP แอปคนขับของ ${e164.slice(0, 5)}•••${e164.slice(-3)}: ${code}`);
     else if (!isLocalEnv())
       this.log.warn('ส่ง OTP แอปคนขับไม่ได้ — ยังไม่มีผู้ให้บริการ SMS (OTP_CHANNEL=sms, X-04)');

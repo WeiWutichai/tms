@@ -127491,6 +127491,62 @@
           "idlingHours"
         ]
       },
+      "DrivingScoreUnknownDriverDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "PROVISIONAL",
+              "FINAL"
+            ]
+          },
+          "km": {
+            "type": "string",
+            "example": "312.40",
+            "description": "ระยะทาง (กม.) จากจุด GPS"
+          },
+          "trips": {
+            "type": "number",
+            "example": 2,
+            "description": "เที่ยวที่ไม่มีคนขับหลักที่มีจุด GPS ในเดือน"
+          },
+          "drivingHours": {
+            "type": "number",
+            "example": 6.5,
+            "description": "ชั่วโมงขับรวม (ความเร็ว ≥ 5 กม./ชม.)"
+          },
+          "speedingEvents": {
+            "type": "number",
+            "example": 1,
+            "description": "ขับเร็วเกินกำหนด (ครั้ง)"
+          },
+          "speedingPer100Km": {
+            "type": "number",
+            "nullable": true,
+            "example": 0.32
+          },
+          "continuousEvents": {
+            "type": "number",
+            "example": 0,
+            "description": "ขับต่อเนื่องเกินกำหนด (ครั้ง)"
+          },
+          "computedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "status",
+          "km",
+          "trips",
+          "drivingHours",
+          "speedingEvents",
+          "speedingPer100Km",
+          "continuousEvents",
+          "computedAt"
+        ]
+      },
       "DrivingScoreCountsDto": {
         "type": "object",
         "properties": {
@@ -127827,6 +127883,16 @@
           "summary": {
             "$ref": "#/components/schemas/DrivingScoreSummaryDto"
           },
+          "unknownDriver": {
+            "nullable": true,
+            "description": "กลุ่ม \"ไม่ทราบคนขับ\" (FLT-241 — ไม่นับเข้าคะแนนใคร) · ไม่มีข้อมูลหรือกรอง `driver` = null",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DrivingScoreUnknownDriverDto"
+              }
+            ]
+          },
           "counts": {
             "$ref": "#/components/schemas/DrivingScoreCountsDto"
           },
@@ -127845,6 +127911,7 @@
           "minRankKm",
           "continuousMaxMinutes",
           "summary",
+          "unknownDriver",
           "counts",
           "data"
         ]

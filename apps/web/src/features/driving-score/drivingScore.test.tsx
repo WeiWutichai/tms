@@ -115,6 +115,7 @@ const list = (data: DrivingScore[]): DrivingScoreList => ({
     continuousEvents: 2,
     idlingHours: null,
   },
+  unknownDriver: null,
   counts: { all: data.length, good: 1, normal: 0, poor: 1 },
   data,
 });
@@ -172,6 +173,42 @@ describe('หน้าคะแนนการขับขี่', () => {
     expect(screen.getByText('สมหมาย เร็วจัด')).toBeTruthy();
     fireEvent.click(screen.getByText('ต้องปรับปรุง (< 70)'));
     expect(await screen.findByText('สมชาย ขับดี')).toBeTruthy();
+  });
+
+  it('FLT-241 กลุ่ม "ไม่ทราบคนขับ" = กล่องแยกใต้ตาราง (ไม่อยู่ในอันดับ) · ไม่มีข้อมูล = ไม่แสดง', async () => {
+    GET.mockResolvedValue(
+      ok({
+        ...list([row(), poor]),
+        unknownDriver: {
+          status: 'PROVISIONAL',
+          km: '312.40',
+          trips: 2,
+          drivingHours: 6.5,
+          speedingEvents: 1,
+          speedingPer100Km: 0.32,
+          continuousEvents: 0,
+          computedAt: '2026-11-20T19:00:00.000Z',
+        },
+      }),
+    );
+    wrap(<DrivingScorePage />);
+    await screen.findByText('สมชาย ขับดี');
+    const box = screen.getByTestId('dscore-unknown');
+    expect(within(box).getByText('ไม่ทราบคนขับ')).toBeTruthy();
+    expect(
+      within(box).getByText(
+        '2 เที่ยว · 312 กม. · ขับเร็วเกินกำหนด 1 ครั้ง · ขับต่อเนื่องเกิน 4 ชม. 0 ครั้ง',
+      ),
+    ).toBeTruthy();
+    expect(within(box).getByText(/ไม่นับเข้าคะแนนและอันดับของใคร/)).toBeTruthy();
+    expect(screen.queryByRole('row', { name: /ไม่ทราบคนขับ/ })).toBeNull();
+  });
+
+  it('ไม่มีกลุ่มไม่ทราบคนขับ = ไม่มีกล่อง', async () => {
+    GET.mockResolvedValue(ok(list([row()])));
+    wrap(<DrivingScorePage />);
+    await screen.findByText('สมชาย ขับดี');
+    expect(screen.queryByTestId('dscore-unknown')).toBeNull();
   });
 
   it('เลือกเดือน = เรียก API เดือนนั้น · ว่าง = empty state บอกแหล่งข้อมูล', async () => {

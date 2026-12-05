@@ -3,6 +3,7 @@ import { useState, type ReactNode } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApiError } from '../../api';
 import { formatDate, formatMoney, useI18n } from '../../i18n';
+import type { MessageKey } from '../../i18n/th';
 import { can } from '../../nav';
 import { NotFound } from '../../pages/Simple';
 import { PageHeader } from '../../shell/Header';
@@ -11,10 +12,16 @@ import { problemText } from '../master/problems';
 import { VehicleActionDialog, type VehicleDialog } from './VehicleActionDialog';
 import { VehicleDocsTab } from './VehicleDocsTab';
 import { VehicleDrawer } from './VehicleDrawer';
+import { VehicleMaintenanceTab } from './VehicleMaintenanceTab';
 import { VehiclePhoto } from './VehiclePhoto';
 import { useVehicle, vehPlate, type Vehicle } from './useVehicles';
 
-type ProfTab = 'info' | 'docs';
+type ProfTab = 'info' | 'docs' | 'pm';
+const TAB_LABEL: Record<ProfTab, MessageKey> = {
+  info: 'vprof.tab.info',
+  docs: 'vprof.tab.docs',
+  pm: 'vprof.tab.pm',
+};
 const num = (n: number) => n.toLocaleString('th-TH');
 
 /** เงิน (สตางค์, จำนวนเต็ม) — คำนวณค่าเสื่อมไม่ใช้ทศนิยม float */
@@ -53,8 +60,8 @@ const todayTh = () => new Date(Date.now() + 7 * 3600_000).toISOString().slice(0,
 /**
  * รถ → โปรไฟล์รถ (ST2-T07) — ต้นแบบ TMS v4 `is.fprof` / vFProf():
  * ปุ่มกลับ "ทะเบียนรถ" · การ์ดหัว (รูปรถ · ทะเบียน + สถานะ · ยี่ห้อรุ่นปี · ประเภท/เจ้าของ/เลขไมล์ · แก้ไข/เปิดใบสั่งซ่อม)
- * · แท็บ ข้อมูล (4 กลุ่ม) / เอกสาร (ตาราง pr.docs + ต่ออายุ)
- * ไม่ทำในเฟสนี้ (P1 — docs/04 B2.1/B2.2): KPI กม./ลิตร ต้นทุน/กม. Utilization กำไร, แท็บ ซ่อมบำรุง/ยาง/น้ำมัน/เลขไมล์/เช่าซื้อ/ต้นทุน/ประวัติ (timeline)
+ * · แท็บ ข้อมูล (4 กลุ่ม) / เอกสาร (ตาราง pr.docs + ต่ออายุ) / ซ่อมบำรุง (pr.is.pm — แผน PM + ประวัติใบสั่งซ่อม · ต้องมี work-orders:read)
+ * ไม่ทำในเฟสนี้ (P1 — docs/04 B2.1/B2.2): KPI กม./ลิตร ต้นทุน/กม. Utilization กำไร, แท็บ ยาง/น้ำมัน/เลขไมล์/เช่าซื้อ/ต้นทุน/ประวัติ (timeline)
  * [OPEN spec/12 §3] · "แก้ไข" เปิด drawer รถเดิม (vPanel veh) ทับหน้านี้ตามต้นแบบ pr.edit
  */
 export function VehicleProfilePage() {
@@ -69,11 +76,13 @@ export function VehicleProfilePage() {
   // P2D-ST5-T01 เปิดใบสั่งซ่อมของรถคันนี้ (รถบริษัทที่ยังไม่ปลดระวาง — รถร่วมไม่มีใบสั่งซ่อม docs/01 §3.8)
   const canWo = can(scopes, 'work-orders:write');
   const canAcc = can(scopes, 'incidents:write');
+  const canPm = can(scopes, 'work-orders:read');
+  const tabs: ProfTab[] = canPm ? ['info', 'docs', 'pm'] : ['info', 'docs'];
   const newWo = () => navigate(`/fleet/work-orders?new=${q.data?.id ?? id}`);
   const tenantName = me.data?.tenant.name ?? '';
   const ys = (me.data?.tenant.yearStyle as 'BE' | 'CE') ?? 'BE';
   const q = useVehicle(id);
-  const tab: ProfTab = sp.get('tab') === 'docs' ? 'docs' : 'info';
+  const tab: ProfTab = tabs.find((k) => k !== 'info' && k === sp.get('tab')) ?? 'info';
   const [editing, setEditing] = useState(false);
   const [dialog, setDialog] = useState<VehicleDialog | null>(null);
   const [toast, setToast] = useState<string | null>(null);
@@ -265,7 +274,7 @@ export function VehicleProfilePage() {
       </div>
       <div className="tms-vprof__card tms-vprof__body">
         <div className="tms-vprof__tabs" role="tablist">
-          {(['info', 'docs'] as ProfTab[]).map((k) => (
+          {tabs.map((k) => (
             <button
               key={k}
               type="button"
@@ -274,7 +283,7 @@ export function VehicleProfilePage() {
               className="tms-vprof__tab"
               onClick={() => setSp(k === 'info' ? {} : { tab: k }, { replace: true })}
             >
-              {t(k === 'info' ? 'vprof.tab.info' : 'vprof.tab.docs')}
+              {t(TAB_LABEL[k])}
             </button>
           ))}
         </div>
@@ -300,6 +309,7 @@ export function VehicleProfilePage() {
             </div>
           )}
           {tab === 'docs' && <VehicleDocsTab v={v} canWrite={canWrite} layout="table" />}
+          {tab === 'pm' && <VehicleMaintenanceTab v={v} today={todayTh()} />}
         </div>
       </div>
       {editing && (

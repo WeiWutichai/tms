@@ -5972,11 +5972,14 @@ model DriverOtp {
 /// P2-FLEET-DSCORE คะแนนการขับรายเดือนต่อคนขับ (spec/06 FLT-M `DrivingScoreMonthly` · ต้นแบบ v4 `dscore`)
 /// snapshot จาก job รายวัน 02:00 (FLT-243) — คำนวณจาก vehicle_position (แอปคนขับ) ก่อนจุดดิบถูกลบตามระยะเก็บ (retention.gpsLogDays)
 /// PROVISIONAL → FINAL วันที่ 3 ของเดือนถัดไป (FINAL ไม่คำนวณทับ) · เบรกแรง/เร่งแรง/จอดติดเครื่อง ไม่มีข้อมูล (ต้องมี GPS connector) = ไม่เก็บ
+/// · `driver_id` NULL = กลุ่ม "ไม่ทราบคนขับ" ของเดือน (FLT-241 — จุดของเที่ยวที่ไม่มีคนขับหลัก · ไม่มีคะแนน/อันดับ) 1 แถว/เดือน:
+///   unique บางส่วน `driving_score_monthly_unknown_driver_key` (tenant, month) WHERE driver_id IS NULL อยู่ใน migration 0237 เท่านั้น
+///   (Prisma แสดง partial index ไม่ได้) — **ห้ามลบ index นี้จาก `prisma migrate diff`**
 model DrivingScoreMonthly {
   id               String    @id @default(uuid()) @db.Uuid
   tenantId         String    @map("tenant_id") @db.Uuid
-  driverId         String    @map("driver_id") @db.Uuid
-  driver           Driver    @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  driverId         String?   @map("driver_id") @db.Uuid
+  driver           Driver?   @relation(fields: [driverId], references: [id], onDelete: Restrict)
   month            DateTime  @db.Date /// วันที่ 1 ของเดือน (เวลาไทย)
   status           String    @default("PROVISIONAL") /// PROVISIONAL / FINAL (CHECK)
   source           String    @default("driver_app") /// แหล่งจุด GPS (driver_app = มือถือ ความแม่นต่ำกว่า — FLT-M §8)

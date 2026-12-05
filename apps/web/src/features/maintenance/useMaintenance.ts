@@ -9,11 +9,17 @@ export type MaintenancePlan = Schemas['MaintenancePlanDto'];
 
 const KEY = 'maintenance';
 
-export function usePmDue(enabled = true) {
+/** กำหนดครบ PM ทุกคัน · `vehicleId` = เฉพาะรถคันนี้ (แท็บซ่อมบำรุงในโปรไฟล์รถ) */
+export function usePmDue(enabled = true, vehicleId?: string) {
   return useQuery({
     enabled,
-    queryKey: [KEY, 'due'],
-    queryFn: () => unwrap(api.GET('/v1/maintenance-schedules/due')),
+    queryKey: [KEY, 'due', vehicleId ?? ''],
+    queryFn: () =>
+      unwrap(
+        api.GET('/v1/maintenance-schedules/due', {
+          params: { query: vehicleId ? { vehicleId } : {} },
+        }),
+      ),
   });
 }
 

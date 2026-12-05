@@ -9,6 +9,7 @@ import {
   hashDriverOtp,
   DRIVER_SHIFT_TRUST_MS,
   DRIVER_TRUST_MS,
+  driverOtpLogEnabled,
 } from '../src/modules/driver-app/driver-auth.service';
 import { EntitlementService } from '../src/modules/entitlements/entitlement.service';
 import { OtpChannelService, type OtpMessage } from '../src/modules/signup/otp-channel';
@@ -990,6 +991,113 @@ describe('P2-ST2-T01 login คนขับ OTP + driver_device', () => {
       svc.channel = orig;
       svcAuth.log.error = origErr;
     }
+  });
+
+  describe('DRIVER_OTP_LOG — staging เท่านั้น (PO สั่ง 5 ธ.ค. 2569)', () => {
+    it('ค่าตั้ง: staging/development + 1 = เปิด · ไม่ตั้ง/0 = ปิด · production/ไม่ตั้ง NODE_ENV/ค่าแปลก = ไม่ยอมเริ่ม', () => {
+      expect(driverOtpLogEnabled({ NODE_ENV: 'staging', DRIVER_OTP_LOG: '1' })).toBe(true);
+      expect(driverOtpLogEnabled({ NODE_ENV: 'development', DRIVER_OTP_LOG: '1' })).toBe(true);
+      expect(driverOtpLogEnabled({ NODE_ENV: 'staging' })).toBe(false);
+      expect(driverOtpLogEnabled({ NODE_ENV: 'production' })).toBe(false);
+      expect(driverOtpLogEnabled({ NODE_ENV: 'production', DRIVER_OTP_LOG: '0' })).toBe(false);
+      expect(() => driverOtpLogEnabled({ NODE_ENV: 'production', DRIVER_OTP_LOG: '1' })).toThrow(
+        /production/,
+      );
+      expect(() => driverOtpLogEnabled({ DRIVER_OTP_LOG: '1' })).toThrow(/NODE_ENV/);
+      expect(() => driverOtpLogEnabled({ NODE_ENV: 'staging', DRIVER_OTP_LOG: 'yes' })).toThrow(
+        /DRIVER_OTP_LOG/,
+      );
+    });
+
+    it('production + DRIVER_OTP_LOG=1 → สร้าง service ไม่ได้ (Nest ล้มตอนบูต API)', () => {
+      const saved = { NODE_ENV: process.env.NODE_ENV, DRIVER_OTP_LOG: process.env.DRIVER_OTP_LOG };
+      process.env.NODE_ENV = 'production';
+      process.env.DRIVER_OTP_LOG = '1';
+      try {
+        const deps = [null, null, null, null, null, null] as unknown as ConstructorParameters<
+          typeof DriverAuthService
+        >;
+        expect(() => new DriverAuthService(...deps)).toThrow(/DRIVER_OTP_LOG=1/);
+      } finally {
+        process.env.NODE_ENV = saved.NODE_ENV;
+        if (saved.DRIVER_OTP_LOG === undefined) delete process.env.DRIVER_OTP_LOG;
+        else process.env.DRIVER_OTP_LOG = saved.DRIVER_OTP_LOG;
+      }
+    });
+
+    /** ช่องทางอีเมล (ค่าเริ่มของ staging — ไม่ถึงคนขับ) + ดัก log ของ DriverAuth */
+    async function withEmailChannel(otpLog: boolean, fn: (logs: string[]) => Promise<void>) {
+      const svc = app.get(OtpChannelService);
+      const orig = svc.channel;
+      const emailSent: OtpMessage[] = [];
+      svc.channel = {
+        kind: 'email',
+        destination: (a) => a.email,
+        send: async (_tx, m) => {
+          emailSent.push(m);
+        },
+      };
+      const auth = app.get(DriverAuthService) as unknown as {
+        otpLog: boolean;
+        log: Record<'log' | 'warn' | 'error' | 'debug', (m: string) => void>;
+      };
+      const origLog = { ...auth.log };
+      const origFlag = auth.otpLog;
+      const logs: string[] = [];
+      auth.otpLog = otpLog;
+      for (const k of ['log', 'warn', 'error', 'debug'] as const)
+        auth.log[k] = (m) => void logs.push(m);
+      try {
+        await fn(logs);
+        expect(emailSent).toHaveLength(0);
+      } finally {
+        svc.channel = orig;
+        auth.otpLog = origFlag;
+        Object.assign(auth.log, origLog);
+      }
+    }
+
+    it('staging + DRIVER_OTP_LOG=1 → รหัสอยู่ใน log (เบอร์ปิดบัง) · รหัสนั้นเข้าสู่ระบบได้ · เก็บเป็น HMAC เดิม', async () => {
+      const t = await company('บริษัท staging log');
+      const phone = newPhone();
+      await driver(t.id, phone);
+      await withEmailChannel(
+        driverOtpLogEnabled({ NODE_ENV: 'staging', DRIVER_OTP_LOG: '1' }),
+        async (logs) => {
+          expect((await req(phone)).status).toBe(202);
+          expect(logs).toHaveLength(1);
+          const m = /^driver OTP \(staging log\) phone=\*\*\*(\d{4}) code=(\d{6})$/.exec(logs[0]!);
+          expect(m, logs[0]).toBeTruthy();
+          expect(m![1]).toBe(phone.slice(-4));
+          expect(logs[0]).not.toContain(phone.slice(1, 6));
+          const row = await otpRow(phone);
+          expect(row.otpHash).toBe(hashDriverOtp(row.id, m![2]!));
+          const bad = await verify(phone, m![2] === '000000' ? '111111' : '000000');
+          expect(bad.status).toBe(422);
+          const ok = await verify(phone, m![2]!);
+          expect(ok.status).toBe(200);
+          expect(ok.body.accessToken).toBeTruthy();
+        },
+      );
+    });
+
+    it('ไม่ตั้ง DRIVER_OTP_LOG → ไม่มีรหัสใน log (พฤติกรรมเดิม)', async () => {
+      const t = await company('บริษัท ไม่ log');
+      const phone = newPhone();
+      await driver(t.id, phone);
+      await withEmailChannel(false, async (logs) => {
+        expect((await req(phone)).status).toBe(202);
+        expect(logs.join('\n')).not.toMatch(/\d{6}/);
+        expect(logs.join('\n')).not.toContain('staging log');
+      });
+    });
+
+    it('เบอร์ที่ไม่ใช่คนขับ → ไม่ log รหัส (กันไล่หาเบอร์เหมือนเดิม)', async () => {
+      await withEmailChannel(true, async (logs) => {
+        expect((await req(newPhone())).status).toBe(202);
+        expect(logs).toHaveLength(0);
+      });
+    });
   });
 
   it('แยกข้อมูล: driver_otp เป็นตาราง platform (tms_app ไม่มีสิทธิ์) · driver_device role แอปลบไม่ได้', async () => {

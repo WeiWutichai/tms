@@ -125,5 +125,6 @@ const { data, error } = await tms.GET('/v1/driving-scores/{id}', {
 | `minRankKm` | ใช่ | `number` |   | ระยะขั้นต่ำต่อเดือนเพื่อจัดอันดับ | `300` |
 | `continuousMaxMinutes` | ใช่ | `number` |   | เกณฑ์ขับต่อเนื่อง (นาที) ที่ใช้ | `240` |
 | `summary` | ใช่ | `DrivingScoreSummaryDto` |   |   |   |
+| `unknownDriver` | ใช่ | `DrivingScoreUnknownDriverDto` | null ได้ | กลุ่ม "ไม่ทราบคนขับ" (FLT-241 — ไม่นับเข้าคะแนนใคร) · ไม่มีข้อมูลหรือกรอง `driver` = null |   |
 | `counts` | ใช่ | `DrivingScoreCountsDto` |   |   |   |
 | `data` | ใช่ | `array<DrivingScoreDto>` |   | ทุกคนขับที่มีข้อมูลในเดือน เรียงตามอันดับ (ไม่จัดอันดับต่อท้าย เรียงคะแนน) — ไม่แบ่งหน้า (1 แถว/คนขับ) |   |

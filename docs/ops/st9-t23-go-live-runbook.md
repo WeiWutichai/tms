@@ -22,7 +22,7 @@
 | G-11 | ตาราง system-of-record ที่ตกลง + `syncFromDate` (tenant ที่มี connector) | §5 | PO + ลูกค้า | ☐ |
 | G-12 | อบรมผู้ใช้ตามบทบาท (สคริปต์ UAT ใช้เป็นคู่มือ) + ช่องทาง support (ตอบใน 4 ชม.ทำการ — `plan/09` §2 ขั้น 6) | รายชื่อผู้เข้าอบรม | PO | ☐ |
 | G-13 | แผนถอย (`plan/09` §5) แจ้งลูกค้าแล้ว: 2 สัปดาห์แรกคู่ขนานส่วนเอกสาร; export Excel ได้ตลอด | §4.9 | PO | ☐ |
-| G-14 | ค่า env production ไม่มีค่าเดโม: `NODE_ENV=production`, ไม่รัน seed, `ERP_DEMO_ADAPTERS` ไม่ตั้ง, `EMAIL_TRANSPORT` จริง, `TRIP_COSTING_ENABLED` ไม่ปิด, ไม่ใช้กุญแจตัวอย่าง | `scripts/deploy/check-env.sh production` ผ่าน (deploy.sh เรียกให้ทุกครั้ง) · แม่แบบ `infra/deploy/env/*.example` | DevOps | ☐ (ค่า SMTP รอเลือกผู้ให้บริการอีเมล D-32) |
+| G-14 | ค่า env production ไม่มีค่าเดโม: `NODE_ENV=production`, ไม่รัน seed, `ERP_DEMO_ADAPTERS` ไม่ตั้ง, `DRIVER_OTP_LOG` ไม่ตั้ง (log รหัส OTP คนขับ — staging เท่านั้น, API ไม่ยอมเริ่มถ้าตั้งใน production), `EMAIL_TRANSPORT` จริง, `TRIP_COSTING_ENABLED` ไม่ปิด, ไม่ใช้กุญแจตัวอย่าง | `scripts/deploy/check-env.sh production` ผ่าน (deploy.sh เรียกให้ทุกครั้ง) · แม่แบบ `infra/deploy/env/*.example` | DevOps | ☐ (ค่า SMTP รอเลือกผู้ให้บริการอีเมล D-32) |
 
 ลงนามเจ้าของ: PO ______ · Tech lead ______ · วันที่ ______
 
