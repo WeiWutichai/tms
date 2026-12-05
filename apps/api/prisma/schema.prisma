@@ -1001,6 +1001,7 @@ model Driver {
   reliefTrips        Trip[]                 @relation("TripReliefDriver")
   acceptedOffers     SubconOffer[]          @relation("SubconOfferDriver")
   scheduleEntries    ScheduleEntry[]
+  drivingScores      DrivingScoreMonthly[]
   reportedWorkOrders WorkOrder[]
   incidents          Incident[]
   dvirReports        DvirReport[]
@@ -5951,4 +5952,35 @@ model DriverOtp {
   updatedAt        DateTime  @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@map("driver_otp")
+}
+
+/// P2-FLEET-DSCORE คะแนนการขับรายเดือนต่อคนขับ (spec/06 FLT-M `DrivingScoreMonthly` · ต้นแบบ v4 `dscore`)
+/// snapshot จาก job รายวัน 02:00 (FLT-243) — คำนวณจาก vehicle_position (แอปคนขับ) ก่อนจุดดิบถูกลบตามระยะเก็บ (retention.gpsLogDays)
+/// PROVISIONAL → FINAL วันที่ 3 ของเดือนถัดไป (FINAL ไม่คำนวณทับ) · เบรกแรง/เร่งแรง/จอดติดเครื่อง ไม่มีข้อมูล (ต้องมี GPS connector) = ไม่เก็บ
+model DrivingScoreMonthly {
+  id               String    @id @default(uuid()) @db.Uuid
+  tenantId         String    @map("tenant_id") @db.Uuid
+  driverId         String    @map("driver_id") @db.Uuid
+  driver           Driver    @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  month            DateTime  @db.Date /// วันที่ 1 ของเดือน (เวลาไทย)
+  status           String    @default("PROVISIONAL") /// PROVISIONAL / FINAL (CHECK)
+  source           String    @default("driver_app") /// แหล่งจุด GPS (driver_app = มือถือ ความแม่นต่ำกว่า — FLT-M §8)
+  km               Decimal   @db.Decimal(10, 2)
+  drivingMinutes   Int       @map("driving_minutes")
+  drivingDays      Int       @map("driving_days")
+  dailyExceeded    Int       @map("daily_exceeded") /// วันที่ชั่วโมงขับเกินกำหนด (แสดงอย่างเดียว)
+  speedingEvents   Int       @map("speeding_events")
+  continuousEvents Int       @map("continuous_events")
+  trips            Int
+  points           Int /// จำนวนจุดที่ใช้คำนวณ
+  score            Int? /// 0–100 · null = ไม่มีระยะ
+  params           Json /// เกณฑ์/น้ำหนักที่ใช้คำนวณ (drivingScore.* ณ เวลาคำนวณ)
+  computedAt       DateTime  @map("computed_at") @db.Timestamptz(6)
+  finalizedAt      DateTime? @map("finalized_at") @db.Timestamptz(6)
+  createdAt        DateTime  @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt        DateTime  @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([tenantId, driverId, month])
+  @@index([tenantId, month])
+  @@map("driving_score_monthly")
 }

@@ -49,6 +49,8 @@ export const HELP_ROUTES: Record<string, HelpTarget> = {
   dvr: { slug: 'index' },
   // P2-FLEET-T03 ถังน้ำมันบริษัท
   tank: { slug: 'fuel-tank' },
+  // P2-FLEET-DSCORE คะแนนการขับขี่
+  dscore: { slug: 'driving-score' },
   fdoc: { slug: 'import-data' },
   veh: { slug: 'import-data' },
   // รายงาน — ยังไม่มีบทความ

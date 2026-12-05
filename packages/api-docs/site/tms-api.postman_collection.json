@@ -20545,6 +20545,79 @@
       ]
     },
     {
+      "name": "driving-scores",
+      "item": [
+        {
+          "name": "คะแนนการขับรายเดือนของทุกคนขับ (เรียงอันดับ) + สรุป KPI + จำนวนต่อระดับ — คำนวณจากจุด GPS แอปคนขับ ทุกวัน 02:00",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/driving-scores",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "driving-scores"
+              ],
+              "query": [
+                {
+                  "key": "month",
+                  "value": "2026-11",
+                  "description": "เดือน `YYYY-MM` (เวลาไทย) — ไม่ส่ง = เดือนนี้",
+                  "disabled": true
+                },
+                {
+                  "key": "driver",
+                  "value": "drv_…",
+                  "description": "เฉพาะคนขับคนนี้",
+                  "disabled": true
+                }
+              ]
+            },
+            "description": "scope: driving-scores:read\n\nสูตร: `max(0, 100 − น้ำหนักขับเร็ว × ครั้งต่อ 100 กม. − น้ำหนักขับต่อเนื่อง × ครั้ง)` · จัดอันดับเมื่อระยะ ≥ `minRankKm` · เกณฑ์/น้ำหนักตั้งได้ที่ค่าตั้ง `drivingScore.*` · เบรกแรง/เร่งแรง/จอดติดเครื่องต้องมี GPS connector — ตอนนี้เป็น `null`"
+          }
+        },
+        {
+          "name": "คะแนนการขับของคนขับหนึ่งคนในหนึ่งเดือน (อันดับ + แนวโน้ม 3 เดือน + คะแนนที่หักต่อหมวด)",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/driving-scores/:id",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "driving-scores",
+                ":id"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": ""
+                }
+              ]
+            },
+            "description": "scope: driving-scores:read"
+          }
+        }
+      ]
+    },
+    {
       "name": "dvir",
       "item": [
         {

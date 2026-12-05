@@ -236,6 +236,8 @@ import { FuelLogsController } from './modules/fuel-logs/fuel-logs.controller';
 import { FuelLogsService } from './modules/fuel-logs/fuel-logs.service';
 import { FuelTanksController } from './modules/fuel-tanks/fuel-tanks.controller';
 import { FuelTanksService } from './modules/fuel-tanks/fuel-tanks.service';
+import { DrivingScoresController } from './modules/driving-scores/driving-scores.controller';
+import { DrivingScoresService } from './modules/driving-scores/driving-scores.service';
 import {
   DeliveryOrderRevenueLinesController,
   OrderRevenueLinesController,
@@ -478,6 +480,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     CashAdvancesController,
     FuelLogsController,
     FuelTanksController,
+    DrivingScoresController,
     OrderRevenueLinesController,
     RevenueLinesController,
     SettlementsController,
@@ -614,6 +617,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     CashAdvancesService,
     FuelLogsService,
     FuelTanksService,
+    DrivingScoresService,
     RevenueLinesService,
     SettlementQueueService,
     SettlementsService,

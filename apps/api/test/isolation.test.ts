@@ -1095,6 +1095,38 @@ const FIXTURES: Record<string, (db: PrismaClient, tenantId: string, n: number) =
       });
       return encodeId('fuelTankMovement', m.id);
     },
+    // P2-FLEET-DSCORE คะแนนการขับ (ฟีเจอร์ fleetx — เปิดให้ทั้งสอง tenant ใน beforeAll)
+    drivingScore: async (db, tenantId, n) => {
+      const d = await db.driver.create({
+        data: {
+          tenantId,
+          code: `DRV-DS${n}`,
+          name: `Driver ds${n}`,
+          phone: `08${String(40_000_000 + n).padStart(8, '0')}`,
+          phoneNorm: `08${String(40_000_000 + n).padStart(8, '0')}`,
+          employmentType: 'EMPLOYEE_SALARIED',
+        },
+      });
+      const r = await db.drivingScoreMonthly.create({
+        data: {
+          tenantId,
+          driverId: d.id,
+          month: new Date('2026-11-01'),
+          km: '500.00',
+          drivingMinutes: 600,
+          drivingDays: 3,
+          dailyExceeded: 0,
+          speedingEvents: 1,
+          continuousEvents: 0,
+          trips: 2,
+          points: 100,
+          score: 99,
+          params: {},
+          computedAt: new Date('2026-11-20T00:00:00Z'),
+        },
+      });
+      return encodeId('drivingScore', r.id);
+    },
     tripCost: async (db, tenantId, n) => {
       const t = await db.trip.create({
         data: { tenantId, tripNo: `TRP-ISO-C${n}`, tripDate: new Date('2026-11-17') },

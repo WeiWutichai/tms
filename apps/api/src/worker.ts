@@ -52,6 +52,7 @@ import {
   UsageFinalizeService,
 } from './modules/usage/usage-finalize.service';
 import { QuotaAlertService } from './modules/usage/quota-alert.service';
+import { DrivingScoresService } from './modules/driving-scores/driving-scores.service';
 import {
   OFFER_TIMEOUT_EVERY_MS,
   SubconTimeoutService,
@@ -263,6 +264,15 @@ async function main() {
       .catch((e) => log.error(e));
   void scheduleDepreciation();
   const depreciationTimer = setInterval(scheduleDepreciation, 10 * 60 * 1000);
+  // P2-FLEET-DSCORE คะแนนการขับ: ตรวจทุก 10 นาที — ตั้งแต่ 02:00 น. ไทย สร้าง job ของวันนี้ให้ tenant ที่มี fleetx (spec/06 FLT-243 · ซ้ำได้)
+  const drivingScores = ctx.get(DrivingScoresService);
+  const scheduleDrivingScores = () =>
+    drivingScores
+      .scheduleDue()
+      .then((n) => n && log.info({ tenants: n }, 'driving scores scheduled'))
+      .catch((e) => log.error(e));
+  void scheduleDrivingScores();
+  const drivingScoreTimer = setInterval(scheduleDrivingScores, 10 * 60 * 1000);
   // P1-ST1-T06 ปิดยอดรถ active: ตรวจทุก 10 นาที — ตั้งแต่วันที่ 1 เวลา 02:00 น. ไทย ปิดยอดเดือนที่เพิ่งจบให้ tenant ที่ยังไม่ปิด (spec/01 PLT-074 · ซ้ำได้)
   const usageFinalize = ctx.get(UsageFinalizeService);
   const quotaAlerts = ctx.get(QuotaAlertService);
@@ -370,6 +380,7 @@ async function main() {
   clearInterval(paymentDueTimer);
   clearInterval(unbilledTimer);
   clearInterval(depreciationTimer);
+  clearInterval(drivingScoreTimer);
   clearInterval(usageFinalizeTimer);
   clearInterval(offerTimeoutTimer);
   clearInterval(pullTimer);

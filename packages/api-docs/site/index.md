@@ -1,6 +1,6 @@
 # TMS API v1
 
-เอกสาร Open API ของ TMS — endpoint ชุดเดียวกับที่เว็บของ TMS ใช้ (API-first) · เวอร์ชันพฤติกรรมล่าสุด `2026-11-28` · 516 endpoint
+เอกสาร Open API ของ TMS — endpoint ชุดเดียวกับที่เว็บของ TMS ใช้ (API-first) · เวอร์ชันพฤติกรรมล่าสุด `2026-11-28` · 518 endpoint
 
 เริ่มที่ [Quickstart](quickstart.md) (สร้าง order แรกใน Sandbox ภายใน 15 นาที) · ดาวน์โหลด [Postman collection](tms-api.postman_collection.json) · [OpenAPI](openapi.json) · สำหรับ AI/LLM: [llms.txt](llms.txt), [llms-full.txt](llms-full.txt) · ทุกหน้ามีฉบับ Markdown (`<หน้า>.md`)
 
@@ -61,6 +61,7 @@
 - [billing-account](ref-billing-account.md) — 5 endpoint: GET /v1/billing/summary, GET /v1/billing/invoices, GET /v1/billing/invoices/{id}/pdf, GET /v1/billing/contact, GET /v1/billing/plan-options
 - [billing-notes](ref-billing-notes.md) — 15 endpoint: GET /v1/billing-notes/summary, GET /v1/billing-notes/candidates, GET /v1/billing-notes, POST /v1/billing-notes, GET /v1/billing-notes/{id}, PATCH /v1/billing-notes/{id}, …
 - [cash-advances](ref-cash-advances.md) — 9 endpoint: GET /v1/cash-advances, POST /v1/cash-advances, GET /v1/cash-advances/summary, GET /v1/cash-advances/{id}, POST /v1/cash-advances/{id}/submit, POST /v1/cash-advances/{id}/approve, …
+- [driving-scores](ref-driving-scores.md) — 2 endpoint: GET /v1/driving-scores, GET /v1/driving-scores/{id}
 - [dvir](ref-dvir.md) — 8 endpoint: GET /v1/dvir-reports, POST /v1/dvir-reports, GET /v1/dvir-reports/daily, GET /v1/dvir-reports/template, GET /v1/dvir-reports/{id}, GET /v1/dvir-reports/{id}/history, …
 - [fuel-logs](ref-fuel-logs.md) — 6 endpoint: GET /v1/fuel-logs, POST /v1/fuel-logs, GET /v1/fuel-logs/summary, GET /v1/fuel-logs/{id}, POST /v1/fuel-logs/{id}/approve, POST /v1/fuel-logs/{id}/reject
 - [fuel-tanks](ref-fuel-tanks.md) — 12 endpoint: GET /v1/fuel-tanks, POST /v1/fuel-tanks, GET /v1/fuel-tanks/{id}, PATCH /v1/fuel-tanks/{id}, GET /v1/fuel-tanks/{id}/movements, POST /v1/fuel-tanks/{id}/receipts, …

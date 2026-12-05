@@ -1,0 +1,475 @@
+import { Injectable, Logger, OnModuleInit } from '@nestjs/common';
+import { Prisma, type DrivingScoreMonthly } from '@prisma/client';
+import {
+  DRIVING_SCORE_DEFAULTS,
+  drivingMetrics,
+  drivingScore,
+  rankScores,
+  scoreDate,
+  scoreMonthOf,
+  scoreMonthRange,
+  scoreTier,
+  shiftScoreMonth,
+  type DrivingPoint,
+  type DrivingScoreParams,
+} from '@tms/domain';
+import { Clock } from '../../common/clock';
+import { encodeId, tryDecodeId } from '../../common/ids';
+import { ProblemException } from '../../common/problem';
+import { requestContext } from '../../common/request-context';
+import { DbService, type Tx } from '../../db/db.service';
+import { PrismaService } from '../../db/prisma.service';
+import { JobQueue } from '../../jobs/job-queue.service';
+import { EntitlementService } from '../entitlements/entitlement.service';
+import { readSettings } from '../settings/settings.service';
+import type { SettingKey } from '../settings/registry';
+import { JOB_TENANT_STATUSES, canRunJobs } from '../tenants/tenant-status';
+import type { DrivingScoreDto, DrivingScoreListDto } from './driving-score.dto';
+
+export const DRIVING_SCORE_JOB = 'driving-score.daily';
+/** คำนวณรายวันตั้งแต่ 02:00 น. ไทย (FLT-243) */
+export const DRIVING_SCORE_RUN_HOUR_BKK = 2;
+/** ปิดเดือน (FINAL) ตั้งแต่วันที่ 3 ของเดือนถัดไป (FLT-243 รอข้อมูลออฟไลน์มาช้า) */
+export const DRIVING_SCORE_FINAL_DAY = 3;
+/** ย้อนเติมเดือนที่ยังไม่เคยคำนวณ (จุดดิบเก็บ ≥ 90 วัน — แนวโน้ม 3 เดือนครบตั้งแต่วันแรกที่เปิดใช้) */
+export const DRIVING_SCORE_BACKFILL_MONTHS = 3;
+export const DRIVING_SCORE_FEATURE = 'fleetx';
+
+const PARAM_KEYS = {
+  speedLimitKmh: 'drivingScore.speedLimitKmh',
+  speedingMinSeconds: 'drivingScore.speedingMinSeconds',
+  continuousMaxMinutes: 'drivingScore.continuousMaxMinutes',
+  restMinMinutes: 'drivingScore.restMinMinutes',
+  dailyMaxHours: 'drivingScore.dailyMaxHours',
+  weightSpeeding: 'drivingScore.weightSpeeding',
+  weightContinuous: 'drivingScore.weightContinuous',
+  minRankKm: 'drivingScore.minRankKm',
+} as const satisfies Record<keyof DrivingScoreParams, SettingKey>;
+
+type WithTx = <T>(fn: (tx: Tx) => Promise<T>) => Promise<T>;
+type Row = DrivingScoreMonthly & { driver: { id: string; code: string; name: string } };
+
+export interface DrivingScoreRunResult {
+  months: { month: string; final: boolean; drivers: number }[];
+}
+
+const monthDate = (m: string) => new Date(`${m}-01T00:00:00Z`);
+const monthKey = (d: Date) => d.toISOString().slice(0, 7);
+const r1 = (n: number) => Math.round(n * 10) / 10;
+
+function paramsOfRow(row: DrivingScoreMonthly): DrivingScoreParams {
+  return { ...DRIVING_SCORE_DEFAULTS, ...((row.params ?? {}) as Partial<DrivingScoreParams>) };
+}
+
+/**
+ * คะแนนการขับ (P2-FLEET-DSCORE — spec/06 §13 FLT-M · ต้นแบบ TMS v4 `dscore`) — ฟีเจอร์แพ็กเกจ `fleetx` ("fleet เต็ม")
+ *
+ * - job `driving-score.daily` (worker ตรวจทุก 10 นาที — ตั้งแต่ 02:00 น. ไทย 1 job/tenant/วัน · tenant ที่มี fleetx):
+ *   คำนวณเดือนนี้ (PROVISIONAL) + เดือนก่อนที่ยังไม่ปิด (วันที่ ≥ 3 → FINAL) + ย้อนเติมเดือนที่ไม่เคยคำนวณ (FINAL)
+ * - ต่อคนขับ: จุด `vehicle_position` ของเที่ยวที่คนขับเป็นคนขับหลัก (FLT-241 "คนขับของเที่ยว ณ เวลานั้น" — แอปส่งจุดเฉพาะเที่ยวที่วิ่ง)
+ *   → `drivingMetrics` / `drivingScore` ของ @tms/domain → upsert snapshot (เดือน FINAL ไม่ทับ — trigger)
+ * - อ่าน: อันดับ/ระดับ/แนวโน้ม 3 เดือนคำนวณจาก snapshot ตอนอ่าน
+ * - ไม่มีการกระทำ/การลงโทษผูกกับคะแนน (spec/08) · ไม่ส่ง webhook (FLT-245)
+ */
+@Injectable()
+export class DrivingScoresService implements OnModuleInit {
+  private readonly logger = new Logger('DrivingScoresService');
+
+  constructor(
+    private readonly db: DbService,
+    private readonly prisma: PrismaService,
+    private readonly queue: JobQueue,
+    private readonly clock: Clock,
+    private readonly entitlements: EntitlementService,
+  ) {}
+
+  onModuleInit() {
+    this.queue.register(
+      DRIVING_SCORE_JOB,
+      async ({ tenantId, withTx }) => {
+        if (!(await this.tenantActive(tenantId))) return { skipped: 'tenant_inactive' };
+        return this.runForTenant(tenantId, this.clock.now(), withTx);
+      },
+      { outsideTransaction: true, feature: DRIVING_SCORE_FEATURE },
+    );
+  }
+
+  // ---------- อ่าน ----------
+
+  async list(q: { month?: string; driver?: string }): Promise<DrivingScoreListDto> {
+    const month = q.month ?? scoreMonthOf(this.clock.now().getTime());
+    let driverId: string | undefined;
+    if (q.driver) {
+      const id = tryDecodeId('driver', q.driver);
+      if (!id)
+        throw new ProblemException('validation_failed', undefined, [
+          { field: 'driver', code: 'invalid_id', message: 'driver must be a drv_… id' },
+        ]);
+      driverId = id;
+    }
+    const tx = this.db.tx;
+    const rows = await this.monthRows(tx, month);
+    const trend = await this.trendRows(tx, month, driverId);
+    const shaped = this.shape(rows, trend);
+    const params = rows[0] ? paramsOfRow(rows[0]) : await this.currentParams(tx);
+    const all = shaped.filter((r) => !driverId || tryDecodeId('driver', r.driver.id) === driverId);
+    const scored = shaped.filter((r) => r.score != null);
+    const sumKm = rows.reduce((a, r) => a.add(r.km), new Prisma.Decimal(0));
+    const speeding = rows.reduce((a, r) => a + r.speedingEvents, 0);
+    const computed = rows.reduce<Date | null>(
+      (a, r) => (!a || r.computedAt > a ? r.computedAt : a),
+      null,
+    );
+    return {
+      month,
+      status: rows.length
+        ? rows.every((r) => r.status === 'FINAL')
+          ? 'FINAL'
+          : 'PROVISIONAL'
+        : null,
+      computedAt: computed?.toISOString() ?? null,
+      minRankKm: params.minRankKm,
+      continuousMaxMinutes: params.continuousMaxMinutes,
+      summary: {
+        drivers: shaped.length,
+        avgScore: scored.length
+          ? Math.round(scored.reduce((a, r) => a + r.score!, 0) / scored.length)
+          : null,
+        km: sumKm.toFixed(2),
+        speedingEvents: speeding,
+        speedingPer100Km: sumKm.gt(0)
+          ? Math.round(((speeding * 100) / sumKm.toNumber()) * 100) / 100
+          : null,
+        continuousEvents: rows.reduce((a, r) => a + r.continuousEvents, 0),
+        idlingHours: null,
+      },
+      counts: {
+        all: shaped.length,
+        good: shaped.filter((r) => r.tier === 'good').length,
+        normal: shaped.filter((r) => r.tier === 'normal').length,
+        poor: shaped.filter((r) => r.tier === 'poor').length,
+      },
+      data: all,
+    };
+  }
+
+  async get(id: string): Promise<DrivingScoreDto> {
+    const tx = this.db.tx;
+    const one = await tx.drivingScoreMonthly.findFirst({ where: { id }, select: { month: true } });
+    if (!one) throw new ProblemException('not_found');
+    const month = monthKey(one.month);
+    const rows = await this.monthRows(tx, month);
+    const row = rows.find((r) => r.id === id);
+    if (!row) throw new ProblemException('not_found');
+    const shaped = this.shape(rows, await this.trendRows(tx, month, row.driverId));
+    return shaped.find((r) => r.id === encodeId('drivingScore', id))!;
+  }
+
+  private monthRows(tx: Tx, month: string): Promise<Row[]> {
+    return tx.drivingScoreMonthly.findMany({
+      where: { month: monthDate(month), points: { gt: 0 } },
+      include: { driver: { select: { id: true, code: true, name: true } } },
+    });
+  }
+
+  /** 2 เดือนก่อนหน้า (แนวโน้ม 3 เดือน + คะแนนเดือนก่อน) */
+  private trendRows(tx: Tx, month: string, driverId?: string) {
+    return tx.drivingScoreMonthly.findMany({
+      where: {
+        month: {
+          in: [monthDate(shiftScoreMonth(month, -2)), monthDate(shiftScoreMonth(month, -1))],
+        },
+        points: { gt: 0 },
+        ...(driverId ? { driverId } : {}),
+      },
+      select: { driverId: true, month: true, score: true },
+    });
+  }
+
+  private shape(
+    rows: Row[],
+    prev: { driverId: string; month: Date; score: number | null }[],
+  ): DrivingScoreDto[] {
+    const scored = rows.map((r) => ({ r, km: Number(r.km), score: r.score }));
+    const minRank = rows[0] ? paramsOfRow(rows[0]).minRankKm : DRIVING_SCORE_DEFAULTS.minRankKm;
+    const ranks = rankScores(scored, minRank);
+    const order = scored.slice().sort((a, b) => {
+      const ra = ranks.get(a);
+      const rb = ranks.get(b);
+      if (ra != null && rb != null) return ra - rb || b.km - a.km;
+      if (ra != null) return -1;
+      if (rb != null) return 1;
+      return (b.score ?? -1) - (a.score ?? -1) || b.km - a.km;
+    });
+    return order.map((x) => {
+      const r = x.r;
+      const month = monthKey(r.month);
+      const p = paramsOfRow(r);
+      const b = drivingScore(
+        { km: x.km, speedingEvents: r.speedingEvents, continuousEvents: r.continuousEvents },
+        p,
+      );
+      const scoreOf = (m: string) =>
+        prev.find((v) => v.driverId === r.driverId && monthKey(v.month) === m)?.score ?? null;
+      const m1 = shiftScoreMonth(month, -1);
+      const m2 = shiftScoreMonth(month, -2);
+      return {
+        id: encodeId('drivingScore', r.id),
+        driver: { id: encodeId('driver', r.driver.id), code: r.driver.code, name: r.driver.name },
+        month,
+        status: r.status as 'PROVISIONAL' | 'FINAL',
+        source: 'driver_app' as const,
+        km: r.km.toFixed(2),
+        trips: r.trips,
+        drivingHours: r1(r.drivingMinutes / 60),
+        drivingDays: r.drivingDays,
+        avgHoursPerDay: r.drivingDays ? r1(r.drivingMinutes / 60 / r.drivingDays) : null,
+        dailyExceeded: r.dailyExceeded,
+        speedingEvents: r.speedingEvents,
+        speedingPer100Km: b.speedingPer100Km,
+        continuousEvents: r.continuousEvents,
+        harshBrakeEvents: null,
+        harshAccelEvents: null,
+        idlingMinutes: null,
+        score: r.score,
+        tier: r.score == null ? null : scoreTier(r.score),
+        rank: ranks.get(x) ?? null,
+        prevScore: scoreOf(m1),
+        trend: [
+          { month: m2, score: scoreOf(m2) },
+          { month: m1, score: scoreOf(m1) },
+          { month, score: r.score },
+        ],
+        penalties: { speeding: b.speedingPenalty, continuous: b.continuousPenalty },
+        params: p,
+        computedAt: r.computedAt.toISOString(),
+        finalizedAt: r.finalizedAt?.toISOString() ?? null,
+      };
+    });
+  }
+
+  private async currentParams(tx: Tx, tenantId?: string): Promise<DrivingScoreParams> {
+    const tid = tenantId ?? requestContext.require().tenantId!;
+    const v = await readSettings(tx, tid, Object.values(PARAM_KEYS));
+    const out = { ...DRIVING_SCORE_DEFAULTS };
+    for (const [k, key] of Object.entries(PARAM_KEYS))
+      out[k as keyof DrivingScoreParams] = Number(v[key]);
+    return out;
+  }
+
+  // ---------- คำนวณ (job) ----------
+
+  /** สร้าง job ของวันนี้ให้ tenant ที่เปิด fleetx และยังไม่มี (เรียกซ้ำได้) */
+  async scheduleDue(now: Date = this.clock.now()): Promise<number> {
+    const bkk = new Date(now.getTime() + 7 * 3600_000);
+    if (bkk.getUTCHours() < DRIVING_SCORE_RUN_HOUR_BKK) return 0;
+    const date = scoreDate(now.getTime());
+    return this.prisma.platform.$transaction(async (db) => {
+      await db.$executeRaw`SELECT pg_advisory_xact_lock(9, hashtext('driving-score.daily'))`;
+      const tenants = await db.tenant.findMany({
+        where: { status: { in: [...JOB_TENANT_STATUSES] }, mode: 'live' },
+        select: { id: true },
+        orderBy: { createdAt: 'asc' },
+      });
+      if (!tenants.length) return 0;
+      const withFeature = await this.entitlements.tenantsWith(
+        DRIVING_SCORE_FEATURE,
+        tenants.map((t) => t.id),
+      );
+      if (!withFeature.length) return 0;
+      const existing = await db.job.findMany({
+        where: {
+          tenantId: { in: withFeature },
+          type: DRIVING_SCORE_JOB,
+          createdAt: { gte: new Date(Date.now() - 3 * 86_400_000) },
+          payload: { path: ['date'], equals: date },
+        },
+        select: { tenantId: true },
+      });
+      const done = new Set(existing.map((j) => j.tenantId));
+      const todo = withFeature.filter((t) => !done.has(t));
+      for (const tenantId of todo)
+        await this.queue.enqueue(db as unknown as Tx, {
+          tenantId,
+          type: DRIVING_SCORE_JOB,
+          payload: { date },
+        });
+      return todo.length;
+    });
+  }
+
+  async tenantActive(tenantId: string): Promise<boolean> {
+    const t = await this.prisma.platform.tenant.findUnique({
+      where: { id: tenantId },
+      select: { status: true },
+    });
+    return canRunJobs(t?.status);
+  }
+
+  /** เดือนที่ต้องคำนวณ ณ `now`: เดือนนี้ · เดือนก่อน (ยังไม่ปิด — วันที่ ≥ 3 ปิด) · ย้อนเติมเดือนที่ไม่เคยคำนวณ */
+  async runForTenant(
+    tenantId: string,
+    now: Date,
+    withTx: WithTx = (fn) => this.db.withTenant(tenantId, fn, 60_000),
+  ): Promise<DrivingScoreRunResult> {
+    const cur = scoreMonthOf(now.getTime());
+    const day = Number(scoreDate(now.getTime()).slice(8, 10));
+    const params = await withTx((tx) => this.currentParams(tx, tenantId));
+    const plan: { month: string; final: boolean }[] = [{ month: cur, final: false }];
+    for (let i = 1; i <= DRIVING_SCORE_BACKFILL_MONTHS; i++) {
+      const m = shiftScoreMonth(cur, -i);
+      const st = await withTx((tx) =>
+        tx.drivingScoreMonthly.groupBy({
+          by: ['status'],
+          where: { month: monthDate(m) },
+          _count: { _all: true },
+        }),
+      );
+      const hasFinal = st.some((s) => s.status === 'FINAL');
+      const hasAny = st.length > 0;
+      if (i === 1 && !hasFinal) plan.push({ month: m, final: day >= DRIVING_SCORE_FINAL_DAY });
+      else if (i > 1 && (!hasAny || !hasFinal)) plan.push({ month: m, final: true });
+    }
+    const out: DrivingScoreRunResult = { months: [] };
+    for (const p of plan) {
+      const drivers = await this.computeMonth(tenantId, p.month, p.final, params, now, withTx);
+      out.months.push({ ...p, drivers });
+    }
+    return out;
+  }
+
+  /** คำนวณเดือนหนึ่งของ tenant — ทีละคนขับ (transaction สั้น) · คืนจำนวนคนขับที่มีข้อมูล */
+  async computeMonth(
+    tenantId: string,
+    month: string,
+    final: boolean,
+    params: DrivingScoreParams,
+    now: Date,
+    withTx: WithTx = (fn) => this.db.withTenant(tenantId, fn, 60_000),
+  ): Promise<number> {
+    const { start, end } = scoreMonthRange(month);
+    const from = new Date(start);
+    const to = new Date(end);
+    // เที่ยวที่มีจุด GPS ในเดือน (เที่ยวที่ปล่อยก่อนสิ้นเดือนและจบหลังต้นเดือน − 1 วัน) → คนขับหลักของเที่ยว (FLT-241)
+    const trips = await withTx(
+      (tx) =>
+        tx.$queryRaw<{ id: string; driver_id: string }[]>`
+        SELECT t.id::text AS id, t.driver_id::text AS driver_id FROM trip t
+         WHERE t.driver_id IS NOT NULL
+           AND (t.dispatched_at IS NULL OR t.dispatched_at < ${to})
+           AND (t.completed_at IS NULL OR t.completed_at >= ${new Date(start - 86_400_000)})
+           AND EXISTS (SELECT 1 FROM vehicle_position p
+                        WHERE p.tenant_id = ${tenantId}::uuid AND p.trip_id = t.id AND p.source = 'driver_app'
+                          AND p.occurred_at >= ${from} AND p.occurred_at < ${to})`,
+    );
+    const byDriver = new Map<string, string[]>();
+    for (const t of trips) byDriver.set(t.driver_id, [...(byDriver.get(t.driver_id) ?? []), t.id]);
+    const mDate = monthDate(month);
+    let n = 0;
+    for (const [driverId, tripIds] of byDriver) {
+      try {
+        await withTx(async (tx) => {
+          const pts = await tx.$queryRaw<
+            {
+              trip_id: string;
+              at: Date;
+              lat: string;
+              lng: string;
+              sp: string | null;
+              ac: number | null;
+            }[]
+          >`
+            SELECT trip_id::text AS trip_id, occurred_at AS at, lat::text AS lat, lng::text AS lng,
+                   speed_kmh::text AS sp, accuracy_m AS ac
+              FROM vehicle_position
+             WHERE tenant_id = ${tenantId}::uuid AND trip_id = ANY(${tripIds}::uuid[]) AND source = 'driver_app'
+               AND occurred_at >= ${from} AND occurred_at < ${to}
+             ORDER BY occurred_at, id`;
+          const points: DrivingPoint[] = pts.map((p) => ({
+            tripId: p.trip_id,
+            at: p.at.getTime(),
+            lat: Number(p.lat),
+            lng: Number(p.lng),
+            speedKmh: p.sp == null ? null : Number(p.sp),
+            accuracyM: p.ac,
+          }));
+          const m = drivingMetrics(points, params);
+          const s = drivingScore(m, params);
+          await this.upsert(tx, tenantId, driverId, mDate, final, now, params, {
+            km: m.km.toFixed(2),
+            drivingMinutes: m.drivingMinutes,
+            drivingDays: m.drivingDays,
+            dailyExceeded: m.dailyExceeded,
+            speedingEvents: m.speedingEvents,
+            continuousEvents: m.continuousEvents,
+            trips: m.trips,
+            points: m.points,
+            score: s.score,
+          });
+        });
+        n += 1;
+      } catch (e) {
+        this.logger.warn(`tenant ${tenantId} ${month}: driver ${driverId} failed: ${String(e)}`);
+      }
+    }
+    // คนขับที่เคยมีแถว (ยังไม่ปิด) แต่รอบนี้ไม่มีจุดแล้ว (เช่น เปลี่ยนคนขับของเที่ยว) → ตัวเลขเป็นศูนย์ (ไม่ลบ — ซ่อนจากรายการ)
+    await withTx(async (tx) => {
+      await tx.drivingScoreMonthly.updateMany({
+        where: { month: mDate, status: 'PROVISIONAL', driverId: { notIn: [...byDriver.keys()] } },
+        data: {
+          km: 0,
+          drivingMinutes: 0,
+          drivingDays: 0,
+          dailyExceeded: 0,
+          speedingEvents: 0,
+          continuousEvents: 0,
+          trips: 0,
+          points: 0,
+          score: null,
+          computedAt: now,
+          ...(final ? { status: 'FINAL', finalizedAt: now } : {}),
+        },
+      });
+    });
+    return n;
+  }
+
+  private async upsert(
+    tx: Tx,
+    tenantId: string,
+    driverId: string,
+    month: Date,
+    final: boolean,
+    now: Date,
+    params: DrivingScoreParams,
+    v: {
+      km: string;
+      drivingMinutes: number;
+      drivingDays: number;
+      dailyExceeded: number;
+      speedingEvents: number;
+      continuousEvents: number;
+      trips: number;
+      points: number;
+      score: number | null;
+    },
+  ) {
+    const cur = await tx.drivingScoreMonthly.findUnique({
+      where: { tenantId_driverId_month: { tenantId, driverId, month } },
+      select: { id: true, status: true },
+    });
+    if (cur?.status === 'FINAL') return; // เดือนที่ปิดแล้วไม่ทับ
+    const data = {
+      ...v,
+      params: params as unknown as Prisma.InputJsonValue,
+      computedAt: now,
+      status: final ? 'FINAL' : 'PROVISIONAL',
+      finalizedAt: final ? now : null,
+    };
+    if (cur) await tx.drivingScoreMonthly.update({ where: { id: cur.id }, data });
+    else
+      await tx.drivingScoreMonthly.create({
+        data: { tenantId, driverId, month, source: 'driver_app', ...data },
+      });
+  }
+}

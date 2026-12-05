@@ -36499,6 +36499,215 @@
         ]
       }
     },
+    "/v1/driving-scores": {
+      "get": {
+        "description": "สูตร: `max(0, 100 − น้ำหนักขับเร็ว × ครั้งต่อ 100 กม. − น้ำหนักขับต่อเนื่อง × ครั้ง)` · จัดอันดับเมื่อระยะ ≥ `minRankKm` · เกณฑ์/น้ำหนักตั้งได้ที่ค่าตั้ง `drivingScore.*` · เบรกแรง/เร่งแรง/จอดติดเครื่องต้องมี GPS connector — ตอนนี้เป็น `null`",
+        "operationId": "DrivingScores_list",
+        "parameters": [
+          {
+            "name": "month",
+            "required": false,
+            "in": "query",
+            "description": "เดือน `YYYY-MM` (เวลาไทย) — ไม่ส่ง = เดือนนี้",
+            "schema": {
+              "example": "2026-11",
+              "type": "string"
+            }
+          },
+          {
+            "name": "driver",
+            "required": false,
+            "in": "query",
+            "description": "เฉพาะคนขับคนนี้",
+            "schema": {
+              "example": "drv_…",
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DrivingScoreListDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "ไม่มีสิทธิ์ `driving-scores:read` หรือแพ็กเกจไม่มีฟีเจอร์ `fleetx` (fleet เต็ม — ยาง อะไหล่ ถังน้ำมัน คะแนนการขับ)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "feature_not_in_plan": {
+                    "value": {
+                      "code": "feature_not_in_plan",
+                      "status": 403
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "เดือน/รหัสคนขับผิดรูปแบบ",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "validation_failed": {
+                    "value": {
+                      "code": "validation_failed",
+                      "status": 422
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "คะแนนการขับรายเดือนของทุกคนขับ (เรียงอันดับ) + สรุป KPI + จำนวนต่อระดับ — คำนวณจากจุด GPS แอปคนขับ ทุกวัน 02:00",
+        "tags": [
+          "driving-scores"
+        ],
+        "x-required-scopes": [
+          "driving-scores:read"
+        ]
+      }
+    },
+    "/v1/driving-scores/{id}": {
+      "get": {
+        "operationId": "DrivingScores_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DrivingScoreDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "ไม่มีสิทธิ์ `driving-scores:read` หรือแพ็กเกจไม่มีฟีเจอร์ `fleetx` (fleet เต็ม — ยาง อะไหล่ ถังน้ำมัน คะแนนการขับ)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "feature_not_in_plan": {
+                    "value": {
+                      "code": "feature_not_in_plan",
+                      "status": 403
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "ไม่พบคะแนน (รวมของบริษัทอื่น)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "code": "not_found",
+                      "status": 404
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "คะแนนการขับของคนขับหนึ่งคนในหนึ่งเดือน (อันดับ + แนวโน้ม 3 เดือน + คะแนนที่หักต่อหมวด)",
+        "tags": [
+          "driving-scores"
+        ],
+        "x-required-scopes": [
+          "driving-scores:read"
+        ]
+      }
+    },
     "/v1/orders/{id}/revenue-lines": {
       "get": {
         "description": "ระบบสร้างจากราคาของใบสั่ง (`SO_CHARGE` — rate card snapshot / ราคาที่กำหนดเอง **แบ่งลงใบส่งของ** ตามปริมาณของใบ: ลูกค้าวางบิลตามยอดส่งจริง = ยอดส่งจริง (ยังไม่บันทึก = แผน `provisional`), ยังไม่มีใบส่งของ = ระดับใบสั่ง) และค่าใช้จ่ายหน้างานที่ยืนยันแล้ว (`DO_SURCHARGE`) · แก้ใบสั่ง → บรรทัดระบบคิดใหม่ บรรทัดที่คนเพิ่ม (`MANUAL`) คงไว้ · บรรทัดที่อยู่ในเอกสารที่ออกเลขแล้ว `locked` = ไม่เปลี่ยน · ไม่คำนวณภาษี (มีเฉพาะ vatType/whtRate ต่อบรรทัด) · รวมบรรทัดที่ยกเลิก (`status` VOIDED)",
@@ -85305,6 +85514,411 @@
           "plateProvince",
           "vehicleTypeName",
           "status"
+        ]
+      },
+      "DrivingScoreCountsDto": {
+        "type": "object",
+        "properties": {
+          "all": {
+            "type": "number"
+          },
+          "good": {
+            "type": "number",
+            "description": "ดีมาก (≥ 85)"
+          },
+          "normal": {
+            "type": "number",
+            "description": "ปกติ (70–84)"
+          },
+          "poor": {
+            "type": "number",
+            "description": "ต้องปรับปรุง (< 70)"
+          }
+        },
+        "required": [
+          "all",
+          "good",
+          "normal",
+          "poor"
+        ]
+      },
+      "DrivingScoreDriverDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "drv_…"
+          },
+          "code": {
+            "type": "string",
+            "example": "DRV-0001"
+          },
+          "name": {
+            "type": "string",
+            "example": "สมชาย ใจดี"
+          }
+        },
+        "required": [
+          "id",
+          "code",
+          "name"
+        ]
+      },
+      "DrivingScoreDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "dscr_…"
+          },
+          "driver": {
+            "$ref": "#/components/schemas/DrivingScoreDriverDto"
+          },
+          "month": {
+            "type": "string",
+            "example": "2026-11"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PROVISIONAL",
+              "FINAL"
+            ],
+            "description": "PROVISIONAL = เดือนยังไม่ปิด (คำนวณทุกวัน 02:00) · FINAL = ปิดแล้ววันที่ 3 ของเดือนถัดไป (FLT-243)"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "driver_app"
+            ],
+            "description": "แหล่งจุด GPS — driver_app = มือถือคนขับ (ความแม่นต่ำกว่า GPS ติดรถ — FLT-M §8)"
+          },
+          "km": {
+            "type": "string",
+            "example": "1234.56",
+            "description": "ระยะทาง (กม.) จากจุด GPS"
+          },
+          "trips": {
+            "type": "number",
+            "example": 18,
+            "description": "เที่ยวที่มีจุด GPS ในเดือน"
+          },
+          "drivingHours": {
+            "type": "number",
+            "example": 152.5,
+            "description": "ชั่วโมงขับรวม (ความเร็ว ≥ 5 กม./ชม.)"
+          },
+          "drivingDays": {
+            "type": "number",
+            "example": 20,
+            "description": "วันที่มีการขับ"
+          },
+          "avgHoursPerDay": {
+            "type": "number",
+            "nullable": true,
+            "example": 7.6,
+            "description": "ชั่วโมงขับเฉลี่ยต่อวันที่ขับ"
+          },
+          "dailyExceeded": {
+            "type": "number",
+            "example": 1,
+            "description": "วันที่ชั่วโมงขับเกิน `dailyMaxHours` (แสดงอย่างเดียว ไม่หักคะแนน)"
+          },
+          "speedingEvents": {
+            "type": "number",
+            "example": 3,
+            "description": "ขับเร็วเกินกำหนด (ครั้ง)"
+          },
+          "speedingPer100Km": {
+            "type": "number",
+            "nullable": true,
+            "example": 0.24,
+            "description": "ขับเร็วเกิน ครั้งต่อ 100 กม."
+          },
+          "continuousEvents": {
+            "type": "number",
+            "example": 1,
+            "description": "ขับต่อเนื่องเกินกำหนด (ครั้ง)"
+          },
+          "harshBrakeEvents": {
+            "type": "number",
+            "nullable": true,
+            "description": "เบรกแรง — ไม่มีข้อมูล (ต้องมี GPS connector) = null"
+          },
+          "harshAccelEvents": {
+            "type": "number",
+            "nullable": true,
+            "description": "เร่งแรง — ไม่มีข้อมูล (ต้องมี GPS connector) = null"
+          },
+          "idlingMinutes": {
+            "type": "number",
+            "nullable": true,
+            "description": "จอดติดเครื่อง (นาที) — ไม่มีสถานะเครื่องยนต์ = null"
+          },
+          "score": {
+            "type": "number",
+            "nullable": true,
+            "example": 86,
+            "description": "0–100 · ไม่มีระยะ = null"
+          },
+          "tier": {
+            "type": "string",
+            "enum": [
+              "good",
+              "normal",
+              "poor"
+            ],
+            "nullable": true,
+            "description": "good = ดีมาก (≥ 85) · normal = ปกติ (70–84) · poor = ต้องปรับปรุง (< 70)"
+          },
+          "rank": {
+            "type": "number",
+            "nullable": true,
+            "description": "อันดับในเดือน (คะแนนเท่ากันอันดับเดียวกัน) — ระยะ < `minRankKm` = null (FLT-242)"
+          },
+          "prevScore": {
+            "type": "number",
+            "nullable": true,
+            "description": "คะแนนเดือนก่อน"
+          },
+          "trend": {
+            "description": "แนวโน้ม 3 เดือน (เก่า → ใหม่ รวมเดือนนี้)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DrivingScoreTrendDto"
+            }
+          },
+          "penalties": {
+            "$ref": "#/components/schemas/DrivingScorePenaltiesDto"
+          },
+          "params": {
+            "$ref": "#/components/schemas/DrivingScoreParamsDto"
+          },
+          "computedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "finalizedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          }
+        },
+        "required": [
+          "id",
+          "driver",
+          "month",
+          "status",
+          "source",
+          "km",
+          "trips",
+          "drivingHours",
+          "drivingDays",
+          "avgHoursPerDay",
+          "dailyExceeded",
+          "speedingEvents",
+          "speedingPer100Km",
+          "continuousEvents",
+          "harshBrakeEvents",
+          "harshAccelEvents",
+          "idlingMinutes",
+          "score",
+          "tier",
+          "rank",
+          "prevScore",
+          "trend",
+          "penalties",
+          "params",
+          "computedAt",
+          "finalizedAt"
+        ]
+      },
+      "DrivingScoreListDto": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string",
+            "example": "2026-11"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PROVISIONAL",
+              "FINAL"
+            ],
+            "nullable": true,
+            "description": "สถานะของเดือน — ยังไม่มีการคำนวณ = null"
+          },
+          "computedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "คำนวณล่าสุด"
+          },
+          "minRankKm": {
+            "type": "number",
+            "example": 300,
+            "description": "ระยะขั้นต่ำต่อเดือนเพื่อจัดอันดับ"
+          },
+          "continuousMaxMinutes": {
+            "type": "number",
+            "example": 240,
+            "description": "เกณฑ์ขับต่อเนื่อง (นาที) ที่ใช้"
+          },
+          "summary": {
+            "$ref": "#/components/schemas/DrivingScoreSummaryDto"
+          },
+          "counts": {
+            "$ref": "#/components/schemas/DrivingScoreCountsDto"
+          },
+          "data": {
+            "description": "ทุกคนขับที่มีข้อมูลในเดือน เรียงตามอันดับ (ไม่จัดอันดับต่อท้าย เรียงคะแนน) — ไม่แบ่งหน้า (1 แถว/คนขับ)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DrivingScoreDto"
+            }
+          }
+        },
+        "required": [
+          "month",
+          "status",
+          "computedAt",
+          "minRankKm",
+          "continuousMaxMinutes",
+          "summary",
+          "counts",
+          "data"
+        ]
+      },
+      "DrivingScoreParamsDto": {
+        "type": "object",
+        "properties": {
+          "speedLimitKmh": {
+            "type": "number",
+            "example": 80
+          },
+          "speedingMinSeconds": {
+            "type": "number",
+            "example": 30
+          },
+          "continuousMaxMinutes": {
+            "type": "number",
+            "example": 240
+          },
+          "restMinMinutes": {
+            "type": "number",
+            "example": 30
+          },
+          "dailyMaxHours": {
+            "type": "number",
+            "example": 8
+          },
+          "weightSpeeding": {
+            "type": "number",
+            "example": 5
+          },
+          "weightContinuous": {
+            "type": "number",
+            "example": 10
+          },
+          "minRankKm": {
+            "type": "number",
+            "example": 300
+          }
+        },
+        "required": [
+          "speedLimitKmh",
+          "speedingMinSeconds",
+          "continuousMaxMinutes",
+          "restMinMinutes",
+          "dailyMaxHours",
+          "weightSpeeding",
+          "weightContinuous",
+          "minRankKm"
+        ]
+      },
+      "DrivingScorePenaltiesDto": {
+        "type": "object",
+        "properties": {
+          "speeding": {
+            "type": "number",
+            "example": 2.5,
+            "description": "คะแนนที่หักจากขับเร็วเกิน (น้ำหนัก × ครั้งต่อ 100 กม.)"
+          },
+          "continuous": {
+            "type": "number",
+            "example": 10,
+            "description": "คะแนนที่หักจากขับต่อเนื่องเกินกำหนด (น้ำหนัก × ครั้ง)"
+          }
+        },
+        "required": [
+          "speeding",
+          "continuous"
+        ]
+      },
+      "DrivingScoreSummaryDto": {
+        "type": "object",
+        "properties": {
+          "drivers": {
+            "type": "number",
+            "example": 12,
+            "description": "คนขับที่มีข้อมูลในเดือน"
+          },
+          "avgScore": {
+            "type": "number",
+            "nullable": true,
+            "example": 84,
+            "description": "คะแนนเฉลี่ย (ปัดเป็นจำนวนเต็ม)"
+          },
+          "km": {
+            "type": "string",
+            "example": "15230.50"
+          },
+          "speedingEvents": {
+            "type": "number",
+            "example": 5
+          },
+          "speedingPer100Km": {
+            "type": "number",
+            "nullable": true,
+            "example": 0.03
+          },
+          "continuousEvents": {
+            "type": "number",
+            "example": 2
+          },
+          "idlingHours": {
+            "type": "number",
+            "nullable": true,
+            "description": "จอดติดเครื่อง (ชม.) — ไม่มีข้อมูล = null"
+          }
+        },
+        "required": [
+          "drivers",
+          "avgScore",
+          "km",
+          "speedingEvents",
+          "speedingPer100Km",
+          "continuousEvents",
+          "idlingHours"
+        ]
+      },
+      "DrivingScoreTrendDto": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string",
+            "example": "2026-09"
+          },
+          "score": {
+            "type": "number",
+            "nullable": true,
+            "example": 88
+          }
+        },
+        "required": [
+          "month",
+          "score"
         ]
       },
       "DvirDailyDto": {
