@@ -50,7 +50,7 @@ type WithTx = <T>(fn: (tx: Tx) => Promise<T>) => Promise<T>;
 type Row = DrivingScoreMonthly & { driver: { id: string; code: string; name: string } };
 
 export interface DrivingScoreRunResult {
-  months: { month: string; final: boolean; drivers: number }[];
+  months: { month: string; final: boolean; drivers: number; failed: number }[];
 }
 
 const monthDate = (m: string) => new Date(`${m}-01T00:00:00Z`);
@@ -88,7 +88,11 @@ export class DrivingScoresService implements OnModuleInit {
       DRIVING_SCORE_JOB,
       async ({ tenantId, withTx }) => {
         if (!(await this.tenantActive(tenantId))) return { skipped: 'tenant_inactive' };
-        return this.runForTenant(tenantId, this.clock.now(), withTx);
+        const r = await this.runForTenant(tenantId, this.clock.now(), withTx);
+        const failed = r.months.reduce((a, m) => a + m.failed, 0);
+        // มีคนขับล้ม = ให้ job ลองใหม่ (เดือนก่อนยังไม่ปิด FINAL — รอบถัดไปคำนวณซ้ำ)
+        if (failed) throw new Error(`driving score failed for ${failed} driver-month(s)`);
+        return r;
       },
       { outsideTransaction: true, feature: DRIVING_SCORE_FEATURE },
     );
@@ -281,7 +285,7 @@ export class DrivingScoresService implements OnModuleInit {
         where: {
           tenantId: { in: withFeature },
           type: DRIVING_SCORE_JOB,
-          createdAt: { gte: new Date(Date.now() - 3 * 86_400_000) },
+          createdAt: { gte: new Date(now.getTime() - 3 * 86_400_000) },
           payload: { path: ['date'], equals: date },
         },
         select: { tenantId: true },
@@ -306,7 +310,13 @@ export class DrivingScoresService implements OnModuleInit {
     return canRunJobs(t?.status);
   }
 
-  /** เดือนที่ต้องคำนวณ ณ `now`: เดือนนี้ · เดือนก่อน (ยังไม่ปิด — วันที่ ≥ 3 ปิด) · ย้อนเติมเดือนที่ไม่เคยคำนวณ */
+  /**
+   * เดือนที่ต้องคำนวณ ณ `now` (review 5 ธ.ค. 2569 — ตัดสินจาก "ยังมีแถว PROVISIONAL" ไม่ใช่ "มี FINAL อย่างน้อย 1"):
+   * - เดือนนี้ = PROVISIONAL เสมอ
+   * - เดือนก่อน = มีแถว PROVISIONAL · หรือยังไม่มีแถวเลยและ (วันที่ ≤ 3 หรือรอบแรกของบริษัท) — วันที่ ≥ 3 ปิด FINAL
+   * - ย้อนเติม 2–3 เดือนก่อน = เฉพาะเดือนที่ต้นเดือนยังอยู่ในระยะเก็บจุด GPS (`retention.gpsLogDays`) และ
+   *   (มีแถว PROVISIONAL ค้าง หรือรอบแรกของบริษัทที่ยังไม่มีแถว) → เดือนไม่มีข้อมูลไม่ถูกคำนวณซ้ำทุกวัน
+   */
   async runForTenant(
     tenantId: string,
     now: Date,
@@ -314,10 +324,19 @@ export class DrivingScoresService implements OnModuleInit {
   ): Promise<DrivingScoreRunResult> {
     const cur = scoreMonthOf(now.getTime());
     const day = Number(scoreDate(now.getTime()).slice(8, 10));
-    const params = await withTx((tx) => this.currentParams(tx, tenantId));
+    const { params, retentionDays, firstRun } = await withTx(async (tx) => ({
+      params: await this.currentParams(tx, tenantId),
+      retentionDays: Number(
+        (await readSettings(tx, tenantId, ['retention.gpsLogDays']))['retention.gpsLogDays'],
+      ),
+      firstRun:
+        (await tx.job.count({ where: { type: DRIVING_SCORE_JOB, status: 'SUCCEEDED' } })) === 0,
+    }));
+    const cutoff = now.getTime() - retentionDays * 86_400_000;
     const plan: { month: string; final: boolean }[] = [{ month: cur, final: false }];
     for (let i = 1; i <= DRIVING_SCORE_BACKFILL_MONTHS; i++) {
       const m = shiftScoreMonth(cur, -i);
+      if (scoreMonthRange(m).start < cutoff) continue; // จุดดิบต้นเดือนถูกลบแล้ว — คำนวณไม่ครบ ไม่ทำ
       const st = await withTx((tx) =>
         tx.drivingScoreMonthly.groupBy({
           by: ['status'],
@@ -325,20 +344,25 @@ export class DrivingScoresService implements OnModuleInit {
           _count: { _all: true },
         }),
       );
-      const hasFinal = st.some((s) => s.status === 'FINAL');
+      const hasProvisional = st.some((s) => s.status === 'PROVISIONAL');
       const hasAny = st.length > 0;
-      if (i === 1 && !hasFinal) plan.push({ month: m, final: day >= DRIVING_SCORE_FINAL_DAY });
-      else if (i > 1 && (!hasAny || !hasFinal)) plan.push({ month: m, final: true });
+      if (i === 1) {
+        if (hasProvisional || (!hasAny && (day <= DRIVING_SCORE_FINAL_DAY || firstRun)))
+          plan.push({ month: m, final: day >= DRIVING_SCORE_FINAL_DAY });
+      } else if (hasProvisional || (!hasAny && firstRun)) plan.push({ month: m, final: true });
     }
     const out: DrivingScoreRunResult = { months: [] };
     for (const p of plan) {
-      const drivers = await this.computeMonth(tenantId, p.month, p.final, params, now, withTx);
-      out.months.push({ ...p, drivers });
+      const r = await this.computeMonth(tenantId, p.month, p.final, params, now, withTx);
+      out.months.push({ ...p, ...r });
     }
     return out;
   }
 
-  /** คำนวณเดือนหนึ่งของ tenant — ทีละคนขับ (transaction สั้น) · คืนจำนวนคนขับที่มีข้อมูล */
+  /**
+   * คำนวณเดือนหนึ่งของ tenant — ทีละคนขับ (transaction สั้น เขียนเป็น PROVISIONAL) แล้วจึงปิด FINAL ทั้งเดือนใน transaction เดียว
+   * **เฉพาะเมื่อทุกคนขับสำเร็จ** — มีคนล้ม = คงเป็น PROVISIONAL ให้รอบถัดไปคำนวณใหม่ (review 5 ธ.ค. 2569)
+   */
   async computeMonth(
     tenantId: string,
     month: string,
@@ -346,7 +370,7 @@ export class DrivingScoresService implements OnModuleInit {
     params: DrivingScoreParams,
     now: Date,
     withTx: WithTx = (fn) => this.db.withTenant(tenantId, fn, 60_000),
-  ): Promise<number> {
+  ): Promise<{ drivers: number; failed: number }> {
     const { start, end } = scoreMonthRange(month);
     const from = new Date(start);
     const to = new Date(end);
@@ -365,55 +389,30 @@ export class DrivingScoresService implements OnModuleInit {
     const byDriver = new Map<string, string[]>();
     for (const t of trips) byDriver.set(t.driver_id, [...(byDriver.get(t.driver_id) ?? []), t.id]);
     const mDate = monthDate(month);
-    let n = 0;
+    let drivers = 0;
+    let failed = 0;
     for (const [driverId, tripIds] of byDriver) {
       try {
-        await withTx(async (tx) => {
-          const pts = await tx.$queryRaw<
-            {
-              trip_id: string;
-              at: Date;
-              lat: string;
-              lng: string;
-              sp: string | null;
-              ac: number | null;
-            }[]
-          >`
-            SELECT trip_id::text AS trip_id, occurred_at AS at, lat::text AS lat, lng::text AS lng,
-                   speed_kmh::text AS sp, accuracy_m AS ac
-              FROM vehicle_position
-             WHERE tenant_id = ${tenantId}::uuid AND trip_id = ANY(${tripIds}::uuid[]) AND source = 'driver_app'
-               AND occurred_at >= ${from} AND occurred_at < ${to}
-             ORDER BY occurred_at, id`;
-          const points: DrivingPoint[] = pts.map((p) => ({
-            tripId: p.trip_id,
-            at: p.at.getTime(),
-            lat: Number(p.lat),
-            lng: Number(p.lng),
-            speedKmh: p.sp == null ? null : Number(p.sp),
-            accuracyM: p.ac,
-          }));
-          const m = drivingMetrics(points, params);
-          const s = drivingScore(m, params);
-          await this.upsert(tx, tenantId, driverId, mDate, final, now, params, {
-            km: m.km.toFixed(2),
-            drivingMinutes: m.drivingMinutes,
-            drivingDays: m.drivingDays,
-            dailyExceeded: m.dailyExceeded,
-            speedingEvents: m.speedingEvents,
-            continuousEvents: m.continuousEvents,
-            trips: m.trips,
-            points: m.points,
-            score: s.score,
-          });
-        });
-        n += 1;
+        await withTx((tx) =>
+          this.computeDriver(tx, {
+            tenantId,
+            driverId,
+            tripIds,
+            from,
+            to,
+            month: mDate,
+            params,
+            now,
+          }),
+        );
+        drivers += 1;
       } catch (e) {
+        failed += 1;
         this.logger.warn(`tenant ${tenantId} ${month}: driver ${driverId} failed: ${String(e)}`);
       }
     }
-    // คนขับที่เคยมีแถว (ยังไม่ปิด) แต่รอบนี้ไม่มีจุดแล้ว (เช่น เปลี่ยนคนขับของเที่ยว) → ตัวเลขเป็นศูนย์ (ไม่ลบ — ซ่อนจากรายการ)
     await withTx(async (tx) => {
+      // คนขับที่เคยมีแถว (ยังไม่ปิด) แต่รอบนี้ไม่มีจุดแล้ว (เช่น เปลี่ยนคนขับของเที่ยว) → ตัวเลขเป็นศูนย์ (ไม่ลบ — ซ่อนจากรายการ)
       await tx.drivingScoreMonthly.updateMany({
         where: { month: mDate, status: 'PROVISIONAL', driverId: { notIn: [...byDriver.keys()] } },
         data: {
@@ -427,11 +426,68 @@ export class DrivingScoresService implements OnModuleInit {
           points: 0,
           score: null,
           computedAt: now,
-          ...(final ? { status: 'FINAL', finalizedAt: now } : {}),
         },
       });
+      if (final && failed === 0)
+        await tx.drivingScoreMonthly.updateMany({
+          where: { month: mDate, status: 'PROVISIONAL' },
+          data: { status: 'FINAL', finalizedAt: now },
+        });
     });
-    return n;
+    return { drivers, failed };
+  }
+
+  /** คนขับหนึ่งคนในเดือน: อ่านจุด → ตัวชี้วัด → upsert เป็น PROVISIONAL (แยกเมธอดให้ test จำลองการล้มได้) */
+  async computeDriver(
+    tx: Tx,
+    o: {
+      tenantId: string;
+      driverId: string;
+      tripIds: string[];
+      from: Date;
+      to: Date;
+      month: Date;
+      params: DrivingScoreParams;
+      now: Date;
+    },
+  ): Promise<void> {
+    const pts = await tx.$queryRaw<
+      {
+        trip_id: string;
+        at: Date;
+        lat: string;
+        lng: string;
+        sp: string | null;
+        ac: number | null;
+      }[]
+    >`
+      SELECT trip_id::text AS trip_id, occurred_at AS at, lat::text AS lat, lng::text AS lng,
+             speed_kmh::text AS sp, accuracy_m AS ac
+        FROM vehicle_position
+       WHERE tenant_id = ${o.tenantId}::uuid AND trip_id = ANY(${o.tripIds}::uuid[]) AND source = 'driver_app'
+         AND occurred_at >= ${o.from} AND occurred_at < ${o.to}
+       ORDER BY occurred_at, id`;
+    const points: DrivingPoint[] = pts.map((p) => ({
+      tripId: p.trip_id,
+      at: p.at.getTime(),
+      lat: Number(p.lat),
+      lng: Number(p.lng),
+      speedKmh: p.sp == null ? null : Number(p.sp),
+      accuracyM: p.ac,
+    }));
+    const m = drivingMetrics(points, o.params);
+    const s = drivingScore(m, o.params);
+    await this.upsert(tx, o.tenantId, o.driverId, o.month, o.now, o.params, {
+      km: m.km.toFixed(2),
+      drivingMinutes: m.drivingMinutes,
+      drivingDays: m.drivingDays,
+      dailyExceeded: m.dailyExceeded,
+      speedingEvents: m.speedingEvents,
+      continuousEvents: m.continuousEvents,
+      trips: m.trips,
+      points: m.points,
+      score: s.score,
+    });
   }
 
   private async upsert(
@@ -439,7 +495,6 @@ export class DrivingScoresService implements OnModuleInit {
     tenantId: string,
     driverId: string,
     month: Date,
-    final: boolean,
     now: Date,
     params: DrivingScoreParams,
     v: {
@@ -463,8 +518,6 @@ export class DrivingScoresService implements OnModuleInit {
       ...v,
       params: params as unknown as Prisma.InputJsonValue,
       computedAt: now,
-      status: final ? 'FINAL' : 'PROVISIONAL',
-      finalizedAt: final ? now : null,
     };
     if (cur) await tx.drivingScoreMonthly.update({ where: { id: cur.id }, data });
     else

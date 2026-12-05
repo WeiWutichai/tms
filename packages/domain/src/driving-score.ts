@@ -61,6 +61,11 @@ export const DRIVING_MAX_GAP_MS = 5 * 60_000;
 export const DRIVING_MAX_ACCURACY_M = 100;
 /** ความเร็วช่วงเกินนี้ = จุดเพี้ยน (ตัดจุดนั้น) */
 export const DRIVING_MAX_PLAUSIBLE_KMH = 160;
+/**
+ * จุดถัดไปกระโดดจากจุดอ้างอิงติดกันครบเท่านี้ = จุดอ้างอิงเองที่เพี้ยน (เช่น จุดแรกของเที่ยวผิด)
+ * → ทิ้งจุดอ้างอิง เริ่มนับใหม่จากจุดปัจจุบัน (ไม่นับระยะ/เวลาช่วงนั้น) — review 5 ธ.ค. 2569
+ */
+export const DRIVING_GLITCH_RESET = 2;
 
 /** ระดับตามต้นแบบ specDs(): ดีมาก ≥ 85 · ปกติ 70–84 · ต้องปรับปรุง < 70 */
 export const SCORE_TIERS = ['good', 'normal', 'poor'] as const;
@@ -120,6 +125,7 @@ export function drivingMetrics(
   const trips = new Set<string>();
   let used = 0;
   let prev: DrivingPoint | null = null;
+  let rejects = 0;
 
   for (const p of pts) {
     if (prev && p.at === prev.at && p.tripId === prev.tripId) continue; // ซ้ำ
@@ -130,14 +136,27 @@ export function drivingMetrics(
       if (prev.tripId === p.tripId && dt > 0) {
         const d = haversineKm(prev, p);
         const v = d / (dt / 3_600_000);
-        if (v > DRIVING_MAX_PLAUSIBLE_KMH) continue; // จุดเพี้ยน — ข้าม (prev คงเดิม)
+        if (v > DRIVING_MAX_PLAUSIBLE_KMH) {
+          rejects += 1;
+          // จุดเพี้ยน — ข้าม (prev คงเดิม) · กระโดดติดกันครบ N = prev เพี้ยนเอง → p เป็นจุดอ้างอิงใหม่
+          if (rejects < DRIVING_GLITCH_RESET) continue;
+          rejects = 0;
+          prev = p;
+          run = null;
+          trips.add(p.tripId);
+          used += 1;
+          continue;
+        }
+        rejects = 0;
         km += d;
         if (dt <= DRIVING_MAX_GAP_MS) {
           contiguous = true;
           segKmh = v;
         }
       }
-      if (contiguous && segKmh! >= DRIVING_MIN_KMH) {
+      // "ขับ" = ความเร็ว ≥ 5 (FLT-240): ความเร็วของเครื่องก่อน · ไม่ส่ง = ความเร็วของช่วง
+      const moveKmh = contiguous ? (p.speedKmh ?? segKmh!) : null;
+      if (moveKmh != null && moveKmh >= DRIVING_MIN_KMH) {
         drivingMs += dt;
         const day = scoreDate(p.at);
         perDay.set(day, (perDay.get(day) ?? 0) + dt);

@@ -1,6 +1,7 @@
 import { Badge, Drawer, EmptyState, Icon, statusOf } from '@tms/ui';
 import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { api, unwrap } from '../../api';
 import { formatDateTime, formatMonth, useI18n } from '../../i18n';
 import type { MessageKey } from '../../i18n/th';
@@ -26,11 +27,14 @@ export function DrivingScoreDrawer({
   id,
   row,
   onClose,
+  onToast,
 }: {
   id: string;
   row?: DrivingScore | undefined;
   onClose: () => void;
+  onToast?: (m: string) => void;
 }) {
+  const nav = useNavigate();
   const { t, lang } = useI18n();
   const me = useMe();
   const ys = (me.data?.tenant.yearStyle as 'BE' | 'CE') ?? 'BE';
@@ -145,6 +149,25 @@ export function DrivingScoreDrawer({
       kind={t('dscore.kind', { m: monthText(x.month) })}
       title={x.driver.name}
       badge={b ? <Badge label={tierL} tone={b.tone} icon={b.icon} /> : undefined}
+      // ต้นแบบมีปุ่ม ⋯ — เมนูที่ระบบรองรับจริง: คัดลอกลิงก์ (`?ds=`) · ไปหน้าคนขับและผู้รับเหมา
+      menu={[
+        {
+          label: t('dscore.menu.copy'),
+          icon: 'link',
+          onClick: () => {
+            const url = `${window.location.origin}/fleet/driving-score?month=${x.month}&ds=${encodeURIComponent(x.id)}`;
+            void navigator.clipboard?.writeText(url).then(
+              () => onToast?.(t('dscore.menu.copied')),
+              () => undefined,
+            );
+          },
+        },
+        {
+          label: t('dscore.menu.drivers'),
+          icon: 'users',
+          onClick: () => nav('/fleet/drivers'),
+        },
+      ]}
       tabs={tabs}
       tab={tab}
       onTab={setTab}

@@ -1970,6 +1970,7 @@ export const en: Partial<Record<MessageKey, string>> = {
   'dscore.col.hb': 'Harsh braking',
   'dscore.col.idle': 'Idling',
   'dscore.menu.view': 'View details',
+  'dscore.menu.copy': 'Copy link',
   'dscore.kv.prev': 'Last month',
   'dscore.kv.trips': 'Trips / distance',
   'dscore.kv.sp': 'Speeding',

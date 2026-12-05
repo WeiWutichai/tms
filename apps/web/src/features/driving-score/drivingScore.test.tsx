@@ -206,6 +206,10 @@ describe('drawer คะแนนการขับ', () => {
     expect(warn.textContent).toContain('ขับต่อเนื่องเกิน 4 ชม. 2 ครั้ง');
     expect(warn.textContent).not.toContain('กรมการขนส่ง');
     expect(screen.queryByText('ส่งผลให้คนขับ')).toBeNull();
+    // ปุ่ม ⋯ ตามต้นแบบ — เมนูที่ระบบรองรับจริง
+    fireEvent.click(screen.getByLabelText('เพิ่มเติม'));
+    expect(screen.getByText('คัดลอกลิงก์')).toBeTruthy();
+    expect(screen.getByText('ไปหน้าคนขับและผู้รับเหมา')).toBeTruthy();
     fireEvent.click(screen.getByText('กิจกรรม'));
     expect(await screen.findByText('ยังไม่ปิด (ปิดวันที่ 3 ของเดือนถัดไป)')).toBeTruthy();
   });

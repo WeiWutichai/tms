@@ -182,4 +182,32 @@ describe('คะแนนการขับ FLT-M (domain)', () => {
     expect(new Date(r.end).toISOString()).toBe('2026-11-30T17:00:00.000Z');
     expect(shiftScoreMonth('2026-01', -1)).toBe('2025-12');
   });
+  it('จุดแรกของเที่ยวเพี้ยน: จุดถัดไปกระโดดจากจุดนั้นติดกัน 2 จุด → ทิ้งจุดแรก นับต่อจากจุดที่ถูก (review)', () => {
+    const a = drive({ at: T0, lat: 13, kmh: 60, minutes: 30 });
+    const bad = [{ ...a[0]!, lat: 14.5 }, ...a.slice(1)];
+    const m = drivingMetrics(bad);
+    // เดิม: ทุกจุดถูกตัดเพราะกระโดดจากจุดแรก → 0 กม.
+    expect(m.km).toBeGreaterThan(27);
+    expect(m.km).toBeLessThan(30.5);
+    expect(m.drivingMinutes).toBeGreaterThanOrEqual(27);
+  });
+
+  it('"ขับ" ใช้ความเร็วของเครื่องก่อน (≥ 5) แล้วจึงใช้ความเร็วของช่วง (review)', () => {
+    // GPS จอดนิ่งแต่จุดไหล ~ 10 กม./ชม. — เครื่องบอก 0 = ไม่ขับ
+    const drift = drive({ at: T0, lat: 13, kmh: 10, minutes: 60 }).map((p) => ({
+      ...p,
+      speedKmh: 0,
+    }));
+    expect(drivingMetrics(drift).drivingMinutes).toBe(0);
+    // เครื่องบอก 20 แม้จุดแทบไม่ขยับ = ขับ
+    const slow = drive({ at: T0, lat: 13, kmh: 1, minutes: 30 }).map((p) => ({
+      ...p,
+      speedKmh: 20,
+    }));
+    expect(drivingMetrics(slow).drivingMinutes).toBe(30);
+    // เครื่องไม่ส่ง = ความเร็วของช่วง
+    expect(
+      drivingMetrics(drive({ at: T0, lat: 13, kmh: 1, minutes: 30 }, false)).drivingMinutes,
+    ).toBe(0);
+  });
 });

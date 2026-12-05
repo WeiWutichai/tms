@@ -371,7 +371,12 @@ export function DrivingScorePage() {
         )}
       </div>
       {open && (
-        <DrivingScoreDrawer id={open} row={d?.data.find((x) => x.id === open)} onClose={closeRow} />
+        <DrivingScoreDrawer
+          id={open}
+          row={d?.data.find((x) => x.id === open)}
+          onClose={closeRow}
+          onToast={setToast}
+        />
       )}
       <Toast message={toast} onClose={() => setToast(null)} closeLabel={t('drawer.close')} />
     </>

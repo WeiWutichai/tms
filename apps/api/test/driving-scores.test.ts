@@ -1,5 +1,5 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { SYSTEM_ROLES, type RoleCode } from '@tms/domain';
 import { encodeId } from '../src/common/ids';
 import { DrivingScoresService } from '../src/modules/driving-scores/driving-scores.service';
@@ -264,8 +264,26 @@ describe('คะแนนการขับ (P2-FLEET-DSCORE)', () => {
     await svc.runForTenant(tenantId, new Date(Date.UTC(2026, 11, 1, 20, 0)));
     let r = (await as('owner').get('/v1/driving-scores?month=2026-11').expect(200)).body;
     expect(r.status).toBe('PROVISIONAL');
-    // 3 ธ.ค. 03:00 น. ไทย → ปิดเดือน
-    const out = await svc.runForTenant(tenantId, new Date(Date.UTC(2026, 11, 2, 20, 0)));
+    // 3 ธ.ค. 03:00 น. ไทย แต่คนขับ B ล้ม → ไม่ปิดเดือน (ทุกแถวยัง PROVISIONAL) · รอบถัดไปคำนวณใหม่แล้วจึงปิด (review)
+    const spy = vi.spyOn(svc, 'computeDriver').mockImplementation(async function (
+      this: DrivingScoresService,
+      tx,
+      o,
+    ) {
+      if (o.driverId === drvB) throw new Error('จำลองล้ม');
+      return DrivingScoresService.prototype.computeDriver.call(svc, tx, o);
+    });
+    const failedRun = await svc.runForTenant(tenantId, new Date(Date.UTC(2026, 11, 2, 20, 0)));
+    spy.mockRestore();
+    expect(failedRun.months.find((m) => m.month === '2026-11')).toMatchObject({
+      final: true,
+      failed: 1,
+      drivers: 2,
+    });
+    r = (await as('owner').get('/v1/driving-scores?month=2026-11').expect(200)).body;
+    expect(r.status).toBe('PROVISIONAL');
+    expect(r.data.every((x: { status: string }) => x.status === 'PROVISIONAL')).toBe(true);
+    const out = await svc.runForTenant(tenantId, new Date(Date.UTC(2026, 11, 2, 21, 0)));
     expect(out.months.find((m) => m.month === '2026-11')).toMatchObject({ final: true });
     r = (await as('owner').get('/v1/driving-scores?month=2026-11').expect(200)).body;
     expect(r.status).toBe('FINAL');
@@ -323,11 +341,27 @@ describe('คะแนนการขับ (P2-FLEET-DSCORE)', () => {
   });
 
   it('scheduleDue: ตั้งแต่ 02:00 น. ไทย 1 job/วัน เฉพาะ tenant ที่มี fleetx', async () => {
-    expect(await svc.scheduleDue(new Date(Date.UTC(2026, 11, 9, 18, 30)))).toBe(0); // 01:30 น. ไทย
-    const at = new Date(Date.UTC(2026, 11, 9, 19, 30)); // 10 ธ.ค. 02:30 น. ไทย
+    // เวลาใกล้ปัจจุบัน (job.created_at เป็นเวลาจริงของฐาน — scheduleDue ใช้ clock หา job 3 วันล่าสุด)
+    const day = new Date(Date.now() + 7 * 3600_000).toISOString().slice(0, 10);
+    const bkk = (h: number, m: number) =>
+      new Date(`${day}T${String(h).padStart(2, '0')}:${m}:00+07:00`);
+    expect(await svc.scheduleDue(bkk(1, 30))).toBe(0); // 01:30 น. ไทย
+    const at = new Date(Math.max(Date.now(), bkk(2, 30).getTime()));
     expect(await svc.scheduleDue(at)).toBe(1);
     expect(await svc.scheduleDue(at)).toBe(0);
     const jobs = await db.job.findMany({ where: { type: 'driving-score.daily' } });
-    expect(jobs.map((j) => [j.tenantId, j.payload])).toEqual([[tenantId, { date: '2026-12-10' }]]);
+    expect(jobs.map((j) => [j.tenantId, j.payload])).toEqual([[tenantId, { date: day }]]);
+  });
+  it('ย้อนเติม: ข้ามเดือนที่ต้นเดือนเก่ากว่าระยะเก็บจุด GPS · หลังรอบแรกไม่คำนวณเดือนที่ไม่มีข้อมูลซ้ำทุกวัน (review)', async () => {
+    // รอบแรก (ยังไม่มี job สำเร็จ) 5 ก.พ. 2570: ม.ค. ยังไม่มีแถว → คำนวณ · ธ.ค. มีแถว PROVISIONAL ค้าง → คำนวณ + ปิด ·
+    // พ.ย. ต้นเดือนเก่ากว่า 90 วัน = ข้าม (จุดดิบถูกลบแล้ว — ไม่ครบ)
+    const first = await svc.runForTenant(tenantId, new Date(Date.UTC(2027, 1, 5, 0, 0)));
+    expect(first.months.map((m) => m.month)).toEqual(['2027-02', '2027-01', '2026-12']);
+    await db.job.create({
+      data: { tenantId, type: 'driving-score.daily', status: 'SUCCEEDED', payload: {} },
+    });
+    // รอบถัดไป: ม.ค. ไม่มีข้อมูล (ไม่คำนวณซ้ำทุกวัน) · ธ.ค. ปิดแล้ว → คำนวณเฉพาะเดือนนี้
+    const next = await svc.runForTenant(tenantId, new Date(Date.UTC(2027, 1, 6, 0, 0)));
+    expect(next.months.map((m) => m.month)).toEqual(['2027-02']);
   });
 });

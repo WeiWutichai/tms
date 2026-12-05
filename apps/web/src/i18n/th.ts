@@ -6248,6 +6248,9 @@ export const th = {
   'dscore.emptyD':
     'ระบบคำนวณทุกวัน 02:00 น. จากตำแหน่ง GPS ที่แอปคนขับส่งระหว่างวิ่งงาน — คนขับต้องใช้แอปและเปิดตำแหน่งระหว่างเที่ยว',
   'dscore.menu.view': 'ดูรายละเอียด',
+  'dscore.menu.copy': 'คัดลอกลิงก์',
+  'dscore.menu.copied': 'คัดลอกลิงก์แล้ว',
+  'dscore.menu.drivers': 'ไปหน้าคนขับและผู้รับเหมา',
   'dscore.kind': 'คะแนนการขับขี่ · {m}',
   'dscore.kv.sc': 'คะแนน',
   'dscore.kv.prev': 'เดือนก่อน',

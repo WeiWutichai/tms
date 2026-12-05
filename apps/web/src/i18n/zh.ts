@@ -1960,6 +1960,7 @@ export const zh: Partial<Record<MessageKey, string>> = {
   'dscore.col.hb': '急刹车',
   'dscore.col.idle': '怠速',
   'dscore.menu.view': '查看详情',
+  'dscore.menu.copy': '复制链接',
   'dscore.kv.prev': '上月',
   'dscore.kv.trips': '行程 / 里程',
   'dscore.kv.sp': '超速',
