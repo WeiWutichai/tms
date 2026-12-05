@@ -18,6 +18,8 @@ import { NOT_READY_HOLDS, PLANNABLE_SO_STATUSES } from '../delivery-orders/deliv
 import { addDays, bangkokToday } from '../vehicle-documents/expiry';
 import { ScheduleService } from '../schedule/schedule.service';
 import { MaintenanceService } from '../maintenance/maintenance.service';
+import { EntitlementService } from '../entitlements/entitlement.service';
+import { requestContext } from '../../common/request-context';
 import type {
   BoardPoolOrderDto,
   BoardTripDto,
@@ -75,6 +77,7 @@ export class PlanningService {
     private readonly db: DbService,
     private readonly schedule: ScheduleService,
     private readonly maintenance: MaintenanceService,
+    private readonly entitlements: EntitlementService,
   ) {}
 
   async board(q: { date?: string; days?: number }, tx: Tx = this.db.tx): Promise<PlanningBoardDto> {
@@ -83,7 +86,8 @@ export class PlanningService {
     const to = addDays(from, (q.days ?? 1) - 1);
     // ทีละคำสั่ง — transaction เดียวของ request (RLS) ไม่รันคู่ขนาน
     const days = Array.from({ length: q.days ?? 1 }, (_, i) => addDays(from, i));
-    const vehicles = await this.vehicles(tx, days);
+    const pm = await this.pmOverdue();
+    const vehicles = await this.vehicles(tx, days, pm);
     const trips = await this.trips(tx, from, to);
     const pool = await this.pool(tx);
     const schedule = await this.schedule.range(tx, from, to);
@@ -94,7 +98,7 @@ export class PlanningService {
         trips.flatMap((t) => (t.vehicleId && !known.has(t.vehicleId) ? [t.vehicleId] : [])),
       ),
     ];
-    const extra = missing.length ? await this.vehicles(tx, days, missing) : [];
+    const extra = missing.length ? await this.vehicles(tx, days, pm, missing) : [];
     return {
       from,
       to,
@@ -112,18 +116,25 @@ export class PlanningService {
     };
   }
 
-  /** แถวรถ: ไม่ลบ/ไม่ปลดระวาง ไม่ใช่หาง · รถบริษัท → รถร่วม แล้วประเภท → ทะเบียน (PLN-049/050) */
   /**
-   * P2 fleet-alerts (docs/04 B2 ข้อ 3 + D "badge 'ครบ PM' **ไม่บล็อก**") รถบริษัทที่มีงาน PM เกินกำหนด (ต้นแบบ v4 `fleetWarn` —
-   * ป้าย "ซ่อม/ครบ PM" เมื่อ `pmItems` มี 'เกินกำหนด') · ชุดเดียวกับปฏิทินซ่อมบำรุง (`OVERDUE` — มีใบสั่งซ่อมแล้ว = SCHEDULED ไม่นับ)
+   * P2 fleet-alerts (docs/04 B2 ข้อ 3 + D "badge 'ครบ PM' **ไม่บล็อก**") รถบริษัทที่มีงาน PM เกินกำหนด (ต้นแบบ v4 `issueOf` → `fleetWarn`
+   * — เที่ยวบนรถคันนั้นติดเงื่อนไข "ซ่อม/ครบ PM") · ชุดเดียวกับปฏิทินซ่อมบำรุง (`OVERDUE` — มีใบสั่งซ่อมแล้ว = SCHEDULED ไม่นับ)
+   * แพ็กเกจไม่มีฟีเจอร์ `fleet` (ปฏิทินซ่อมบำรุง) = ไม่คำนวณ · เรียกครั้งเดียวต่อกระดาน
    */
   private async pmOverdue(): Promise<Set<string>> {
+    const tenantId = requestContext.get()?.tenantId;
+    if (!tenantId || !(await this.entitlements.enabled(tenantId, 'fleet'))) return new Set();
     const due = await this.maintenance.due({ status: 'OVERDUE' });
     return new Set(due.data.map((d) => d.vehicle.id));
   }
 
-  private async vehicles(tx: Tx, days: string[], ids?: string[]): Promise<BoardVehicleDto[]> {
-    const pm = await this.pmOverdue();
+  /** แถวรถ: ไม่ลบ/ไม่ปลดระวาง ไม่ใช่หาง · รถบริษัท → รถร่วม แล้วประเภท → ทะเบียน (PLN-049/050) */
+  private async vehicles(
+    tx: Tx,
+    days: string[],
+    pm: Set<string>,
+    ids?: string[],
+  ): Promise<BoardVehicleDto[]> {
     const rows = await tx.vehicle.findMany({
       where: ids
         ? { id: { in: ids } }

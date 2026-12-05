@@ -37,39 +37,36 @@ export function ruleTagKey(code: string): MessageKey {
 }
 
 /**
- * ป้าย "ซ่อม/ครบ PM" บนแถวรถ (ต้นแบบ v4 `issueOf` → `fleetWarn`: ไม่มีกฎห้ามจ่ายงาน + งาน PM เกินกำหนด · badge warn ไอคอน wrench)
- * เตือน **ไม่บล็อก** (docs/04 B2 ข้อ 3) — กระดาน `vehicles[].pmOverdue`
+ * ป้าย "ซ่อม/ครบ PM" บนการ์ดเที่ยว (ต้นแบบ v4 `issueOf` → `fleetWarn`: รถมีงาน PM เกินกำหนด · ป้ายส้มแบบ "{กฎ} · ขออนุมัติ" ของ `mk`)
+ * **ไม่มี "ขออนุมัติ"** — docs/04 B2 ข้อ 3 เตือนไม่บล็อก (กระดาน `vehicles[].pmOverdue`) [DECISION spec/12 §3]
  */
-export function PmTag({ plate }: { plate: string }) {
+export function PmTag({ trip }: { trip: string }) {
   const { t } = useI18n();
   return (
-    <div
-      data-testid={`plan-pm-${plate}`}
-      style={{ display: 'flex', alignItems: 'center', gap: 4, minWidth: 0 }}
+    <span
+      data-testid={`plan-pm-${trip}`}
+      title={t('plan.tag.pmTip')}
+      style={{
+        alignSelf: 'flex-start',
+        marginTop: 3,
+        height: 22,
+        padding: '0 8px',
+        borderRadius: 999,
+        background: '#FCF0DC',
+        color: '#8F5500',
+        fontSize: 12,
+        fontWeight: 600,
+        display: 'inline-flex',
+        alignItems: 'center',
+        whiteSpace: 'nowrap',
+        maxWidth: '100%',
+        overflow: 'hidden',
+        textOverflow: 'ellipsis',
+        flexShrink: 0,
+      }}
     >
-      <span
-        title={t('plan.tag.pmTip')}
-        style={{
-          height: 22,
-          padding: '0 8px',
-          borderRadius: 999,
-          background: '#FCF0DC',
-          color: '#8F5500',
-          fontSize: 12,
-          fontWeight: 600,
-          display: 'inline-flex',
-          alignItems: 'center',
-          gap: 4,
-          whiteSpace: 'nowrap',
-          overflow: 'hidden',
-          textOverflow: 'ellipsis',
-          minWidth: 0,
-        }}
-      >
-        <Icon n="wrench" s={12} />
-        {t('plan.tag.pm')}
-      </span>
-    </div>
+      {t('plan.tag.pm')}
+    </span>
   );
 }
 

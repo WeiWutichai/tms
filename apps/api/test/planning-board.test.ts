@@ -10,6 +10,7 @@ import {
   OrderIntakeService,
   type UpsertOrderInput,
 } from '../src/modules/orders/order-intake.service';
+import { EntitlementService } from '../src/modules/entitlements/entitlement.service';
 import { createTenantWithDefaults } from '../src/modules/tenants/bootstrap';
 import { bangkokToday } from '../src/modules/vehicle-documents/expiry';
 import { api, bootApp, platform, tokenFor, truncateAll, validTaxId } from './helpers';
@@ -462,6 +463,17 @@ describe('planning board (ST3-T12)', () => {
       where: { id: tryDecodeId('vehicle', late.id)! },
       data: { createdAt: new Date(Date.now() - 45 * 86_400_000) },
     });
+    const fleet = async (mode: 'grant' | 'revoke') => {
+      await db.tenantEntitlementOverride.deleteMany({ where: { tenantId, featureKey: 'fleet' } });
+      await db.tenantEntitlementOverride.create({
+        data: { tenantId, featureKey: 'fleet', mode, reason: 'ทดสอบป้าย PM บนกระดาน' },
+      });
+      app.get(EntitlementService).invalidate();
+    };
+    // แพ็กเกจไม่มีฟีเจอร์ fleet = ไม่คำนวณ
+    await fleet('revoke');
+    expect((await board()).vehicles.find((x) => x.id === late.id)!.pmOverdue).toBe(false);
+    await fleet('grant');
     const b = await board();
     const row = (id: string) => b.vehicles.find((x) => x.id === id)!;
     expect(row(late.id).pmOverdue).toBe(true);

@@ -88,14 +88,14 @@ describe('ruleTagKey — ป้ายสั้นของกฎ (ต้นแ�
   ])('%s → %s', (code, key) => expect(ruleTagKey(code)).toBe(key));
 });
 
-describe('ป้าย "ซ่อม/ครบ PM" (ต้นแบบ fleetWarn — เตือน ไม่บล็อก)', () => {
-  it('ข้อความ/สี warn ตามต้นแบบ + tooltip อธิบาย', () => {
+describe('ป้าย "ซ่อม/ครบ PM" บนการ์ดเที่ยว (ต้นแบบ fleetWarn — เตือน ไม่บล็อก)', () => {
+  it('ข้อความ/สี warn ตามต้นแบบ · ไม่มี "ขออนุมัติ" · tooltip อธิบาย', () => {
     render(
       <I18nProvider lang="th">
-        <PmTag plate="70-1234" />
+        <PmTag trip="TRP-1" />
       </I18nProvider>,
     );
-    const tag = screen.getByTestId('plan-pm-70-1234').firstElementChild as HTMLElement;
+    const tag = screen.getByTestId('plan-pm-TRP-1');
     expect(tag.textContent).toBe('ซ่อม/ครบ PM');
     expect(tag.style.background).toBe('rgb(252, 240, 220)');
     expect(tag.style.color).toBe('rgb(143, 85, 0)');

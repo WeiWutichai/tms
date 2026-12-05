@@ -227,10 +227,22 @@ export const firstRule = (t: BoardTrip) => {
   return p.find((r) => !r.code.endsWith('_overlap')) ?? p[0];
 };
 
-export function tripColor(t: BoardTrip): string {
+/**
+ * ต้นแบบ v4 `issueOf` → `fleetWarn`: เที่ยวบนรถที่มีงาน PM เกินกำหนด = ติดเงื่อนไข "ซ่อม/ครบ PM" (ขอบส้ม + ป้าย · นับใน "ปัญหารอแก้")
+ * เฉพาะเมื่อไม่มีกฎ/ซ้อนเวลาอื่นแสดงอยู่ (ต้นแบบคืนปัญหาข้อแรก) · **ไม่ใช่กฎตอนจัด** — เตือนอย่างเดียว ไม่มี "ขออนุมัติ" (docs/04 B2 ข้อ 3)
+ */
+export function pmWarn(
+  t: BoardTrip,
+  vehicles: readonly { id: string; pmOverdue?: boolean }[],
+): boolean {
+  if (!t.vehicleId || ruleState(t) !== null || t.overlapsWith.length) return false;
+  return !!vehicles.find((v) => v.id === t.vehicleId)?.pmOverdue;
+}
+
+export function tripColor(t: BoardTrip, pm = false): string {
   const r = ruleState(t);
   if (r === 'block' || t.overlapsWith.length) return CLASH;
-  if (r === 'pending') return RULE_PENDING;
+  if (r === 'pending' || pm) return RULE_PENDING;
   if (r === 'overridden') return RULE_OVERRIDDEN;
   return STATUS_COLOR[t.status] ?? '#3B424C';
 }
@@ -388,7 +400,8 @@ export function boardStats(b: Board, days: string[]) {
     km: vis.reduce((a, t) => a + kg(t.plannedDistanceKm), 0),
     /** มีเที่ยวที่ไม่ทราบระยะบางช่วง (ST3-T16) → ระยะรวมเป็นค่าต่ำสุด แสดง "≥" */
     kmIncomplete: vis.some((t) => (t.missingLegs ?? 0) > 0),
-    iss: vis.filter((t) => t.overlapsWith.length > 0 || t.warningCount > 0).length,
+    iss: vis.filter((t) => t.overlapsWith.length > 0 || t.warningCount > 0 || pmWarn(t, b.vehicles))
+      .length,
     count: vis.length,
   };
 }

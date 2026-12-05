@@ -548,6 +548,34 @@ describe('P2D-ST6-T04/T05 ตำแหน่งรถ + หน้าติดต
     const fut = await put({ state: 'ON', occurredAt: at(10) }).expect(422);
     expect(fut.body.errors[0]).toMatchObject({ field: 'occurredAt', code: 'in_future' });
     await put({ state: 'ON', occurredAt: at(0) }, admin).expect(403);
+    // บริษัทปิดแอปคนขับ (add-on) → 403 driver_app_not_enabled
+    await db.tenantEntitlementOverride.updateMany({
+      where: { tenantId, featureKey: 'driver_app' },
+      data: { mode: 'revoke' },
+    });
+    app.get(EntitlementService).invalidate();
+    try {
+      const off = await put({ state: 'ON', occurredAt: at(0) }).expect(403);
+      expect(off.body.code).toBe('driver_app_not_enabled');
+    } finally {
+      await db.tenantEntitlementOverride.updateMany({
+        where: { tenantId, featureKey: 'driver_app' },
+        data: { mode: 'grant' },
+      });
+      app.get(EntitlementService).invalidate();
+    }
+    // เที่ยวจบแล้ว → ไม่แสดงสถานะ (ป้ายเฉพาะเที่ยวที่ยังไม่จบ)
+    await put({ state: 'SERVICE_OFF', occurredAt: at(1) }).expect(200);
+    expect((await itemOf())!.driverLocation!.state).toBe('SERVICE_OFF');
+    await db.trip.update({
+      where: { id: uuid('trip', s.tripId) },
+      data: { status: 'COMPLETED', completedAt: new Date() },
+    });
+    expect((await itemOf())!.driverLocation).toBeNull();
+    await db.trip.update({
+      where: { id: uuid('trip', s.tripId) },
+      data: { status: 'DISPATCHED', completedAt: null },
+    });
 
     // เครื่องที่ถูกเพิกถอนไม่นับ
     await db.driverDevice.updateMany({
