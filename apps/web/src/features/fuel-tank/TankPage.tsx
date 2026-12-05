@@ -22,7 +22,7 @@ import { money } from '../rate-cards/rateFormat';
 import { vehPlate } from '../vehicles/useVehicles';
 import { SavedViewMenu } from '../views/SavedViewMenu';
 import { pick, useSavedViews } from '../views/useSavedViews';
-import { SetupTankDrawer, TankFormDrawer, type TankFormKind } from './TankDialogs';
+import { EditTankDrawer, SetupTankDrawer, TankFormDrawer, type TankFormKind } from './TankDialogs';
 import { TankDrawer } from './TankDrawer';
 import {
   litersNum,
@@ -50,7 +50,10 @@ export const kindKey = (m: Pick<TankMove, 'type'>): MessageKey =>
  * - การ์ด: คงเหลือในถัง · รับเข้าเดือนนี้ · จ่ายออกเดือนนี้ · ส่วนต่างผิดปกติ (กดกรองแท็บ)
  * - ปุ่ม: จ่ายน้ำมัน · บันทึกวัดยอด · รับน้ำมันเข้าถัง (หลัก) → ฟอร์ม drawer (cfOpen) ตามช่องของ cfTank
  * - ส่วนที่ประกอบเพิ่ม [DECISION — lead 5 ธ.ค. 2569 spec/12 §3 แถว P2-FLEET-T03]: ยังไม่มีถัง = ปุ่ม "ตั้งค่าถังน้ำมัน"
- *   (ชื่อ ความจุ ชนิดน้ำมัน ยอดยกมา) แทนปุ่มทั้งสาม · หน้าใช้ถังแรกของบริษัท (ต้นแบบมีถังเดียว)
+ *   (ชื่อ ความจุ ชนิดน้ำมัน ยอดยกมา) แทนปุ่มทั้งสาม
+ * - หลายถัง/ตั้งค่า [DECISION — lead 5 ธ.ค. 2569 spec/12 §3 แถว "ถังน้ำมันบริษัท — หลายถัง/ตั้งค่า"]: แถวเครื่องมือเหนือตาราง
+ *   = ช่องเลือกถัง (เมื่อมี > 1 ถัง — ถังเดียวหน้าเหมือนต้นแบบ) · ปุ่มเล็ก "ตั้งค่าถัง" / "เพิ่มถัง" (สิทธิ์อนุมัติ) ·
+ *   ข้อความ "น้ำมันสูญหายเดือนนี้" (FLT-183 — มีเมื่อมีการปรับยอดในเดือน)
  * - ลิงก์ `?tk=<ftmv_…>` เปิด drawer
  */
 export function TankPage() {
@@ -77,12 +80,15 @@ export function TankPage() {
     },
   });
   const tanks = useTanks();
-  const tank = tanks.data?.data[0] ?? null;
+  const [tankId, setTankId] = useSessionState('tms.tank.id', '');
+  const all = tanks.data?.data ?? [];
+  const tank = all.find((x) => x.id === tankId) ?? all[0] ?? null;
   const filters = { ...tabQuery(tab), ...(who.trim() ? { q: who.trim() } : {}) };
   const list = useTankMoves(tank?.id ?? null, filters);
   const [toast, setToast] = useState<string | null>(null);
   const [form, setForm] = useState<TankFormKind | null>(null);
   const [setup, setSetup] = useState(false);
+  const [editing, setEditing] = useState(false);
   const open = params.get('tk');
   const openMove = (id: string) => setParams({ tk: id });
   const closeMove = () => setParams({});
@@ -182,6 +188,13 @@ export function TankPage() {
   const asOf = t('veh.kpi.asOf', { d: formatDate(new Date(), lang, ys) });
   const counts = tank?.counts;
   const total = counts ? (counts as Record<Tab, number>)[tab] : undefined;
+  const loss = tank && !/^-?0(\.0+)?$/.test(tank.lossThisMonthL) ? tank : null;
+  const lossText = loss
+    ? t(loss.lossThisMonthL.startsWith('-') ? 'tank.gainMonth' : 'tank.lossMonth', {
+        l: litersNum(loss.lossThisMonthL.replace('-', '')),
+        a: money(loss.lossThisMonthAmount.replace('-', '')),
+      })
+    : null;
   const filtered = who.trim() !== '';
   const actions = !tank ? (
     canApprove && tanks.isSuccess ? (
@@ -251,7 +264,40 @@ export function TankPage() {
         />
         <div style={{ display: 'flex', alignItems: 'center', gap: 8, minHeight: 32 }}>
           <SavedViewMenu b={views} onToast={setToast} />
+          {all.length > 1 && tank && (
+            <select
+              aria-label={t('tank.pick')}
+              className="tms-select"
+              style={{ height: 32, width: 'auto', minWidth: 180 }}
+              value={tank.id}
+              onChange={(e) => {
+                setTankId(e.target.value);
+                closeMove();
+              }}
+            >
+              {all.map((x) => (
+                <option key={x.id} value={x.id}>
+                  {x.name}
+                </option>
+              ))}
+            </select>
+          )}
+          {tank && canApprove && (
+            <>
+              <Button variant="ghost" size="sm" icon="settings" onClick={() => setEditing(true)}>
+                {t('tank.settings')}
+              </Button>
+              <Button variant="ghost" size="sm" icon="plus" onClick={() => setSetup(true)}>
+                {t('tank.add')}
+              </Button>
+            </>
+          )}
           <span style={{ marginLeft: 'auto', color: '#3B424C', fontSize: 13 }}>
+            {lossText && (
+              <span style={{ marginRight: 12, color: '#B3322A' }} data-testid="tank-loss">
+                {lossText}
+              </span>
+            )}
             {total !== undefined && !filtered && t('table.total', { n: total })}
           </span>
         </div>
@@ -324,7 +370,7 @@ export function TankPage() {
       {open && tank && (
         <TankDrawer
           id={open}
-          tank={tank}
+          tanks={all}
           canApprove={canApprove}
           onClose={closeMove}
           onToast={setToast}
@@ -345,10 +391,22 @@ export function TankPage() {
       )}
       {setup && (
         <SetupTankDrawer
+          {...(all.length ? { defaultName: `${t('tank.defName')} ${all.length + 1}` } : {})}
           onClose={() => setSetup(false)}
-          onDone={(name) => {
+          onDone={(name, id) => {
             setSetup(false);
+            setTankId(id);
             setToast(t('tank.setupDone', { n: name }));
+          }}
+        />
+      )}
+      {editing && tank && (
+        <EditTankDrawer
+          tank={tank}
+          onClose={() => setEditing(false)}
+          onDone={(name) => {
+            setEditing(false);
+            setToast(t('tank.editDone', { n: name }));
           }}
         />
       )}

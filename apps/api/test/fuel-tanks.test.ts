@@ -732,4 +732,98 @@ describe('ถังน้ำมันบริษัท — เส้นเว�
     for (const sql of ['DELETE FROM fuel_tank_movement', 'DELETE FROM fuel_tank'])
       await expect(asApp(sql), sql).rejects.toThrow(/permission denied/);
   });
+
+  it('FLT-183 ปรับยอดตามวัด → ค่าใช้จ่ายน้ำมันสูญหาย (หรือ gain) ของเดือน = −ส่วนต่าง × ต้นทุนเฉลี่ย ณ เวลาวัด · ยกเลิก = ไม่นับ', async () => {
+    const bkk = (iso: string) => new Date(Date.parse(iso) + 7 * 3600_000).toISOString().slice(0, 7);
+    const t = await newTank();
+    await receive(t, '300', '30', min(90)).expect(201);
+    await receive(t, '100', '34', min(80)).expect(201);
+    await dispense(t, '100', min(70)).expect(201);
+    // ยอดระบบ 300 · ต้นทุนเฉลี่ย (300×30 + 100×34) ÷ 400 = 31.0000 · วัดได้ 289.50 → ส่วนต่าง −10.50
+    const dip = await as()
+      .post(`/v1/fuel-tanks/${t}/dips`)
+      .send({ measuredLiters: '289.50', measuredAt: min(60) })
+      .expect(201);
+    expect(dip.body).toMatchObject({ varianceLiters: '-10.50', lossAmount: null });
+    // รับเข้าหลังการวัดด้วยราคาอื่น — มูลค่าส่วนต่างยังใช้ต้นทุน ณ เวลาวัด
+    await receive(t, '100', '50').expect(201);
+    const rc = await as()
+      .post(`/v1/fuel-tank-movements/${dip.body.id}/reconcile`)
+      .send({ reason: 'ปรับยอดตามวัด น้ำมันระเหย/รั่ว' })
+      .expect(200);
+    expect(rc.body).toMatchObject({ lossCostPerLiter: '31.0000', lossAmount: '325.50' });
+    const month = bkk(dip.body.occurredAt);
+    const tk = (await as().get(`/v1/fuel-tanks/${t}`).expect(200)).body;
+    if (tk.month === month)
+      expect(tk).toMatchObject({ lossThisMonthL: '10.50', lossThisMonthAmount: '325.50' });
+    // ปรับซ้ำไม่ได้ (409) → ไม่เกิดค่าใช้จ่ายซ้ำ · มูลค่าแก้ตรงในฐานไม่ได้
+    await as()
+      .post(`/v1/fuel-tank-movements/${dip.body.id}/reconcile`)
+      .send({ reason: 'ปรับซ้ำอีกครั้งหนึ่ง' })
+      .expect(409);
+    await expect(
+      db.fuelTankMovement.update({
+        where: { id: tryDecodeId('fuelTankMovement', dip.body.id)! },
+        data: { lossAmount: '1.00' },
+      }),
+    ).rejects.toThrow();
+
+    // gain: วัดได้มากกว่าระบบ → มูลค่าติดลบ (ปัดครึ่งขึ้น: 0.37 × 30.3333 = 11.2233 → −11.22)
+    const t2 = await newTank();
+    await receive(t2, '200', '30', min(50)).expect(201);
+    await receive(t2, '100', '31', min(45)).expect(201);
+    const g = await as()
+      .post(`/v1/fuel-tanks/${t2}/dips`)
+      .send({ measuredLiters: '300.37', measuredAt: min(40) })
+      .expect(201);
+    const gr = await as()
+      .post(`/v1/fuel-tank-movements/${g.body.id}/reconcile`)
+      .send({ reason: 'ปรับยอดตามวัด อุณหภูมิสูง' })
+      .expect(200);
+    expect(gr.body).toMatchObject({ lossCostPerLiter: '30.3333', lossAmount: '-11.22' });
+
+    // รายงานรายเดือน
+    const one = (
+      await as().get(`/v1/fuel-tanks/losses?from=${month}&to=${month}&tankId=${t}`).expect(200)
+    ).body;
+    expect(one).toMatchObject({
+      from: month,
+      to: month,
+      data: [{ month, tankId: t, dips: 1, lossLiters: '10.50', lossAmount: '325.50', unvalued: 0 }],
+      totalLossLiters: '10.50',
+      totalLossAmount: '325.50',
+    });
+    if (bkk(g.body.occurredAt) === month) {
+      const all = (await as().get(`/v1/fuel-tanks/losses?from=${month}&to=${month}`).expect(200))
+        .body;
+      expect(all.totalLossAmount).toBe('314.28');
+      expect(all.totalLossLiters).toBe('10.13');
+      expect(all.data).toHaveLength(2);
+    }
+    // ยกเลิกการวัดที่ปรับยอดแล้ว → ไม่นับในเดือนนั้น (กลับรายการ) + audit มียอดที่กลับ
+    await as()
+      .post(`/v1/fuel-tank-movements/${dip.body.id}/void`)
+      .send({ reason: 'วัดผิดถัง ยกเลิกการวัด' })
+      .expect(200);
+    const after = (
+      await as().get(`/v1/fuel-tanks/losses?from=${month}&to=${month}&tankId=${t}`).expect(200)
+    ).body;
+    expect(after).toMatchObject({ data: [], totalLossLiters: '0.00', totalLossAmount: '0.00' });
+    const tk2 = (await as().get(`/v1/fuel-tanks/${t}`).expect(200)).body;
+    if (tk2.month === month) expect(tk2.lossThisMonthAmount).toBe('0.00');
+    const hist = (await as().get(`/v1/fuel-tank-movements/${dip.body.id}/history`).expect(200)).body
+      .data as { action: string; after: Record<string, unknown> }[];
+    expect(hist.find((h) => h.action === 'fuel_tank.reconciled')?.after).toMatchObject({
+      lossAmount: '325.50',
+      lossMonth: month,
+    });
+    expect(hist.find((h) => h.action === 'fuel_tank.voided')?.after).toMatchObject({
+      lossAmountReversed: '325.50',
+      lossMonth: month,
+    });
+
+    // ช่วงเดือนไม่ถูกต้อง → 422
+    for (const q of ['from=2026-13', 'from=2026-05&to=2026-04', 'from=2024-01&to=2026-01'])
+      await as().get(`/v1/fuel-tanks/losses?${q}`).expect(422);
+  });
 });

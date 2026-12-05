@@ -539,6 +539,16 @@
 
 ## บันทึกรายวัน
 
+### 5 ธ.ค. 2569 (lane tank2: ถังน้ำมันบริษัท follow-up ของ #276 — หลายถัง/ตั้งค่าถัง · ค่าใช้จ่ายน้ำมันสูญหาย FLT-183 — `p2/fuel-tank-followups` · migration **0238_fuel_tank_loss**) **[เสร็จ 5 ธ.ค. 2569 — รอ review/merge]**
+
+- **หลายถัง/ตั้งค่า:** หน้า `TankPage` แถวเครื่องมือเหนือตาราง = ช่องเลือกถัง (เมื่อ > 1 ถัง · จำใน session) + ปุ่ม ghost เล็ก "ตั้งค่าถัง" (`EditTankDrawer` — ชื่อ ความจุ ชนิดน้ำมัน ค่าเผื่อลิตร/% · PATCH เฉพาะช่องที่เปลี่ยน + If-Match) / "เพิ่มถัง" (ฟอร์มตั้งค่าถังเดิม ชื่อเริ่มไม่ซ้ำ) — สิทธิ์ `fuel-logs:approve` · drawer หัวรอง = ชื่อถังของรายการ
+- **ค่าใช้จ่ายน้ำมันสูญหาย (FLT-183):** migration 0238 `fuel_tank_movement.loss_cost_per_liter` numeric(14,4) + `loss_amount` numeric(14,2) — เขียนครั้งเดียวตอน "ปรับยอดตามวัด" (ต้นทุนเฉลี่ย ณ เวลาวัด · −ส่วนต่าง × ต้นทุน ปัดครึ่งขึ้น · บวก = สูญหาย ลบ = gain · trigger กันแก้ + CHECK) · เดือน = เดือนของเวลาวัด (เวลาไทย) · ยกเลิกการวัดที่ปรับยอดแล้ว = ไม่นับ (audit `lossAmountReversed`) · API `FuelTankDto.lossThisMonthL/lossThisMonthAmount` · `FuelTankMovementDto.lossCostPerLiter/lossAmount` · **`GET /v1/fuel-tanks/losses?from&to&tankId`** รายเดือนต่อถัง (≤ 24 เดือน) · เว็บ: drawer "ค่าใช้จ่ายน้ำมันสูญหาย"/"น้ำมันเกิน (ลดค่าใช้จ่าย)" + ข้อความ "น้ำมันสูญหายเดือนนี้" ที่แถวเครื่องมือ · บทความ help center `fuel-tank` เพิ่มหัวข้อหลายถัง + ค่าใช้จ่ายน้ำมันสูญหาย
+- **ไฟล์:** `apps/api/prisma/migrations/0238_fuel_tank_loss/`, `schema.prisma`, `apps/api/src/modules/fuel-tanks/*`, `apps/api/test/fuel-tanks.test.ts`, `apps/web/src/features/fuel-tank/*`, `th.ts`, `packages/help-center/articles/30-fuel-tank.md`, openapi + api-docs + help-center site
+- **ทดสอบ:** API `fuel-tanks.test.ts` 16/16 (ใหม่: มูลค่าใช้ต้นทุน ณ เวลาวัด แม้รับเข้าหลังวัดราคาอื่น · gain ติดลบปัดครึ่งขึ้น · ปรับซ้ำ 409 · แก้มูลค่าตรงฐานไม่ได้ · รายงานรายเดือน/ทุกถัง · ยกเลิก = ไม่นับ + audit · ช่วงเดือนผิด 422) · web `tank.test.tsx` (ใหม่ 6: ถังเดียวไม่มีช่องเลือก · สลับถัง · สิทธิ์ · ตั้งค่า PATCH + If-Match + % > 100 · drawer สูญหาย/เกิน)
+- **DECISION:** spec/12 §3 แถวใหม่ "ถังน้ำมันบริษัท — หลายถัง/ตั้งค่า" และ "— ค่าใช้จ่ายน้ำมันสูญหาย" · ปิด OPEN (3)(4) ของแถวหน้าเว็บ
+- **ค้าง (OPEN — PO):** `locationId` ของถัง (spec ✓ — ต้นแบบไม่มี) · ค่าใช้จ่ายน้ำมันสูญหายยังไม่ขึ้นรายงานกำไร/ส่งออกบัญชี (ไม่มีบัญชีค่าใช้จ่ายกลาง) · ช่องมิเตอร์/คนขับในฟอร์มจ่าย (รอ PO เดิม — ไม่แตะ)
+
+
 ### 5 ธ.ค. 2569 (แก้บั๊กจาก PO: เมนู ⋮ ของแถวตารางถูกกรอบตัด — `fix/rowmenu-clipped`)
 
 - **ทำอะไร:** PO แจ้งจาก staging — หน้า ตั้งค่า → ผู้ใช้และสิทธิ์ (มีแถวเดียว) กด ⋮ แล้วเห็นเมนูไม่ครบ เพราะเมนูเป็น `position: absolute` ในกรอบตารางที่ `overflow` ตัดทิ้ง · เพิ่ม `FloatingMenu` ใน `@tms/ui` (portal ที่ body + `position: fixed` ตามตำแหน่งปุ่ม · ที่ด้านล่างไม่พอ → พลิกขึ้น · เลื่อนหน้า/ย่อขยายจอ → เมนูขยับตามปุ่ม) ใช้ทั้ง `DataTable` (ทุกตาราง) และ `RowMenu` ของหน้าผู้ใช้ · หน้าตาเมนูเดิม (คลาส `tms-rowmenu`)
