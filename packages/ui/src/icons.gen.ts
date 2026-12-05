@@ -28,6 +28,7 @@ import {
   Calendar as I_Calendar,
   CalendarCheck as I_CalendarCheck,
   CalendarClock as I_CalendarClock,
+  CalendarCog as I_CalendarCog,
   CalendarPlus as I_CalendarPlus,
   CalendarRange as I_CalendarRange,
   CalendarX as I_CalendarX,
@@ -196,6 +197,7 @@ import {
   Smartphone as I_Smartphone,
   Star as I_Star,
   StickyNote as I_StickyNote,
+  Store as I_Store,
   Table as I_Table,
   Tags as I_Tags,
   Text as I_Text,
@@ -226,7 +228,7 @@ import {
   X as I_X,
 } from 'lucide-react';
 
-/** ไอคอน lucide ที่โค้ดใช้จริง (222 ตัว) — key = ชื่อ export (PascalCase) */
+/** ไอคอน lucide ที่โค้ดใช้จริง (224 ตัว) — key = ชื่อ export (PascalCase) */
 export const ICONS: Record<string, LucideIcon> = {
   Activity: I_Activity,
   AlarmClock: I_AlarmClock,
@@ -254,6 +256,7 @@ export const ICONS: Record<string, LucideIcon> = {
   Calendar: I_Calendar,
   CalendarCheck: I_CalendarCheck,
   CalendarClock: I_CalendarClock,
+  CalendarCog: I_CalendarCog,
   CalendarPlus: I_CalendarPlus,
   CalendarRange: I_CalendarRange,
   CalendarX: I_CalendarX,
@@ -422,6 +425,7 @@ export const ICONS: Record<string, LucideIcon> = {
   Smartphone: I_Smartphone,
   Star: I_Star,
   StickyNote: I_StickyNote,
+  Store: I_Store,
   Table: I_Table,
   Tags: I_Tags,
   Text: I_Text,

@@ -521,6 +521,26 @@ const FIXTURES: Record<string, (db: PrismaClient, tenantId: string, n: number) =
       });
       return encodeId('workOrder', w.id);
     },
+    // PLAN §11.1 ผู้ขาย / อู่ซ่อม
+    vendor: async (db, tenantId, n) =>
+      encodeId(
+        'vendor',
+        (
+          await db.vendor.create({
+            data: { tenantId, code: `ISO-${n}`, name: `อู่ ${n}`, kinds: ['GARAGE'] },
+          })
+        ).id,
+      ),
+    // PLAN §11.1 แผน PM
+    maintenancePlan: async (db, tenantId, n) =>
+      encodeId(
+        'maintenancePlan',
+        (
+          await db.maintenancePlan.create({
+            data: { tenantId, name: `เปลี่ยนน้ำมันเครื่อง ${n}`, intervalKm: 10000 },
+          })
+        ).id,
+      ),
     // P2D-ST5-T02 เคสอุบัติเหตุ
     incident: async (db, tenantId, n) => {
       const vt = await db.vehicleType.create({

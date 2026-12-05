@@ -32,6 +32,8 @@ function enumOf(path: string): string[] {
  */
 const ENUM_LABELS: Array<{ prefix: string; from: string; suffix?: string; except?: string[] }> = [
   { prefix: 'ord.st.', from: 'OrderDto.status' },
+  // PLAN §11.1 ผู้ขาย / PM
+  { prefix: 'fcal.st.', from: 'PmDueItemDto.status' },
   { prefix: 'con.team.st.', from: 'PlatformStaffDto.status' },
   { prefix: 'con.team.perm.', from: 'PlatformStaffDto.role' },
   // P1-ST4-T04 Add-on และคูปอง

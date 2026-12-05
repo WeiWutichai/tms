@@ -36,6 +36,8 @@ import { issueNumber } from '../sequences/sequences.service';
 import { actorNames } from '../stops/actor-names';
 import { bangkokToday } from '../vehicle-documents/expiry';
 import { plateNorm, VehiclesService } from '../vehicles/vehicles.service';
+import { MaintenanceService } from '../maintenance/maintenance.service';
+import { VendorsService } from '../vendors/vendors.service';
 import type {
   WorkOrderDto,
   WorkOrderFileDto,
@@ -46,12 +48,16 @@ import type {
 
 type Row = WorkOrder & {
   vehicle: Vehicle;
+  vendor: { id: string; code: string; name: string } | null;
+  maintenanceSchedule: { plan: { id: string; name: string } } | null;
   reportedByDriver: Driver | null;
   incident: { id: string; incidentNo: string } | null;
   dvirReports: { id: string; items: { photoDocumentIds: string[] }[] }[];
 };
 const INCLUDE = {
   vehicle: true,
+  vendor: { select: { id: true, code: true, name: true } },
+  maintenanceSchedule: { select: { plan: { select: { id: true, name: true } } } },
   reportedByDriver: true,
   incident: { select: { id: true, incidentNo: true } },
   // P2D-ST7-T01 ใบตรวจรถก่อนออกที่เปิด/ผูกใบนี้ — ลิงก์กลับ + รูปข้อบกพร่อง (อ่านจากใบตรวจ ไม่คัดลอกไฟล์)
@@ -103,6 +109,10 @@ export interface ReportWorkOrderInput {
   odometerKm?: number | null;
   workshopType?: WorkshopType | null;
   workshopName?: string | null;
+  /** อู่ภายนอกจากทะเบียนผู้ขาย (uuid ภายใน — MD-180) · ส่ง = อู่ภายนอก + ชื่อ snapshot */
+  vendorId?: string | null;
+  /** เปิดจาก PM ครบกำหนด (`mpl_…`) → origin PM + ผูกกำหนดการ (docs/01 §3.8 `maintenance_schedule_id`) */
+  maintenancePlanId?: string | null;
   estimatedAmount?: string | null;
   /** เปิดจากเคสอุบัติเหตุ (origin INCIDENT — P2D-ST5-T02 · docs/01 §3.8 `incident_id`) */
   incidentId?: string | null;
@@ -124,6 +134,8 @@ function auditView(w: WorkOrder): Record<string, unknown> {
     symptom: w.symptom,
     workshopType: w.workshopType,
     workshopName: w.workshopName,
+    vendorId: w.vendorId,
+    maintenanceScheduleId: w.maintenanceScheduleId,
     estimatedAmount: money(w.estimatedAmount),
     totalAmount: money(w.totalAmount),
     actualInAt: iso(w.actualInAt),
@@ -153,6 +165,8 @@ export class WorkOrdersService {
     private readonly notify: NotificationEvents,
     private readonly clock: Clock,
     private readonly reasons: ReasonCodesService,
+    private readonly vendors: VendorsService,
+    private readonly maintenance: MaintenanceService,
   ) {}
 
   // ---------- อ่าน ----------
@@ -238,6 +252,15 @@ export class WorkOrdersService {
         : null,
       workshopType: w.workshopType as WorkshopType | null,
       workshopName: w.workshopName,
+      vendor: w.vendor
+        ? { id: encodeId('vendor', w.vendor.id), code: w.vendor.code, name: w.vendor.name }
+        : null,
+      maintenancePlan: w.maintenanceSchedule
+        ? {
+            id: encodeId('maintenancePlan', w.maintenanceSchedule.plan.id),
+            name: w.maintenanceSchedule.plan.name,
+          }
+        : null,
       odometerKm: w.odometerKm === null ? null : Number(w.odometerKm),
       estimatedAmount: money(w.estimatedAmount),
       totalAmount: money(w.totalAmount),
@@ -284,6 +307,10 @@ export class WorkOrdersService {
           q.incidentId === 'none'
             ? null
             : (tryDecodeId('incident', q.incidentId) ?? '00000000-0000-0000-0000-000000000000'),
+      });
+    if (q.vendorId)
+      and.push({
+        vendorId: tryDecodeId('vendor', q.vendorId) ?? '00000000-0000-0000-0000-000000000000',
       });
     if (q.woNo?.trim())
       and.push({ woNo: { contains: likeEscape(q.woNo.trim()), mode: 'insensitive' } });
@@ -398,6 +425,33 @@ export class WorkOrdersService {
 
   // ---------- เขียน ----------
 
+  /**
+   * อู่ของใบ (docs/04 B2 ข้อ 4 "อู่ภายใน / อู่ภายนอก (vendor)") — อู่ภายนอกเลือกจากทะเบียนผู้ขาย (MD-180):
+   * ส่ง `vendorId` = อู่ภายนอก + ชื่อ snapshot · อู่ภายในล้างผู้ขาย
+   * `workshopName` อย่างเดียว (ไม่มีผู้ขาย) = รูปแบบเดิมก่อนมีทะเบียนผู้ขาย — ยังรับเพื่อไม่ทำให้ client เดิมพัง [DECISION spec/12 §3]
+   * `vendorId` = uuid ภายใน (`undefined` = ไม่ส่ง · `null` = ล้าง)
+   */
+  private async workshop(
+    type: WorkshopType | null,
+    vendorId: string | null | undefined,
+    name: string | null | undefined,
+    current: WorkOrder | null,
+  ): Promise<{ type: WorkshopType | null; name: string | null; vendorId: string | null }> {
+    if (vendorId && type === 'INTERNAL')
+      throw field422('vendorId', 'internal_workshop', 'an internal workshop has no vendor');
+    const t: WorkshopType | null = vendorId ? 'EXTERNAL' : type;
+    if (t !== 'EXTERNAL') return { type: t, name: null, vendorId: null };
+    if (vendorId) {
+      const v = await this.vendors.forWorkOrder(vendorId);
+      return { type: t, name: v.name, vendorId: v.id };
+    }
+    if (name) return { type: t, name, vendorId: null };
+    // ไม่ได้ส่งผู้ขายใหม่ — คงผู้ขาย/ชื่อเดิมของใบ (เช่น อนุมัติใบที่เลือกอู่ไว้แล้ว)
+    if (vendorId === undefined && name === undefined && current?.workshopType === 'EXTERNAL')
+      return { type: t, name: current.workshopName, vendorId: current.vendorId };
+    throw field422('vendorId', 'required', 'choose a vendor for an external workshop');
+  }
+
   /** รถที่เปิดใบได้: รถบริษัท ไม่ปลดระวาง ไม่ถูกลบ (docs/01 §3.8 "รถร่วม … ไม่มี work order") */
   private async vehicleFor(id: string): Promise<Vehicle> {
     const v = await this.db.tx.vehicle.findFirst({ where: { id, deletedAt: null } });
@@ -480,14 +534,21 @@ export class WorkOrdersService {
       if (dup) return { row: dup, created: false };
     }
     const v = await this.vehicleFor(input.vehicleId);
-    const workshopType = input.workshopType ?? null;
-    const workshopName = workshopType === 'EXTERNAL' ? (input.workshopName ?? null) : null;
-    if (workshopType === 'EXTERNAL' && !workshopName)
-      throw field422(
-        'workshopName',
-        'required',
-        'workshopName is required for an external workshop',
-      );
+    const shop = await this.workshop(
+      input.workshopType ?? null,
+      input.vendorId,
+      input.workshopName,
+      null,
+    );
+    const workshopType = shop.type;
+    const workshopName = shop.name;
+    // เปิดจาก PM ครบกำหนด (docs/04 B2 ข้อ 4 "เปิดจาก: PM ครบกำหนด") — ประเภทงานต้องเป็น PM
+    let pm: { scheduleId: string } | null = null;
+    if (input.maintenancePlanId) {
+      if (input.workType !== 'PM')
+        throw field422('workType', 'pm_work_type', 'work orders opened from a PM plan must be PM');
+      pm = await this.maintenance.prepareForWorkOrder(v, input.maintenancePlanId);
+    }
     const photoIds = [...new Set(input.photoDocumentIds ?? [])];
     await this.files('photoDocumentIds', photoIds, PHOTO_KINDS, PHOTO_MIME);
     if (input.reportedByDriverId) {
@@ -506,8 +567,9 @@ export class WorkOrdersService {
         tenantId: ctx.tenantId!,
         woNo,
         vehicleId: v.id,
-        origin: input.origin,
+        origin: pm ? 'PM' : input.origin,
         workType: input.workType,
+        maintenanceScheduleId: pm?.scheduleId ?? null,
         incidentId: input.incidentId ?? null,
         reportedByDriverId: input.reportedByDriverId ?? null,
         reportedVia: input.reportedVia,
@@ -519,6 +581,7 @@ export class WorkOrdersService {
         priority: input.priority ?? 'NORMAL',
         workshopType,
         workshopName,
+        vendorId: shop.vendorId,
         // เลขไมล์เฉพาะที่ผู้แจ้งกรอก (ไม่เดาจากเลขไมล์ปัจจุบันของรถ)
         odometerKm:
           input.odometerKm !== undefined && input.odometerKm !== null
@@ -530,6 +593,7 @@ export class WorkOrdersService {
       include: INCLUDE,
     });
     await this.link(photoIds, created.id, 'photoDocumentIds');
+    if (pm) await this.maintenance.attach(pm.scheduleId, created.id, woNo);
     // docs/01 §3.8: เลขไมล์ของใบ → vehicle.odometer_km (ประวัติเลขไมล์แหล่ง WORK_ORDER — กฎไม่ถอยหลังเดียวกับบันทึกมือ)
     if (input.odometerKm !== undefined && input.odometerKm !== null && !input.odometerSnapshotOnly)
       await this.vehicles.recordFromWorkOrder(v.id, input.odometerKm, reportedAt, woNo);
@@ -639,37 +703,48 @@ export class WorkOrdersService {
       reason: string;
       workshopType?: WorkshopType;
       workshopName?: string | null;
+      vendorId?: string | null;
       estimatedAmount?: string | null;
     },
     expected?: number,
   ): Promise<Row> {
+    const vendorId =
+      input.vendorId === undefined || input.vendorId === null
+        ? input.vendorId
+        : (tryDecodeId('vendor', input.vendorId) ?? '00000000-0000-0000-0000-000000000000');
     return this.move(id, 'approve', {
       reason: input.reason,
       ...(expected !== undefined ? { expected } : {}),
       data: async (w) => {
-        const type = input.workshopType ?? (w.workshopType as WorkshopType | null);
-        if (!type)
+        // เลือกอู่ใหม่ตอนอนุมัติ (ผู้ขาย/ชื่อ/ประเภท) → ใช้ค่าใหม่ · ไม่ส่ง = ค่าเดิมของใบ
+        const chosen =
+          input.workshopType !== undefined ||
+          vendorId !== undefined ||
+          input.workshopName !== undefined;
+        const shop = chosen
+          ? await this.workshop(
+              input.workshopType ??
+                (vendorId ? 'EXTERNAL' : (w.workshopType as WorkshopType | null)),
+              vendorId,
+              input.workshopName,
+              w,
+            )
+          : {
+              type: w.workshopType as WorkshopType | null,
+              name: w.workshopName,
+              vendorId: w.vendorId,
+            };
+        if (!shop.type)
           throw field422(
             'workshopType',
             'required',
             'choose an internal or external workshop to approve',
           );
-        const name =
-          type === 'EXTERNAL'
-            ? input.workshopName !== undefined
-              ? input.workshopName
-              : w.workshopName
-            : null;
-        if (type === 'EXTERNAL' && !name)
-          throw field422(
-            'workshopName',
-            'required',
-            'workshopName is required for an external workshop',
-          );
         const ctx = requestContext.require();
         return {
-          workshopType: type,
-          workshopName: name,
+          workshopType: shop.type,
+          workshopName: shop.name,
+          vendorId: shop.vendorId,
           ...(input.estimatedAmount !== undefined
             ? {
                 estimatedAmount:
@@ -710,6 +785,7 @@ export class WorkOrdersService {
         rejectedReasonSnapshot: snap as unknown as Prisma.InputJsonValue,
         rejectedReason: note || null,
       }),
+      after: async (_b, w) => this.maintenance.releaseFor(w),
     });
   }
 
@@ -718,6 +794,7 @@ export class WorkOrdersService {
       reason,
       ...(expected !== undefined ? { expected } : {}),
       data: async () => ({ cancelledReason: reason }),
+      after: async (_b, w) => this.maintenance.releaseFor(w),
     });
   }
 
@@ -797,6 +874,8 @@ export class WorkOrdersService {
       },
       after: async (_b, w) => {
         await this.releaseVehicle(w);
+        // PM: รอบนี้เสร็จ → รอบถัดไปเริ่มจาก กม./วันที่ทำ (FLT-061)
+        await this.maintenance.completeFor(w);
         if (!w.totalAmount || w.totalAmount.isZero()) return;
         const ctx = requestContext.require();
         await this.db.tx.vehicleCost.create({

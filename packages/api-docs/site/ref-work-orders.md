@@ -34,6 +34,7 @@ scope: `work-orders:read` · operationId: `WorkOrders_list`
 | `workType` | query |   | `string` | คั่นด้วย, (BREAKDOWN, PM, ACCIDENT, INSPECTION, OTHER) |
 | `origin` | query |   | `string` | คั่นด้วย, (PM, DRIVER_REPORT, INCIDENT, DVIR, MANUAL) |
 | `vehicleId` | query |   | `string` | รถ (`veh_…`) |
+| `vendorId` | query |   | `string` | ผู้ขาย / อู่ (`ven_…`) |
 | `woNo` | query |   | `string` | ค้นเลข WO (บางส่วน) |
 | `plate` | query |   | `string` | ค้นทะเบียน (บางส่วน) |
 | `symptom` | query |   | `string` | ค้นอาการ/งาน (บางส่วน) |
@@ -85,7 +86,9 @@ scope: `work-orders:write` · operationId: `WorkOrders_create`
 | `symptom` | ใช่ | `string` | ยาว ≤ 1000 · ยาว ≥ 5 |   | `แอร์ไม่เย็น มีแต่ลมร้อน` |
 | `priority` |   | `string` | ค่า: `LOW`, `NORMAL`, `URGENT` |   |   |
 | `workshopType` |   | `string` | ค่า: `INTERNAL`, `EXTERNAL` · null ได้ | อู่ภายใน / ภายนอก — ไม่ส่ง = เลือกตอนอนุมัติ |   |
-| `workshopName` |   | `string` | ยาว ≤ 120 · null ได้ | ชื่ออู่ภายนอก — บังคับเมื่อ EXTERNAL (ยังไม่มีทะเบียนผู้ขาย) |   |
+| `workshopName` |   | `string` | ยาว ≤ 120 · null ได้ | เลิกใช้ — ใช้ `vendorId` (ทะเบียนผู้ขาย) · ยังรับชื่ออู่ภายนอกแบบพิมพ์เองเพื่อ client เดิม (ไม่ผูกผู้ขาย) |   |
+| `vendorId` |   | `string` | null ได้ | อู่ภายนอกจากทะเบียนผู้ขาย (`GET /v1/vendors?workshop=true` — อู่/ร้านยาง/ร้านอะไหล่ ที่ใช้งานอยู่) — ส่ง = อู่ภายนอก | `ven_…` |
+| `maintenancePlanId` |   | `string` | null ได้ | เปิดจาก PM ครบกำหนด (งานในแผน PM ของประเภทรถคันนี้) → ที่มา PM · ประเภทงานต้องเป็น PM · รอบนี้มีใบที่ยังไม่ปิดอยู่แล้ว → 409 `pm_already_scheduled` | `mpl_…` |
 | `estimatedAmount` |   | `string` | null ได้ | ยอดประเมิน (บาท ทศนิยม 2 ตำแหน่ง · ไม่แยก VAT) | `4500.00` |
 | `odometerKm` |   | `number` | null ได้ | เลขไมล์ ณ วันแจ้ง — ไม่ส่ง = เลขไมล์ปัจจุบันของรถ | `182340` |
 | `photoDocumentIds` |   | `array<string>` | ≤ 10 รายการ | รูปอาการ (`doc_…` รูปที่อัปโหลดเสร็จแล้ว ยังไม่ผูกกับรายการอื่น) |   |
@@ -238,7 +241,8 @@ scope: `work-orders:approve` · operationId: `WorkOrders_approve`
 |---|---|---|---|---|---|
 | `reason` | ใช่ | `string` | ยาว ≤ 500 · ยาว ≥ 5 |   | `ตรวจแล้วตรงกับอาการที่แจ้ง` |
 | `workshopType` |   | `string` | ค่า: `INTERNAL`, `EXTERNAL` | อู่ภายใน / ภายนอก — บังคับถ้าใบยังไม่ได้เลือก |   |
-| `workshopName` |   | `string` | ยาว ≤ 120 · null ได้ | ชื่ออู่ภายนอก — บังคับเมื่อ EXTERNAL |   |
+| `workshopName` |   | `string` | ยาว ≤ 120 · null ได้ | เลิกใช้ — ใช้ `vendorId` · ยังรับชื่ออู่ภายนอกแบบพิมพ์เองเพื่อ client เดิม |   |
+| `vendorId` |   | `string` | null ได้ | อู่ภายนอกจากทะเบียนผู้ขาย (`GET /v1/vendors?workshop=true` — อู่/ร้านยาง/ร้านอะไหล่ ที่ใช้งานอยู่) — ส่ง = อู่ภายนอก | `ven_…` |
 | `estimatedAmount` |   | `string` | null ได้ |   | `4500.00` |
 
 **Responses**
@@ -576,6 +580,7 @@ scope: `work-orders:read` · operationId: `VehicleWorkOrders_list`
 | `status` | query |   | `string` | คั่นด้วย, (REPORTED, APPROVED, IN_PROGRESS, DONE, CLOSED, REJECTED, CANCELLED) |
 | `workType` | query |   | `string` | คั่นด้วย, (BREAKDOWN, PM, ACCIDENT, INSPECTION, OTHER) |
 | `origin` | query |   | `string` | คั่นด้วย, (PM, DRIVER_REPORT, INCIDENT, DVIR, MANUAL) |
+| `vendorId` | query |   | `string` | ผู้ขาย / อู่ (`ven_…`) |
 | `woNo` | query |   | `string` | ค้นเลข WO (บางส่วน) |
 | `plate` | query |   | `string` | ค้นทะเบียน (บางส่วน) |
 | `symptom` | query |   | `string` | ค้นอาการ/งาน (บางส่วน) |
@@ -642,7 +647,9 @@ const { data, error } = await tms.GET('/v1/vehicles/{id}/work-orders', {
 | `reportedBy` | ใช่ | `WorkOrderPersonDto` | null ได้ | ผู้แจ้ง (ผู้ใช้) |   |
 | `reportedByDriver` | ใช่ | `WorkOrderPersonDto` | null ได้ | คนขับที่แจ้ง (แอป/ลิงก์) |   |
 | `workshopType` | ใช่ | `string` | ค่า: `INTERNAL`, `EXTERNAL` · null ได้ |   |   |
-| `workshopName` | ใช่ | `string` | null ได้ |   |   |
+| `workshopName` | ใช่ | `string` | null ได้ | ชื่ออู่ภายนอก ณ เวลาเลือก (snapshot) — ใบก่อนมีทะเบียนผู้ขาย = ชื่อที่พิมพ์เอง |   |
+| `vendor` | ใช่ | `WorkOrderVendorDto` | null ได้ | ผู้ขาย / อู่ภายนอก — null = อู่ภายใน/ยังไม่เลือก/ใบเดิมที่พิมพ์ชื่อเอง |   |
+| `maintenancePlan` | ใช่ | `WorkOrderPmPlanDto` | null ได้ | งานในแผน PM ที่เปิดใบนี้ |   |
 | `odometerKm` | ใช่ | `number` | null ได้ | เลขไมล์ ณ วันแจ้ง (กม.) |   |
 | `estimatedAmount` | ใช่ | `string` | null ได้ |   | `4500.00` |
 | `totalAmount` | ใช่ | `string` | null ได้ | ยอดจริงตอนปิดงาน | `4820.00` |

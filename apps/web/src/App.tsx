@@ -61,6 +61,8 @@ import {
   VehiclesPage,
   VehicleTypesPage,
   WorkOrdersPage,
+  VendorsPage,
+  MaintenanceCalendarPage,
 } from './lazyPages';
 
 /** กันเข้าทาง URL ตรง — ไม่มีสิทธิ์ตามเมนู → หน้า "ไม่มีสิทธิ์" (API ยังตอบ 403 เองอีกชั้น) */
@@ -121,6 +123,8 @@ const READY: Record<string, () => ReactNode> = {
   '/fleet/vehicles': () => <VehiclesPage />,
   '/fleet/documents': () => <FleetDocsPage />,
   '/fleet/work-orders': () => <WorkOrdersPage />,
+  '/fleet/maintenance': () => <MaintenanceCalendarPage />,
+  '/master/vendors': () => <VendorsPage />,
   '/fleet/incidents': () => <IncidentsPage />,
   '/fleet/dvir': () => <DvirPage />,
   '/settings/api': () => <ApiKeysPage />,

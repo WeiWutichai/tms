@@ -307,6 +307,13 @@ import {
   WorkOrdersController,
 } from './modules/work-orders/work-orders.controller';
 import { WorkOrdersService } from './modules/work-orders/work-orders.service';
+import { VendorsController } from './modules/vendors/vendors.controller';
+import { VendorsService } from './modules/vendors/vendors.service';
+import {
+  MaintenancePlansController,
+  MaintenanceSchedulesController,
+} from './modules/maintenance/maintenance.controller';
+import { MaintenanceService } from './modules/maintenance/maintenance.service';
 import { IncidentsController } from './modules/incidents/incidents.controller';
 import { IncidentsService } from './modules/incidents/incidents.service';
 import { DvirController } from './modules/dvir/dvir.controller';
@@ -516,6 +523,9 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     VehicleDocumentsController,
     WorkOrdersController,
     VehicleWorkOrdersController,
+    VendorsController,
+    MaintenancePlansController,
+    MaintenanceSchedulesController,
     IncidentsController,
     DvirController,
     CarrierDocsController,
@@ -693,6 +703,8 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     RetentionService,
     VehicleDocumentsService,
     WorkOrdersService,
+    VendorsService,
+    MaintenanceService,
     IncidentsService,
     DvirService,
     Clock,
