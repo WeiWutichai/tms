@@ -74,6 +74,19 @@ export function useWorkOrderList(query: Record<string, string> | null, persist?:
   );
 }
 
+/** ใบสั่งซ่อมของรถคันหนึ่ง ใหม่สุดก่อน (แท็บซ่อมบำรุงในโปรไฟล์รถ — 100 ใบล่าสุด) */
+export function useVehicleWorkOrders(vehicleId: string) {
+  return useQuery({
+    queryKey: [KEY, 'vehicle', vehicleId],
+    queryFn: () =>
+      unwrap(
+        api.GET('/v1/vehicles/{id}/work-orders', {
+          params: { path: { id: vehicleId }, query: { limit: 100 } },
+        }),
+      ),
+  });
+}
+
 export function useWorkOrderSummary() {
   return useQuery({
     queryKey: [KEY, 'summary'],

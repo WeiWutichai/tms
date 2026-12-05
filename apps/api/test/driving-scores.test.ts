@@ -23,6 +23,8 @@ describe('คะแนนการขับ (P2-FLEET-DSCORE)', () => {
   let drvA: string;
   let drvB: string;
   let drvC: string;
+  let drvD: string;
+  let tripNoDriver: string;
 
   const as = (role: RoleCode) => api(app, tokens[role]!);
   const KM_PER_DEG = 111.19;
@@ -64,7 +66,7 @@ describe('คะแนนการขับ (P2-FLEET-DSCORE)', () => {
   }
   /** เที่ยว IN_PROGRESS/COMPLETED ของคนขับ + จุด GPS ทุก 60 วินาที ตามช่วงความเร็ว (กม./ชม., นาที, ความเร็วของเครื่อง) */
   async function tripWithTrack(
-    driverId: string,
+    driverId: string | null,
     start: number,
     legs: { kmh: number; minutes: number; device?: number }[],
   ) {
@@ -135,6 +137,13 @@ describe('คะแนนการขับ (P2-FLEET-DSCORE)', () => {
     drvA = await driver('สมชาย ขับดี');
     drvB = await driver('สมศักดิ์ ระยะสั้น');
     drvC = await driver('สมหมาย เร็วจัด');
+    drvD = await driver('สมปอง สำรอง');
+    // เที่ยวที่ไม่มีคนขับหลัก (FLT-241): 120 กม. เร็วเกิน 1 ช่วง → กลุ่ม "ไม่ทราบคนขับ" ไม่นับเข้าคะแนนใคร
+    tripNoDriver = await tripWithTrack(null, NOV10 + 4 * 86_400_000, [
+      { kmh: 60, minutes: 60 },
+      { kmh: 60, minutes: 3, device: 95 },
+      { kmh: 60, minutes: 57 },
+    ]);
     // A: 4 ชม. 20 นาที (เร็วเกิน 2 ช่วง ช่วงละ 3 นาที) → พัก 15 นาที → ขับต่อ 2 ชม. 30 นาที ≈ 410 กม.
     await tripWithTrack(drvA, NOV10, [
       { kmh: 60, minutes: 60 },
@@ -239,6 +248,60 @@ describe('คะแนนการขับ (P2-FLEET-DSCORE)', () => {
     expect(one.counts.all).toBe(3);
   });
 
+  it('FLT-241 ไม่ทราบคนขับ: เที่ยวที่ไม่มีคนขับหลักแยกเป็นกลุ่ม ไม่มีคะแนน/อันดับ ไม่รวมในสรุป · มีคนขับภายหลัง = ย้ายไปคนนั้น', async () => {
+    let r = (await as('owner').get('/v1/driving-scores?month=2026-11').expect(200)).body;
+    expect(r.data).toHaveLength(3);
+    expect(r.unknownDriver).toMatchObject({
+      status: 'PROVISIONAL',
+      trips: 1,
+      speedingEvents: 1,
+      continuousEvents: 0,
+      drivingHours: 2,
+    });
+    expect(Number(r.unknownDriver.km)).toBeCloseTo(120, 0);
+    expect(r.summary.drivers).toBe(3);
+    expect(r.summary.speedingEvents).toBe(6);
+    const row = await db.drivingScoreMonthly.findFirst({ where: { tenantId, driverId: null } });
+    expect(row?.score).toBeNull();
+    // ฐานข้อมูล: แถวไม่ทราบคนขับห้ามมีคะแนน · 1 แถวต่อเดือน
+    await expect(
+      db.drivingScoreMonthly.update({ where: { id: row!.id }, data: { score: 50 } }),
+    ).rejects.toThrow(/unknown_no_score/);
+    await expect(
+      db.drivingScoreMonthly.create({
+        data: { ...row!, id: undefined, params: {} },
+      }),
+    ).rejects.toThrow();
+    // กรองคนขับ → ไม่มีกลุ่มนี้
+    const one = (
+      await as('owner')
+        .get(`/v1/driving-scores?month=2026-11&driver=${encodeId('driver', drvA)}`)
+        .expect(200)
+    ).body;
+    expect(one.unknownDriver).toBeNull();
+    // GET :id ของแถวไม่ทราบคนขับ = 404 (ไม่ใช่คะแนนของใคร)
+    await as('owner')
+      .get(`/v1/driving-scores/${encodeId('drivingScore', row!.id)}`)
+      .expect(404);
+
+    // ระบุคนขับหลักภายหลัง → รอบถัดไปนับให้คนนั้น · กลุ่มไม่ทราบคนขับเป็นศูนย์ (ซ่อน)
+    await db.trip.update({ where: { id: tripNoDriver }, data: { driverId: drvD } });
+    await svc.runForTenant(tenantId, new Date(Date.UTC(2026, 10, 20, 1, 0)));
+    r = (await as('owner').get('/v1/driving-scores?month=2026-11').expect(200)).body;
+    expect(r.unknownDriver).toBeNull();
+    const d = r.data.find(
+      (x: { driver: { id: string } }) => x.driver.id === encodeId('driver', drvD),
+    );
+    expect(d).toMatchObject({ speedingEvents: 1, trips: 1 });
+    expect(d.score).not.toBeNull();
+    // ถอดคนขับออกอีกครั้ง → กลับเป็นไม่ทราบคนขับ · แถวของ D เป็นศูนย์ (ซ่อน)
+    await db.trip.update({ where: { id: tripNoDriver }, data: { driverId: null } });
+    await svc.runForTenant(tenantId, new Date(Date.UTC(2026, 10, 20, 2, 0)));
+    r = (await as('owner').get('/v1/driving-scores?month=2026-11').expect(200)).body;
+    expect(r.data).toHaveLength(3);
+    expect(r.unknownDriver).toMatchObject({ trips: 1, speedingEvents: 1 });
+  });
+
   it('ค่าตั้ง drivingScore.* เปลี่ยนเกณฑ์ในรอบคำนวณถัดไป (เดือนที่ยังไม่ปิด)', async () => {
     await as('owner')
       .patch('/v1/settings')
@@ -289,6 +352,7 @@ describe('คะแนนการขับ (P2-FLEET-DSCORE)', () => {
     expect(r.status).toBe('FINAL');
     const before = r.data.map((x: { score: number }) => x.score);
     expect(r.data.every((x: { finalizedAt: string | null }) => !!x.finalizedAt)).toBe(true);
+    expect(r.unknownDriver?.status).toBe('FINAL');
     // จุดใหม่ของ B ในเดือน พ.ย. (มาช้า) + รันอีกวัน → เดือนที่ปิดไม่ถูกคำนวณทับ
     await tripWithTrack(drvB, NOV10 + 5 * 86_400_000, [{ kmh: 120, minutes: 30 }]);
     await svc.runForTenant(tenantId, new Date(Date.UTC(2026, 11, 4, 20, 0)));

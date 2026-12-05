@@ -24,7 +24,11 @@ import { EntitlementService } from '../entitlements/entitlement.service';
 import { readSettings } from '../settings/settings.service';
 import type { SettingKey } from '../settings/registry';
 import { JOB_TENANT_STATUSES, canRunJobs } from '../tenants/tenant-status';
-import type { DrivingScoreDto, DrivingScoreListDto } from './driving-score.dto';
+import type {
+  DrivingScoreDto,
+  DrivingScoreListDto,
+  DrivingScoreUnknownDriverDto,
+} from './driving-score.dto';
 
 export const DRIVING_SCORE_JOB = 'driving-score.daily';
 /** คำนวณรายวันตั้งแต่ 02:00 น. ไทย (FLT-243) */
@@ -47,7 +51,10 @@ const PARAM_KEYS = {
 } as const satisfies Record<keyof DrivingScoreParams, SettingKey>;
 
 type WithTx = <T>(fn: (tx: Tx) => Promise<T>) => Promise<T>;
-type Row = DrivingScoreMonthly & { driver: { id: string; code: string; name: string } };
+type Row = DrivingScoreMonthly & {
+  driverId: string;
+  driver: { id: string; code: string; name: string };
+};
 
 export interface DrivingScoreRunResult {
   months: { month: string; final: boolean; drivers: number; failed: number }[];
@@ -113,6 +120,7 @@ export class DrivingScoresService implements OnModuleInit {
     }
     const tx = this.db.tx;
     const rows = await this.monthRows(tx, month);
+    const unknown = driverId ? null : await this.unknownRow(tx, month);
     const trend = await this.trendRows(tx, month, driverId);
     const shaped = this.shape(rows, trend);
     const params = rows[0] ? paramsOfRow(rows[0]) : await this.currentParams(tx);
@@ -127,7 +135,7 @@ export class DrivingScoresService implements OnModuleInit {
     return {
       month,
       status: rows.length
-        ? rows.every((r) => r.status === 'FINAL')
+        ? rows.every((r) => r.status === 'FINAL') && (!unknown || unknown.status === 'FINAL')
           ? 'FINAL'
           : 'PROVISIONAL'
         : null,
@@ -147,6 +155,7 @@ export class DrivingScoresService implements OnModuleInit {
         continuousEvents: rows.reduce((a, r) => a + r.continuousEvents, 0),
         idlingHours: null,
       },
+      unknownDriver: unknown,
       counts: {
         all: shaped.length,
         good: shaped.filter((r) => r.tier === 'good').length,
@@ -169,11 +178,35 @@ export class DrivingScoresService implements OnModuleInit {
     return shaped.find((r) => r.id === encodeId('drivingScore', id))!;
   }
 
-  private monthRows(tx: Tx, month: string): Promise<Row[]> {
-    return tx.drivingScoreMonthly.findMany({
-      where: { month: monthDate(month), points: { gt: 0 } },
+  /** แถวของคนขับที่ทราบตัว (ไม่รวมกลุ่ม "ไม่ทราบคนขับ") */
+  private async monthRows(tx: Tx, month: string): Promise<Row[]> {
+    const rows = await tx.drivingScoreMonthly.findMany({
+      where: { month: monthDate(month), points: { gt: 0 }, driverId: { not: null } },
       include: { driver: { select: { id: true, code: true, name: true } } },
     });
+    return rows as Row[];
+  }
+
+  /**
+   * กลุ่ม "ไม่ทราบคนขับ" ของเดือน (FLT-241) — จุดของเที่ยวที่ไม่มีคนขับหลัก · ไม่นับเข้าคะแนนใคร ไม่จัดอันดับ
+   * ไม่อยู่ในสรุป/จำนวนต่อระดับ (ตัวเลขของคนขับที่ทราบตัวเท่านั้น) · ไม่มีข้อมูล = null
+   */
+  private async unknownRow(tx: Tx, month: string): Promise<DrivingScoreUnknownDriverDto | null> {
+    const r = await tx.drivingScoreMonthly.findFirst({
+      where: { month: monthDate(month), driverId: null, points: { gt: 0 } },
+    });
+    if (!r) return null;
+    const km = Number(r.km);
+    return {
+      status: r.status as 'PROVISIONAL' | 'FINAL',
+      km: r.km.toFixed(2),
+      trips: r.trips,
+      drivingHours: r1(r.drivingMinutes / 60),
+      speedingEvents: r.speedingEvents,
+      speedingPer100Km: km > 0 ? Math.round(((r.speedingEvents * 100) / km) * 100) / 100 : null,
+      continuousEvents: r.continuousEvents,
+      computedAt: r.computedAt.toISOString(),
+    };
   }
 
   /** 2 เดือนก่อนหน้า (แนวโน้ม 3 เดือน + คะแนนเดือนก่อน) */
@@ -184,7 +217,7 @@ export class DrivingScoresService implements OnModuleInit {
           in: [monthDate(shiftScoreMonth(month, -2)), monthDate(shiftScoreMonth(month, -1))],
         },
         points: { gt: 0 },
-        ...(driverId ? { driverId } : {}),
+        driverId: driverId ?? { not: null },
       },
       select: { driverId: true, month: true, score: true },
     });
@@ -192,7 +225,7 @@ export class DrivingScoresService implements OnModuleInit {
 
   private shape(
     rows: Row[],
-    prev: { driverId: string; month: Date; score: number | null }[],
+    prev: { driverId: string | null; month: Date; score: number | null }[],
   ): DrivingScoreDto[] {
     const scored = rows.map((r) => ({ r, km: Number(r.km), score: r.score }));
     const minRank = rows[0] ? paramsOfRow(rows[0]).minRankKm : DRIVING_SCORE_DEFAULTS.minRankKm;
@@ -375,19 +408,20 @@ export class DrivingScoresService implements OnModuleInit {
     const from = new Date(start);
     const to = new Date(end);
     // เที่ยวที่มีจุด GPS ในเดือน (เที่ยวที่ปล่อยก่อนสิ้นเดือนและจบหลังต้นเดือน − 1 วัน) → คนขับหลักของเที่ยว (FLT-241)
+    // เที่ยวที่ไม่มีคนขับหลัก → กลุ่ม "ไม่ทราบคนขับ" (driver_id NULL — ไม่นับเข้าคะแนนใคร)
     const trips = await withTx(
       (tx) =>
-        tx.$queryRaw<{ id: string; driver_id: string }[]>`
+        tx.$queryRaw<{ id: string; driver_id: string | null }[]>`
         SELECT t.id::text AS id, t.driver_id::text AS driver_id FROM trip t
-         WHERE t.driver_id IS NOT NULL
-           AND (t.dispatched_at IS NULL OR t.dispatched_at < ${to})
+         WHERE (t.dispatched_at IS NULL OR t.dispatched_at < ${to})
            AND (t.completed_at IS NULL OR t.completed_at >= ${new Date(start - 86_400_000)})
            AND EXISTS (SELECT 1 FROM vehicle_position p
                         WHERE p.tenant_id = ${tenantId}::uuid AND p.trip_id = t.id AND p.source = 'driver_app'
                           AND p.occurred_at >= ${from} AND p.occurred_at < ${to})`,
     );
-    const byDriver = new Map<string, string[]>();
+    const byDriver = new Map<string | null, string[]>();
     for (const t of trips) byDriver.set(t.driver_id, [...(byDriver.get(t.driver_id) ?? []), t.id]);
+    const known = [...byDriver.keys()].filter((k): k is string => k !== null);
     const mDate = monthDate(month);
     let drivers = 0;
     let failed = 0;
@@ -405,16 +439,26 @@ export class DrivingScoresService implements OnModuleInit {
             now,
           }),
         );
-        drivers += 1;
+        if (driverId) drivers += 1;
       } catch (e) {
         failed += 1;
-        this.logger.warn(`tenant ${tenantId} ${month}: driver ${driverId} failed: ${String(e)}`);
+        this.logger.warn(
+          `tenant ${tenantId} ${month}: driver ${driverId ?? '(unknown)'} failed: ${String(e)}`,
+        );
       }
     }
     await withTx(async (tx) => {
       // คนขับที่เคยมีแถว (ยังไม่ปิด) แต่รอบนี้ไม่มีจุดแล้ว (เช่น เปลี่ยนคนขับของเที่ยว) → ตัวเลขเป็นศูนย์ (ไม่ลบ — ซ่อนจากรายการ)
+      // (กลุ่ม "ไม่ทราบคนขับ" ก็เช่นกัน เมื่อรอบนี้ไม่มีเที่ยวที่ไม่มีคนขับหลักแล้ว)
       await tx.drivingScoreMonthly.updateMany({
-        where: { month: mDate, status: 'PROVISIONAL', driverId: { notIn: [...byDriver.keys()] } },
+        where: {
+          month: mDate,
+          status: 'PROVISIONAL',
+          OR: [
+            { driverId: { not: null, notIn: known } },
+            ...(byDriver.has(null) ? [] : [{ driverId: null }]),
+          ],
+        },
         data: {
           km: 0,
           drivingMinutes: 0,
@@ -442,7 +486,8 @@ export class DrivingScoresService implements OnModuleInit {
     tx: Tx,
     o: {
       tenantId: string;
-      driverId: string;
+      /** null = กลุ่ม "ไม่ทราบคนขับ" (ไม่มีคะแนน) */
+      driverId: string | null;
       tripIds: string[];
       from: Date;
       to: Date;
@@ -486,14 +531,15 @@ export class DrivingScoresService implements OnModuleInit {
       continuousEvents: m.continuousEvents,
       trips: m.trips,
       points: m.points,
-      score: s.score,
+      // FLT-241 ไม่ทราบคนขับ → ไม่นับเข้าคะแนนใคร
+      score: o.driverId ? s.score : null,
     });
   }
 
   private async upsert(
     tx: Tx,
     tenantId: string,
-    driverId: string,
+    driverId: string | null,
     month: Date,
     now: Date,
     params: DrivingScoreParams,
@@ -509,8 +555,9 @@ export class DrivingScoresService implements OnModuleInit {
       score: number | null;
     },
   ) {
-    const cur = await tx.drivingScoreMonthly.findUnique({
-      where: { tenantId_driverId_month: { tenantId, driverId, month } },
+    // findFirst (ไม่ใช่ findUnique): driver_id NULL ใช้ unique บางส่วน (tenant, month) ของ migration 0237
+    const cur = await tx.drivingScoreMonthly.findFirst({
+      where: { tenantId, driverId, month },
       select: { id: true, status: true },
     });
     if (cur?.status === 'FINAL') return; // เดือนที่ปิดแล้วไม่ทับ

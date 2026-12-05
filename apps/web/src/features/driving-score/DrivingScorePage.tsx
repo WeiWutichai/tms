@@ -369,6 +369,32 @@ export function DrivingScorePage() {
             onGoto={go}
           />
         )}
+        {/* FLT-241 กลุ่ม "ไม่ทราบคนขับ" — ต้นแบบไม่มี: กล่องเส้นประแบบ pmNote ใต้ตาราง (ไม่ใช่แถวในอันดับ) [DECISION spec/12 §3] */}
+        {!q.isError && d?.unknownDriver && (
+          <div
+            data-testid="dscore-unknown"
+            style={{
+              border: '1px dashed #C9CDC3',
+              borderRadius: 12,
+              padding: '12px 16px',
+              display: 'flex',
+              flexDirection: 'column',
+              gap: 4,
+            }}
+          >
+            <span style={{ fontWeight: 600 }}>{t('dscore.unknown.t')}</span>
+            <span style={{ ...MONO, whiteSpace: 'normal' }}>
+              {t('dscore.unknown.v', {
+                t: d.unknownDriver.trips,
+                km: kmText(d.unknownDriver.km),
+                sp: d.unknownDriver.speedingEvents,
+                h,
+                c: d.unknownDriver.continuousEvents,
+              })}
+            </span>
+            <span style={{ fontSize: 13, color: '#3B424C' }}>{t('dscore.unknown.d')}</span>
+          </div>
+        )}
       </div>
       {open && (
         <DrivingScoreDrawer

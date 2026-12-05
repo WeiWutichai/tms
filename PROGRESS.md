@@ -539,6 +539,15 @@
 
 ## บันทึกรายวัน
 
+### 5 ธ.ค. 2569 (lane vprof: ปิด follow-up เว็บของ #275/#279/#280 — แท็บซ่อมบำรุงในโปรไฟล์รถ · หน้าตั้งค่าเกณฑ์คะแนนการขับ · กลุ่ม "ไม่ทราบคนขับ" FLT-241 — `p2/fleet-web-followups` · migration **0237_driving_score_unknown_driver**) **[เสร็จ 5 ธ.ค. 2569 — รอ review/merge]**
+
+- **โปรไฟล์รถ → แท็บซ่อมบำรุง** (ต้นแบบ vFProf `pr.is.pm`): `apps/web/src/features/vehicles/VehicleMaintenanceTab.tsx` (+ test) · ซ้าย "แผน PM" การ์ดต่องาน (รอบ · ป้าย เกินกำหนด/ครบกำหนด/วางแผนแล้ว/ปกติ · แถบความคืบหน้าจากเลขไมล์/วันจริง · ใช้ไป/ผ่านมา · อีก/เกิน · "สร้างใบสั่งซ่อม" → ฟอร์ม PM เดิม) · ขวา "ประวัติใบสั่งซ่อม" (100 ใบล่าสุด คลิก = เปิดใบ) · รถร่วม/ปลดระวาง/ไม่มีแผน = ข้อความเส้นประ · `?tab=pm` (ปฏิทินซ่อมบำรุงคลิกงานมาที่แท็บนี้) · แท็บเห็นเฉพาะ `work-orders:read` · ใช้ API เดิม (`/v1/maintenance-schedules/due?vehicleId=`, `/v1/vehicles/{id}/work-orders`) — ไม่มี API ใหม่ · CSS `tms-vprof__pm*` ใน `packages/ui/src/ui.css`
+- **ตั้งค่า → คะแนนการขับขี่** (`DrivingScoreSection` ใน `features/settings/OrgSections.tsx` + `sections.ts` key `dscore` + ⌘K หัวข้อย่อย): 8 ค่า `drivingScore.*` 2 กลุ่ม ช่วงค่าเดียวกับ registry · plan/12 #55–62 = UI (checklist test ผ่าน)
+- **FLT-241 ไม่ทราบคนขับ**: job คำนวณเที่ยวที่ไม่มีคนขับหลักเป็นแถว `driver_id` NULL (migration 0237: nullable + unique บางส่วน (tenant, month) + CHECK ไม่มีคะแนน) · `GET /v1/driving-scores` เพิ่ม `unknownDriver` (ไม่มีคะแนน/อันดับ ไม่รวม summary/counts · กรองคนขับ = null · GET :id = 404) · หน้าเว็บ = กล่องเส้นประใต้ตาราง
+- spec/12 §3: แถวใหม่ "โปรไฟล์รถ → แท็บซ่อมบำรุง" [DECISION] · ปิด OPEN ในแถวปฏิทิน/แจ้งเตือนกองรถ/DSCORE/ST2-T07 · help: `15-maintenance-calendar.md`, `31-driving-score.md` · OpenAPI + api-docs + help-center build แล้ว · ภาพเทียบ `design/compare/cmp-vprof-*.png` (สคริปต์ `apps/web/scripts/compare-vprof.mjs`)
+- ทดสอบ: API `driving-scores.test.ts` 10/10 · `settings-checklist` · `isolation.test.ts` 8/8 (ต้อง `--testTimeout` ยาว — เครื่อง load สูง 30 วิ timeout) · web `VehicleMaintenanceTab` / `OrgSections` / `drivingScore` / `maintenance` / shell ผ่าน · typecheck api/web ผ่าน · lint-i18n/icons/prettier ผ่าน · ยังไม่รัน `ci:local` เต็ม (lead สั่งไม่ต้อง)
+- ค้าง: แท็บอื่นของโปรไฟล์รถ (ยาง/น้ำมัน/เลขไมล์/เช่าซื้อ/ต้นทุน/ประวัติ + KPI) · ลำดับการ์ด PM = วันครบกำหนด (ต้นแบบ = ลำดับแผน — DTO ไม่มี sortOrder) · ประวัติใบสั่งซ่อมไม่แบ่งหน้า (100 ใบ) · จุด GPS ของรถที่ไม่มีเที่ยว (GPS connector) ยังไม่มีแหล่งข้อมูล
+
 ### 5 ธ.ค. 2569 (แก้บั๊กจาก PO: เมนู ⋮ ของแถวตารางถูกกรอบตัด — `fix/rowmenu-clipped`)
 
 - **ทำอะไร:** PO แจ้งจาก staging — หน้า ตั้งค่า → ผู้ใช้และสิทธิ์ (มีแถวเดียว) กด ⋮ แล้วเห็นเมนูไม่ครบ เพราะเมนูเป็น `position: absolute` ในกรอบตารางที่ `overflow` ตัดทิ้ง · เพิ่ม `FloatingMenu` ใน `@tms/ui` (portal ที่ body + `position: fixed` ตามตำแหน่งปุ่ม · ที่ด้านล่างไม่พอ → พลิกขึ้น · เลื่อนหน้า/ย่อขยายจอ → เมนูขยับตามปุ่ม) ใช้ทั้ง `DataTable` (ทุกตาราง) และ `RowMenu` ของหน้าผู้ใช้ · หน้าตาเมนูเดิม (คลาส `tms-rowmenu`)

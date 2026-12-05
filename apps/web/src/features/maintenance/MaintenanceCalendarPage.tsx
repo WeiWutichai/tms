@@ -138,8 +138,7 @@ function Pill({ e, missing }: { e: PmDue; missing?: boolean }) {
 
 /**
  * รถ → ปฏิทินซ่อมบำรุง (PLAN §11.1 · docs/04 B2 ข้อ 3 + B2.2 · spec/06 FLT-D) — ต้นแบบ TMS v4 vFCal (`fcal`)
- * - ซ้าย: ปฏิทิน เดือน / สัปดาห์ / รายการ (60 วันข้างหน้า) + คำอธิบายสี · คลิกงาน = โปรไฟล์รถ
- *   (ต้นแบบเปิดแท็บซ่อมบำรุงของโปรไฟล์ — โปรไฟล์ยังไม่มีแท็บนี้ [OPEN spec/12 §3])
+ * - ซ้าย: ปฏิทิน เดือน / สัปดาห์ / รายการ (60 วันข้างหน้า) + คำอธิบายสี · คลิกงาน = โปรไฟล์รถแท็บซ่อมบำรุง (`?tab=pm`)
  * - ขวา: ครบกำหนดใน 14 วัน (สร้างใบสั่งซ่อม / มีใบสั่งซ่อมแล้ว) · แผน PM ต่อประเภทรถ (ทุก N กม. · ทุก N วัน · เตือน (วัน)) + บันทึกแผน PM
  * - เดือน/สัปดาห์ = ของวันนี้ (ต้นแบบไม่มีปุ่มเลื่อนเดือน) · วันครบ = วันที่ถึงก่อนระหว่างรอบวันกับวันคาดจาก กม./วัน เฉลี่ย
  * - "เพิ่มงาน" ในตารางแผน PM ต้นแบบไม่มี (มีแต่ค่าตัวอย่าง) — บริษัทใหม่ยังไม่มีแผน [DECISION spec/12 §3]
@@ -166,7 +165,8 @@ export function MaintenanceCalendarPage() {
         : e.remainingDays === 0
           ? t('fcal.today')
           : t('fcal.whenIn', { d: fd(e.effectiveDate), n: e.remainingDays });
-  const open = (e: PmDue) => navigate(`/fleet/vehicles/${e.vehicle.id}`);
+  // ต้นแบบ: คลิกงาน = โปรไฟล์รถแท็บซ่อมบำรุง
+  const open = (e: PmDue) => navigate(`/fleet/vehicles/${e.vehicle.id}?tab=pm`);
   const plate = (e: PmDue) => vehPlate(t, e.vehicle);
 
   const cells = useMemo(() => monthCells(today), [today]);
