@@ -54,10 +54,25 @@ async function token(page: Page): Promise<string> {
   return ((await r2.json()) as { accessToken: string }).accessToken;
 }
 
+/** ฐาน E2E สะสม endpoint จากรอบก่อนจนครบโควตาแพ็กเกจ (409 webhook_limit_reached) → ลบของเดิมผ่าน API ก่อนเริ่ม */
+async function clearEndpoints(page: Page): Promise<void> {
+  const headers = { authorization: `Bearer ${await token(page)}` };
+  const r = await page.request.get('/v1/webhooks?limit=100', { headers });
+  expect(r.status(), await r.text()).toBe(200);
+  for (const e of ((await r.json()) as { data: { id: string }[] }).data) {
+    const d = await page.request.delete(`/v1/webhooks/${e.id}`, {
+      headers,
+      data: { reason: 'ล้างข้อมูลทดสอบ E2E รอบก่อน' },
+    });
+    expect([204, 404], await d.text()).toContain(d.status());
+  }
+}
+
 test.describe.serial('นักพัฒนา / Open API → Webhooks', () => {
   test('เพิ่ม endpoint จากฟอร์ม → ตรวจ URL/event → signing secret แสดงครั้งเดียว → แถวในตาราง', async ({
     page,
   }) => {
+    await clearEndpoints(page);
     await page.goto('/settings/api');
     await page.getByRole('tab', { name: /Webhooks/ }).click();
     await expect(page).toHaveURL(/tab=hooks/);
