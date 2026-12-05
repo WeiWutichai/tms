@@ -23,6 +23,20 @@ pnpm --filter @tms/driver start      # เปิด Metro (Expo dev server)
 ฐาน URL ของ API (ไม่รวม `/v1`): `EXPO_PUBLIC_API_BASE_URL=https://api.example.com pnpm --filter @tms/driver start`
 ไม่ตั้ง: dev = `http://10.0.2.2:4410` (API ในเครื่องเมื่อเปิดจาก Android emulator) · release = แอปล้มตอนเปิดด้วย `ConfigError` (ต้องตั้งเสมอ) · มือถือจริงต้องตั้งเป็น IP ของเครื่องที่รัน API
 
+## APK release สำหรับทดสอบบนมือถือจริง (sideload — P2D-ST1-T06 ส่วนแรก)
+
+```sh
+EXPO_PUBLIC_API_BASE_URL=https://<host ของ API ไม่รวม /v1> \
+KEYSTORE_ENV=<ไฟล์ค่ากุญแจนอก repo> \
+bash apps/driver/scripts/build-apk.sh            # ค่าเริ่ม: arm64-v8a + armeabi-v7a (1 APK ต่อ ABI)
+```
+
+- `KEYSTORE_ENV` = ไฟล์ `STORE_FILE=` `STORE_PASSWORD=` `KEY_ALIAS=` `KEY_PASSWORD=` — keystore เก็บนอก repo เสมอ (สร้างด้วย `keytool -genkeypair -storetype PKCS12 ...`) · เครื่องที่ติดตั้งแล้วอัปเดตทับได้เฉพาะ APK ที่เซ็นด้วยกุญแจเดียวกัน
+- ต้องมี JDK 17+ (สคริปต์ใช้ JBR ของ Android Studio ถ้าไม่ได้ตั้ง `JAVA_HOME`), Node 22, Android SDK + NDK/platform ตาม RN/Expo (Expo SDK 58: NDK `27.1.12297006`, platform `android-37.0`, build-tools `37.0.0` — `sdkmanager --install ...`)
+- ผลลัพธ์ `apps/driver/dist-apk/tms-driver-<versionName>-<versionCode>-<abi>.apk` (ไม่ commit) · ล้มถ้า APK ใดเกิน 40 MB (docs/04 E2.2)
+- versionName = `expo.version`, versionCode = `expo.android.versionCode` (ยังไม่ตั้ง = 1) ใน `app.json` · การเพิ่ม versionCode อัตโนมัติและอัปโหลด Play ยังค้าง (X-14)
+- ติดตั้ง: `adb install -r <apk>` หรือส่งไฟล์ให้มือถือแล้วเปิด (อนุญาต "ติดตั้งแอปที่ไม่รู้จัก" ให้แอปที่ใช้เปิดไฟล์)
+
 ## ตรวจ (รันใน `pnpm ci:local` ด้วย — ไม่ต้องมี emulator/อุปกรณ์/เครือข่าย)
 
 | คำสั่ง | ทำอะไร |
