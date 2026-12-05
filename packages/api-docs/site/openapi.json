@@ -34865,6 +34865,152 @@
         ]
       }
     },
+    "/v1/fuel-tanks/losses": {
+      "get": {
+        "operationId": "FuelTanks_losses",
+        "parameters": [
+          {
+            "name": "from",
+            "required": false,
+            "in": "query",
+            "description": "เดือนแรก (YYYY-MM เวลาไทย) — ค่าเริ่ม = เดือนนี้",
+            "schema": {
+              "example": "2026-07",
+              "type": "string"
+            }
+          },
+          {
+            "name": "to",
+            "required": false,
+            "in": "query",
+            "description": "เดือนสุดท้าย (รวม) — ค่าเริ่ม = เดือนนี้ (หรือ from ถ้าเลยเดือนนี้) · ช่วงไม่เกิน 24 เดือน",
+            "schema": {
+              "example": "2026-12",
+              "type": "string"
+            }
+          },
+          {
+            "name": "tankId",
+            "required": false,
+            "in": "query",
+            "description": "เฉพาะถังนี้",
+            "schema": {
+              "example": "ftnk_…",
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/FuelTankLossListDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "ไม่มีสิทธิ์ หรือแพ็กเกจไม่มีฟีเจอร์ `fleetx` (ยาง อะไหล่ ถังน้ำมัน)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "feature_not_in_plan": {
+                    "value": {
+                      "code": "feature_not_in_plan",
+                      "status": 403
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "validation_failed": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/validation_failed",
+                      "title": "ข้อมูลไม่ถูกต้อง",
+                      "status": 422,
+                      "code": "validation_failed",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…",
+                      "errors": [
+                        {
+                          "field": "deliveryOrderIds[0]",
+                          "code": "invalid_reference",
+                          "message": "not found"
+                        },
+                        {
+                          "field": "plannedEndAt",
+                          "code": "outside_trip_date",
+                          "message": "must be on tripDate"
+                        }
+                      ]
+                    }
+                  },
+                  "idempotency_mismatch": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/idempotency_mismatch",
+                      "title": "Idempotency-Key นี้เคยใช้กับข้อมูลอื่น",
+                      "status": 422,
+                      "code": "idempotency_mismatch",
+                      "instance": "/v1/trips/trp_3f2a…",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ค่าใช้จ่ายน้ำมันสูญหาย (หรือ gain) รายเดือนต่อถัง — ส่วนต่างของการวัดที่ปรับยอดแล้ว × ต้นทุนเฉลี่ย ณ เวลาวัด (FLT-183)",
+        "tags": [
+          "fuel-tanks"
+        ],
+        "x-required-scopes": [
+          "fuel-logs:read"
+        ]
+      }
+    },
     "/v1/fuel-tanks/{id}": {
       "get": {
         "operationId": "FuelTanks_get",
@@ -88659,6 +88805,16 @@
             "example": "1610.00",
             "description": "จ่ายออกเดือนนี้ (ลิตร)"
           },
+          "lossThisMonthL": {
+            "type": "string",
+            "example": "170.00",
+            "description": "น้ำมันสูญหายเดือนนี้ (ลิตร) = −Σ ส่วนต่างของการวัดที่ปรับยอดแล้วในเดือน (ไม่นับที่ยกเลิก) · ลบ = เกิน (FLT-183)"
+          },
+          "lossThisMonthAmount": {
+            "type": "string",
+            "example": "5408.39",
+            "description": "ค่าใช้จ่ายน้ำมันสูญหายเดือนนี้ (บาท) = Σ lossAmount ของการวัดที่ปรับยอดแล้วในเดือน · ลบ = gain (FLT-183)"
+          },
           "flaggedOpen": {
             "type": "number",
             "description": "การวัดที่ส่วนต่างผิดปกติและยังไม่ปรับยอด (badge เมนู)"
@@ -88683,6 +88839,8 @@
           "month",
           "receivedThisMonthL",
           "dispensedThisMonthL",
+          "lossThisMonthL",
+          "lossThisMonthAmount",
           "flaggedOpen",
           "counts",
           "version"
@@ -88727,6 +88885,84 @@
         },
         "required": [
           "data"
+        ]
+      },
+      "FuelTankLossListDto": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "example": "2026-12"
+          },
+          "to": {
+            "type": "string",
+            "example": "2026-12"
+          },
+          "data": {
+            "description": "ต่อเดือนต่อถัง (มีรายการเท่านั้น)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/FuelTankLossRowDto"
+            }
+          },
+          "totalLossLiters": {
+            "type": "string",
+            "example": "170.00"
+          },
+          "totalLossAmount": {
+            "type": "string",
+            "example": "5408.39"
+          }
+        },
+        "required": [
+          "from",
+          "to",
+          "data",
+          "totalLossLiters",
+          "totalLossAmount"
+        ]
+      },
+      "FuelTankLossRowDto": {
+        "type": "object",
+        "properties": {
+          "month": {
+            "type": "string",
+            "example": "2026-12"
+          },
+          "tankId": {
+            "type": "string",
+            "example": "ftnk_…"
+          },
+          "tankName": {
+            "type": "string"
+          },
+          "dips": {
+            "type": "number",
+            "description": "จำนวนการวัดที่ปรับยอดแล้ว"
+          },
+          "lossLiters": {
+            "type": "string",
+            "example": "170.00",
+            "description": "ลิตรสูญหาย (ลบ = เกิน)"
+          },
+          "lossAmount": {
+            "type": "string",
+            "example": "5408.39",
+            "description": "ค่าใช้จ่ายน้ำมันสูญหาย (บาท — ลบ = gain)"
+          },
+          "unvalued": {
+            "type": "number",
+            "description": "การวัดที่ปรับยอดก่อนมีการคิดมูลค่า (ไม่มีมูลค่า — นับเป็น 0)"
+          }
+        },
+        "required": [
+          "month",
+          "tankId",
+          "tankName",
+          "dips",
+          "lossLiters",
+          "lossAmount",
+          "unvalued"
         ]
       },
       "FuelTankMovementDto": {
@@ -88872,6 +89108,18 @@
             "type": "string",
             "nullable": true
           },
+          "lossCostPerLiter": {
+            "type": "string",
+            "nullable": true,
+            "example": "31.8141",
+            "description": "ปรับยอดแล้ว: ต้นทุนเฉลี่ย/ลิตร ณ เวลาวัด ที่ใช้คิดมูลค่าส่วนต่าง (FLT-183)"
+          },
+          "lossAmount": {
+            "type": "string",
+            "nullable": true,
+            "example": "6680.96",
+            "description": "ปรับยอดแล้ว: ค่าใช้จ่ายน้ำมันสูญหายของเดือนที่วัด = −ส่วนต่าง × ต้นทุนเฉลี่ย (บวก = สูญหาย · ลบ = gain) — ยกเลิกการวัด = ไม่นับ"
+          },
           "note": {
             "type": "string",
             "nullable": true
@@ -88945,6 +89193,8 @@
           "reconciledAt",
           "reconciledByName",
           "reconcileReason",
+          "lossCostPerLiter",
+          "lossAmount",
           "note",
           "voided",
           "voidedAt",

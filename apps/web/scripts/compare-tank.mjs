@@ -192,8 +192,70 @@ const pair = async (tag, left, right) => {
   await M.screenshot({ path: `${out}cmp-p2-fleet-t03-tank-${tag}-1440.png` });
   console.log(`wrote design/compare/cmp-p2-fleet-t03-tank-${tag}-1440.png`);
 };
-await pair('list', a.list, c.list);
-await pair('drawer', a.drawer, c.drawer);
-await pair('form', a.form, c.form);
+if (process.env.FOLLOWUPS) {
+  // lane tank2 (follow-up #276): หลายถัง/ตั้งค่าถัง + ค่าใช้จ่ายน้ำมันสูญหาย — ต้นแบบมีถังเดียว จึงเทียบกับหน้า/drawer/ฟอร์มเดิมของต้นแบบ
+  // ใช้: FOLLOWUPS=1 WEB=http://localhost:7023 node scripts/compare-tank.mjs → design/compare/cmp-tank2-*.png
+  const all = (await call('get', '/v1/fuel-tanks')).data;
+  let t2 = all.find((x) => x.name === 'ถังสาขาลาดกระบัง');
+  if (!t2) {
+    t2 = await call('post', '/v1/fuel-tanks', {
+      name: 'ถังสาขาลาดกระบัง',
+      capacityL: '5000',
+      fuelType: 'DIESEL',
+    });
+    const T = `/v1/fuel-tanks/${t2.id}`;
+    const pump = (await call('get', '/v1/vendors?kind=FUEL_STATION&status=active&limit=5')).data[0];
+    const v0 = (await call('get', '/v1/vehicles?limit=50')).data.find((x) => x.ownership === 'OWN');
+    await call('post', `${T}/receipts`, {
+      liters: '3000',
+      pricePerLiter: '31.50',
+      vendorId: pump.id,
+      docNo: 'IV6912-0101',
+      receivedAt: min(300),
+    });
+    await call('post', `${T}/dispenses`, {
+      vehicleId: v0.id,
+      liters: '200',
+      odometerKm: 130000,
+      dispensedAt: min(280),
+    });
+    const d = await call('post', `${T}/dips`, { measuredLiters: '2770', measuredAt: min(260) });
+    await call('post', `/v1/fuel-tank-movements/${d.id}/reconcile`, {
+      reason: 'ปรับยอดตามวัด ตรวจแล้วมีรอยซึมที่วาล์ว',
+    });
+  }
+  const real2 = async () => {
+    await W.goto('/fleet/fuel-tank');
+    await W.getByRole('combobox', { name: 'เลือกถัง' }).selectOption({ label: 'ถังสาขาลาดกระบัง' });
+    await W.locator('tbody tr').filter({ hasText: 'TK-' }).first().waitFor({ timeout: 60_000 });
+    await W.getByTestId('tank-loss').waitFor({ timeout: 60_000 });
+    await W.waitForLoadState('networkidle');
+  };
+  await real2();
+  const f = { list: await W.screenshot() };
+  await W.locator('tbody tr').filter({ hasText: 'วัดถัง' }).first().click();
+  await W.locator('.tms-drawer').getByText('ค่าใช้จ่ายน้ำมันสูญหาย').waitFor({ timeout: 60_000 });
+  await W.waitForLoadState('networkidle');
+  f.drawer = await W.screenshot();
+  await real2();
+  await W.getByRole('button', { name: /ตั้งค่าถัง/ }).click();
+  await W.getByRole('dialog').filter({ hasText: 'ค่าเผื่อส่วนต่าง' }).waitFor({ timeout: 60_000 });
+  f.form = await W.screenshot();
+  const pair2 = async (tag, left, right) => {
+    const M = await (await b.newContext({ viewport: { width: 2900, height: 960 } })).newPage();
+    await M.setContent(
+      `<body style="margin:0;display:flex;gap:20px;background:#333;font:16px sans-serif;color:#fff"><div><div style="padding:8px">ต้นแบบ (TMS v4)</div><img src="data:image/png;base64,${left.toString('base64')}"></div><div><div style="padding:8px">ของจริง (apps/web)</div><img src="data:image/png;base64,${right.toString('base64')}"></div></body>`,
+    );
+    await M.screenshot({ path: `${out}cmp-tank2-${tag}-1440.png` });
+    console.log(`wrote design/compare/cmp-tank2-${tag}-1440.png`);
+  };
+  await pair2('list', a.list, f.list);
+  await pair2('drawer', a.drawer, f.drawer);
+  await pair2('settings', a.form, f.form);
+} else {
+  await pair('list', a.list, c.list);
+  await pair('drawer', a.drawer, c.drawer);
+  await pair('form', a.form, c.form);
+}
 await b.close();
 srv.close();

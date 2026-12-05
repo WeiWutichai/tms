@@ -17,13 +17,18 @@ vi.mock('../../shell/AppShell', () => ({
 vi.mock('../master/HistoryTab', () => ({ HistoryTab: () => <div>history</div> }));
 const GET = vi.fn();
 const POST = vi.fn();
+const PATCH = vi.fn();
 vi.mock('../../api', async (orig) => ({
   ...(await orig<typeof import('../../api')>()),
-  api: { GET: (...a: unknown[]) => GET(...a), POST: (...a: unknown[]) => POST(...a) },
+  api: {
+    GET: (...a: unknown[]) => GET(...a),
+    POST: (...a: unknown[]) => POST(...a),
+    PATCH: (...a: unknown[]) => PATCH(...a),
+  },
 }));
 const { TankPage } = await import('./TankPage');
 const { TankDrawer } = await import('./TankDrawer');
-const { TankFormDrawer } = await import('./TankDialogs');
+const { TankFormDrawer, EditTankDrawer } = await import('./TankDialogs');
 const { litersNum, ppl2, signedLiters, tabQuery } = await import('./useTank');
 
 const ok = (data: unknown) => ({ data, response: { ok: true, status: 200 } });
@@ -51,6 +56,8 @@ const tank: FuelTank = {
   month: '2026-12',
   receivedThisMonthL: '6000.00',
   dispensedThisMonthL: '1610.00',
+  lossThisMonthL: '0.00',
+  lossThisMonthAmount: '0.00',
   flaggedOpen: 1,
   counts: { all: 11, in: 2, out: 6, meas: 3, flag: 1 },
   version: 1,
@@ -84,6 +91,8 @@ const move = (over: Partial<TankMove> = {}): TankMove => ({
   reconciledAt: null,
   reconciledByName: null,
   reconcileReason: null,
+  lossCostPerLiter: null,
+  lossAmount: null,
   note: null,
   voided: false,
   voidedAt: null,
@@ -117,6 +126,8 @@ beforeEach(() => {
   scopes = ['*'];
   GET.mockReset();
   POST.mockReset();
+  PATCH.mockReset();
+  sessionStorage.clear();
 });
 
 describe('ถังน้ำมันบริษัท — ตัวช่วย', () => {
@@ -230,7 +241,9 @@ describe('ถังน้ำมันบริษัท — ฟอร์มแ�
   it('drawer วัดยอดผิดปกติ: แถบเตือนตามเกณฑ์ + ปรับยอดตามวัดต้องมีเหตุผล ≥ 10', async () => {
     GET.mockImplementation(async () => ok(move()));
     POST.mockImplementation(async () => ok(move({ reconciled: true, actions: ['void'] })));
-    wrap(<TankDrawer id="ftmv_1" tank={tank} canApprove onClose={() => {}} onToast={() => {}} />);
+    wrap(
+      <TankDrawer id="ftmv_1" tanks={[tank]} canApprove onClose={() => {}} onToast={() => {}} />,
+    );
     expect(await screen.findByText('ถังน้ำมันบริษัท · วัดถัง')).toBeTruthy();
     expect(screen.getAllByText('ส่วนต่างผิดปกติ').length).toBeGreaterThan(0);
     expect(
@@ -256,7 +269,7 @@ describe('ถังน้ำมันบริษัท — ฟอร์มแ�
     wrap(
       <TankDrawer
         id="ftmv_2"
-        tank={tank}
+        tanks={[tank]}
         canApprove={false}
         onClose={() => {}}
         onToast={() => {}}
@@ -264,5 +277,169 @@ describe('ถังน้ำมันบริษัท — ฟอร์มแ�
     );
     expect(await screen.findByText('FX-6912-0003 · รอตรวจ')).toBeTruthy();
     expect(screen.queryByRole('button', { name: /ปรับยอดตามวัด|ยกเลิกรายการ/ })).toBeNull();
+  });
+});
+
+describe('ถังน้ำมันบริษัท — หลายถัง / ตั้งค่า / ค่าใช้จ่ายน้ำมันสูญหาย (lane tank2)', () => {
+  const tank2: FuelTank = {
+    ...tank,
+    id: 'ftnk_2',
+    name: 'ถังสาขาลาดกระบัง',
+    bookLiters: '3500.00',
+    lossThisMonthL: '170.00',
+    lossThisMonthAmount: '5408.39',
+    version: 3,
+  };
+
+  it('ถังเดียว = ไม่มีช่องเลือกถัง (เหมือนต้นแบบ) · มีปุ่ม ตั้งค่าถัง / เพิ่มถัง สำหรับผู้อนุมัติ', async () => {
+    GET.mockImplementation(async (path: string) =>
+      path === '/v1/fuel-tanks'
+        ? ok({ data: [tank] })
+        : ok({ data: [], nextCursor: null, hasMore: false }),
+    );
+    wrap(<TankPage />);
+    await screen.findByText('12,080');
+    expect(screen.queryByRole('combobox', { name: 'เลือกถัง' })).toBeNull();
+    expect(screen.getByRole('button', { name: /ตั้งค่าถัง/ })).toBeTruthy();
+    expect(screen.getByRole('button', { name: /เพิ่มถัง/ })).toBeTruthy();
+    expect(screen.queryByTestId('tank-loss')).toBeNull();
+  });
+
+  it('หลายถัง → เลือกถังแล้วการ์ด/รายการเปลี่ยนตามถัง + แสดงน้ำมันสูญหายเดือนนี้', async () => {
+    GET.mockImplementation(async (path: string, opts?: { params?: { path?: { id?: string } } }) =>
+      path === '/v1/fuel-tanks'
+        ? ok({ data: [tank, tank2] })
+        : ok({
+            data: opts?.params?.path?.id === 'ftnk_2' ? [move({ movementNo: 'TK-0099' })] : [],
+            nextCursor: null,
+            hasMore: false,
+          }),
+    );
+    wrap(<TankPage />);
+    const pick = (await screen.findByRole('combobox', { name: 'เลือกถัง' })) as HTMLSelectElement;
+    expect(pick.value).toBe('ftnk_1');
+    fireEvent.change(pick, { target: { value: 'ftnk_2' } });
+    expect(await screen.findByText('3,500')).toBeTruthy();
+    expect(await screen.findByText('TK-0099')).toBeTruthy();
+    expect(screen.getByTestId('tank-loss').textContent).toBe(
+      'น้ำมันสูญหายเดือนนี้ 170 ลิตร · ฿5,408.39',
+    );
+  });
+
+  it('น้ำมันเกินเดือนนี้: คำตามเครื่องหมายเงิน + สีเขียว (ไม่ใช่สีแดง error) · ลิตร/เงินเป็น 0 ทั้งคู่ = ซ่อน', async () => {
+    const gainTank = { ...tank, lossThisMonthL: '-0.37', lossThisMonthAmount: '-11.22' };
+    GET.mockImplementation(async (path: string) =>
+      path === '/v1/fuel-tanks'
+        ? ok({ data: [gainTank] })
+        : ok({ data: [], nextCursor: null, hasMore: false }),
+    );
+    wrap(<TankPage />);
+    const el = await screen.findByTestId('tank-loss');
+    expect(el.textContent).toBe('น้ำมันเกินเดือนนี้ 0.37 ลิตร · ฿11.22');
+    expect(el.style.color).toBe('rgb(23, 115, 63)');
+  });
+
+  it('ลิตรเป็น 0 แต่เงินไม่เป็น 0 (หลายรายการหักล้าง) = ยังแสดง · ใช้เครื่องหมายเงิน', async () => {
+    const mixed = { ...tank, lossThisMonthL: '0.00', lossThisMonthAmount: '12.50' };
+    GET.mockImplementation(async (path: string) =>
+      path === '/v1/fuel-tanks'
+        ? ok({ data: [mixed] })
+        : ok({ data: [], nextCursor: null, hasMore: false }),
+    );
+    wrap(<TankPage />);
+    const el = await screen.findByTestId('tank-loss');
+    expect(el.textContent).toBe('น้ำมันสูญหายเดือนนี้ 0 ลิตร · ฿12.50');
+    expect(el.style.color).toBe('rgb(179, 50, 42)');
+  });
+
+  it('ตั้งค่าถังที่ยังไม่มีชนิดน้ำมัน: ไม่เลือก = เตือน "จำเป็น" ไม่ส่งคำขอ', async () => {
+    wrap(
+      <EditTankDrawer tank={{ ...tank, fuelType: null }} onClose={() => {}} onDone={() => {}} />,
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'บันทึก' }));
+    expect(await screen.findByText('กรอกข้อมูลให้ครบ 1 ช่อง')).toBeTruthy();
+    expect(PATCH).not.toHaveBeenCalled();
+    const sel = screen.getByRole('combobox') as HTMLSelectElement;
+    expect(sel.getAttribute('aria-invalid')).toBe('true');
+  });
+
+  it('ไม่มีสิทธิ์อนุมัติ → ไม่มีปุ่มตั้งค่าถัง/เพิ่มถัง', async () => {
+    scopes = ['fuel-logs:read', 'fuel-logs:write'];
+    GET.mockImplementation(async (path: string) =>
+      path === '/v1/fuel-tanks'
+        ? ok({ data: [tank] })
+        : ok({ data: [], nextCursor: null, hasMore: false }),
+    );
+    wrap(<TankPage />);
+    await screen.findByText('12,080');
+    expect(screen.queryByRole('button', { name: /ตั้งค่าถัง|เพิ่มถัง/ })).toBeNull();
+  });
+
+  it('ตั้งค่าถัง: แก้ค่าเผื่อ → PATCH เฉพาะช่องที่เปลี่ยน + If-Match · % เกิน 100 = เตือน', async () => {
+    PATCH.mockImplementation(async () => ok({ ...tank, toleranceL: '30.00', version: 2 }));
+    const done = vi.fn();
+    wrap(<EditTankDrawer tank={tank} onClose={() => {}} onDone={done} />);
+    const [, , tolL, tolP] = screen.getAllByRole('textbox') as HTMLInputElement[];
+    expect(tolL!.value).toBe('20');
+    expect(tolP!.value).toBe('0.5');
+    fireEvent.change(tolP!, { target: { value: '101' } });
+    fireEvent.click(screen.getByRole('button', { name: 'บันทึก' }));
+    expect(await screen.findByText('กรอก 0–100')).toBeTruthy();
+    expect(PATCH).not.toHaveBeenCalled();
+    fireEvent.change(tolP!, { target: { value: '0.5' } });
+    fireEvent.change(tolL!, { target: { value: '30' } });
+    fireEvent.click(screen.getByRole('button', { name: 'บันทึก' }));
+    await waitFor(() => expect(done).toHaveBeenCalledWith('ถังน้ำมันบริษัท'));
+    expect(PATCH.mock.calls[0]![0]).toBe('/v1/fuel-tanks/{id}');
+    expect(PATCH.mock.calls[0]![1]).toEqual({
+      params: { path: { id: 'ftnk_1' }, header: { 'If-Match': '"1"' } },
+      body: { toleranceL: '30.00' },
+    });
+  });
+
+  it('drawer การวัดที่ปรับยอดแล้ว: ค่าใช้จ่ายน้ำมันสูญหาย / น้ำมันเกิน + ชื่อถังของรายการ', async () => {
+    GET.mockImplementation(async () =>
+      ok(
+        move({
+          tankId: 'ftnk_2',
+          varianceLiters: '-10.50',
+          reconciled: true,
+          reconcileReason: 'ปรับยอดตามวัด น้ำมันระเหย',
+          lossCostPerLiter: '31.0000',
+          lossAmount: '325.50',
+          actions: ['void'],
+        }),
+      ),
+    );
+    wrap(
+      <TankDrawer
+        id="ftmv_1"
+        tanks={[tank, tank2]}
+        canApprove
+        onClose={() => {}}
+        onToast={() => {}}
+      />,
+    );
+    expect(await screen.findByText('ค่าใช้จ่ายน้ำมันสูญหาย')).toBeTruthy();
+    expect(screen.getByText('฿325.50 · ต้นทุนเฉลี่ย 31.00 ฿ / ลิตร ณ เวลาวัด')).toBeTruthy();
+    expect(screen.getByText('ถังสาขาลาดกระบัง')).toBeTruthy();
+  });
+
+  it('drawer: ส่วนต่างบวกที่ปรับยอดแล้ว = น้ำมันเกิน (ลดค่าใช้จ่าย)', async () => {
+    GET.mockImplementation(async () =>
+      ok(
+        move({
+          reconciled: true,
+          lossCostPerLiter: '30.3333',
+          lossAmount: '-11.22',
+          actions: ['void'],
+        }),
+      ),
+    );
+    wrap(
+      <TankDrawer id="ftmv_1" tanks={[tank]} canApprove onClose={() => {}} onToast={() => {}} />,
+    );
+    expect(await screen.findByText('น้ำมันเกิน (ลดค่าใช้จ่าย)')).toBeTruthy();
+    expect(screen.getByText('฿11.22 · ต้นทุนเฉลี่ย 30.33 ฿ / ลิตร ณ เวลาวัด')).toBeTruthy();
   });
 });
