@@ -47,6 +47,7 @@ for k in AUTH_DEV_SECRET WEBHOOK_ALLOW_PRIVATE_TARGETS; do has "$app" "$k" && fa
 [ "$(val "$app" GEO_PROVIDER)" = mock ] && fail "GEO_PROVIDER=mock ใช้ได้เฉพาะ dev/test"
 if [ "$node_env" = production ]; then
   has "$app" ERP_DEMO_ADAPTERS && fail "production ห้ามตั้ง ERP_DEMO_ADAPTERS (G-14)"
+  has "$app" DRIVER_OTP_LOG && fail "production ห้ามตั้ง DRIVER_OTP_LOG (เขียนรหัส OTP คนขับลง log — staging เท่านั้น, G-14)"
 fi
 if [ $err = 0 ]; then echo "✓ env ของ $profile ผ่าน"; fi
 exit $err
