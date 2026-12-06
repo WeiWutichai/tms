@@ -150,6 +150,8 @@ export interface NotificationVars {
     note: string | null;
   };
   /** ST6-T06 ใบสำคัญจ่ายรถร่วมมีรายการโต้แย้ง (docs/04 I "dispute") · ref = เลขใบ/งวด · count = รายการโต้แย้งค้าง — ไม่ใส่ยอดเงิน */
+  /** P2D-ST6-T03 คนขับไม่ตอบรับงานภายในเวลา (respondBy = ปล่อยงาน + 30 นาที) — ข้อยกเว้นให้ผู้จ่ายงาน */
+  'driver.trip_no_response': { tripNo: string; driver: string; minutes: number };
   'settlement.disputed': { carrier: string; ref: string; count: number };
   /** ST9-T08 connector หยุดทำงาน (status ERROR — docs/04 I "connector ล่ม") · label = รหัส adapter · code = รหัสปัญหา */
   'connector.error': { label: string; code: string };
@@ -990,6 +992,16 @@ const TEMPLATES: {
     en: (v) => ({
       title: 'Driver rejected a trip',
       body: `${safeName(v.tripNo, 40)} · ${safeName(v.driver, 60)} — ${REJECT_EN[v.reasonCode] ?? v.reasonCode}${v.note ? ` (${safeName(v.note, 120)})` : ''} · reassign it on the planning board`,
+    }),
+  },
+  'driver.trip_no_response': {
+    th: (v) => ({
+      title: 'คนขับยังไม่ตอบรับงาน',
+      body: `${safeName(v.tripNo, 40)} · ${safeName(v.driver, 60)} — ไม่ตอบภายใน ${v.minutes} นาทีหลังปล่อยงาน · โทรหาคนขับหรือจัดคนขับใหม่ในหน้าวางแผน`,
+    }),
+    en: (v) => ({
+      title: 'Driver has not responded to a trip',
+      body: `${safeName(v.tripNo, 40)} · ${safeName(v.driver, 60)} — no response within ${v.minutes} minutes of dispatch · call the driver or reassign on the planning board`,
     }),
   },
   'settlement.disputed': {

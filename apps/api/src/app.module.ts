@@ -325,6 +325,7 @@ import { DvirController } from './modules/dvir/dvir.controller';
 import { DvirService } from './modules/dvir/dvir.service';
 import { Clock } from './common/clock';
 import { SubconTimeoutService } from './modules/trips/subcon-timeout.service';
+import { DriverResponseTimeoutService } from './modules/driver-app/driver-response-timeout.service';
 import { DepreciationService } from './modules/depreciation/depreciation.service';
 import { ConnectorIntakeService } from './modules/connectors/connector-intake.service';
 import { OrderSourceRegistry } from './modules/connectors/order-source-registry';
@@ -650,6 +651,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     SubconOfferService,
     SubconOfferListService,
     SubconTimeoutService,
+    DriverResponseTimeoutService,
     OfferLinks,
     PodLinkService,
     AttachmentsService,

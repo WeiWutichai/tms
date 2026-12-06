@@ -40,6 +40,7 @@ import {
   type DriverTripResponseItemDto,
 } from './driver-ops.dto';
 import { DriverScope } from './driver-scope';
+import { DRIVER_DEFAULT_TEXT } from './driver-texts';
 
 const field422 = (field: string, code: string, message: string) =>
   new ProblemException('validation_failed', undefined, [{ field, code, message }]);
@@ -48,7 +49,10 @@ const ISSUE_ENTITY = 'driver_issue';
 const FINAL_STOP = ['COMPLETED', 'FAILED', 'SKIPPED'];
 const OPEN_ADVANCE = ['PAID', 'CLEARING', 'SUBMITTED'] as const;
 /** ข้อความที่ใช้แทนเมื่อคนขับไม่ได้พิมพ์รายละเอียด (ช่องบังคับของใบสั่งซ่อม/เคส) */
-const NO_TEXT = { BREAKDOWN: 'รถเสีย (แจ้งจากแอปคนขับ)', ACCIDENT: 'อุบัติเหตุ (แจ้งจากแอปคนขับ)' };
+const NO_TEXT = {
+  BREAKDOWN: DRIVER_DEFAULT_TEXT.breakdown,
+  ACCIDENT: DRIVER_DEFAULT_TEXT.accident,
+};
 
 export type ApplyOut<T> = { created: boolean; serverId: string; extra: T };
 
@@ -233,7 +237,7 @@ export class DriverOpsService {
       const loc =
         dto.lat != null && dto.lng != null
           ? `${dto.lat}, ${dto.lng}`
-          : 'ไม่ทราบตำแหน่ง (แจ้งจากแอปคนขับ)';
+          : DRIVER_DEFAULT_TEXT.locationUnknown;
       const { row } = await this.incidents.report({
         vehicleId: vehicle.id,
         source: 'DRIVER_APP',
@@ -807,6 +811,9 @@ export class DriverOpsService {
         tripStatus: trip.status,
       });
     const reason = dto.response === 'REJECT' ? (dto.reasonCode ?? null) : null;
+    // review lead 6 ธ.ค. 2569: ตอบหลังเวลาที่ต้องตอบ (ปล่อยงาน + 30 นาที) ยังรับได้ แต่ติดธง late (แถว + audit)
+    const respondBy = new Date(t.dispatchedAt.getTime() + DRIVER_RESPONSE_WINDOW_MS);
+    const late = new Date(dto.occurredAt).getTime() > respondBy.getTime();
     const row = await tx.driverTripResponse.create({
       data: {
         tenantId: ctx.tenantId!,
@@ -818,13 +825,20 @@ export class DriverOpsService {
         note: dto.note?.trim() || null,
         occurredAt: new Date(dto.occurredAt),
         clientEventId: dto.clientEventId,
+        late,
       },
     });
     await this.audit.record({
       action: dto.response === 'ACCEPT' ? 'trip.driver_accepted' : 'trip.driver_rejected',
       entityType: 'trip',
       entityId: tid,
-      after: { response: dto.response, reasonCode: reason, note: row.note },
+      after: {
+        response: dto.response,
+        reasonCode: reason,
+        note: row.note,
+        late,
+        respondBy: respondBy.toISOString(),
+      },
       ...(reason ? { reason: [reason, row.note].filter(Boolean).join(': ') } : {}),
     });
     if (dto.response === 'REJECT') {
@@ -868,11 +882,16 @@ export class DriverOpsService {
       });
       if (!ready.length) continue;
       const ids = ready.map((x) => x[1]);
-      if (i.workOrderId) await this.workOrders.attachDriverPhotos(i.workOrderId, ids);
-      else if (i.incidentId) await this.incidents.attachDriverPhotos(i.incidentId, ids);
-      else
+      // review MINOR 1: ใช้ id ที่ใบสั่งซ่อม/เคสผูกได้จริง — ที่เหลือ (ใบปิดแล้ว/ชนิดไม่ตรง) ผูกกับเรื่องแจ้งปัญหาแทน (ไม่หาย)
+      const attached = i.workOrderId
+        ? await this.workOrders.attachDriverPhotos(i.workOrderId, ids)
+        : i.incidentId
+          ? await this.incidents.attachDriverPhotos(i.incidentId, ids)
+          : [];
+      const rest = ids.filter((d) => !attached.includes(d));
+      if (rest.length)
         await tx.storedDocument.updateMany({
-          where: { id: { in: ids }, entityId: null },
+          where: { id: { in: rest }, entityId: null },
           data: { entityType: ISSUE_ENTITY, entityId: i.id },
         });
       const done = new Set(ready.map((x) => x[0]));

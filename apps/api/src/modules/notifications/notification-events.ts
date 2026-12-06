@@ -334,6 +334,25 @@ export class NotificationEvents implements OnModuleInit {
     );
   }
 
+  /** P2D-ST6-T03 คนขับไม่ตอบรับงานภายในเวลา → ผู้จ่ายงาน (`trips:dispatch`) · ในระบบเท่านั้น (เหมือน driverTripRejected) */
+  async driverTripNoResponse(
+    tx: Tx,
+    input: { tenantId: string; tripId: string; tripNo: string; driver: string; minutes: number },
+  ): Promise<void> {
+    const id = encodeId('trip', input.tripId);
+    await this.safely(tx, 'driver.trip_no_response', () =>
+      this.notifications.notify(tx, {
+        tenantId: input.tenantId,
+        to: { permissions: ['trips:dispatch'] },
+        channels: ['in_app'],
+        template: 'driver.trip_no_response',
+        vars: { tripNo: input.tripNo, driver: input.driver, minutes: input.minutes },
+        link: `/plan?trip=${id}`,
+        entity: { type: 'trip', id },
+      }),
+    );
+  }
+
   /**
    * P2 fleet-alerts (spec/06 FLT-182) วัดยอดถังน้ำมันแล้วส่วนต่างเกินเกณฑ์ → ผู้ปรับยอดตามวัดได้ (`fuel-logs:approve` — manager/owner/admin/
    * บัญชี/ผู้อนุมัติ) ยกเว้นผู้บันทึกเอง · ทันทีใน transaction ของการวัด (rollback = ไม่แจ้ง) · ลิงก์หน้าถังน้ำมัน

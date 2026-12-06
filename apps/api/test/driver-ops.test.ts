@@ -6,6 +6,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { encodeId, tryDecodeId } from '../src/common/ids';
 import { requestContext } from '../src/common/request-context';
 import { DbService } from '../src/db/db.service';
+import { DriverResponseTimeoutService } from '../src/modules/driver-app/driver-response-timeout.service';
 import { DeliveryOrderService } from '../src/modules/delivery-orders/delivery-order.service';
 import { EntitlementService } from '../src/modules/entitlements/entitlement.service';
 import {
@@ -339,6 +340,34 @@ describe('lane mops: แจ้งปัญหา / ค่าใช้จ่า�
     expect(await db.storedDocument.findUniqueOrThrow({ where: { id: doc.uuid } })).toMatchObject({
       entityType: 'work_order',
       entityId: wo.id,
+    });
+  }, 120_000);
+
+  it('รูปมาหลังใบสั่งซ่อมถูกยกเลิก → ผูกกับเรื่องแจ้งปัญหาแทน (ไม่หาย · ใบสั่งซ่อมไม่ได้รูป) — review MINOR 1', async () => {
+    const s = await setup();
+    const photo = randomUUID();
+    const body = issue({ category: 'BREAKDOWN', tripId: s.tripId, photoDocumentIds: [photo] });
+    expect((await sync(s.token, { issues: [body] }).expect(207)).body.results[0].status).toBe(
+      'applied',
+    );
+    const wo = await db.workOrder.findFirstOrThrow({
+      where: { tenantId, clientEventId: body.clientEventId },
+    });
+    await api(app, admin)
+      .post(`/v1/work-orders/${encodeId('workOrder', wo.id)}/cancel`)
+      .send({ reason: 'แจ้งซ้ำ คันเดียวกันมีใบแล้ว' })
+      .expect(200);
+    const doc = await upload(s.token, 'ISSUE_PHOTO', photo, body.clientEventId);
+    expect(
+      (await db.workOrder.findUniqueOrThrow({ where: { id: wo.id } })).symptomPhotoDocumentIds,
+    ).toEqual([]);
+    const iss = await db.driverIssue.findFirstOrThrow({
+      where: { clientEventId: body.clientEventId },
+    });
+    expect(iss).toMatchObject({ attachmentsPending: 0, photoDocumentIds: [doc.uuid] });
+    expect(await db.storedDocument.findUniqueOrThrow({ where: { id: doc.uuid } })).toMatchObject({
+      entityType: 'driver_issue',
+      entityId: iss.id,
     });
   }, 120_000);
 
@@ -774,6 +803,79 @@ describe('lane mops: แจ้งปัญหา / ค่าใช้จ่า�
     }
   }, 180_000);
 
+  it('หมดเวลาตอบรับ (ปล่อยงาน + 30 นาที): แจ้งผู้จ่ายงานครั้งเดียวต่อเที่ยว + audit · ค่าตั้งปิด = ไม่แจ้ง · ตอบแล้วไม่แจ้ง · ตอบหลังเวลา = รับได้ + late', async () => {
+    const svc = app.get(DriverResponseTimeoutService);
+    const s = await setup();
+    const s2 = await setup();
+    const tid = uuid('trip', s.tripId);
+    const tid2 = uuid('trip', s2.tripId);
+    // ปล่อยงานไปแล้ว 40 นาที
+    const old = new Date(Date.now() - 40 * 60_000);
+    await db.trip.updateMany({ where: { id: { in: [tid, tid2] } }, data: { dispatchedAt: old } });
+    const rows = (id: string) => db.driverTripResponseTimeout.count({ where: { tripId: id } });
+    const tripNo = (await db.trip.findUniqueOrThrow({ where: { id: tid } })).tripNo!;
+    const notes = () =>
+      db.notification.count({
+        where: {
+          tenantId,
+          templateCode: 'driver.trip_no_response',
+          recipientId: dispatcherId,
+          body: { contains: tripNo },
+        },
+      });
+    // ค่าตั้งปิด (ค่าเริ่ม) = ไม่มีผลข้างเคียง
+    await svc.runForTenant(tenantId, new Date());
+    expect([await rows(tid), await notes()]).toEqual([0, 0]);
+    await settings({ 'driverApp.requireAcceptance': true });
+    try {
+      // s2 ตอบก่อนตรวจ (ในเวลา) → ไม่แจ้ง
+      const ok = await sync(s2.token, {
+        tripResponses: [
+          {
+            clientEventId: randomUUID(),
+            tripId: s2.tripId,
+            response: 'ACCEPT',
+            occurredAt: new Date(old.getTime() + 5 * 60_000).toISOString(),
+          },
+        ],
+      }).expect(207);
+      expect(ok.body.results[0].status).toBe('applied');
+      expect((await db.driverTripResponse.findFirstOrThrow({ where: { tripId: tid2 } })).late).toBe(
+        false,
+      );
+      expect(await svc.scheduleDue(new Date())).toBeGreaterThanOrEqual(1);
+      await svc.runForTenant(tenantId, new Date());
+      await svc.runForTenant(tenantId, new Date()); // รันซ้ำ = แจ้งครั้งเดียว
+      expect([await rows(tid), await notes(), await rows(tid2)]).toEqual([1, 1, 0]);
+      const audit = await db.auditLog.findMany({
+        where: { tenantId, entityId: tid, action: 'trip.driver_no_response' },
+      });
+      expect(audit).toHaveLength(1);
+      expect(audit[0]!.after).toMatchObject({ minutes: 30 });
+      // สถานะเที่ยวไม่เปลี่ยน (DR-03)
+      expect((await db.trip.findUniqueOrThrow({ where: { id: tid } })).status).toBe('DISPATCHED');
+      // คนขับตอบหลังเวลา → ยังรับได้ + ธง late (แถว + audit)
+      const late = await sync(s.token, {
+        tripResponses: [
+          { clientEventId: randomUUID(), tripId: s.tripId, response: 'ACCEPT', occurredAt: at(-1) },
+        ],
+      }).expect(207);
+      expect(late.body.results[0].status).toBe('applied');
+      expect((await db.driverTripResponse.findFirstOrThrow({ where: { tripId: tid } })).late).toBe(
+        true,
+      );
+      const acc = await db.auditLog.findFirstOrThrow({
+        where: { tenantId, entityId: tid, action: 'trip.driver_accepted' },
+      });
+      expect(acc.after).toMatchObject({ late: true });
+      // ไม่มีงานค้างให้ตั้ง job อีก (ทุกเที่ยวที่หมดเวลาแจ้งแล้ว/ตอบแล้ว)
+      await svc.runForTenant(tenantId, new Date());
+      expect(await notes()).toBe(1);
+    } finally {
+      await settings({ 'driverApp.requireAcceptance': false });
+    }
+  }, 180_000);
+
   // ---------------------------------------------------------------------------------------------
   // แยกบริษัท
 
@@ -829,7 +931,8 @@ describe('lane mops: แจ้งปัญหา / ค่าใช้จ่า�
         await tx.driverIssue.count(),
         await tx.driverTripResponse.count(),
         await tx.fuelLog.count({ where: { receiptClientRef: { not: null } } }),
+        await tx.driverTripResponseTimeout.count(),
       ]);
-    expect(seen).toEqual([0, 0, 0]);
+    expect(seen).toEqual([0, 0, 0, 0]);
   }, 120_000);
 });

@@ -129,3 +129,29 @@ END $$;
 
 SELECT tms_enable_tenant_rls('driver_issue');
 SELECT tms_enable_tenant_rls('driver_trip_response');
+
+-- (5) review lead 6 ธ.ค. 2569 (P2D-ST6-T03 ข้อยกเว้นหมดเวลา): driver_trip_response.late = ตอบหลังเวลาที่ต้องตอบ (ยังรับได้)
+--     + driver_trip_response_timeout = แจ้งผู้จ่ายงานแล้วว่าคนขับไม่ตอบภายในเวลา (1 ครั้งต่อเที่ยว × คนขับ — idempotent)
+ALTER TABLE "driver_trip_response" ADD COLUMN "late" BOOLEAN NOT NULL DEFAULT false;
+
+CREATE TABLE "driver_trip_response_timeout" (
+    "id" UUID NOT NULL,
+    "tenant_id" UUID NOT NULL,
+    "trip_id" UUID NOT NULL,
+    "driver_id" UUID NOT NULL,
+    "respond_by" TIMESTAMPTZ(3) NOT NULL,
+    "notified_at" TIMESTAMPTZ(3) NOT NULL,
+    CONSTRAINT "driver_trip_response_timeout_pkey" PRIMARY KEY ("id")
+);
+CREATE UNIQUE INDEX "driver_trip_response_timeout_tenant_id_trip_id_driver_id_key" ON "driver_trip_response_timeout"("tenant_id", "trip_id", "driver_id");
+CREATE INDEX "driver_trip_response_timeout_tenant_id_id_idx" ON "driver_trip_response_timeout"("tenant_id", "id");
+ALTER TABLE "driver_trip_response_timeout" ADD CONSTRAINT "driver_trip_response_timeout_tenant_id_fkey" FOREIGN KEY ("tenant_id") REFERENCES "tenant"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "driver_trip_response_timeout" ADD CONSTRAINT "driver_trip_response_timeout_trip_id_fkey" FOREIGN KEY ("trip_id") REFERENCES "trip"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+ALTER TABLE "driver_trip_response_timeout" ADD CONSTRAINT "driver_trip_response_timeout_driver_id_fkey" FOREIGN KEY ("driver_id") REFERENCES "driver"("id") ON DELETE RESTRICT ON UPDATE CASCADE;
+DO $$
+BEGIN
+  IF EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tms_app') THEN
+    EXECUTE 'REVOKE DELETE, TRUNCATE ON driver_trip_response_timeout FROM tms_app';
+  END IF;
+END $$;
+SELECT tms_enable_tenant_rls('driver_trip_response_timeout');
