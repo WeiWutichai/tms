@@ -18,6 +18,8 @@ export const EXTRA = {
   'badge.expiresIn': { en: 'Expires in {n} days', zh: '{n} 天后到期' },
   // ตัดสินตามบริบทของแอป (ป้ายสถานะ = คำคุณศัพท์/สถานะ ไม่ใช่คำสั่ง) — เลือกจากคำแปลที่พจนานุกรมต้นแบบมีเมื่อมี
   'tab.issue': { en: 'Report issue' },
+  // M17 ชนิดรายการในคิว (P2D-ST3-T04) — พจนานุกรมมี 2 คำแปล
+  'queue.kind.issue': { en: 'Report issue' },
   'badge.failed': { en: 'Delivery failed', zh: '送货失败' }, // ส่งของไม่สำเร็จ (จุดส่ง)
   'badge.sendFailed': { en: 'Send failed', zh: '发送失败' }, // ส่งข้อมูลในคิวไม่ได้
   'badge.approved': { en: 'Approved', zh: '已批准' },

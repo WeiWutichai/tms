@@ -1440,6 +1440,7 @@ const BODY_FOR_PATH: Record<string, object> = {
   '/v1/dvir-reports/:id/override': { reason: 'isolation test reason' },
   '/v1/dvir-reports/:id/work-order': {},
   // P2D-ST2-T03 แอปคนขับ: event / ปิดงานพร้อมหลักฐาน (token คนขับของ tenant B — body ผ่าน validation → ไปถึงการตรวจขอบเขต)
+  '/v1/trips/:id/driver-messages': { text: 'isolation test message' }, // P2D-ST6-T02
   '/v1/driver/stops/:id/events': {
     clientEventId: '6f1d3c1e-8a7b-4c2d-9e0f-1a2b3c4d5e6f',
     type: 'ARRIVE',

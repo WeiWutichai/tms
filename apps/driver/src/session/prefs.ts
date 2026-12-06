@@ -29,11 +29,15 @@ export interface Prefs {
   /** เครื่องนี้เคยเข้าสู่ระบบสำเร็จ (ไม่ลบตอนออกจากระบบ — ใช้เลือกข้อความไม่มีเน็ต "ครั้งแรก") */
   knownDevice(): Promise<boolean>;
   setKnownDevice(): Promise<void>;
+  /** P2D-ST6-T01 จำนวนบริษัทที่เบอร์นี้เข้าได้ (จากขั้นเลือกบริษัทของ M1) — > 1 = M9 แสดง "สลับบริษัท" */
+  tenantCount?(): Promise<number>;
+  setTenantCount?(n: number): Promise<void>;
 }
 
 export const LAST_PHONE_KEY = 'tms.driver.lastPhone';
 export const PERM_KEY = 'tms.driver.perm';
 export const KNOWN_DEVICE_KEY = 'tms.driver.knownDevice';
+export const TENANT_COUNT_KEY = 'tms.driver.tenantCount';
 
 export function createPrefs(kv: SecureKv): Prefs {
   return {
@@ -51,6 +55,8 @@ export function createPrefs(kv: SecureKv): Prefs {
     clearLastPhone: () => kv.deleteItemAsync(LAST_PHONE_KEY),
     knownDevice: async () => (await kv.getItemAsync(KNOWN_DEVICE_KEY)) === '1',
     setKnownDevice: () => kv.setItemAsync(KNOWN_DEVICE_KEY, '1'),
+    tenantCount: async () => Number((await kv.getItemAsync(TENANT_COUNT_KEY)) ?? '1') || 1,
+    setTenantCount: (n) => kv.setItemAsync(TENANT_COUNT_KEY, String(n)),
   };
 }
 

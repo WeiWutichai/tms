@@ -2,6 +2,7 @@
  * ข้อมูลตัวอย่างของ `GET /v1/driver/today` + server ปลอมของ M2/M3 (P2D-ST3-T03) — ไม่ถูก import จากโค้ดแอป
  * รูปร่างตาม DriverTodayDto ของ branch p2/st2-t02-driver-today (src/api/types.ts)
  */
+import type { DriverMe, DriverNotification } from '../api/me';
 import { json, type Seen } from '../api/testing';
 import type {
   DriverCreateDocument,
@@ -189,6 +190,10 @@ export function driverServer(data: DriverToday) {
       { id: string; body: DriverCreateDocument; status: 'pending' | 'ready'; bytes: number }
     >(),
     odometers: [] as NonNullable<DriverSyncBatch['odometerReadings']>,
+    /** M9 / M18 / push (P2D-ST6-T01/T02, P2D-ST2-T06) */
+    me: driverMe(),
+    notifications: [] as DriverNotification[],
+    pushTokens: [] as (string | null)[],
   };
   const handler = (r: Seen) => {
     if (state.offline) throw new TypeError('Network request failed');
@@ -258,6 +263,25 @@ export function driverServer(data: DriverToday) {
         rejected: 0,
       });
     }
+    if (r.path === '/v1/driver/me') return json(200, state.me);
+    if (r.path === '/v1/driver/notifications') {
+      const unread = state.notifications.filter((n) => !n.readAt).length;
+      return json(200, { data: state.notifications, unread });
+    }
+    if (r.path === '/v1/driver/notifications/read') {
+      const ids = (r.body as { ids?: string[] }).ids;
+      state.notifications = state.notifications.map((n) =>
+        !n.readAt && (!ids || ids.includes(n.id))
+          ? { ...n, readAt: '2026-12-01T03:00:00.000Z' }
+          : n,
+      );
+      return json(200, { unread: state.notifications.filter((n) => !n.readAt).length });
+    }
+    if (r.path === '/v1/driver/me/devices/current/push-token') {
+      const tok = (r.body as { token: string | null }).token;
+      state.pushTokens.push(tok);
+      return json(200, { registered: !!tok, pushEnabled: true });
+    }
     if (r.path === '/v1/driver/today/vehicle') {
       state.vehicleBodies.push(r.body);
       const v = state.data.vehicleOptions.find(
@@ -273,4 +297,41 @@ export function driverServer(data: DriverToday) {
     state.etag = `W/"${Number(state.etag.replace(/\D/g, '')) + 1}"`;
   };
   return { state, handler, update };
+}
+
+/** `GET /v1/driver/me` ตัวอย่าง (M9) */
+export function driverMe(o: Partial<DriverMe> = {}): DriverMe {
+  return {
+    driver: {
+      id: 'drv-1',
+      code: 'DRV-0001',
+      name: 'Somchai Jaidee',
+      phone: '0812345678',
+      employmentType: 'EMPLOYEE_SALARIED',
+      status: 'active',
+      licenceClass: 'T2',
+      licenceExpiresOn: '2026-12-26',
+      defaultVehiclePlate: '70-1234',
+    },
+    tenant: { id: 'ten-1', name: 'Srithai Transport' },
+    device: { id: 'dev-1', remembered: true, trustedUntil: '2026-12-31T00:00:00.000Z' },
+    licenceNoMasked: '••••4127',
+    defaultVehicleType: '10W',
+    month: { month: '2026-12', trips: 18, km: '3420.0', stopsDone: 41, stopsFailed: 2 },
+    unreadNotifications: 0,
+    ...o,
+  };
+}
+
+/** ข้อความตัวอย่าง (M18) */
+export function notification(o: Partial<DriverNotification> & { id: string }): DriverNotification {
+  return {
+    kind: 'MESSAGE',
+    tripId: null,
+    vars: {},
+    body: null,
+    createdAt: '2026-12-01T02:00:00.000Z',
+    readAt: null,
+    ...o,
+  };
 }

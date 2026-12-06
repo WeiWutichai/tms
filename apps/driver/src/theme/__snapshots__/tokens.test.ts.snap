@@ -81,6 +81,7 @@ exports[`design tokens (P2D-ST1-T02) snapshot ของ token — เปลี�
   },
   "size": {
     "appBar": 56,
+    "avatar": 52,
     "badge": 26,
     "calloutAct": 40,
     "checkbox": 24,
@@ -298,6 +299,10 @@ exports[`design tokens (P2D-ST1-T02) snapshot ของ token — เปลี�
       "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
       "fontSize": 18,
       "lineHeight": 24.3,
+    },
+    "stat": {
+      "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
+      "fontSize": 20,
     },
     "stopName": {
       "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",

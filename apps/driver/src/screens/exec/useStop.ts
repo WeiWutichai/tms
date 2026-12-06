@@ -30,7 +30,7 @@ export function useStop(
   const sync = {
     pending: jobs.pending,
     online: jobs.online,
-    onPress: () => nav.navigate('Soon', { title: 'common.syncQueue' }),
+    onPress: () => nav.navigate('Queue'),
   } as const;
   /** บันทึกครั้งเดียว (กดซ้ำระหว่างบันทึกไม่มีผล) · true = สำเร็จ */
   async function save(f: () => Promise<void>): Promise<boolean> {

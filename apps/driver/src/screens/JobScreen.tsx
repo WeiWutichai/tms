@@ -61,7 +61,7 @@ export function JobScreen() {
   const sync = {
     pending: jobs.pending,
     online: jobs.online,
-    onPress: () => nav.navigate('Soon', { title: 'common.syncQueue' }),
+    onPress: () => nav.navigate('Queue'),
   } as const;
   if (!v) {
     return (

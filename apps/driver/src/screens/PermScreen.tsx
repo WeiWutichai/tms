@@ -1,3 +1,4 @@
+import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import { useCallback, useEffect, useState } from 'react';
 import { AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -10,6 +11,7 @@ import type { IconName } from '../components/icons.gen';
 import { ListGroup, SectionLabel } from '../components/ListRow';
 import { Toast, useToast } from '../components/Toast';
 import { useT, type MessageKey } from '../i18n';
+import type { RootStackParamList } from '../navigation/types';
 import { useApp } from '../session/context';
 import type { PermStatus } from '../session/permissions';
 import type { PermAnswer, PermKind } from '../session/prefs';
@@ -52,7 +54,10 @@ export function PermScreen() {
     cam: 'undetermined',
     noti: 'undetermined',
   });
-  const [pdpa, setPdpa] = useState(false);
+  // P2D-ST6-T01 เปิดจาก M9 "สิทธิ์ของแอป" (ต้นแบบ permFrom 'me'): หัว "สิทธิ์ของแอป" + ย้อนกลับ · ไม่มีปุ่มเริ่มใช้งาน · รับทราบ PDPA แล้ว
+  const fromMe = useRoute<RouteProp<RootStackParamList, 'Perm'>>().params?.fromMe === true;
+  const nav = useNavigation();
+  const [pdpa, setPdpa] = useState(fromMe);
   const [policy, setPolicy] = useState(false);
   const [toast, say, toastSub] = useToast();
   const inset = useSafeAreaInsets().bottom;
@@ -91,7 +96,10 @@ export function PermScreen() {
 
   return (
     <View style={s.root} testID="screen-perm">
-      <AppBar title={t('perm.title')} />
+      <AppBar
+        title={t(fromMe ? 'me.perm' : 'perm.title')}
+        onBack={fromMe ? () => nav.goBack() : undefined}
+      />
       <ScrollView style={s.scroll}>
         <Text style={s.intro}>{t('perm.intro')}</Text>
         <SectionLabel>{t('perm.section')}</SectionLabel>
@@ -154,18 +162,24 @@ export function PermScreen() {
           </Pressable>
         </ListGroup>
       </ScrollView>
-      <BottomBar
-        primary={{
-          testID: 'perm-start',
-          label: t('perm.start'),
-          icon: 'arrow-right',
-          ok: blocker === null,
-          why: blocker ? t(blocker) : undefined,
-          onPress: start,
-        }}
-        onBlocked={say}
+      {fromMe ? null : (
+        <BottomBar
+          primary={{
+            testID: 'perm-start',
+            label: t('perm.start'),
+            icon: 'arrow-right',
+            ok: blocker === null,
+            why: blocker ? t(blocker) : undefined,
+            onPress: start,
+          }}
+          onBlocked={say}
+        />
+      )}
+      <Toast
+        message={toast}
+        sub={toastSub}
+        bottom={toastBottom({ ...(fromMe ? {} : { bar: 'pri' as const }), inset })}
       />
-      <Toast message={toast} sub={toastSub} bottom={toastBottom({ bar: 'pri', inset })} />
       <AlertDialog
         visible={policy}
         testID="policy-dialog"

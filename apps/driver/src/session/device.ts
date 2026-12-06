@@ -18,6 +18,7 @@ import { createUploader } from '../media/upload';
 import { createAppController } from './controller';
 import { devicePermissions } from './devicePermissions';
 import { createPrefs } from './prefs';
+import { devicePush } from '../push/devicePush';
 
 /** controller ของแอปบนเครื่องจริง (test ใช้ createAppController + ของปลอม — ดู src/session/testing.ts) */
 export function createDeviceApp() {
@@ -81,5 +82,6 @@ export function createDeviceApp() {
     onError: (e) => console.warn('[driver-app]', e),
     media: deviceMedia,
     stopStaleGps: () => deviceBackgroundLocation.stop(),
+    push: devicePush, // P2D-ST2-T06 (build ไม่มี Firebase = ไม่มี token → poll)
   });
 }

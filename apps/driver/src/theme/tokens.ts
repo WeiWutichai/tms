@@ -85,6 +85,7 @@ export const size = {
   tab: 56, // ปุ่มแท็บล่าง (min-height)
   tabPill: { w: 64, h: 32 }, // พื้นไอคอนแท็บที่เลือก
   iconBox: 40,
+  avatar: 52, // วงชื่อย่อใน M9 (me: 52×52)
   badge: 26, // ป้ายสถานะ (BM)
   count: 18, // ตัวเลขบนกระดิ่ง / sync
   countRow: 22, // ตัวเลขท้ายแถว list
@@ -175,6 +176,7 @@ export const text = {
   qty: { fontSize: 18, fontFamily: fontFamily.semibold },
   timer: { fontSize: 34, lineHeight: 34 * 1.35, fontFamily: fontFamily.semibold },
   thumb: { fontSize: 12, lineHeight: 12 * 1.3, fontFamily: fontFamily.regular },
+  stat: { fontSize: 20, fontFamily: fontFamily.semibold }, // M9 สรุปเดือนนี้ (20/600)
 } as const;
 
 /** ขนาดไอคอน lucide ที่ต้นแบบใช้ (`<lu-i s="…">`) */
