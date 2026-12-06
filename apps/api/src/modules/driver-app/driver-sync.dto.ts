@@ -109,7 +109,8 @@ export class DriverLoadedLineDto {
 
   @ApiProperty({
     example: '118',
-    description: 'จำนวนที่ขึ้นรถจริง (หน่วยเดียวกับบรรทัด) ทศนิยมไม่เกิน 3 ตำแหน่ง — สตริง (ห้าม float)',
+    description:
+      'จำนวนที่ขึ้นรถจริง (หน่วยเดียวกับบรรทัด) ทศนิยมไม่เกิน 3 ตำแหน่ง — สตริง (ห้าม float)',
   })
   @Matches(/^\d{1,11}(\.\d{1,3})?$/)
   qtyLoaded!: string;

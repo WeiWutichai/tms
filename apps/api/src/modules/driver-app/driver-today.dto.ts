@@ -218,12 +218,10 @@ export class DriverTodayTripDto {
   @ApiProperty({
     type: DriverTodayOdometerDto,
     nullable: true,
-    description:
-      'P2D-ST4-T05 เลขไมล์ของเที่ยว (M16 จบเที่ยว — DR-16) · null = เที่ยวไม่มีรถ',
+    description: 'P2D-ST4-T05 เลขไมล์ของเที่ยว (M16 จบเที่ยว — DR-16) · null = เที่ยวไม่มีรถ',
   })
   odometer!: DriverTodayOdometerDto | null;
 }
-
 
 export class DriverTodayReasonDto {
   @ApiProperty({ example: 'rsn_0123456789abcdef0123456789abcdef' }) id!: string;
