@@ -19,8 +19,10 @@ import type {
   DriverTodayDeliveryOrderDto,
   DriverTodayDto,
   DriverTodayPodRequirementsDto,
+  DriverTodayOdometerDto,
   DriverTodayReasonDto,
   DriverTodayStopDto,
+  DriverTodayStopReasonDto,
   DriverTodayTripDto,
   DriverTodayVehicleDto,
   DriverVehicleChangeResultDto,
@@ -36,6 +38,8 @@ const field422 = (field: string, code: string, message: string) =>
 
 /** เหตุผลเปลี่ยนรถของวัน = reason master หมวด OVERRIDE ([DECISION — lead 30 พ.ย. 2569, ย้อนได้] — ยังไม่มีหมวดเฉพาะ) */
 export const VEHICLE_CHANGE_REASON_CATEGORY = 'OVERRIDE' as const;
+/** P2D-ST4-T03/T04 หมวดเหตุผลหน้างานที่ส่งให้แอป (M13 ส่งไม่สำเร็จ / ปฏิเสธรับ — packages/domain FAIL_REASON) */
+const STOP_REASON_CATEGORIES = ['DELIVERY_FAILED', 'REJECTED_BY_RECEIVER'] as const;
 /** ปล่อยรถแล้ว — ห้ามแก้ snapshot รถ (docs/01 §4.2 ท้าย) → LOCKED */
 const LOCKED_STATUSES = ['DISPATCHED', 'IN_PROGRESS'] as const;
 
@@ -89,7 +93,7 @@ export class DriverTodayService {
     const days = date ? [date] : all;
     const tenantId = requestContext.require().tenantId!;
 
-    const [trips, driver, config, reasons] = await Promise.all([
+    const [trips, driver, config, reasons, stopReasons] = await Promise.all([
       tx.trip.findMany({
         where: this.scope.tripWhere(days),
         include: TRIP_INCLUDE,
@@ -111,6 +115,7 @@ export class DriverTodayService {
       }),
       driverAppConfig(tx, tenantId),
       this.reasons(),
+      this.stopReasons(),
     ]);
     if (!driver) throw new ProblemException('unauthorized');
     const vehicleOptions = await this.vehicleOptions();
@@ -188,6 +193,7 @@ export class DriverTodayService {
       podRequirements: drop ? await podOf(d.customerId) : null,
     });
 
+    const odo = await this.odometers(trips);
     const out: DriverTodayTripDto[] = [];
     for (const t of trips) {
       const primary = t.driverId === who.id;
@@ -251,6 +257,7 @@ export class DriverTodayService {
           t.status === 'ASSIGNED' &&
           t.tripDate.toISOString().slice(0, 10) === this.todayStr(),
         stops,
+        odometer: t.vehicleId ? (odo.get(t.id) ?? { startKm: null, endKm: null }) : null,
       });
     }
 
@@ -273,6 +280,7 @@ export class DriverTodayService {
         : null,
       vehicleOptions,
       vehicleChangeReasons: reasons,
+      stopReasons,
       trips: out,
     };
   }
@@ -444,6 +452,75 @@ export class DriverTodayService {
 
   private todayStr() {
     return bangkokToday(this.clock.now());
+  }
+
+  /**
+   * P2D-ST4-T03/T04 เหตุผลหน้างาน (M13 / บรรทัดส่งไม่ครบใน M4) — หมวดเดียวกับที่ `stopEventReasonRule` / POD รับ
+   * ([DECISION — lead 6 ธ.ค. 2569, ย้อนได้] ส่งมากับ /today เพื่อใช้ออฟไลน์ — docs/04 E2.2)
+   */
+  private async stopReasons(): Promise<DriverTodayStopReasonDto[]> {
+    const rows = await this.db.tx.reasonCode.findMany({
+      where: {
+        category: { in: [...STOP_REASON_CATEGORIES] },
+        status: 'ACTIVE',
+        deletedAt: null,
+      },
+      orderBy: [{ category: 'asc' }, { sortOrder: 'asc' }, { code: 'asc' }],
+      select: {
+        id: true,
+        category: true,
+        labelTh: true,
+        requiresNote: true,
+        requiresPhoto: true,
+        autoReschedule: true,
+      },
+    });
+    return rows.map((r) => ({
+      id: encodeId('reasonCode', r.id),
+      category: r.category as DriverTodayStopReasonDto['category'],
+      label: r.labelTh,
+      requiresNote: r.requiresNote,
+      requiresPhoto: r.requiresPhoto,
+      autoReschedule: r.autoReschedule,
+    }));
+  }
+
+  /**
+   * P2D-ST4-T05 เลขไมล์ของเที่ยว (M16 — DR-16): ปิด = เลขไมล์ TRIP ของเที่ยวนี้ที่รับแล้ว (ล่าสุด) · เริ่ม = ค่าล่าสุดของรถที่ไม่ใช่ของเที่ยวนี้
+   * ก่อนเวลาปิด (ยังไม่ปิด = ก่อนตอนนี้) — ค่าที่รอผู้จัดรถยืนยัน / ถูกแทนแล้ว ไม่นับ · query เดียวทุกเที่ยว (review: ไม่ N+1)
+   */
+  private async odometers(
+    trips: readonly { id: string; vehicleId: string | null }[],
+  ): Promise<Map<string, DriverTodayOdometerDto>> {
+    const withVehicle = trips.filter((t) => t.vehicleId);
+    const out = new Map<string, DriverTodayOdometerDto>();
+    if (!withVehicle.length) return out;
+    const ids = withVehicle.map((t) => t.id);
+    const now = this.clock.now();
+    const rows = await this.db.tx.$queryRaw<
+      { trip_id: string; start_km: Prisma.Decimal | null; end_km: Prisma.Decimal | null }[]
+    >`
+      SELECT t.id::text AS trip_id, s.reading_km AS start_km, e.reading_km AS end_km
+      FROM trip t
+      LEFT JOIN LATERAL (
+        SELECT r.reading_km, r.read_at FROM vehicle_odometer_reading r
+        WHERE r.vehicle_id = t.vehicle_id AND r.trip_id = t.id AND r.source = 'TRIP' AND r.status = 'ACCEPTED'
+        ORDER BY r.read_at DESC, r.created_at DESC LIMIT 1
+      ) e ON true
+      LEFT JOIN LATERAL (
+        SELECT r.reading_km FROM vehicle_odometer_reading r
+        WHERE r.vehicle_id = t.vehicle_id AND r.status = 'ACCEPTED'
+          AND (r.trip_id IS NULL OR r.trip_id <> t.id)
+          AND r.read_at <= COALESCE(e.read_at, ${now})
+        ORDER BY r.read_at DESC, r.created_at DESC LIMIT 1
+      ) s ON true
+      WHERE t.id = ANY(${ids}::uuid[])`;
+    for (const r of rows)
+      out.set(r.trip_id, {
+        startKm: r.start_km === null ? null : Number(r.start_km),
+        endKm: r.end_km === null ? null : Number(r.end_km),
+      });
+    return out;
   }
 
   private async reasons(): Promise<DriverTodayReasonDto[]> {

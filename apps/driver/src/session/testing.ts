@@ -15,6 +15,8 @@ import type { fakeBackgroundLocation } from '../gps/background';
 import { createGpsTracker } from '../gps/tracker';
 import { fakeClock, fakeNetwork, fakeScheduler, nodeSqlite } from '../offline/testing';
 import type { SqlDb } from '../offline/db';
+import { fakeJpeg, fakeMedia } from '../media/testing';
+import { createUploader } from '../media/upload';
 import { createAppController } from './controller';
 import { fakePermissions, type PermStatus } from './permissions';
 import { PERM_KEY, PRIVACY_NOTICE_VERSION, createPrefs, type PermKind } from './prefs';
@@ -83,6 +85,8 @@ export function testApp(
     hideContactPhone?: boolean;
     /** ตำแหน่งต่อเนื่องระหว่างมีเที่ยว (P2D-ST6-T04) — ส่ง = เปิดตัวส่งตำแหน่งต่อ session */
     gps?: ReturnType<typeof fakeBackgroundLocation>;
+    /** กล้อง/รูปปลอม (P2D-ST4-T01) — ไม่ส่ง = fakeMedia() ค่าเริ่ม */
+    media?: ReturnType<typeof fakeMedia>;
     /** P2D-ST2-T06 push ของเครื่อง (ไม่ส่ง = ไม่มี push) */
     push?: PushGateway;
   } = {},
@@ -115,6 +119,20 @@ export function testApp(
   const errors: unknown[] = [];
   const location = o.location ?? fakeLocation();
   const urls: string[] = [];
+  const media = o.media ?? fakeMedia();
+  // PUT เนื้อไฟล์ผ่าน fetch ปลอมตัวเดียวกัน (server ปลอมเห็นคำขอ) — เนื้อไฟล์จาก media.files
+  const putFile = async (url: string, uri: string, mime: string) => {
+    // ไฟล์ที่ test ใส่ลงคิวเองโดยไม่ผ่านกล้องปลอม = ไบต์ปลอม (JPEG จำลอง)
+    const bytes = media.files.get(uri) ?? fakeJpeg(64);
+    const r = await f.fetch(
+      new Request(url, {
+        method: 'PUT',
+        headers: { 'Content-Type': mime },
+        body: bytes as unknown as BodyInit,
+      }),
+    );
+    return { status: r.status, body: await r.text() };
+  };
   const app = createAppController({
     api,
     prefs: createPrefs(kv),
@@ -128,6 +146,7 @@ export function testApp(
       urls.push(u);
     },
     flags: { hideContactPhone: o.hideContactPhone ?? false },
+    media: media.media,
     ...(o.push ? { push: o.push } : {}),
     ...(o.withEngine
       ? {
@@ -147,7 +166,7 @@ export function testApp(
               db,
               transport: {
                 syncBatch: (b, k) => api.syncBatch(b, k),
-                uploadFile: async () => ({ documentId: 'doc' }),
+                uploadFile: createUploader({ api, putFile }),
               },
               clock,
               network,
@@ -209,6 +228,7 @@ export function testApp(
     errors,
     location,
     urls,
+    media,
   };
 }
 

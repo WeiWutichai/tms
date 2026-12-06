@@ -5,6 +5,7 @@
 import type { DriverMe, DriverNotification } from '../api/me';
 import { json, type Seen } from '../api/testing';
 import type {
+  DriverCreateDocument,
   DriverPositionBatch,
   DriverSyncBatch,
   DriverToday,
@@ -183,6 +184,12 @@ export function driverServer(data: DriverToday) {
     vehicleBodies: [] as unknown[],
     /** จุดที่ส่งมา `POST /v1/driver/positions` (P2D-ST6-T04) — ตอบ 207 applied ทุกจุด */
     positions: [] as DriverPositionBatch['positions'][],
+    /** P2D-ST4-T01 ไฟล์ที่จอง (`POST /v1/documents`) ตาม clientDocumentId + อัปโหลดเสร็จ (PUT) */
+    documents: new Map<
+      string,
+      { id: string; body: DriverCreateDocument; status: 'pending' | 'ready'; bytes: number }
+    >(),
+    odometers: [] as NonNullable<DriverSyncBatch['odometerReadings']>,
     /** M9 / M18 / push (P2D-ST6-T01/T02, P2D-ST2-T06) */
     me: driverMe(),
     notifications: [] as DriverNotification[],
@@ -197,16 +204,54 @@ export function driverServer(data: DriverToday) {
     }
     if (r.path === '/v1/driver/events') {
       const events = (r.body as DriverSyncBatch).events ?? [];
+      const odo = (r.body as DriverSyncBatch).odometerReadings ?? [];
       state.events.push(...events);
+      state.odometers.push(...odo);
       return json(207, {
-        results: events.map((e) => ({
-          kind: 'event',
-          clientEventId: e.clientEventId,
-          status: 'applied',
-          serverId: `s-${e.clientEventId}`,
-        })),
+        results: [
+          ...events.map((e) => ({
+            kind: 'event',
+            clientEventId: e.clientEventId,
+            status: 'applied',
+            serverId: `s-${e.clientEventId}`,
+          })),
+          ...odo.map((e) => ({
+            kind: 'odometerReading',
+            clientEventId: e.clientEventId,
+            status: 'applied',
+            serverId: `o-${e.clientEventId}`,
+          })),
+        ],
         serverTime: '2026-12-01T01:00:00.000Z',
       });
+    }
+    if (r.path === '/v1/documents' && r.method === 'POST') {
+      const b = r.body as DriverCreateDocument;
+      let d = state.documents.get(b.clientDocumentId);
+      if (!d) {
+        d = {
+          id: `doc_${b.clientDocumentId.replace(/-/g, '')}`,
+          body: b,
+          status: 'pending',
+          bytes: 0,
+        };
+        state.documents.set(b.clientDocumentId, d);
+      }
+      return json(201, {
+        id: d.id,
+        status: d.status,
+        ...(d.status === 'pending'
+          ? { uploadUrl: `https://api.example.com/v1/documents/${d.id}/content?sig=x` }
+          : {}),
+      });
+    }
+    const put = /^\/v1\/documents\/(doc_[0-9a-f]+)\/content$/.exec(r.path);
+    if (put && r.method === 'PUT') {
+      const d = [...state.documents.values()].find((x) => x.id === put[1]);
+      if (!d) return json(404, { type: 'x', title: 'not_found', status: 404, code: 'not_found' });
+      d.status = 'ready';
+      d.bytes = (r.body as { bytes: number }).bytes;
+      return json(200, { id: d.id, status: 'ready' });
     }
     if (r.path === '/v1/driver/positions') {
       const ps = (r.body as DriverPositionBatch).positions;

@@ -26,6 +26,10 @@ export interface LocalEvent {
   type: StopEventType;
   outcome?: StopOutcome | null;
   occurredAt: string;
+  /** NOTE ของ M14: เริ่มลงของ / ลงของเสร็จ (DR-15) */
+  marker?: 'WORK_START' | 'WORK_FINISH' | null;
+  /** LOADED ของ M12: จำนวนที่ขึ้นรถจริง (ค่าตั้งต้นของ POD — DRV-153) */
+  lines?: { doLineId: string; qtyLoaded: string }[];
 }
 
 export interface StopView {
@@ -227,9 +231,26 @@ export function localEvents(
       type: b.type,
       outcome: b.outcome ?? null,
       occurredAt: b.occurredAt,
+      ...(b.payload?.marker ? { marker: b.payload.marker } : {}),
+      ...(b.payload?.lines ? { lines: b.payload.lines } : {}),
     });
   }
   return out;
+}
+
+/** เลขไมล์ปิดเที่ยวที่บันทึกในเครื่อง (outbox `odometerReading` — M16) · ข้ามรายการที่ server ปฏิเสธ */
+export function localOdometers(
+  items: readonly { kind: string; state: string; resultStatus: string | null; body: unknown }[],
+): { tripId: string; readingKm: number; occurredAt: string }[] {
+  return items
+    .filter(
+      (it) =>
+        it.kind === 'odometerReading' && it.state !== 'failed' && it.resultStatus !== 'rejected',
+    )
+    .map((it) => {
+      const b = it.body as { tripId: string; readingKm: number; occurredAt: string };
+      return { tripId: b.tripId, readingKm: b.readingKm, occurredAt: b.occurredAt };
+    });
 }
 
 /** อันดับบนจอ M2 (ต้นแบบ `rank`): กำลังทำ → รอเริ่ม → จบแล้ว → ยกเลิก · ในกลุ่มเรียงตามเวลานัด */

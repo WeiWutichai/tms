@@ -425,6 +425,14 @@ describe('review รอบ 2', () => {
       (r) => {
         if (r.path === '/v1/oauth/token') return json(200, token(8, { driver }));
         if (r.path === '/v1/oauth/revoke') return json(200, {});
+        // P2D-ST4-T01 อัปโหลดรูปจริง: จอง → PUT
+        if (r.path === '/v1/documents')
+          return json(201, {
+            id: 'doc_a',
+            status: 'pending',
+            uploadUrl: 'https://api.example.com/v1/documents/doc_a/content?sig=x',
+          });
+        if (r.path === '/v1/documents/doc_a/content') return json(200, { id: 'doc_a' });
         return json(207, { results: [], serverTime: new Date(T0).toISOString() });
       },
       { permDone: true, withEngine: true, device: { kv: a.kv, dbs: a.dbs } },

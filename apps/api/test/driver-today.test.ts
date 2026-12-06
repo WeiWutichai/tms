@@ -360,6 +360,46 @@ describe('P2-ST2-T02 งานวันนี้ของแอปคนขั�
     await getToday(token, '?date=30-11-2026').expect(422);
   });
 
+  it('P2D-ST4 เหตุผลหน้างาน (DELIVERY_FAILED / REJECTED_BY_RECEIVER) + เลขไมล์เริ่ม/ปิดของเที่ยว (M16 — DR-16)', async () => {
+    const v = await newVehicle();
+    const me = await newDriver();
+    const a = await assignedTrip({ vehicle: v, driver: me });
+    const vid = tryDecodeId('vehicle', v.id)!;
+    const tid = tryDecodeId('trip', a.trip.id)!;
+    const reading = (km: string, min: number, o: object = {}) =>
+      db.vehicleOdometerReading.create({
+        data: {
+          tenantId,
+          vehicleId: vid,
+          readingKm: km,
+          readAt: new Date(Date.now() + min * 60_000),
+          source: 'MANUAL',
+          ...o,
+        },
+      });
+    await reading('245000', -300);
+    await reading('245180', -120);
+    await reading('245100', -60, { status: 'SUPERSEDED' }); // ถูกแทนแล้ว ไม่นับ
+    const { token } = await tokenOf(tenantId, me.id);
+    let r = await getToday(token).expect(200);
+    const cats = (r.body.stopReasons as { category: string }[]).map((x) => x.category);
+    expect(new Set(cats)).toEqual(new Set(['DELIVERY_FAILED', 'REJECTED_BY_RECEIVER']));
+    expect(r.body.stopReasons[0]).toEqual({
+      id: expect.stringMatching(/^rsn_/),
+      category: 'DELIVERY_FAILED',
+      label: expect.any(String),
+      requiresNote: expect.any(Boolean),
+      requiresPhoto: expect.any(Boolean),
+      autoReschedule: expect.any(Boolean),
+    });
+    expect(r.body.trips[0].odometer).toEqual({ startKm: 245180, endKm: null });
+    // ปิดเที่ยวแล้ว (TRIP ของเที่ยวนี้) → endKm · เริ่ม = ค่าก่อนเวลาปิดที่ไม่ใช่ของเที่ยวนี้
+    await reading('245366', -5, { source: 'TRIP', tripId: tid });
+    await reading('245500', 0); // หลังปิด (เที่ยวถัดไป) ไม่ใช่เลขไมล์เริ่มของเที่ยวนี้
+    r = await getToday(token).expect(200);
+    expect(r.body.trips[0].odometer).toEqual({ startKm: 245180, endKm: 245366 });
+  });
+
   it('ETag/If-None-Match: ไม่เปลี่ยน → 304 ไม่มี body · ข้อมูลเปลี่ยน → 200 + ETag ใหม่', async () => {
     const v = await newVehicle();
     const me = await newDriver();

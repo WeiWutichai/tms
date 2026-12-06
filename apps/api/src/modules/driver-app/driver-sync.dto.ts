@@ -31,6 +31,8 @@ const REF_NOTE =
   'อ้างด้วย id ของไฟล์ (`doc_…`) หรือ `clientDocumentId` (UUID) ของไฟล์ที่จะอัปโหลดตามมา (P2D-ST2-T04 — ไฟล์ส่งหลัง event) · ' +
   'ไฟล์ต้องเป็นของคนขับคนนี้ · ไฟล์ยังไม่มา = นับใน `attachmentsPending` (หลักฐานบันทึกเป็น PARTIAL แล้วบันทึกฉบับที่มีไฟล์ครบเมื่อไฟล์มาครบ)';
 import { StopEventBaseDto } from '../stops/stop-event.dto';
+const REF_NOTE_SHORT =
+  'อ้างด้วย `doc_…` หรือ `clientDocumentId` (UUID) ของไฟล์ที่จะอัปโหลดตามมา (kind `POD_PHOTO` + `clientEventId` ของ event นี้) · ไฟล์ต้องเป็นของคนขับคนนี้';
 
 /**
  * P2D-ST2-T03 sync ของแอปคนขับ (docs/01 §5.5 `POST /driver/events`, `/driver/stops/{id}/events`, `/driver/stops/{id}/pod`)
@@ -96,7 +98,28 @@ export class DriverPodDto extends OmitType(SubmitPodDto, [
   fileDocumentIds?: string[];
 }
 
-/** ข้อมูลเฉพาะชนิด (docs/01 §3.9 `payload`) — DELAY: `etaMinutes` · NOTE: `marker` (DR-15) */
+/** P2D-ST4-T02 จำนวนที่ขึ้นรถจริงต่อบรรทัด DO (LOADED — docs/01 §3.9 `payload.lines[]` · DRV-153 ค่าตั้งต้นของ POD) */
+export class DriverLoadedLineDto {
+  @ApiProperty({
+    example: 'dol_0123456789abcdef0123456789abcdef',
+    description: 'บรรทัดของ DO ที่รับที่จุดนี้ (ไม่ใช่ = 422 `not_found`)',
+  })
+  @Matches(/^dol_[0-9a-f]{32}$/)
+  doLineId!: string;
+
+  @ApiProperty({
+    example: '118',
+    description:
+      'จำนวนที่ขึ้นรถจริง (หน่วยเดียวกับบรรทัด) ทศนิยมไม่เกิน 3 ตำแหน่ง — สตริง (ห้าม float)',
+  })
+  @Matches(/^\d{1,11}(\.\d{1,3})?$/)
+  qtyLoaded!: string;
+}
+
+/**
+ * ข้อมูลเฉพาะชนิด (docs/01 §3.9 `payload`) — DELAY: `etaMinutes` · NOTE: `marker` (DR-15) ·
+ * LOADED: `lines` + `photoDocumentIds` · FAIL: `photoDocumentIds` (จุดรับ — จุดส่งแนบรูปใน `pods[]`)
+ */
 export class DriverEventPayloadDto {
   @ApiPropertyOptional({
     type: Number,
@@ -121,6 +144,32 @@ export class DriverEventPayloadDto {
   @IsNullable()
   @IsIn(STOP_NOTE_MARKERS)
   marker?: (typeof STOP_NOTE_MARKERS)[number] | null;
+
+  @ApiPropertyOptional({
+    type: [DriverLoadedLineDto],
+    maxItems: 500,
+    description:
+      'P2D-ST4-T02 LOADED เท่านั้น: จำนวนที่ขึ้นรถจริงต่อบรรทัด (ต่างจากแผน → แอปบังคับเหตุผลใน `note` — DRV-150) · เก็บใน event ไม่แก้จำนวนของ DO',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(500)
+  @ValidateNested({ each: true })
+  @Type(() => DriverLoadedLineDto)
+  lines?: DriverLoadedLineDto[];
+
+  @ApiPropertyOptional({
+    type: [String],
+    maxItems: POD_PHOTOS_MAX,
+    description:
+      'P2D-ST4-T02/T04 LOADED / FAIL เท่านั้น: รูปตอนขึ้นของ / รูปหลักฐานรับไม่สำเร็จ (จุดส่งใช้ `pods[].photoDocumentIds`) — ' +
+      REF_NOTE_SHORT,
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(POD_PHOTOS_MAX)
+  @Matches(DRIVER_DOC_REF, { each: true })
+  photoDocumentIds?: string[];
 }
 
 /** event หนึ่งรายการของแอป (ช่องร่วมเหมือน `/v1/stops/{id}/*` + ช่องของแอป) — จุดมาจาก path หรือ `tripStopId` */

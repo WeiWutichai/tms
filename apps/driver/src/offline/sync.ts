@@ -122,6 +122,11 @@ const ITEM_LEVEL_4XX = new Set([400, 413, 422]);
 const FILE_LEVEL_4XX = new Set([400, 413, 415, 422]);
 
 export interface NewFile {
+  /**
+   * id ฝั่งเครื่องของไฟล์ (UUIDv4) — ส่ง = ใช้ค่านี้ (หลักฐานใน `pods[]` / `payload.photoDocumentIds` อ้างไฟล์ก่อนอัปโหลดได้
+   * ด้วย id นี้ — P2D-ST2-T04) · ไม่ส่ง = สร้างใหม่
+   */
+  clientDocumentId?: string;
   kind: string;
   uri: string;
   mime: string;
@@ -320,7 +325,7 @@ export function createSyncEngine(deps: SyncDeps) {
         `INSERT INTO files (client_document_id, client_event_id, trip_id, kind, uri, mime, bytes, meta, state, created_ms)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?)`,
         [
-          deps.newId(),
+          f.clientDocumentId ?? deps.newId(),
           clientEventId,
           tripId,
           f.kind,

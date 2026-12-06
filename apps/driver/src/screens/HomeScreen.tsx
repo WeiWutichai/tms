@@ -1,6 +1,6 @@
-import { useNavigation } from '@react-navigation/native';
+import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AlertDialog } from '../components/AlertDialog';
@@ -49,6 +49,11 @@ export function HomeScreen() {
   const inset = useSafeAreaInsets().bottom;
   const [toast, say, toastSub] = useToast();
   const actions = useJobActions(say);
+  // ข้อความจากจอก่อนหน้า (M16 ปิดใบคุมรถ → กลับ M2 แล้วแจ้งผลที่นี่ — P2D-ST4-T05)
+  const notice = useRoute<RouteProp<RootStackParamList, 'Home'>>().params?.notice;
+  useEffect(() => {
+    if (notice) say(notice.msg, notice.sub);
+  }, [notice, say]);
   const [vehSheet, setVehSheet] = useState<{ pick: string } | null>(null);
   const [vehReason, setVehReason] = useState<DriverTodayVehicle | null>(null);
   // Idempotency-Key ต่อการเปลี่ยนรถหนึ่งครั้ง (กดซ้ำ/ลองใหม่หลังเน็ตหลุด = คีย์เดิม)

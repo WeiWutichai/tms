@@ -70,7 +70,16 @@
           "recordAudioAndroid": false
         }
       ],
-      "expo-notifications"
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "ใช้เลือกรูปหลักฐานจากคลังภาพ เมื่อบริษัทอนุญาต",
+          "cameraPermission": "ใช้ถ่ายรูปหลักฐานการส่งของและใบเสร็จ",
+          "microphonePermission": false
+        }
+      ],
+      "expo-notifications",
+      "./plugins/with-unbundled-barcode"
     ],
     "extra": {
       "apiBaseUrl": null

@@ -567,6 +567,17 @@ export class DriverSyncService {
       throw field422('payload.etaMinutes', 'not_applicable', 'etaMinutes is only for DELAY');
     if (dto.payload?.marker != null && dto.type !== 'NOTE')
       throw field422('payload.marker', 'not_applicable', 'marker is only for NOTE');
+    // P2D-ST4-T02/T04 (docs/01 §3.9): LOADED → {lines[], photoDocumentIds[]} · FAIL → photoDocumentIds[]
+    if (dto.payload?.lines?.length && dto.type !== 'LOADED')
+      throw field422('payload.lines', 'not_applicable', 'lines are only for LOADED');
+    if (dto.payload?.photoDocumentIds?.length && dto.type !== 'LOADED' && dto.type !== 'FAIL')
+      throw field422(
+        'payload.photoDocumentIds',
+        'not_applicable',
+        'photoDocumentIds are only for LOADED or FAIL',
+      );
+    const loadedLines = await this.checkLoadedLines(stop.id, dto.payload?.lines ?? []);
+    const eventPhotos = await this.checkEventPhotos(dto.payload?.photoDocumentIds ?? []);
 
     // geofence: ระยะจากพิกัดสถานที่ (เมตร, ทศนิยม 1) — ไม่มีพิกัดเครื่อง/สถานที่ = ไม่ตรวจ
     const site = stop.site;
@@ -631,6 +642,8 @@ export class DriverSyncService {
       extra: {
         ...(dto.payload?.etaMinutes != null ? { etaMinutes: dto.payload.etaMinutes } : {}),
         ...(dto.payload?.marker ? { marker: dto.payload.marker } : {}),
+        ...(loadedLines.length ? { lines: loadedLines } : {}),
+        ...(eventPhotos.length ? { photoDocumentIds: eventPhotos } : {}),
         ...(dto.pods?.length ? { pods: dto.pods.map((p) => podEvidence(p, this.cipher)) } : {}),
       },
     };
@@ -678,6 +691,50 @@ export class DriverSyncService {
         );
     }
     return result;
+  }
+
+  /**
+   * P2D-ST4-T02 จำนวนที่ขึ้นรถจริง: บรรทัดต้องเป็นของ DO ที่รับที่จุดนี้ (ไม่ใช่ = `not_found` ไม่บอกใบ้) และไม่ซ้ำ
+   * — เก็บใน payload ของ event เท่านั้น (ไม่แก้จำนวนแผน/ส่งจริงของ DO — ผลต่างให้ผู้จัดรถเห็นใน timeline)
+   */
+  private async checkLoadedLines(
+    stopId: string,
+    lines: readonly { doLineId: string; qtyLoaded: string }[],
+  ): Promise<{ doLineId: string; qtyLoaded: string }[]> {
+    if (!lines.length) return [];
+    const ids = lines.map((l) => tryDecodeId('deliveryOrderLine', l.doLineId));
+    if (new Set(lines.map((l) => l.doLineId)).size !== lines.length)
+      throw field422('payload.lines', 'duplicate', 'doLineId must be unique');
+    const found = await this.db.tx.deliveryOrderLine.findMany({
+      where: {
+        id: { in: ids.filter((x): x is string => !!x) },
+        deliveryOrder: { pickupTripStopId: stopId, status: { not: 'CANCELLED' } },
+      },
+      select: { id: true },
+    });
+    const ok = new Set(found.map((f) => f.id));
+    ids.forEach((id, i) => {
+      if (!id || !ok.has(id))
+        throw field422(`payload.lines.${i}.doLineId`, 'not_found', 'line not found at this stop');
+    });
+    return lines.map((l) => ({ doLineId: l.doLineId, qtyLoaded: l.qtyLoaded }));
+  }
+
+  /** P2D-ST4-T02/T04 รูปของ LOADED/FAIL: `doc_…` ต้องเป็นไฟล์ของคนขับคนนี้ · UUID = ไฟล์ที่จะตามมา (ตรวจเจ้าของตอนจอง) */
+  private async checkEventPhotos(refs: readonly string[]): Promise<string[]> {
+    if (!refs.length) return [];
+    if (new Set(refs).size !== refs.length)
+      throw field422('payload.photoDocumentIds', 'duplicate', 'photoDocumentIds must be unique');
+    const docs = await loadRefDocs(this.db.tx, refs);
+    const actor = driverActor(this.scope.who().id);
+    refs.forEach((ref, i) => {
+      const d = docs.get(ref);
+      if (d && d.createdBy !== actor)
+        throw field422(`payload.photoDocumentIds.${i}`, 'not_found', 'document not found');
+      if (!d && ref.startsWith('doc_'))
+        throw field422(`payload.photoDocumentIds.${i}`, 'not_found', 'document not found');
+    });
+    return [...refs];
   }
 
   /**

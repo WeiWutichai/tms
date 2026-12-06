@@ -29,7 +29,7 @@ type Nav = NativeStackNavigationProp<RootStackParamList>;
  * M3 รายละเอียดงาน (TMS Driver App.dc.html `is.job`) — P2D-ST3-T03 · docs/04 E2 M3 · spec/04 §9
  * หัว: ลูกค้า + ป้าย · เลขเที่ยว/จุดส่ง/น้ำหนัก · บรรทัดระยะถึงจุดหมาย (แทนปุ่ม "จำลองตำแหน่ง" ของต้นแบบ)
  * stepper จุด (จุดปัจจุบันขยาย: นำทาง/โทร/ผู้ติดต่อ/สินค้า/หมายเหตุ) · ปุ่มหลักตามขั้น:
- * เริ่มงาน → ออกเดินทาง → ถึงต้นทาง/จุดส่งแล้ว (geofence เตือนไม่บล็อก) → ขึ้นของ (M12) / ลงของ (M14) → จบเที่ยว (M16)
+ * เริ่มงาน → ออกเดินทาง → ถึงต้นทาง/จุดส่งแล้ว (geofence เตือนไม่บล็อก) → ขึ้นของ (M12) / ลงของ (M14 → M4 → M5) → จบเที่ยว (M16)
  * ทุกปุ่มบันทึกลง outbox (ออฟไลน์ได้) · งานยกเลิก/ถูกแก้ = callout (spec/04 §9 ข้อ 8, DRV-070)
  */
 export function JobScreen() {
@@ -80,7 +80,7 @@ export function JobScreen() {
     primary = {
       label: t('job.end'),
       icon: 'flag',
-      onPress: () => nav.navigate('Soon', { title: 'job.end' }),
+      onPress: () => nav.navigate('End', { tripId: v.trip.id }),
     };
   else if (v.phase === 'assigned' || v.phase === 'waitStart')
     primary = {
@@ -109,17 +109,13 @@ export function JobScreen() {
     primary = {
       label: t('job.load'),
       icon: 'package',
-      onPress: () => nav.navigate('Soon', { title: 'ph.load' }),
+      onPress: () => nav.navigate('Load', { tripId: v.trip.id, stopId: cur.stop.id }),
     };
   else
     primary = {
       label: t('job.unload'),
       icon: 'timer',
-      onPress: () =>
-        nav.navigate('Soon', {
-          title: 'ph.wait',
-          params: { label: t('job.delivery', { n: cur.label.n }) },
-        }),
+      onPress: () => nav.navigate('Wait', { tripId: v.trip.id, stopId: cur.stop.id }),
     };
 
   const geo = actions.geo;

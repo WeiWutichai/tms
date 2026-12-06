@@ -103,7 +103,21 @@ export interface DriverTodayDeliveryOrder {
   weightKg: string | null;
   cbm: string | null;
   lines: DriverTodayLine[];
-  podRequirements: { success: unknown[]; failure: unknown[] } | null;
+  podRequirements: { success: PodField[]; failure: PodField[] } | null;
+}
+
+/** ข้อใน checklist POD ของลูกค้า (PodFieldDto — เฉพาะข้อที่ไม่ปิด) */
+export type PodFieldType =
+  'PHOTO' | 'SIGNATURE' | 'NOTE' | 'BARCODE' | 'BOOLEAN' | 'SINGLE_CHOICE' | 'PIN' | 'RATING';
+export interface PodField {
+  key: string;
+  type: PodFieldType;
+  level: 'DISABLED' | 'ENABLED' | 'REQUIRED';
+  label?: string;
+  minCount?: number;
+  options?: string[];
+  length?: number;
+  max?: number;
 }
 
 export interface DriverTodayStop {
@@ -148,6 +162,18 @@ export interface DriverTodayTrip {
   partnerName: string | null;
   vehicleChangeable: boolean;
   stops: DriverTodayStop[];
+  /** P2D-ST4-T05 เลขไมล์เริ่ม/ปิดของเที่ยว (M16 — DR-16) · optional = server รุ่นก่อน */
+  odometer?: { startKm: number | null; endKm: number | null } | null;
+}
+
+/** P2D-ST4-T03/T04 เหตุผลหน้างาน (reason master หมวดส่งไม่สำเร็จ / ปฏิเสธรับ — DriverTodayStopReasonDto) */
+export interface DriverStopReason {
+  id: string;
+  category: 'DELIVERY_FAILED' | 'REJECTED_BY_RECEIVER';
+  label: string;
+  requiresNote: boolean;
+  requiresPhoto: boolean;
+  autoReschedule: boolean;
 }
 
 /**
@@ -175,6 +201,8 @@ export interface DriverToday {
   defaultVehicle: DriverTodayVehicle | null;
   vehicleOptions: DriverTodayVehicle[];
   vehicleChangeReasons: { id: string; label: string; requiresNote: boolean }[];
+  /** P2D-ST4-T03/T04 · optional = server รุ่นก่อน */
+  stopReasons?: DriverStopReason[];
   trips: DriverTodayTrip[];
 }
 
@@ -234,7 +262,14 @@ export interface DriverBatchEvent {
   note?: string | null;
   attachmentsPending?: number;
   deviceClockOffsetMs?: number | null;
-  payload?: { etaMinutes?: number | null; marker?: 'WORK_START' | 'WORK_FINISH' | null } | null;
+  payload?: {
+    etaMinutes?: number | null;
+    marker?: 'WORK_START' | 'WORK_FINISH' | null;
+    /** LOADED: จำนวนที่ขึ้นรถจริง (P2D-ST4-T02) */
+    lines?: { doLineId: string; qtyLoaded: string }[];
+    /** LOADED / FAIL (จุดรับ): รูป — `doc_…` หรือ clientDocumentId */
+    photoDocumentIds?: string[];
+  } | null;
   pods?: DriverPod[];
 }
 
@@ -277,6 +312,26 @@ export interface DriverSyncResult {
 export interface DriverSyncBatchResult {
   results: DriverSyncResult[];
   serverTime: string;
+}
+
+// ---------- ไฟล์ (P2D-ST2-T04 · P2D-ST4-T01) ----------
+/** `POST /v1/documents` ด้วย token คนขับ (CreateDocumentDto) */
+export interface DriverCreateDocument {
+  /** ชนิดที่ token คนขับจองได้ (DRIVER_DOCUMENT_MAX_BYTES ของ server) */
+  kind: 'POD_PHOTO' | 'POD_SIGNATURE' | 'ODOMETER_PHOTO' | 'ISSUE_PHOTO' | 'DVIR_PHOTO' | 'RECEIPT';
+  mime: 'image/jpeg' | 'image/png' | 'image/webp';
+  bytes: number;
+  filename?: string;
+  clientDocumentId: string;
+  clientEventId?: string;
+  exif?: { takenAt?: string | null; lat?: number | null; lng?: number | null };
+}
+
+/** DocumentDto (เฉพาะที่แอปใช้) — pending = PUT เนื้อไฟล์ไปที่ `uploadUrl` */
+export interface DriverDocument {
+  id: string;
+  status: 'pending' | 'ready' | 'purged';
+  uploadUrl?: string;
 }
 
 /** P2D-ST6-T04 `POST /v1/driver/positions` — จุดตำแหน่งหนึ่งจุด (DriverPositionDto: รถมาจากเที่ยว ไม่ส่งใน body) */
