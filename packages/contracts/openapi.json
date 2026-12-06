@@ -142997,6 +142997,46 @@
           "requiresNote"
         ]
       },
+      "DriverTodayStopReasonDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "rsn_0123456789abcdef0123456789abcdef"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "DELIVERY_FAILED",
+              "REJECTED_BY_RECEIVER"
+            ]
+          },
+          "label": {
+            "type": "string",
+            "example": "ไม่มีผู้รับ"
+          },
+          "requiresNote": {
+            "type": "boolean",
+            "description": "ต้องพิมพ์หมายเหตุ (`note`) ด้วย"
+          },
+          "requiresPhoto": {
+            "type": "boolean",
+            "description": "ต้องมีรูปหลักฐานอย่างน้อย 1 รูป"
+          },
+          "autoReschedule": {
+            "type": "boolean",
+            "description": "นัดส่งใหม่อัตโนมัติเมื่อของยังอยู่บนรถ (`UNDELIVERED_RETAIN` — D68-50 · ใช้ได้กับ DELIVERY_FAILED เท่านั้น)"
+          }
+        },
+        "required": [
+          "id",
+          "category",
+          "label",
+          "requiresNote",
+          "requiresPhoto",
+          "autoReschedule"
+        ]
+      },
       "DriverTodayTrailerDto": {
         "type": "object",
         "properties": {
@@ -143339,6 +143379,27 @@
           "deliveryOrders"
         ]
       },
+      "DriverTodayOdometerDto": {
+        "type": "object",
+        "properties": {
+          "startKm": {
+            "type": "number",
+            "nullable": true,
+            "example": 245180,
+            "description": "เลขไมล์เริ่ม = เลขไมล์ล่าสุดของรถที่ไม่ใช่เลขไมล์ปิดของเที่ยวนี้ (กม.) — null = รถยังไม่มีเลขไมล์"
+          },
+          "endKm": {
+            "type": "number",
+            "nullable": true,
+            "example": 245366,
+            "description": "เลขไมล์ปิดเที่ยวที่ server รับแล้ว (source TRIP) — null = ยังไม่บันทึก"
+          }
+        },
+        "required": [
+          "startKm",
+          "endKm"
+        ]
+      },
       "DriverTodayTripDto": {
         "type": "object",
         "properties": {
@@ -143430,6 +143491,16 @@
             "items": {
               "$ref": "#/components/schemas/DriverTodayStopDto"
             }
+          },
+          "odometer": {
+            "nullable": true,
+            "description": "P2D-ST4-T05 เลขไมล์ของเที่ยว (M16 จบเที่ยว — DR-16) · null = เที่ยวไม่มีรถ",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DriverTodayOdometerDto"
+              }
+            ]
           }
         },
         "required": [
@@ -143446,7 +143517,8 @@
           "trailer",
           "partnerName",
           "vehicleChangeable",
-          "stops"
+          "stops",
+          "odometer"
         ]
       },
       "DriverTodayDto": {
@@ -143521,6 +143593,13 @@
               "$ref": "#/components/schemas/DriverTodayReasonDto"
             }
           },
+          "stopReasons": {
+            "description": "P2D-ST4-T03/T04 เหตุผลส่งไม่สำเร็จ/ปฏิเสธรับที่ใช้งานอยู่ (reason master หมวด DELIVERY_FAILED, REJECTED_BY_RECEIVER) เรียงตามลำดับที่ตั้ง",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriverTodayStopReasonDto"
+            }
+          },
           "trips": {
             "description": "เที่ยวที่คนขับนี้เป็นคนขับหลักหรือคนขับสำรอง เรียงตามวัน → เวลาเริ่มตามแผน → เลขเที่ยว",
             "type": "array",
@@ -143539,6 +143618,7 @@
           "defaultVehicle",
           "vehicleOptions",
           "vehicleChangeReasons",
+          "stopReasons",
           "trips"
         ]
       },
@@ -143613,6 +143693,25 @@
           "trips"
         ]
       },
+      "DriverLoadedLineDto": {
+        "type": "object",
+        "properties": {
+          "doLineId": {
+            "type": "string",
+            "example": "dol_0123456789abcdef0123456789abcdef",
+            "description": "บรรทัดของ DO ที่รับที่จุดนี้ (ไม่ใช่ = 422 `not_found`)"
+          },
+          "qtyLoaded": {
+            "type": "string",
+            "example": "118",
+            "description": "จำนวนที่ขึ้นรถจริง (หน่วยเดียวกับบรรทัด) ทศนิยมไม่เกิน 3 ตำแหน่ง — สตริง (ห้าม float)"
+          }
+        },
+        "required": [
+          "doLineId",
+          "qtyLoaded"
+        ]
+      },
       "DriverEventPayloadDto": {
         "type": "object",
         "properties": {
@@ -143631,6 +143730,22 @@
             ],
             "nullable": true,
             "description": "NOTE: WORK_START = เริ่มลงของ · WORK_FINISH = ลงของเสร็จ (M14 — DR-15)"
+          },
+          "lines": {
+            "maxItems": 500,
+            "description": "P2D-ST4-T02 LOADED เท่านั้น: จำนวนที่ขึ้นรถจริงต่อบรรทัด (ต่างจากแผน → แอปบังคับเหตุผลใน `note` — DRV-150) · เก็บใน event ไม่แก้จำนวนของ DO",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriverLoadedLineDto"
+            }
+          },
+          "photoDocumentIds": {
+            "maxItems": 20,
+            "description": "P2D-ST4-T02/T04 LOADED / FAIL เท่านั้น: รูปตอนขึ้นของ / รูปหลักฐานรับไม่สำเร็จ (จุดส่งใช้ `pods[].photoDocumentIds`) — อ้างด้วย `doc_…` หรือ `clientDocumentId` (UUID) ของไฟล์ที่จะอัปโหลดตามมา (kind `POD_PHOTO` + `clientEventId` ของ event นี้) · ไฟล์ต้องเป็นของคนขับคนนี้",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
         }
       },

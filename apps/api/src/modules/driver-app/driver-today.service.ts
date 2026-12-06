@@ -19,8 +19,10 @@ import type {
   DriverTodayDeliveryOrderDto,
   DriverTodayDto,
   DriverTodayPodRequirementsDto,
+  DriverTodayOdometerDto,
   DriverTodayReasonDto,
   DriverTodayStopDto,
+  DriverTodayStopReasonDto,
   DriverTodayTripDto,
   DriverTodayVehicleDto,
   DriverVehicleChangeResultDto,
@@ -36,6 +38,8 @@ const field422 = (field: string, code: string, message: string) =>
 
 /** เหตุผลเปลี่ยนรถของวัน = reason master หมวด OVERRIDE ([DECISION — lead 30 พ.ย. 2569, ย้อนได้] — ยังไม่มีหมวดเฉพาะ) */
 export const VEHICLE_CHANGE_REASON_CATEGORY = 'OVERRIDE' as const;
+/** P2D-ST4-T03/T04 หมวดเหตุผลหน้างานที่ส่งให้แอป (M13 ส่งไม่สำเร็จ / ปฏิเสธรับ — packages/domain FAIL_REASON) */
+const STOP_REASON_CATEGORIES = ['DELIVERY_FAILED', 'REJECTED_BY_RECEIVER'] as const;
 /** ปล่อยรถแล้ว — ห้ามแก้ snapshot รถ (docs/01 §4.2 ท้าย) → LOCKED */
 const LOCKED_STATUSES = ['DISPATCHED', 'IN_PROGRESS'] as const;
 
@@ -89,7 +93,7 @@ export class DriverTodayService {
     const days = date ? [date] : all;
     const tenantId = requestContext.require().tenantId!;
 
-    const [trips, driver, config, reasons] = await Promise.all([
+    const [trips, driver, config, reasons, stopReasons] = await Promise.all([
       tx.trip.findMany({
         where: this.scope.tripWhere(days),
         include: TRIP_INCLUDE,
@@ -111,6 +115,7 @@ export class DriverTodayService {
       }),
       driverAppConfig(tx, tenantId),
       this.reasons(),
+      this.stopReasons(),
     ]);
     if (!driver) throw new ProblemException('unauthorized');
     const vehicleOptions = await this.vehicleOptions();
@@ -251,6 +256,7 @@ export class DriverTodayService {
           t.status === 'ASSIGNED' &&
           t.tripDate.toISOString().slice(0, 10) === this.todayStr(),
         stops,
+        odometer: t.vehicleId ? await this.odometer(t.id, t.vehicleId) : null,
       });
     }
 
@@ -273,6 +279,7 @@ export class DriverTodayService {
         : null,
       vehicleOptions,
       vehicleChangeReasons: reasons,
+      stopReasons,
       trips: out,
     };
   }
@@ -444,6 +451,64 @@ export class DriverTodayService {
 
   private todayStr() {
     return bangkokToday(this.clock.now());
+  }
+
+  /**
+   * P2D-ST4-T03/T04 เหตุผลหน้างาน (M13 / บรรทัดส่งไม่ครบใน M4) — หมวดเดียวกับที่ `stopEventReasonRule` / POD รับ
+   * ([DECISION — lead 6 ธ.ค. 2569, ย้อนได้] ส่งมากับ /today เพื่อใช้ออฟไลน์ — docs/04 E2.2)
+   */
+  private async stopReasons(): Promise<DriverTodayStopReasonDto[]> {
+    const rows = await this.db.tx.reasonCode.findMany({
+      where: {
+        category: { in: [...STOP_REASON_CATEGORIES] },
+        status: 'ACTIVE',
+        deletedAt: null,
+      },
+      orderBy: [{ category: 'asc' }, { sortOrder: 'asc' }, { code: 'asc' }],
+      select: {
+        id: true,
+        category: true,
+        labelTh: true,
+        requiresNote: true,
+        requiresPhoto: true,
+        autoReschedule: true,
+      },
+    });
+    return rows.map((r) => ({
+      id: encodeId('reasonCode', r.id),
+      category: r.category as DriverTodayStopReasonDto['category'],
+      label: r.labelTh,
+      requiresNote: r.requiresNote,
+      requiresPhoto: r.requiresPhoto,
+      autoReschedule: r.autoReschedule,
+    }));
+  }
+
+  /**
+   * P2D-ST4-T05 เลขไมล์ของเที่ยว (M16 — DR-16): ปิด = เลขไมล์ TRIP ของเที่ยวนี้ที่รับแล้ว · เริ่ม = ค่าล่าสุดของรถที่ไม่ใช่ของเที่ยวนี้
+   * ก่อนเวลาปิด (ยังไม่ปิด = ก่อนตอนนี้) — ค่าที่รอผู้จัดรถยืนยัน / ถูกแทนแล้ว ไม่นับ
+   */
+  private async odometer(tripId: string, vehicleId: string): Promise<DriverTodayOdometerDto> {
+    const tx = this.db.tx;
+    const end = await tx.vehicleOdometerReading.findFirst({
+      where: { vehicleId, tripId, source: 'TRIP', status: 'ACCEPTED' },
+      orderBy: [{ readAt: 'desc' }, { createdAt: 'desc' }],
+      select: { readingKm: true, readAt: true },
+    });
+    const start = await tx.vehicleOdometerReading.findFirst({
+      where: {
+        vehicleId,
+        status: 'ACCEPTED',
+        OR: [{ tripId: null }, { tripId: { not: tripId } }],
+        readAt: { lte: end?.readAt ?? this.clock.now() },
+      },
+      orderBy: [{ readAt: 'desc' }, { createdAt: 'desc' }],
+      select: { readingKm: true },
+    });
+    return {
+      startKm: start ? Number(start.readingKm) : null,
+      endKm: end ? Number(end.readingKm) : null,
+    };
   }
 
   private async reasons(): Promise<DriverTodayReasonDto[]> {
