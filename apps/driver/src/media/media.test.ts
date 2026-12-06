@@ -204,6 +204,9 @@ describe('อัปโหลดไฟล์ของ outbox (POST /v1/documents 
       documentId: 'doc_2',
     });
     const pend = { id: 'doc_3', status: 'pending' as const, uploadUrl: 'u' };
+    await expect(make({ id: 'doc_4', status: 'pending' }, 200).up(file)).rejects.toBeInstanceOf(
+      NetworkError,
+    );
     await expect(make(pend, 409).up(file)).resolves.toEqual({ documentId: 'doc_3' });
     await expect(make(pend, 404).up(file)).rejects.toBeInstanceOf(NetworkError);
     await expect(make(pend, 503).up(file)).rejects.toBeInstanceOf(NetworkError);

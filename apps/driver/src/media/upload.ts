@@ -50,7 +50,10 @@ export function createUploader(d: {
       ...(meta.filename ? { filename: meta.filename } : {}),
       ...(meta.exif && kind !== 'POD_SIGNATURE' ? { exif: meta.exif } : {}),
     });
-    if (doc.status !== 'pending' || !doc.uploadUrl) return { documentId: doc.id };
+    // ready/purged = อัปโหลดเสร็จไปแล้ว · pending แต่ไม่มีลิงก์ = คำตอบผิดรูป → ลองใหม่ (ไม่นับว่าส่งแล้ว)
+    if (!doc.id) throw new NetworkError(new Error('document id missing'));
+    if (doc.status !== 'pending') return { documentId: doc.id };
+    if (!doc.uploadUrl) throw new NetworkError(new Error('upload url missing'));
     let r: { status: number; body: string };
     try {
       r = await d.putFile(doc.uploadUrl, f.uri, f.mime);

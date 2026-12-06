@@ -193,6 +193,7 @@ export class DriverTodayService {
       podRequirements: drop ? await podOf(d.customerId) : null,
     });
 
+    const odo = await this.odometers(trips);
     const out: DriverTodayTripDto[] = [];
     for (const t of trips) {
       const primary = t.driverId === who.id;
@@ -256,7 +257,7 @@ export class DriverTodayService {
           t.status === 'ASSIGNED' &&
           t.tripDate.toISOString().slice(0, 10) === this.todayStr(),
         stops,
-        odometer: t.vehicleId ? await this.odometer(t.id, t.vehicleId) : null,
+        odometer: t.vehicleId ? (odo.get(t.id) ?? { startKm: null, endKm: null }) : null,
       });
     }
 
@@ -485,30 +486,41 @@ export class DriverTodayService {
   }
 
   /**
-   * P2D-ST4-T05 เลขไมล์ของเที่ยว (M16 — DR-16): ปิด = เลขไมล์ TRIP ของเที่ยวนี้ที่รับแล้ว · เริ่ม = ค่าล่าสุดของรถที่ไม่ใช่ของเที่ยวนี้
-   * ก่อนเวลาปิด (ยังไม่ปิด = ก่อนตอนนี้) — ค่าที่รอผู้จัดรถยืนยัน / ถูกแทนแล้ว ไม่นับ
+   * P2D-ST4-T05 เลขไมล์ของเที่ยว (M16 — DR-16): ปิด = เลขไมล์ TRIP ของเที่ยวนี้ที่รับแล้ว (ล่าสุด) · เริ่ม = ค่าล่าสุดของรถที่ไม่ใช่ของเที่ยวนี้
+   * ก่อนเวลาปิด (ยังไม่ปิด = ก่อนตอนนี้) — ค่าที่รอผู้จัดรถยืนยัน / ถูกแทนแล้ว ไม่นับ · query เดียวทุกเที่ยว (review: ไม่ N+1)
    */
-  private async odometer(tripId: string, vehicleId: string): Promise<DriverTodayOdometerDto> {
-    const tx = this.db.tx;
-    const end = await tx.vehicleOdometerReading.findFirst({
-      where: { vehicleId, tripId, source: 'TRIP', status: 'ACCEPTED' },
-      orderBy: [{ readAt: 'desc' }, { createdAt: 'desc' }],
-      select: { readingKm: true, readAt: true },
-    });
-    const start = await tx.vehicleOdometerReading.findFirst({
-      where: {
-        vehicleId,
-        status: 'ACCEPTED',
-        OR: [{ tripId: null }, { tripId: { not: tripId } }],
-        readAt: { lte: end?.readAt ?? this.clock.now() },
-      },
-      orderBy: [{ readAt: 'desc' }, { createdAt: 'desc' }],
-      select: { readingKm: true },
-    });
-    return {
-      startKm: start ? Number(start.readingKm) : null,
-      endKm: end ? Number(end.readingKm) : null,
-    };
+  private async odometers(
+    trips: readonly { id: string; vehicleId: string | null }[],
+  ): Promise<Map<string, DriverTodayOdometerDto>> {
+    const withVehicle = trips.filter((t) => t.vehicleId);
+    const out = new Map<string, DriverTodayOdometerDto>();
+    if (!withVehicle.length) return out;
+    const ids = withVehicle.map((t) => t.id);
+    const now = this.clock.now();
+    const rows = await this.db.tx.$queryRaw<
+      { trip_id: string; start_km: Prisma.Decimal | null; end_km: Prisma.Decimal | null }[]
+    >`
+      SELECT t.id::text AS trip_id, s.reading_km AS start_km, e.reading_km AS end_km
+      FROM trip t
+      LEFT JOIN LATERAL (
+        SELECT r.reading_km, r.read_at FROM vehicle_odometer_reading r
+        WHERE r.vehicle_id = t.vehicle_id AND r.trip_id = t.id AND r.source = 'TRIP' AND r.status = 'ACCEPTED'
+        ORDER BY r.read_at DESC, r.created_at DESC LIMIT 1
+      ) e ON true
+      LEFT JOIN LATERAL (
+        SELECT r.reading_km FROM vehicle_odometer_reading r
+        WHERE r.vehicle_id = t.vehicle_id AND r.status = 'ACCEPTED'
+          AND (r.trip_id IS NULL OR r.trip_id <> t.id)
+          AND r.read_at <= COALESCE(e.read_at, ${now})
+        ORDER BY r.read_at DESC, r.created_at DESC LIMIT 1
+      ) s ON true
+      WHERE t.id = ANY(${ids}::uuid[])`;
+    for (const r of rows)
+      out.set(r.trip_id, {
+        startKm: r.start_km === null ? null : Number(r.start_km),
+        endKm: r.end_km === null ? null : Number(r.end_km),
+      });
+    return out;
   }
 
   private async reasons(): Promise<DriverTodayReasonDto[]> {

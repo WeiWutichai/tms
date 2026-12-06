@@ -48,9 +48,10 @@ export function CameraScreen() {
     cam.current = h;
   }, []);
 
-  async function finish(raw: Img | null, takenAt: Date | null) {
+  async function finish(raw: Img | null, takenAt: Date | null, gallery = false) {
     if (!raw || !media) return;
-    const gps = await store.quickPosition();
+    // คลังภาพ: พิกัดตอนนี้ไม่ใช่ที่ถ่ายรูป → ไม่ใส่ (ลายน้ำ/EXIF ไม่มีพิกัด + ป้าย "จากคลังภาพ")
+    const gps = gallery ? null : await store.quickPosition();
     const id = app.newId?.() ?? globalThis.crypto.randomUUID();
     const shot = await processPhoto(media.codec, raw, {
       clientDocumentId: id,
@@ -58,6 +59,7 @@ export function CameraScreen() {
       takenAt: takenAt ?? new Date(),
       gps,
       device: media.device,
+      ...(gallery ? { galleryLabel: t('cam.fromGallery') } : {}),
     });
     done.current = true;
     resolveCapture(req, shot);
@@ -103,7 +105,7 @@ export function CameraScreen() {
                 onPress: () =>
                   void run(async () => {
                     const p = await media.pickFromGallery();
-                    await finish(p, p?.takenAt ?? null);
+                    await finish(p, p?.takenAt ?? null, true);
                   }),
               },
             }

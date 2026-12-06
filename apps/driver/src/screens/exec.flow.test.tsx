@@ -462,6 +462,56 @@ describe('M13 ส่งไม่สำเร็จ / บางส่วน (P2D-
   });
 });
 
+describe('M13 ต้องครบหลักฐานที่ลูกค้าบังคับ (review MAJOR 3/4)', () => {
+  it('สลับเป็น "ส่งบางส่วน" โดยหลักฐานชุดสำเร็จยังไม่ครบ → บันทึกไม่ได้ + บอกให้กลับไปกรอกที่ M4', async () => {
+    const { t } = await boot(data({ at: 'drop', success: PROFILE_A }));
+    await toPod();
+    await fireEvent.press(screen.getByTestId('bottom-bar-secondary'));
+    await screen.findByTestId('screen-fail');
+    await fireEvent.press(screen.getByTestId('fail-mode-part'));
+    await fireEvent.press(screen.getByTestId('fail-reason-rsn-reject'));
+    await fireEvent.press(screen.getByTestId('fail-submit'));
+    expect(blockedWhy()).toHaveTextContent(
+      'ถ่ายรูปสินค้าอย่างน้อย 2 รูป · กลับไปกรอกที่หน้ายืนยันการส่ง',
+      {
+        exact: false,
+      },
+    );
+    expect((await events(t)).some((e) => e.type === 'COMPLETE')).toBe(false);
+  });
+
+  it('ส่งไม่สำเร็จ: ชุดไม่สำเร็จบังคับลายเซ็น + ข้อยืนยัน → ต้องครบก่อนบันทึก · pods มีลายเซ็น/ชื่อ/ข้อยืนยัน', async () => {
+    const { t } = await boot(
+      data({
+        at: 'drop',
+        failure: [
+          { key: 'signature', type: 'SIGNATURE', level: 'REQUIRED' },
+          { key: 'refused', type: 'BOOLEAN', level: 'REQUIRED', label: 'ผู้รับปฏิเสธต่อหน้า' },
+        ],
+      }),
+    );
+    await toPod();
+    await fireEvent.press(screen.getByTestId('bottom-bar-secondary'));
+    await screen.findByTestId('screen-fail');
+    await fireEvent.press(screen.getByTestId('fail-reason-rsn-reject'));
+    const why = async (s2: string) => {
+      await fireEvent.press(screen.getByTestId('fail-submit'));
+      expect(blockedWhy()).toHaveTextContent(s2, { exact: false });
+    };
+    await why('ให้ผู้รับเซ็นชื่อ');
+    await sign('fail-sig');
+    await why('กรอกชื่อผู้รับ');
+    await fireEvent.changeText(screen.getByTestId('fail-name'), 'Khun Wilai');
+    await why('ยืนยัน: ผู้รับปฏิเสธต่อหน้า');
+    await fireEvent.press(screen.getByTestId('fail-check-refused'));
+    await fireEvent.press(screen.getByTestId('fail-submit'));
+    await screen.findByTestId('screen-done');
+    const e = (await events(t)).find((x) => x.type === 'FAIL')!;
+    expect(e.pods![0]).toMatchObject({ receiverName: 'Khun Wilai', checks: { refused: true } });
+    expect(e.pods![0]!.signatureDocumentId).toMatch(/^[0-9a-f-]{36}$/);
+  });
+});
+
 describe('M16 จบเที่ยว (P2D-ST4-T05)', () => {
   async function toEnd(d: DriverToday) {
     const r = await boot(d);
@@ -554,5 +604,7 @@ describe('กล้องในแอป (P2D-ST4-T01 · DRV-166)', () => {
     expect(screen.getByText('06:00')).toBeOnTheScreen();
     // ด้านยาว (สูง 4000) ย่อเหลือ 1600
     expect(media.stamps[0]).toMatchObject({ width: 1200, height: 1600 });
+    // คลังภาพ: ไม่ใส่พิกัดตอนนี้ + ป้าย "จากคลังภาพ" ในลายน้ำ (review MINOR 6)
+    expect(media.stamps[0]!.lines).toEqual([expect.any(String), 'GPS —', 'จากคลังภาพ']);
   });
 });

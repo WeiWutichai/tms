@@ -51,6 +51,8 @@ export interface Shot {
   lng: number | null;
   /** ย่อเหลือ 1024 px เพราะเครื่องเหลือที่น้อย (แจ้งคนขับ) */
   lowStorage?: boolean;
+  /** เลือกจากคลังภาพ (ไม่ได้ถ่ายตอนนี้ — DRV-166) */
+  fromGallery?: boolean;
 }
 
 const pad = (n: number) => String(n).padStart(2, '0');
@@ -85,6 +87,8 @@ export interface ProcessContext {
   takenAt: Date;
   gps: Gps | null;
   device?: { make?: string; model?: string };
+  /** รูปจากคลังภาพ: ไม่มีพิกัด (ไม่รู้ว่าถ่ายที่ไหน) + บรรทัดป้ายนี้ต่อท้ายลายน้ำ */
+  galleryLabel?: string;
 }
 
 /**
@@ -99,12 +103,16 @@ export async function processPhoto(
   const free = await codec.freeBytes().catch(() => null);
   const lowStorage = free !== null && free < LOW_STORAGE_BYTES;
   let side = lowStorage ? LOW_STORAGE_SIDE : MAX_SIDE;
-  const lines = watermarkLines(ctx.takenAt, ctx.gps);
+  const gpsUse = ctx.galleryLabel ? null : ctx.gps;
+  const lines = [
+    ...watermarkLines(ctx.takenAt, gpsUse),
+    ...(ctx.galleryLabel ? [ctx.galleryLabel] : []),
+  ];
   const app1 = buildExif({
     takenAt: ctx.takenAt,
-    lat: ctx.gps?.lat ?? null,
-    lng: ctx.gps?.lng ?? null,
-    accuracyM: ctx.gps?.accuracyM ?? null,
+    lat: gpsUse?.lat ?? null,
+    lng: gpsUse?.lng ?? null,
+    accuracyM: gpsUse?.accuracyM ?? null,
     make: ctx.device?.make ?? '',
     model: ctx.device?.model ?? '',
   });
@@ -126,9 +134,10 @@ export async function processPhoto(
             mime: 'image/jpeg',
             bytes: bytes.length,
             takenAt: localIso(ctx.takenAt),
-            lat: ctx.gps?.lat ?? null,
-            lng: ctx.gps?.lng ?? null,
+            lat: gpsUse?.lat ?? null,
+            lng: gpsUse?.lng ?? null,
             ...(lowStorage ? { lowStorage: true } : {}),
+            ...(ctx.galleryLabel ? { fromGallery: true } : {}),
           };
         }
       }
@@ -170,6 +179,7 @@ export function toNewFile(s: Shot): NewFile {
     meta: {
       filename: `${s.kind.toLowerCase()}-${s.clientDocumentId.slice(0, 8)}.${s.mime === 'image/png' ? 'png' : 'jpg'}`,
       exif: { takenAt: s.takenAt, lat: s.lat, lng: s.lng },
+      ...(s.fromGallery ? { source: 'gallery' } : {}),
     },
   };
 }

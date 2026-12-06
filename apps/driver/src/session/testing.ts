@@ -14,7 +14,7 @@ import type { fakeBackgroundLocation } from '../gps/background';
 import { createGpsTracker } from '../gps/tracker';
 import { fakeClock, fakeNetwork, fakeScheduler, nodeSqlite } from '../offline/testing';
 import type { SqlDb } from '../offline/db';
-import { fakeMedia } from '../media/testing';
+import { fakeJpeg, fakeMedia } from '../media/testing';
 import { createUploader } from '../media/upload';
 import { createAppController } from './controller';
 import { fakePermissions, type PermStatus } from './permissions';
@@ -119,8 +119,8 @@ export function testApp(
   const media = o.media ?? fakeMedia();
   // PUT เนื้อไฟล์ผ่าน fetch ปลอมตัวเดียวกัน (server ปลอมเห็นคำขอ) — เนื้อไฟล์จาก media.files
   const putFile = async (url: string, uri: string, mime: string) => {
-    const bytes = media.files.get(uri);
-    if (!bytes) throw new Error(`no local file ${uri}`);
+    // ไฟล์ที่ test ใส่ลงคิวเองโดยไม่ผ่านกล้องปลอม = ไบต์ปลอม (JPEG จำลอง)
+    const bytes = media.files.get(uri) ?? fakeJpeg(64);
     const r = await f.fetch(
       new Request(url, {
         method: 'PUT',

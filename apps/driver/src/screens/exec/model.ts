@@ -255,7 +255,9 @@ export function buildPods(
       signatureDocumentId: d.proof === 'sig' ? (d.sig?.clientDocumentId ?? null) : null,
       photoDocumentIds: photos,
       // น้ำหนักชั่งรวมของจุด → ใส่กับ DO แรก (กันนับซ้ำเมื่อมีหลาย DO)
-      ...(i === 0 && d.weight.trim() ? { weighedKg: d.weight.trim() } : {}),
+      ...(i === 0 && /^\d+(\.\d+)?$/.test(d.weight.replace(/\.$/, '')) && d.weight.trim()
+        ? { weighedKg: d.weight.replace(/\.$/, '') }
+        : {}),
       ...(d.note.trim() ? { note: d.note.trim() } : {}),
       ...(Object.keys(d.checks).length ? { checks: d.checks } : {}),
       ...(Object.keys(d.choices).length ? { choices: d.choices } : {}),

@@ -39,33 +39,9 @@ import {
   StepHead,
   TextArea,
 } from './parts';
+import { ChecklistFields, hasChecklist, needText } from './Checklist';
 import { SignaturePad, type SignaturePadHandle } from './SignaturePad';
 import { noticeOf, useStop } from './useStop';
-
-function needText(t: T, n: PodNeed): string {
-  switch (n.k) {
-    case 'photo':
-      return t('pod.needPhoto', { n: n.n });
-    case 'sig':
-      return t('pod.needSig');
-    case 'paper':
-      return t('pod.needPaper');
-    case 'name':
-      return t('pod.needName');
-    case 'check':
-      return t('pod.needCheck', { label: n.label });
-    case 'choice':
-      return t('pod.needChoice', { label: n.label });
-    case 'note':
-      return t('pod.needNote');
-    case 'scan':
-      return t('pod.needScan');
-    case 'pin':
-      return t('pod.needPin');
-    case 'rating':
-      return t('pod.needRating');
-  }
-}
 
 /**
  * M4 ยืนยันการส่ง (TMS Driver App.dc.html `is.pod` — P2D-ST4-T03 · docs/04 E2 M4 + POD checklist · DRV-160/161/164)
@@ -211,12 +187,7 @@ export function PodScreen() {
       });
     });
 
-  const showExtra =
-    rules.checks.length > 0 ||
-    rules.choices.length > 0 ||
-    rules.note !== 'DISABLED' ||
-    rules.pin.level !== 'DISABLED' ||
-    rules.rating.level !== 'DISABLED';
+  const showExtra = hasChecklist(rules);
   const why = prog.need ? needText(t, prog.need) : undefined;
   return (
     <View style={s.root} testID="screen-pod">
@@ -308,75 +279,18 @@ export function PodScreen() {
         {showExtra ? (
           <>
             <StepHead n={4} done={prog.s4} label={t('pod.checklist')} testID="pod-step-4" />
-            <View style={s.group}>
-              {rules.checks.map((c) => (
-                <CheckRow
-                  key={c.key}
-                  label={c.label}
-                  checked={!!checks[c.key]}
-                  onToggle={() => setChecks((v2) => ({ ...v2, [c.key]: !v2[c.key] }))}
-                  testID={`pod-check-${c.key}`}
-                />
-              ))}
-            </View>
-            {rules.choices.map((c) => (
-              <View key={c.key}>
-                <SectionLabel>{c.label}</SectionLabel>
-                <SheetOptions>
-                  {c.options.map((o) => (
-                    <SheetOption
-                      key={o}
-                      label={o}
-                      selected={choices[c.key] === o}
-                      onPress={() => setChoices((v2) => ({ ...v2, [c.key]: o }))}
-                      testID={`pod-choice-${c.key}-${o}`}
-                    />
-                  ))}
-                </SheetOptions>
-              </View>
-            ))}
-            {rules.note !== 'DISABLED' ||
-            rules.pin.level !== 'DISABLED' ||
-            rules.rating.level !== 'DISABLED' ? (
-              <Block>
-                {rules.note !== 'DISABLED' ? (
-                  <View style={s.field}>
-                    <Text style={s.label}>{t('pod.note')}</Text>
-                    <TextArea
-                      value={note}
-                      onChangeText={setNote}
-                      maxLength={NOTE_MAX}
-                      testID="pod-note"
-                    />
-                  </View>
-                ) : null}
-                {rules.pin.level !== 'DISABLED' ? (
-                  <TextField
-                    label={t('pod.pin', { n: rules.pin.length })}
-                    value={pin}
-                    onChangeText={(p) => setPin(p.replace(/\D/g, '').slice(0, rules.pin.length))}
-                    keyboardType="number-pad"
-                    secureTextEntry
-                    testID="pod-pin"
-                  />
-                ) : null}
-                {rules.rating.level !== 'DISABLED' ? (
-                  <View style={s.field}>
-                    <Text style={s.label}>{t('pod.rating')}</Text>
-                    <Segmented
-                      full
-                      options={Array.from(
-                        { length: rules.rating.max },
-                        (_, i) => [String(i + 1), String(i + 1)] as const,
-                      )}
-                      value={rating ? String(rating) : ''}
-                      onChange={(k) => setRating(Number(k))}
-                      testID="pod-rating"
-                    />
-                  </View>
-                ) : null}
-              </Block>
-            ) : null}
+            <ChecklistFields
+              rules={rules}
+              value={{ checks, choices, note, pin, rating }}
+              onChange={(cv) => {
+                setChecks(cv.checks);
+                setChoices(cv.choices);
+                setNote(cv.note);
+                setPin(cv.pin);
+                setRating(cv.rating);
+              }}
+              idPrefix="pod"
+            />
           </>
         ) : null}
 
@@ -399,7 +313,11 @@ export function PodScreen() {
             <Text style={s.rowLabel}>{t('pod.weight')}</Text>
             <TextInput
               value={weight}
-              onChangeText={(w) => setWeight(w.replace(/[^0-9.]/g, ''))}
+              onChangeText={(w) => {
+                // ทศนิยมไม่เกิน 3 ตำแหน่ง (server: weighedKg ^\d{1,11}(\.\d{1,3})?$) — รูปแบบอื่นไม่รับ
+                const c = w.replace(/,/g, '');
+                if (/^\d{0,11}(\.\d{0,3})?$/.test(c)) setWeight(c);
+              }}
               keyboardType="decimal-pad"
               placeholder="0"
               placeholderTextColor={color.text3}
@@ -421,7 +339,12 @@ export function PodScreen() {
         }}
         secondary={{
           label: t('pod.fail'),
-          onPress: () => x.nav.navigate('Fail', { tripId, stopId, mode: 'fail' }),
+          // ส่งหลักฐานที่กรอกแล้วไปด้วย — สลับเป็น "ส่งบางส่วน" ใน M13 ยังต้องครบชุดสำเร็จ (review MAJOR 3)
+          onPress: () =>
+            void x.save(async () => {
+              const draft: PodDraft = { ...draftBase, sig: await exportSig() };
+              x.nav.navigate('Fail', { tripId, stopId, mode: 'fail', draft });
+            }),
         }}
         onBlocked={say}
       />

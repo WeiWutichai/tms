@@ -1,5 +1,5 @@
 import { useRoute, type RouteProp } from '@react-navigation/native';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppBar } from '../../components/AppBar';
@@ -10,7 +10,7 @@ import { Segmented } from '../../components/Segmented';
 import { TextField } from '../../components/TextField';
 import { Toast, useToast } from '../../components/Toast';
 import { useT, type T } from '../../i18n';
-import { MAX_PHOTOS_PER_STOP, toNewFile, type Shot } from '../../media/pipeline';
+import { MAX_PHOTOS_PER_STOP, saveSignature, toNewFile, type Shot } from '../../media/pipeline';
 import type { RootStackParamList } from '../../navigation/types';
 import { color, space, text } from '../../theme';
 import { nowHhmm, num } from '../jobs/format';
@@ -20,6 +20,7 @@ import {
   buildPods,
   failOutcome,
   nextDays,
+  podProgress,
   podRules,
   podShots,
   reasonsFor,
@@ -27,7 +28,18 @@ import {
   type After,
   type PodDraft,
 } from './model';
-import { Block, CamCallout, HeadBlock, PhotoStrip, QtyRow, TextArea } from './parts';
+import { ChecklistFields, hasChecklist, needText, type ChecklistValue } from './Checklist';
+import {
+  Block,
+  CamCallout,
+  HeadBlock,
+  PhotoStrip,
+  QtyRow,
+  ScanRow,
+  ScanSheet,
+  TextArea,
+} from './parts';
+import { SignaturePad, type SignaturePadHandle } from './SignaturePad';
 import { noticeOf, useStop } from './useStop';
 
 /** "4 พ.ย." */
@@ -92,9 +104,26 @@ export function FailScreen() {
   const [after, setAfter] = useState<After>('res');
   const [day, setDay] = useState('0');
   const [note, setNote] = useState('');
+  // หลักฐานชุดไม่สำเร็จที่ลูกค้าบังคับ (ลายเซ็น/ชื่อ/ข้อของลูกค้า/สแกน — review MAJOR 4)
+  const [hasSig, setHasSig] = useState(false);
+  const [name, setName] = useState('');
+  const [cl, setCl] = useState<ChecklistValue>({
+    checks: {},
+    choices: {},
+    note: '',
+    pin: '',
+    rating: null,
+  });
+  const [barcodes, setBarcodes] = useState<string[]>([]);
+  const [scanning, setScanning] = useState(false);
+  const pad = useRef<SignaturePadHandle | null>(null);
   const days = useMemo(() => nextDays(new Date()), []);
   const failRules = useMemo(
     () => podRules(stop ? stop.deliveryOrders.map((d) => d.podRequirements?.failure) : []),
+    [stop],
+  );
+  const successRules = useMemo(
+    () => podRules(stop ? stop.deliveryOrders.map((d) => d.podRequirements?.success) : []),
     [stop],
   );
 
@@ -110,10 +139,36 @@ export function FailScreen() {
   const reasons = reasonsFor(mode, x.jobs.data?.stopReasons ?? []);
   const reason = reasons.find((r) => r.id === reasonId) ?? null;
   const dq = (id: string) => del[id] ?? 0;
+  const failChecklist = !part && !isPickup;
   const photoMin = Math.max(
     reason?.requiresPhoto ? 1 : 0,
-    !part && failRules.photo.level === 'REQUIRED' ? Math.max(1, failRules.photo.min) : 0,
+    failChecklist && failRules.photo.level === 'REQUIRED' ? Math.max(1, failRules.photo.min) : 0,
   );
+  // ไม่สำเร็จ (จุดส่ง): ครบชุดไม่สำเร็จของลูกค้า — หมายเหตุใช้ช่อง "หมายเหตุ" ของจอ · รูปตรวจแยก (ข้อความของ M13)
+  const failNeed = failChecklist
+    ? podProgress(
+        {
+          photos: [],
+          proof: 'sig',
+          paper: [],
+          name,
+          qty: {},
+          weight: '',
+          barcodes,
+          ...cl,
+          note,
+          hasSig,
+        },
+        { ...failRules, photo: { level: 'DISABLED', min: 0 } },
+      ).need
+    : null;
+  // บางส่วน: หลักฐานชุดสำเร็จต้องครบ (จาก M4 + รูปที่เพิ่มที่นี่) — ขาด = กลับไปกรอกที่ M4 (review MAJOR 3)
+  const partNeed = part
+    ? podProgress(
+        { ...draft, photos: [...draft.photos, ...photos], hasSig: !!draft.sig },
+        successRules,
+      ).need
+    : null;
   const why = !reason
     ? t('fail.needReason')
     : reason.requiresNote && !reasonNote.trim()
@@ -122,7 +177,11 @@ export function FailScreen() {
         ? t('fail.needPhoto')
         : part && !lines.some((l) => dq(l.lineId) > 0)
           ? t('fail.needQty')
-          : undefined;
+          : partNeed
+            ? `${needText(t, partNeed)} · ${t('fail.backToPod')}`
+            : failNeed
+              ? needText(t, failNeed)
+              : undefined;
   const dayText = (i: number) =>
     i === 0 ? t('fail.tomorrow', { d: dayMonth(t, days[0]!) }) : dayMonth(t, days[i]!);
   const afterText =
@@ -146,10 +205,22 @@ export function FailScreen() {
     if (s2) setPhotos((ps) => [...ps, s2]);
   }
 
+  /** ลายเซ็นของชุดไม่สำเร็จ → PNG (ตอนกดบันทึกเท่านั้น) */
+  async function exportSig(): Promise<Shot | null> {
+    if (!failChecklist || !hasSig || !pad.current || !x.app.media) return null;
+    const png = await x.app.media.signaturePng(pad.current.svg(), pad.current.size());
+    return saveSignature(x.app.media.codec, png, {
+      clientDocumentId: x.app.newId?.() ?? globalThis.crypto.randomUUID(),
+      takenAt: new Date(),
+      gps: null,
+    });
+  }
+
   const submit = () =>
     void x.save(async () => {
       if (!reason) return;
       const gps = await x.store.quickPosition();
+      const sig = await exportSig();
       const noteAll = [
         reason.requiresNote ? reasonNote.trim() : '',
         isPickup ? '' : afterText,
@@ -192,9 +263,16 @@ export function FailScreen() {
                     deliveryOrderId: d.id,
                     photoDocumentIds: ids,
                     ...(note.trim() ? { note: note.trim().slice(0, NOTE_MAX) } : {}),
+                    ...(name.trim() ? { receiverName: name.trim() } : {}),
+                    ...(sig ? { signatureDocumentId: sig.clientDocumentId } : {}),
+                    ...(Object.keys(cl.checks).length ? { checks: cl.checks } : {}),
+                    ...(Object.keys(cl.choices).length ? { choices: cl.choices } : {}),
+                    ...(cl.pin ? { pin: cl.pin } : {}),
+                    ...(cl.rating ? { rating: cl.rating } : {}),
+                    ...(barcodes.length ? { barcodes } : {}),
                   })),
                 }),
-            files: photos.map(toNewFile),
+            files: [...photos, ...(sig ? [sig] : [])].map(toNewFile),
           });
       const msg = t(part ? 'act.partial' : 'act.failed', { no: v.no, reason: reasonText });
       const n = noticeOf(r.online, msg, t('sync.savedOffline'));
@@ -303,6 +381,49 @@ export function FailScreen() {
           <PhotoStrip shots={photos} onAdd={() => void addPhoto()} testID="fail-photos" />
         </Block>
 
+        {failChecklist && failRules.signature !== 'DISABLED' ? (
+          <>
+            <SectionLabel>{t('pod.proof')}</SectionLabel>
+            <Block>
+              <SignaturePad ref={pad} onChange={setHasSig} testID="fail-sig" />
+              <TextField
+                label={t('pod.name')}
+                placeholder={t('pod.namePh')}
+                value={name}
+                onChangeText={setName}
+                maxLength={NOTE_MAX}
+                testID="fail-name"
+              />
+            </Block>
+          </>
+        ) : null}
+        {failChecklist && hasChecklist(failRules, false) ? (
+          <>
+            <SectionLabel>{t('pod.checklist')}</SectionLabel>
+            <ChecklistFields
+              rules={failRules}
+              value={cl}
+              onChange={setCl}
+              idPrefix="fail"
+              withNote={false}
+            />
+          </>
+        ) : null}
+        {failChecklist && failRules.barcode !== 'DISABLED' ? (
+          <View style={s.group}>
+            <ScanRow
+              icon="scan-qr-code"
+              title={t('pod.scan')}
+              sub={barcodes.length ? t('pod.scanDone', { n: barcodes.length }) : t('pod.scanIdle')}
+              onScan={() =>
+                void (async () => {
+                  if (await cam.ensure()) setScanning(true);
+                })()
+              }
+              testID="fail-scan"
+            />
+          </View>
+        ) : null}
         {isPickup ? null : (
           <>
             <SectionLabel>{t('fail.after')}</SectionLabel>
@@ -366,6 +487,18 @@ export function FailScreen() {
         onBlocked={say}
       />
       <Toast message={toast} sub={toastSub} bottom={toastBottom({ bar: 'pri', inset })} />
+      <ScanSheet
+        visible={scanning}
+        onCode={(c) => {
+          if (barcodes.includes(c)) say(t('scan.dup'));
+          else {
+            setBarcodes((b) => [...b, c]);
+            say(t('scan.read', { code: c }));
+          }
+        }}
+        onClose={() => setScanning(false)}
+        onBlocked={say}
+      />
     </View>
   );
 }
