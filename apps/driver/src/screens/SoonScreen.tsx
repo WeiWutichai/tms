@@ -22,6 +22,8 @@ export function SoonScreen() {
   const inset = useSafeAreaInsets().bottom;
   const go = (k: TabKey) => {
     if (k === 'home') nav.popToTop();
+    else if (k === 'me')
+      nav.replace('Me'); // M9 (P2D-ST6-T01)
     else if (k !== tab) nav.setParams({ title: `tab.${k}`, tab: k });
   };
   return (

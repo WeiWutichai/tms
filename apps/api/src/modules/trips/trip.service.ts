@@ -319,6 +319,15 @@ export class TripService {
     private readonly entitlements: EntitlementService,
   ) {}
 
+  /**
+   * P2D-ST6-T02 งานที่ต้องทำใน transaction เดียวกับ event ของเที่ยว (ข้อความถึงคนขับอัตโนมัติ DRV-230)
+   * — ลงทะเบียนจากโมดูลอื่น (กัน dependency วน) · hook ล้ม = งานหลัก rollback
+   */
+  private readonly eventHooks: ((tx: Tx, type: string, tripId: string) => Promise<void>)[] = [];
+  onTripEvent(hook: (tx: Tx, type: string, tripId: string) => Promise<void>): void {
+    this.eventHooks.push(hook);
+  }
+
   // ---------------------------------------------------------------------------------------------
   // อ่าน
 
@@ -2074,6 +2083,8 @@ export class TripService {
         return { ...(await this.eventObject(trip.id, tx)), ...(extra.snapshot ?? {}) };
       },
     });
+    for (const hook of this.eventHooks)
+      await hook(tx, EVENT_TYPE[event] ?? 'trip.updated', trip.id);
   }
 
   /**
@@ -2864,6 +2875,7 @@ export class TripService {
         actorId: ctx.actorId ?? null,
       },
     });
+    for (const hook of this.eventHooks) await hook(tx, type, t.id);
   }
 }
 

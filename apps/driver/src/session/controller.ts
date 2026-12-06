@@ -8,6 +8,7 @@ import type { TodayCache } from '../offline/todayCache';
 import { noLocation, type LocationGateway } from '../jobs/location';
 import type { Workspace } from '../jobs/store';
 import type { GpsTracker } from '../gps/tracker';
+import type { PushGateway } from '../push/push';
 import type { PermissionGateway } from './permissions';
 import { PRIVACY_NOTICE_VERSION, permDone, type PermRecord, type Prefs } from './prefs';
 
@@ -79,6 +80,8 @@ export interface AppDeps {
    * (มี session: tracker ของ session หยุด/เริ่มเองตามเที่ยว — DRV-242)
    */
   stopStaleGps?: () => Promise<void>;
+  /** P2D-ST2-T06 push ของเครื่อง (expo-notifications) — ไม่ส่ง = ไม่มี push (แอป poll เอง) */
+  push?: PushGateway;
 }
 
 /**
@@ -187,7 +190,7 @@ export function createAppController(deps: AppDeps) {
     });
   }
 
-  return {
+  const ctl = {
     get: (): AppSnapshot => snap,
     subscribe(cb: () => void): () => void {
       listeners.add(cb);
@@ -198,6 +201,10 @@ export function createAppController(deps: AppDeps) {
     location: deps.location ?? noLocation,
     openUrl: deps.openUrl ?? (async () => undefined),
     flags: deps.flags ?? {},
+    /** P2D-ST2-T06 push ของเครื่อง — null = ไม่มี (แอป poll เอง) */
+    push: deps.push ?? null,
+    /** เวลาปัจจุบันของแอป (จอที่แสดงเวลา/วันที่ — test ควบคุมนาฬิกาได้) */
+    now: (): number => now(),
     onError: (e: unknown) => deps.onError?.(e),
     newId: deps.newId,
     /** outbox ของคนขับปัจจุบัน — null = ไม่มีคิวให้ใช้ (ยังไม่ login / เปิดฐานไม่ได้ / คิวค้างของคนอื่น) */
@@ -255,6 +262,13 @@ export function createAppController(deps: AppDeps) {
       remember: boolean;
     }): Promise<LoginResult> {
       const r = await deps.api.login(input);
+      // P2D-ST6-T01 M9 "สลับบริษัท" แสดงเมื่อเบอร์นี้อยู่หลายบริษัท (เลือกบริษัทแล้ว login ส่ง tenantId มา)
+      if (r.kind === 'chooseTenant')
+        await deps.prefs
+          .setTenantCount?.(r.tenants.length)
+          .catch((e: unknown) => deps.onError?.(e));
+      else if (r.kind === 'signedIn' && !input.tenantId)
+        await deps.prefs.setTenantCount?.(1).catch((e: unknown) => deps.onError?.(e));
       if (r.kind === 'signedIn') {
         await deps.prefs.setLastPhone(input.phone).catch((e: unknown) => deps.onError?.(e));
         await deps.prefs.setKnownDevice().catch((e: unknown) => deps.onError?.(e));
@@ -298,7 +312,19 @@ export function createAppController(deps: AppDeps) {
      * บังคับออกทั้งที่ค้างทำได้เฉพาะ admin จากเว็บ (ไม่มีในแอป) · ออกสำเร็จ = ลบฐาน + กุญแจของ tenant นั้น + เบอร์ที่จำไว้
      * คิวค้างของคนขับคนอื่น (foreignOwner) ไม่ใช่ของคนนี้ — ออกได้ และไม่ลบฐาน (เจ้าของ login แล้วส่งต่อได้)
      */
-    async signOut(): Promise<SignOutResult> {
+    /** P2D-ST6-T01 จำนวนบริษัทของเบอร์นี้ (M9) */
+    tenantCount: (): Promise<number> => deps.prefs.tenantCount?.() ?? Promise.resolve(1),
+
+    /**
+     * P2D-ST6-T01 M9 สลับบริษัท: ออกจากบริษัทนี้ตามกติกาเดียวกับออกจากระบบ (DRV-246 คิวค้าง = ไม่ออก · ข้อมูลออฟไลน์แยกต่อบริษัท)
+     * แล้วเปิด M1 ขั้น OTP ด้วยเบอร์เดิม → เลือกบริษัทอื่น
+     */
+    async switchCompany(): Promise<SignOutResult> {
+      const phone = await deps.prefs.lastPhone().catch(() => null);
+      return ctl.signOut({ relogin: phone ? { phone } : null });
+    },
+
+    async signOut(o: { relogin?: { phone: string } | null } = {}): Promise<SignOutResult> {
       const c = cur;
       const own = !!c?.usable;
       if (c && own) {
@@ -328,10 +354,17 @@ export function createAppController(deps: AppDeps) {
         return null;
       });
       if (!left) await deps.prefs.clearLastPhone().catch((e: unknown) => deps.onError?.(e));
-      set({ phase: 'signedOut', session: null, relogin: null, overlay: null, foreignQueue: 0 });
+      set({
+        phase: 'signedOut',
+        session: null,
+        relogin: left ? null : (o.relogin ?? null),
+        overlay: null,
+        foreignQueue: 0,
+      });
       return left ? { ok: false, check: left, signedOut: true } : { ok: true };
     },
   };
+  return ctl;
 }
 
 export type AppController = ReturnType<typeof createAppController>;

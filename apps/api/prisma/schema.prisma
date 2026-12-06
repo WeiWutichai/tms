@@ -1010,6 +1010,7 @@ model Driver {
   tankDispenses      FuelTankMovement[]
   devices            DriverDevice[]
   stopEvents         StopEvent[]
+  notifications      DriverNotification[]
 
   @@unique([tenantId, externalId])
   @@unique([tenantId, code])
@@ -2182,7 +2183,8 @@ model Trip {
   /// P1-ST1-T06 รถ active ที่เที่ยวนี้เป็นเที่ยวแรกที่ทำให้นับ
   activeVehicleUsages  ActiveVehicleUsage[]
 
-  odometerReadings VehicleOdometerReading[]
+  odometerReadings    VehicleOdometerReading[]
+  driverNotifications DriverNotification[]
 
   @@unique([tenantId, tripNo])
   @@index([tenantId, tripDate, status])
@@ -6001,4 +6003,55 @@ model DrivingScoreMonthly {
   @@unique([tenantId, driverId, month])
   @@index([tenantId, month])
   @@map("driving_score_monthly")
+}
+
+/// P2D-ST6-T02 ชนิดข้อความถึงคนขับ (spec/04 §20 · ต้นแบบ `notif`): งานใหม่ / งานถูกแก้ไข (เวลา/จุด/ลำดับ — DRV-230) / งานยกเลิก (หรือถูกถอนจากงาน) /
+/// ข้อความจากฝ่ายจัดรถ / ผลอนุมัติค่าใช้จ่าย (เคลียร์เงินเบิก) / เอกสารใกล้หมด (ใบขับขี่)
+enum DriverNotificationKind {
+  NEW_JOB
+  TRIP_CHANGED
+  TRIP_CANCELLED
+  MESSAGE
+  EXPENSE_RESULT
+  DOC_EXPIRING
+}
+
+/// P2D-ST6-T02 ข้อความ/แจ้งเตือนถึงคนขับ 1 คน (M18 + push — docs/04 E2.2 Push, spec/04 §20 DRV-230/231/232)
+/// หัวข้อ/รายละเอียด render ในแอปจาก kind + vars (ภาษาของเครื่อง) · ข้อความที่ผู้จัดรถพิมพ์อยู่ใน body
+/// push: payload มีแค่ id + ชนิด (+ tripId) ไม่มีชื่อ/เบอร์/ที่อยู่ — worker ส่งตาม push_status (outbox ในตารางเดียวกัน)
+/// เก็บ 180 วัน = DRV-232 [PROPOSED] / DR-26 [OPEN — PO] — ยังไม่มี job ลบ (ทางระมัดระวัง) · ไม่มี hard delete จาก API
+model DriverNotification {
+  id              String                 @id @default(uuid()) @db.Uuid
+  tenantId        String                 @map("tenant_id") @db.Uuid
+  driverId        String                 @map("driver_id") @db.Uuid
+  driver          Driver                 @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  kind            DriverNotificationKind
+  tripId          String?                @map("trip_id") @db.Uuid
+  trip            Trip?                  @relation(fields: [tripId], references: [id], onDelete: Restrict)
+  /// ตัวแปรของข้อความ (เลขเที่ยว/ADV, ชื่อจุด, เวลา, ลายเซ็นแผน `sig` ใช้ตรวจว่าแผนเปลี่ยน) — ไม่มีเบอร์/ที่อยู่
+  vars            Json                   @default("{}")
+  /// ข้อความที่ผู้จัดรถพิมพ์ (MESSAGE) — ≤ 500 ตัว
+  body            String?                @db.VarChar(500)
+  /// ผู้ส่ง (app_user.id / API key) — null = ระบบสร้างอัตโนมัติ
+  senderId        String?                @map("sender_id")
+  /// กันสร้างซ้ำ (เช่น เตือนใบขับขี่ต่อวันหมด+ระดับ)
+  dedupeKey       String?                @map("dedupe_key")
+  /// แอปดึงไปแล้ว (DRV-231 "ถึงเครื่องแล้ว") · อ่านแล้ว
+  deliveredAt     DateTime?              @map("delivered_at") @db.Timestamptz(6)
+  readAt          DateTime?              @map("read_at") @db.Timestamptz(6)
+  /// NONE (ไม่ส่ง push) | QUEUED | SENDING | SENT | SKIPPED (ไม่มี token / ไม่ได้ตั้ง FCM) | FAILED
+  pushStatus      String                 @default("NONE") @map("push_status")
+  pushAttempts    Int                    @default(0) @map("push_attempts")
+  pushRunAt       DateTime?              @map("push_run_at") @db.Timestamptz(6)
+  pushLockedUntil DateTime?              @map("push_locked_until") @db.Timestamptz(6)
+  pushError       String?                @map("push_error")
+  pushedAt        DateTime?              @map("pushed_at") @db.Timestamptz(6)
+  createdAt       DateTime               @default(dbgenerated("now()")) @map("created_at") @db.Timestamptz(3)
+  updatedAt       DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([tenantId, dedupeKey])
+  @@index([tenantId, driverId, createdAt])
+  @@index([tenantId, tripId, driverId, createdAt])
+  @@index([pushStatus, pushRunAt])
+  @@map("driver_notification")
 }

@@ -1,6 +1,6 @@
 # เที่ยววิ่ง (trips)
 
-34 endpoint · ทุกคำขอส่ง `Authorization: Bearer <API key>` — ดู [ยืนยันตัวตน](authentication.md) และ [แนวทางการใช้ API](conventions.md)
+36 endpoint · ทุกคำขอส่ง `Authorization: Bearer <API key>` — ดู [ยืนยันตัวตน](authentication.md) และ [แนวทางการใช้ API](conventions.md)
 
 | Endpoint | scope |
 |---|---|
@@ -38,6 +38,8 @@
 | [`POST /v1/trips/{id}/sheet/driver-link`](#post-trips-id-sheet-driver-link) | `trips:dispatch` |
 | [`POST /v1/trips/{id}/sheet/driver-link/revoke`](#post-trips-id-sheet-driver-link-revoke) | `trips:dispatch` |
 | [`POST /v1/trip-sheets`](#post-trip-sheets) | `trips:read` |
+| [`GET /v1/trips/{id}/driver-messages`](#get-trips-id-driver-messages) | `trips:read` |
+| [`POST /v1/trips/{id}/driver-messages`](#post-trips-id-driver-messages) | `trips:dispatch` |
 
 ## ตัวนับเที่ยวของ dashboard ปฏิบัติการ {#get-trips-summary}
 
@@ -1640,6 +1642,91 @@ const { data, error } = await tms.POST('/v1/trip-sheets', {
 });
 ```
 
+## ข้อความถึงคนขับของเที่ยว (อัตโนมัติ + ที่ผู้จัดรถพิมพ์) พร้อมสถานะ ส่งแล้ว/ถึงเครื่อง/อ่านแล้ว {#get-trips-id-driver-messages}
+
+`GET /v1/trips/{id}/driver-messages`
+
+scope: `trips:read` · operationId: `TripDriverMessages_list`
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `id` | path | ใช่ | `string` |   |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` |   | `TripDriverMessageListDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`trips:read`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `404` | ไม่พบ (รวมข้อมูลของบริษัทอื่น — ไม่บอกว่ามีอยู่) — [not_found](errors.md#not_found) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X GET "$TMS_BASE_URL/v1/trips/<id>/driver-messages" \
+  -H "Authorization: Bearer $TMS_API_KEY"
+```
+
+```ts
+const { data, error } = await tms.GET('/v1/trips/{id}/driver-messages', {
+  params: { path: { id: "…" } },
+});
+```
+
+## ส่งข้อความถึงคนขับของเที่ยว (คนขับหลัก + สำรอง) — push + กล่องข้อความในแอป {#post-trips-id-driver-messages}
+
+`POST /v1/trips/{id}/driver-messages`
+
+scope: `trips:dispatch` · operationId: `TripDriverMessages_send`
+
+≤ 500 ตัวอักษร · เที่ยวที่ยังไม่มีคนขับ = 422 `tripId` no_driver · เที่ยวที่จบ/ยกเลิกแล้ว = 409 `invalid_state_transition`
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `id` | path | ใช่ | `string` |   |
+
+**Request body** `SendDriverMessageDto`
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `text` | ใช่ | `string` | ยาว ≤ 500 · ยาว ≥ 1 |   | `โทรหาลูกค้าก่อนถึง 30 นาที` |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `201` |   | `TripDriverMessageListDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`trips:dispatch`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `404` | ไม่พบ (รวมข้อมูลของบริษัทอื่น — ไม่บอกว่ามีอยู่) — [not_found](errors.md#not_found) | `ProblemDto` |
+| `422` | ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง (query/body) — [validation_failed](errors.md#validation_failed) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X POST "$TMS_BASE_URL/v1/trips/<id>/driver-messages" \
+  -H "Authorization: Bearer $TMS_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)" \
+  -H "Content-Type: application/json" \
+  -d '{"text":"โทรหาลูกค้าก่อนถึง 30 นาที"}'
+```
+
+```ts
+const { data, error } = await tms.POST('/v1/trips/{id}/driver-messages', {
+  params: { path: { id: "…" } },
+  body: {
+    "text": "โทรหาลูกค้าก่อนถึง 30 นาที"
+  },
+});
+```
+
 ## Schema ของ response {#schemas}
 
 ### BulkTripResultsDto {#schema-BulkTripResultsDto}
@@ -1793,6 +1880,14 @@ const { data, error } = await tms.POST('/v1/trip-sheets', {
 | `data` | ใช่ | `array<TripCostLineDto>` |   |   |   |
 | `summary` | ใช่ | `TripCostSummaryDto` |   |   |   |
 | `allocations` | ใช่ | `array<TripCostAllocationDto>` |   | ต้นทุนที่ปันลง DO (เขียนตอนปิดต้นทุน COSTED ตัดสิน 19 พ.ย. 2569: ต้นทุนสุทธิของเที่ยวปันครั้งเดียวตามสัดส่วนรายได้ของ DO, เศษสตางค์ → DO รายได้สูงสุด (เท่ากัน → เลข DO น้อยสุด)) · ผลรวม = `buyTotal` · ยังไม่ปิดต้นทุน / เที่ยวไม่มี DO = [] |   |
+
+### TripDriverMessageListDto {#schema-TripDriverMessageListDto}
+
+
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `data` | ใช่ | `array<TripDriverMessageDto>` |   | ใหม่สุดก่อน |   |
 
 ### TripDto {#schema-TripDto}
 

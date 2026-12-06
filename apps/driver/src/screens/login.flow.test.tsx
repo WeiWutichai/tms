@@ -235,7 +235,9 @@ describe('M1 เข้าสู่ระบบ (flow)', () => {
     expect(await screen.findByTestId('screen-home')).toBeOnTheScreen();
     expect(screen.getByText('งานวันนี้')).toBeOnTheScreen();
     // ไม่ต้องรอเน็ตก่อนเห็น M2 — เรียกแค่ดึงงานวันนี้เบื้องหลัง (P2D-ST3-T03) ซึ่งล้มเงียบเมื่อออฟไลน์
-    expect(t.seen.every((r) => r.method === 'GET' && r.path === '/v1/driver/today')).toBe(true);
+    // + โปรไฟล์ M9 / ข้อความ M18 (P2D-ST6-T01/T02) — GET เบื้องหลังเหมือนกัน
+    const bg = new Set(['/v1/driver/today', '/v1/driver/me', '/v1/driver/notifications']);
+    expect(t.seen.every((r) => r.method === 'GET' && bg.has(r.path))).toBe(true);
   });
 
   it('ประกาศความเป็นส่วนตัวเวอร์ชันใหม่ → ต้องผ่าน M10 อีกครั้ง', async () => {
