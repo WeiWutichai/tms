@@ -539,6 +539,13 @@
 
 ## บันทึกรายวัน
 
+### 6 ธ.ค. 2569 (เฟส 2 lane mexec: P2D-ST4-T01–T05 งานหน้างานในแอปคนขับ — `p2/driver-app-execution` · ไม่มี migration server/ในเครื่อง) **[เสร็จ 6 ธ.ค. 2569 — รอ review/merge]**
+
+- **แอป (`apps/driver`):** กล้องในแอป + รูป (`src/media`: ย่อ ≤ 1600 / เหลือที่ < 200 MB → 1024, JPEG ≤ 1 MB, ลายน้ำเวลา/พิกัดมุมล่าง, EXIF เขียนด้วย TS, อัปโหลด `POST /v1/documents` → PUT ต่อ `SyncTransport.uploadFile` ของเครื่องจริงแล้ว — รองรับทุกชนิดไฟล์ของแอป รวม ISSUE/DVIR/RECEIPT ให้ lane อื่น) · S3 สิทธิ์กล้อง · จอ `src/screens/exec`: M12 ขึ้นของ, M14 เวลารอ (NOTE + marker), M4 POD ตาม `podRequirements`, M13 ส่งไม่สำเร็จ/บางส่วน (UNDELIVERED_RETAIN), M5 สรุป, M16 จบเที่ยว (`odometerReadings[]`) — แทน `Soon` ใน M3 · ทุกการกระทำลง outbox ก่อน (ออฟไลน์ได้) · `NewFile.clientDocumentId` (หลักฐานอ้างไฟล์ก่อนอัปโหลด) · dependency ใหม่: expo-image-manipulator, expo-image-picker (plugin ปิดกล้อง/ไมค์), expo-file-system, react-native-view-shot · dev: jpeg-js
+- **server (ไม่มี migration):** `/v1/driver/today` เพิ่ม `stopReasons[]` (DELIVERY_FAILED + REJECTED_BY_RECEIVER พร้อมธง) และ `trip.odometer {startKm, endKm}` · batch event รับ `payload.lines` (LOADED) + `payload.photoDocumentIds` (LOADED/FAIL) ตาม docs/01 §3.9 · OpenAPI export (ไม่มี breaking) · test `driver-sync` / `driver-today`
+- **test:** `src/media/media.test.ts` (EXIF ใน JPEG จริง, ≤ 1 MB, ลดคุณภาพ/ย่อ, เครื่องเหลือที่น้อย, uploader) · `src/screens/exec.flow.test.tsx` 13 flow (แผน 120 ใส่ 118 ต้องเหตุผล · สแกนซ้ำไม่นับ · โปรไฟล์ A ปุ่มเทา · ออฟไลน์ M5 รอส่ง → ต่อเน็ตไฟล์ครบ · 80/100 → PARTIAL · UNDELIVERED_RETAIN · เลขไมล์ต่ำกว่าเริ่มส่งไม่ได้ ฯลฯ) · driver jest ทั้งหมดผ่าน
+- **DECISION:** `spec/12` §3 แถว "แอปคนขับ: กล้องและรูป / M12 / M14 / M4+M5 / M13 / M16" · **ค้าง:** ตรวจบนเครื่องจริง (pixel ลายน้ำ, < 2 วิ/รูป, APK ≤ 40 MB, สแกน, ลายเซ็น PNG, Maestro ≤ 4 ขั้น) · ความสัมพันธ์ผู้รับ (plan/14) ไม่ทำเพราะต้นแบบไม่มี — OPEN · แจ้งผู้จัดรถเมื่อจำนวนขึ้นของต่างแผน = เห็นใน timeline เท่านั้น (M18 ย้อนกลับยังไม่มี)
+
 ### 5 ธ.ค. 2569 (PO ขอ APK แอปคนขับต่อ staging — `p2/driver-apk-staging` · P2D-ST1-T06 ส่วนแรก · ไม่มี migration · ไม่เปลี่ยนพฤติกรรมแอป)
 
 - **ทำอะไร:** สคริปต์ build APK release ในเครื่อง `apps/driver/scripts/build-apk.sh` (`expo prebuild --clean` → Gradle `assembleRelease` ทีละ ABI ด้วย `-PreactNativeArchitectures` · เซ็นด้วย `android.injected.signing.*` จากไฟล์ค่ากุญแจนอก repo · ตรวจ URL ต้อง https ไม่รวม `/v1` · ล้มถ้า APK เกิน 40 MB · คืน `package.json` ที่ prebuild แก้) + หัวข้อใน README + `.gitignore` `/dist-apk`

@@ -10,11 +10,16 @@ export type PutFile = (
   mime: string,
 ) => Promise<{ status: number; body: string }>;
 
+/** ไฟล์ทุกชนิดของแอป (POD / ลายเซ็น / เลขไมล์ / แจ้งปัญหา / ตรวจรถ / ใบเสร็จ — lane อื่นใช้ uploader ตัวเดียวกัน) */
 const KINDS: readonly DriverCreateDocument['kind'][] = [
   'POD_PHOTO',
   'POD_SIGNATURE',
   'ODOMETER_PHOTO',
+  'ISSUE_PHOTO',
+  'DVIR_PHOTO',
+  'RECEIPT',
 ];
+const MIMES: readonly DriverCreateDocument['mime'][] = ['image/jpeg', 'image/png', 'image/webp'];
 
 /**
  * อัปโหลดไฟล์ของ outbox (P2D-ST4-T01 · ต่อ `SyncTransport.uploadFile` ของ P2D-ST3-T01) — ไฟล์ส่งหลัง event ที่อ้าง sync แล้วเสมอ
@@ -36,7 +41,9 @@ export function createUploader(d: {
       : 'POD_PHOTO';
     const doc = await d.api.createDocument({
       kind,
-      mime: f.mime === 'image/png' ? 'image/png' : 'image/jpeg',
+      mime: MIMES.includes(f.mime as DriverCreateDocument['mime'])
+        ? (f.mime as DriverCreateDocument['mime'])
+        : 'image/jpeg',
       bytes: f.bytes,
       clientDocumentId: f.clientDocumentId,
       clientEventId: f.clientEventId,

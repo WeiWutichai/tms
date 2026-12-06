@@ -317,8 +317,9 @@ export interface DriverSyncBatchResult {
 // ---------- ไฟล์ (P2D-ST2-T04 · P2D-ST4-T01) ----------
 /** `POST /v1/documents` ด้วย token คนขับ (CreateDocumentDto) */
 export interface DriverCreateDocument {
-  kind: 'POD_PHOTO' | 'POD_SIGNATURE' | 'ODOMETER_PHOTO';
-  mime: 'image/jpeg' | 'image/png';
+  /** ชนิดที่ token คนขับจองได้ (DRIVER_DOCUMENT_MAX_BYTES ของ server) */
+  kind: 'POD_PHOTO' | 'POD_SIGNATURE' | 'ODOMETER_PHOTO' | 'ISSUE_PHOTO' | 'DVIR_PHOTO' | 'RECEIPT';
+  mime: 'image/jpeg' | 'image/png' | 'image/webp';
   bytes: number;
   filename?: string;
   clientDocumentId: string;
