@@ -358,6 +358,7 @@ import { DriverSyncController } from './modules/driver-app/driver-sync.controlle
 import { DriverSyncService } from './modules/driver-app/driver-sync.service';
 import { DriverOpsController } from './modules/driver-app/driver-ops.controller';
 import { DriverOpsService } from './modules/driver-app/driver-ops.service';
+import { DRIVER_OPS } from './modules/driver-app/driver-files';
 import {
   DriverPositionsController,
   TrackingBoardController,
@@ -694,6 +695,8 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     DriverTodayService,
     DriverSyncService,
     DriverOpsService,
+    // วง import ของ DriverFilesService (driver-files.service.ts) — หา DriverOpsService ด้วย token นี้
+    { provide: DRIVER_OPS, useExisting: DriverOpsService },
     VehicleTrackingService,
     DriverFilesService,
     CarrierDocsService,

@@ -14,6 +14,8 @@ import type { Tx } from '../../db/db.service';
  * ไฟล์ที่อ้าง "ยังไม่พร้อม" = ยังไม่มีแถว หรือยัง PENDING → นับใน `stop_event.attachments_pending` (docs/01 §3.9)
  */
 export const DRIVER_ACTOR_PREFIX = 'driver:';
+/** token ของ DriverOpsService สำหรับผู้ที่อยู่ในวง import (DriverFilesService — ดูคอมเมนต์ที่นั่น) */
+export const DRIVER_OPS = 'DRIVER_OPS';
 export const driverActor = (driverId: string) => `${DRIVER_ACTOR_PREFIX}${driverId}`;
 
 /** clientDocumentId ที่ใช้อ้างใน `pods[]` ได้ = UUID (แอปสร้างด้วย UUIDv4) */
