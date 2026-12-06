@@ -66,6 +66,7 @@ bash apps/driver/scripts/build-apk.sh            # ค่าเริ่ม: arm
 - `src/components/Icon.tsx` — ไอคอน lucide 0.460.0 (รุ่นเดียวกับต้นแบบ) วาดด้วย react-native-svg · เฉพาะที่ใช้ใน `icons.gen.ts` — เพิ่มไอคอน: แก้รายการใน `scripts/gen-icons.mjs` แล้ว `pnpm --filter @tms/driver icons:gen`
 - `src/components` — component พื้นฐานตามต้นแบบ: `AppBar` (แถบหัว 56), `BottomBar` (ปุ่มหลัก 56 + ปุ่มรอง, `P()` กดไม่ได้พร้อมเหตุผล), `BottomTabs`, `ListRow`/`SectionLabel`, `Callout` (1 อันต่อจอ), `StatusBadge` (`BM`), `BottomSheet`/`SheetOption`, `Segmented`, `TextField`, `OutlineButton`, `Toast` (3 วินาที + บรรทัดรอง)
 - `src/theme/tokens.test.ts` — ทุกสี/ขนาดตัวอักษร/radius/ระยะ ต้องหาเจอในต้นแบบ + snapshot
+- `plugins/with-unbundled-barcode.js` — config plugin: สแกนบาร์โค้ดของ expo-camera ใช้ ML Kit แบบ unbundled (Play services) แทน bundled เพื่อให้ APK ≤ 40 MB (ตัด libbarhopper ~5 MB/ABI)
 - Android minSdk 26 (Android 8.0+, docs/04) ตั้งใน `app.json` ผ่าน `expo-build-properties`
 
 ฟอนต์ IBM Plex Sans Thai Looped (OFL-1.1) มาจาก `@expo-google-fonts/ibm-plex-sans-thai-looped` น้ำหนัก 400/500/600 ตามต้นแบบ — ประกาศสัญญาอนุญาต `assets/fonts/OFL-IBM-Plex-Sans-Thai-Looped.txt`

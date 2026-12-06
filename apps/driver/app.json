@@ -78,7 +78,8 @@
           "microphonePermission": false
         }
       ],
-      "expo-notifications"
+      "expo-notifications",
+      "./plugins/with-unbundled-barcode"
     ],
     "extra": {
       "apiBaseUrl": null
