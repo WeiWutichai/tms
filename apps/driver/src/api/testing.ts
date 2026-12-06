@@ -51,14 +51,17 @@ export function problem(
 export function fakeFetch(handler: Route) {
   const seen: Seen[] = [];
   const fn = async (req: Request): Promise<Response> => {
-    const text = req.body ? await req.text() : '';
+    // JSON = แปลงเป็น object · อื่น ๆ (เนื้อไฟล์ PUT ของ P2D-ST4-T01) = { bytes: ขนาด }
+    const isJson = (req.headers.get('Content-Type') ?? 'application/json').includes('json');
+    const raw = req.body ? new Uint8Array(await req.arrayBuffer()) : null;
+    const text = raw && isJson ? new TextDecoder().decode(raw) : '';
     const u = new URL(req.url);
     const s: Seen = {
       method: req.method,
       url: req.url,
       path: u.pathname,
       headers: req.headers,
-      body: text ? JSON.parse(text) : undefined,
+      body: raw && !isJson ? { bytes: raw.length } : text ? JSON.parse(text) : undefined,
     };
     seen.push(s);
     const r = await handler(s);

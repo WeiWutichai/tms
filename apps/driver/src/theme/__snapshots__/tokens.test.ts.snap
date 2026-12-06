@@ -99,23 +99,34 @@ exports[`design tokens (P2D-ST1-T02) snapshot ของ token — เปลี�
     "input": 52,
     "permRow": 72,
     "primary": 56,
+    "qtyNum": 44,
     "radio": 22,
     "radioDot": 12,
     "row": 56,
     "rowTall": 64,
+    "scanBox": 200,
+    "scanFrame": {
+      "h": 120,
+      "w": 200,
+    },
+    "scanFrameLine": 3,
     "seg": 42,
     "segMin": 64,
     "sheetMax": "86%",
+    "sigBox": 160,
     "stepCol": 32,
     "stepDot": 28,
     "stepLine": 2,
     "stepLineMin": 12,
+    "stepNum": 24,
     "tab": 56,
     "tabPill": {
       "h": 32,
       "w": 64,
     },
+    "thumb": 72,
     "touch": 48,
+    "weightInput": 130,
   },
   "space": {
     "10": 10,
@@ -256,6 +267,10 @@ exports[`design tokens (P2D-ST1-T02) snapshot ของ token — เปลี�
       "fontSize": 17,
       "lineHeight": 24.65,
     },
+    "qty": {
+      "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
+      "fontSize": 18,
+    },
     "rowSub": {
       "fontFamily": "IBMPlexSansThaiLooped_400Regular",
       "fontSize": 14,
@@ -302,6 +317,16 @@ exports[`design tokens (P2D-ST1-T02) snapshot ของ token — เปลี�
     "textButton": {
       "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
       "fontSize": 15,
+    },
+    "thumb": {
+      "fontFamily": "IBMPlexSansThaiLooped_400Regular",
+      "fontSize": 12,
+      "lineHeight": 15.600000000000001,
+    },
+    "timer": {
+      "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
+      "fontSize": 34,
+      "lineHeight": 45.900000000000006,
     },
     "title": {
       "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",

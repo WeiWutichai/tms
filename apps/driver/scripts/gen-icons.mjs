@@ -50,7 +50,16 @@ export const ICONS = [
   'phone', // โทร
   'message-square-text', // หมายเหตุของจุด
   'circle', // จุดที่ยังไม่ถึงใน stepper
-  'minus', // จุดที่ส่งบางส่วน
+  'minus', // จุดที่ส่งบางส่วน / ปุ่มลดจำนวน
+  // P2D-ST4 งานหน้างาน (ld / pd / fl / dn / en / S3)
+  'plus', // ปุ่มเพิ่มจำนวน
+  'scan-barcode', // M12 สแกนบาร์โค้ด
+  'scan-qr-code', // M4 สแกน QR / บาร์โค้ด
+  'camera-off', // S3 ไม่ให้สิทธิ์กล้อง
+  'package-check', // M12 ขึ้นของเสร็จ (act)
+  'save', // M13 บันทึก
+  'lock', // M16 ปิดใบคุมรถ
+  'image', // จอกล้อง: เลือกจากคลังภาพ
 ];
 
 const require = createRequire(import.meta.url);

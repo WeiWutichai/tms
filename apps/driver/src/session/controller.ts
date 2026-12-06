@@ -8,6 +8,7 @@ import type { TodayCache } from '../offline/todayCache';
 import { noLocation, type LocationGateway } from '../jobs/location';
 import type { Workspace } from '../jobs/store';
 import type { GpsTracker } from '../gps/tracker';
+import type { MediaGateway } from '../media/gateway';
 import type { PermissionGateway } from './permissions';
 import { PRIVACY_NOTICE_VERSION, permDone, type PermRecord, type Prefs } from './prefs';
 
@@ -79,6 +80,8 @@ export interface AppDeps {
    * (มี session: tracker ของ session หยุด/เริ่มเองตามเที่ยว — DRV-242)
    */
   stopStaleGps?: () => Promise<void>;
+  /** กล้อง/รูป/ลายเซ็นของเครื่อง (P2D-ST4-T01) — ไม่ส่ง = ถ่ายรูปไม่ได้ (จอแจ้ง) */
+  media?: MediaGateway;
 }
 
 /**
@@ -200,6 +203,7 @@ export function createAppController(deps: AppDeps) {
     flags: deps.flags ?? {},
     onError: (e: unknown) => deps.onError?.(e),
     newId: deps.newId,
+    media: deps.media ?? null,
     /** outbox ของคนขับปัจจุบัน — null = ไม่มีคิวให้ใช้ (ยังไม่ login / เปิดฐานไม่ได้ / คิวค้างของคนอื่น) */
     engine: (): SyncEngine | null => (cur?.usable ? cur.h.engine : null),
     /** ตำแหน่งระหว่างมีเที่ยวของ session ปัจจุบัน (P2D-ST6-T04) — null เมื่อ engine() เป็น null */

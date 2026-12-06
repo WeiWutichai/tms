@@ -9,6 +9,13 @@ import { LoginScreen } from '../screens/LoginScreen';
 import { PermScreen } from '../screens/PermScreen';
 import { SessionOverlay } from '../screens/SessionOverlay';
 import { SoonScreen } from '../screens/SoonScreen';
+import { CameraScreen } from '../screens/exec/CameraScreen';
+import { DoneScreen } from '../screens/exec/DoneScreen';
+import { EndScreen } from '../screens/exec/EndScreen';
+import { FailScreen } from '../screens/exec/FailScreen';
+import { LoadScreen } from '../screens/exec/LoadScreen';
+import { PodScreen } from '../screens/exec/PodScreen';
+import { WaitScreen } from '../screens/exec/WaitScreen';
 import { useApp } from '../session/context';
 import { color } from '../theme';
 import type { RootStackParamList } from './types';
@@ -64,6 +71,14 @@ export function RootNavigator({ gallery = galleryEnabled() }: { gallery?: boolea
             <Stack.Screen name="Home" component={HomeScreen} />
             <Stack.Screen name="Job" component={JobScreen} />
             <Stack.Screen name="Soon" component={SoonScreen} />
+            {/* P2D-ST4 งานหน้างาน: M12 / M14 / M4 / M13 / M5 / M16 + จอกล้อง */}
+            <Stack.Screen name="Load" component={LoadScreen} />
+            <Stack.Screen name="Wait" component={WaitScreen} />
+            <Stack.Screen name="Pod" component={PodScreen} />
+            <Stack.Screen name="Fail" component={FailScreen} />
+            <Stack.Screen name="Done" component={DoneScreen} options={{ gestureEnabled: false }} />
+            <Stack.Screen name="End" component={EndScreen} />
+            <Stack.Screen name="Camera" component={CameraScreen} />
           </>
         ) : snap.phase === 'perm' ? (
           <Stack.Screen name="Perm" component={PermScreen} />

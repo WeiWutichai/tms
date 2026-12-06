@@ -37,4 +37,21 @@ export const EXTRA = {
     en: 'Stops when the trip ends or you sign out',
     zh: '行程结束或退出登录时自动停止',
   },
+  // P2D-ST4 งานหน้างาน — คำแปลซ้ำกับป้ายสถานะ (ตัดสินตามบริบท)
+  'wait.arr': { en: 'Arrived at stop', zh: '到达站点' },
+  'done.ok': { en: 'Delivered successfully', zh: '送货成功' },
+  'done.delivered': { en: 'Delivered qty', zh: '送达数量' },
+  'pod.qty': { en: 'Delivered quantity', zh: '实际送达数量' },
+  'pod.note': { en: 'Note' },
+  'fail.note': { en: 'Note' },
+  'pod.fail': { zh: '送货失败' },
+  'fail.modeFail': { zh: '送货失败' },
+  'done.fail': { zh: '送货失败' },
+  'end.failed': { zh: '送货失败' },
+  'done.items': { en: 'Items' },
+  'end.drops': { en: 'Drops', zh: '送货点' },
+  'date.months': {
+    en: 'Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec',
+    zh: '1月,2月,3月,4月,5月,6月,7月,8月,9月,10月,11月,12月',
+  },
 };

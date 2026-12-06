@@ -217,6 +217,66 @@ export const ICON_NODES = {
   ],
   circle: [['circle', { cx: '12', cy: '12', r: '10' }]],
   minus: [['path', { d: 'M5 12h14' }]],
+  plus: [
+    ['path', { d: 'M5 12h14' }],
+    ['path', { d: 'M12 5v14' }],
+  ],
+  'scan-barcode': [
+    ['path', { d: 'M3 7V5a2 2 0 0 1 2-2h2' }],
+    ['path', { d: 'M17 3h2a2 2 0 0 1 2 2v2' }],
+    ['path', { d: 'M21 17v2a2 2 0 0 1-2 2h-2' }],
+    ['path', { d: 'M7 21H5a2 2 0 0 1-2-2v-2' }],
+    ['path', { d: 'M8 7v10' }],
+    ['path', { d: 'M12 7v10' }],
+    ['path', { d: 'M17 7v10' }],
+  ],
+  'scan-qr-code': [
+    ['path', { d: 'M17 12v4a1 1 0 0 1-1 1h-4' }],
+    ['path', { d: 'M17 3h2a2 2 0 0 1 2 2v2' }],
+    ['path', { d: 'M17 8V7' }],
+    ['path', { d: 'M21 17v2a2 2 0 0 1-2 2h-2' }],
+    ['path', { d: 'M3 7V5a2 2 0 0 1 2-2h2' }],
+    ['path', { d: 'M7 17h.01' }],
+    ['path', { d: 'M7 21H5a2 2 0 0 1-2-2v-2' }],
+    ['rect', { x: '7', y: '7', width: '5', height: '5', rx: '1' }],
+  ],
+  'camera-off': [
+    ['line', { x1: '2', x2: '22', y1: '2', y2: '22' }],
+    ['path', { d: 'M7 7H4a2 2 0 0 0-2 2v9a2 2 0 0 0 2 2h16' }],
+    ['path', { d: 'M9.5 4h5L17 7h3a2 2 0 0 1 2 2v7.5' }],
+    ['path', { d: 'M14.121 15.121A3 3 0 1 1 9.88 10.88' }],
+  ],
+  'package-check': [
+    ['path', { d: 'm16 16 2 2 4-4' }],
+    [
+      'path',
+      {
+        d: 'M21 10V8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l2-1.14',
+      },
+    ],
+    ['path', { d: 'm7.5 4.27 9 5.15' }],
+    ['polyline', { points: '3.29 7 12 12 20.71 7' }],
+    ['line', { x1: '12', x2: '12', y1: '22', y2: '12' }],
+  ],
+  save: [
+    [
+      'path',
+      {
+        d: 'M15.2 3a2 2 0 0 1 1.4.6l3.8 3.8a2 2 0 0 1 .6 1.4V19a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2z',
+      },
+    ],
+    ['path', { d: 'M17 21v-7a1 1 0 0 0-1-1H8a1 1 0 0 0-1 1v7' }],
+    ['path', { d: 'M7 3v4a1 1 0 0 0 1 1h7' }],
+  ],
+  lock: [
+    ['rect', { width: '18', height: '11', x: '3', y: '11', rx: '2', ry: '2' }],
+    ['path', { d: 'M7 11V7a5 5 0 0 1 10 0v4' }],
+  ],
+  image: [
+    ['rect', { width: '18', height: '18', x: '3', y: '3', rx: '2', ry: '2' }],
+    ['circle', { cx: '9', cy: '9', r: '2' }],
+    ['path', { d: 'm21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21' }],
+  ],
 } as const satisfies Record<string, readonly IconChild[]>;
 
 export type IconName = keyof typeof ICON_NODES;

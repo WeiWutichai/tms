@@ -104,6 +104,16 @@ export const size = {
   stepDot: 28,
   stepLine: 2,
   stepLineMin: 12,
+  // งานหน้างาน (P2D-ST4 — ld/wt/pd/fl/dn/en ของต้นแบบ): วงเลขขั้น 24 · รูปย่อ 72 · ตัวเลขจำนวน min-width 44 · กรอบลายเซ็นสูง 160
+  // · กล่องกล้องสแกนสูง 200 กรอบเล็ง 200×120 เส้น 3 (sheet kind 'scan')
+  stepNum: 24,
+  thumb: 72,
+  qtyNum: 44,
+  sigBox: 160,
+  scanBox: 200,
+  scanFrame: { w: 200, h: 120 },
+  scanFrameLine: 3,
+  weightInput: 130, // ช่องน้ำหนักชั่งใน M4 (pd.w width:130px)
 } as const;
 
 /**
@@ -161,6 +171,10 @@ export const text = {
   addr: { fontSize: 15, lineHeight: 15 * 1.6, fontFamily: fontFamily.regular }, // ที่อยู่ / รายการสินค้า / ผู้ติดต่อ
   addrStrong: { fontSize: 15, lineHeight: 15 * 1.6, fontFamily: fontFamily.semibold }, // จำนวนสินค้า (600)
   emptyTitle: { fontSize: 17, lineHeight: 17 * 1.6, fontFamily: fontFamily.semibold }, // S1 "ไม่มีงานวันนี้"
+  // P2D-ST4 งานหน้างาน: ตัวเลขจำนวน (18/600) · เวลารอลงของ (34/600 1.35) · เวลาบนรูปย่อ (12 1.3)
+  qty: { fontSize: 18, fontFamily: fontFamily.semibold },
+  timer: { fontSize: 34, lineHeight: 34 * 1.35, fontFamily: fontFamily.semibold },
+  thumb: { fontSize: 12, lineHeight: 12 * 1.3, fontFamily: fontFamily.regular },
 } as const;
 
 /** ขนาดไอคอน lucide ที่ต้นแบบใช้ (`<lu-i s="…">`) */

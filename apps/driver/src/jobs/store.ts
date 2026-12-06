@@ -8,9 +8,9 @@ import type {
 } from '../api/types';
 import type { MessageKey } from '../i18n';
 import { getMeta, setMeta, type SqlDb } from '../offline/db';
-import type { Gps, StopEventInput, SyncEngine } from '../offline/sync';
+import type { Gps, OdometerInput, StopEventInput, SyncEngine } from '../offline/sync';
 import type { TodayCache } from '../offline/todayCache';
-import { localEvents, planSignature, type LocalEvent } from './derive';
+import { localEvents, localOdometers, planSignature, type LocalEvent } from './derive';
 import type { GpsStatus, LocationGateway } from './location';
 
 /**
@@ -49,6 +49,8 @@ export interface JobsSnapshot {
   /** ดึงไม่สำเร็จรอบล่าสุด (ใช้ของเดิม) */
   error: MessageKey | null;
   events: LocalEvent[];
+  /** เลขไมล์ปิดเที่ยวในเครื่อง (M16 — P2D-ST4-T05) */
+  odometers: { tripId: string; readingKm: number; occurredAt: string }[];
   /** รายการค้างส่ง (ไอคอน sync) */
   pending: number;
   online: boolean;
@@ -78,6 +80,7 @@ export function createJobsStore(deps: JobsDeps) {
     refreshing: false,
     error: null,
     events: [],
+    odometers: [],
     pending: 0,
     online: true,
     gps: 'on',
@@ -123,7 +126,12 @@ export function createJobsStore(deps: JobsDeps) {
         ws.engine.status(),
       ]);
       const wasOffline = !snap.online;
-      set({ events: localEvents(items), pending: st.pending + st.failed, online: st.online });
+      set({
+        events: localEvents(items),
+        odometers: localOdometers(items),
+        pending: st.pending + st.failed,
+        online: st.online,
+      });
       if (wasOffline && st.online && foreground) void refresh(); // เน็ตกลับมา (ตอนอยู่หน้าจอ) → ดึงงานใหม่ด้วย
     } catch (e) {
       deps.onError?.(e);
@@ -312,6 +320,8 @@ export function createJobsStore(deps: JobsDeps) {
             type: input.type,
             outcome: input.outcome ?? null,
             occurredAt: new Date(at).toISOString(),
+            ...(input.payload?.marker ? { marker: input.payload.marker } : {}),
+            ...(input.payload?.lines ? { lines: input.payload.lines } : {}),
           },
         ],
       });
@@ -321,6 +331,16 @@ export function createJobsStore(deps: JobsDeps) {
         await reloadQueue(); // บันทึกไม่ได้ → ถอนสถานะที่แสดงล่วงหน้า (อ่านจากฐานจริง)
         throw e;
       }
+      const st = await ws.engine.status();
+      await reloadQueue();
+      return { online: st.online };
+    },
+
+    /** M16 เลขไมล์ปิดเที่ยว (+ รูปหน้าปัด) ลง outbox — `odometerReadings[]` ของ batch (DR-16/DR-25) */
+    async recordOdometer(input: OdometerInput): Promise<{ online: boolean }> {
+      const ws = deps.workspace();
+      if (!ws) throw new Error('no outbox for this session');
+      await ws.engine.recordOdometer(input);
       const st = await ws.engine.status();
       await reloadQueue();
       return { online: st.online };
