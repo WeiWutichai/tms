@@ -27,6 +27,8 @@ const PLAN_KINDS: DriverNotificationKind[] = ['NEW_JOB', 'TRIP_CHANGED', 'TRIP_C
  * ยกเลิก/จัดรถ/ปล่อยรถ/แก้ไข ยังตรวจทุกครั้ง
  */
 const PLAN_NEUTRAL_EVENTS = new Set([
+  // ปล่อยรถไม่เปลี่ยนจุด/คนขับ — งานใหม่แจ้งตั้งแต่ trip.assigned (ลด query ตอนปล่อยรถหลายเที่ยวพร้อมกัน)
+  'trip.dispatched',
   'trip.started',
   'trip.completed',
   'trip.costed',
@@ -189,7 +191,7 @@ export class DriverNotificationsService implements OnModuleInit {
     );
     const prior = await tx.driverNotification.findMany({
       where: { tripId: t.id, kind: { in: PLAN_KINDS } },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      orderBy: [{ createdAt: 'desc' }, { seq: 'desc' }],
       select: { driverId: true, kind: true, vars: true },
     });
     const last = new Map<string, { kind: DriverNotificationKind; vars: Record<string, unknown> }>();
@@ -266,7 +268,7 @@ export class DriverNotificationsService implements OnModuleInit {
     );
     const rows = await tx.driverNotification.findMany({
       where: { tripId: t.id, kind: 'MESSAGE', createdAt: { gt: before } },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      orderBy: [{ createdAt: 'desc' }, { seq: 'desc' }],
       take: to.length,
     });
     return rows.map(tripMessageDto);
@@ -279,7 +281,7 @@ export class DriverNotificationsService implements OnModuleInit {
     if (!t) throw new ProblemException('not_found');
     const rows = await tx.driverNotification.findMany({
       where: { tripId: t.id },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      orderBy: [{ createdAt: 'desc' }, { seq: 'desc' }],
       take: 200,
     });
     return rows.map(tripMessageDto);
@@ -321,7 +323,7 @@ export class DriverNotificationsService implements OnModuleInit {
     await this.ensureLicenceNotice(tx, me.id);
     const rows = await tx.driverNotification.findMany({
       where: { driverId: me.id },
-      orderBy: [{ createdAt: 'desc' }, { id: 'desc' }],
+      orderBy: [{ createdAt: 'desc' }, { seq: 'desc' }],
       take: limit,
     });
     const fresh = rows.filter((r) => !r.deliveredAt).map((r) => r.id);
@@ -344,9 +346,18 @@ export class DriverNotificationsService implements OnModuleInit {
         readAt: null,
         ...(uuids ? { id: { in: uuids as string[] } } : {}),
       },
-      data: { readAt: now, deliveredAt: now },
+      data: { readAt: now },
     });
-    // อ่านแล้วแต่ยังไม่เคยถูกนับว่าถึงเครื่อง (อ่านจาก push โดยไม่เปิดรายการ) — deliveredAt ทับเฉพาะที่ว่าง
+    // อ่านแล้วแต่ยังไม่เคยถูกนับว่าถึงเครื่อง (อ่านจาก push โดยไม่เปิดรายการ) — ตั้ง deliveredAt เฉพาะที่ว่าง (ไม่ทับเวลาเดิม)
+    await tx.driverNotification.updateMany({
+      where: {
+        driverId: me.id,
+        deliveredAt: null,
+        readAt: { not: null },
+        ...(uuids ? { id: { in: uuids as string[] } } : {}),
+      },
+      data: { deliveredAt: now },
+    });
     return { unread: await this.unread(tx, me.id) };
   }
 

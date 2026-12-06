@@ -307,11 +307,6 @@ export function createAppController(deps: AppDeps) {
       set({ phase: 'ready' });
     },
 
-    /**
-     * ออกจากระบบ (ใช้จาก M9 — DRV-246): ส่งคิวของตัวเองก่อน ยังค้าง = ไม่ออก (คืนจำนวนให้ UI แสดง "ส่งตอนนี้")
-     * บังคับออกทั้งที่ค้างทำได้เฉพาะ admin จากเว็บ (ไม่มีในแอป) · ออกสำเร็จ = ลบฐาน + กุญแจของ tenant นั้น + เบอร์ที่จำไว้
-     * คิวค้างของคนขับคนอื่น (foreignOwner) ไม่ใช่ของคนนี้ — ออกได้ และไม่ลบฐาน (เจ้าของ login แล้วส่งต่อได้)
-     */
     /** P2D-ST6-T01 จำนวนบริษัทของเบอร์นี้ (M9) */
     tenantCount: (): Promise<number> => deps.prefs.tenantCount?.() ?? Promise.resolve(1),
 
@@ -324,6 +319,12 @@ export function createAppController(deps: AppDeps) {
       return ctl.signOut({ relogin: phone ? { phone } : null });
     },
 
+    /**
+     * ออกจากระบบ (ใช้จาก M9 — DRV-246): ส่งคิวของตัวเองก่อน ยังค้าง = ไม่ออก (คืนจำนวนให้ UI แสดง "ส่งตอนนี้")
+     * บังคับออกทั้งที่ค้างทำได้เฉพาะ admin จากเว็บ (ไม่มีในแอป) · ออกสำเร็จ = ลบฐาน + กุญแจของ tenant นั้น + เบอร์ที่จำไว้
+     * คิวค้างของคนขับคนอื่น (foreignOwner) ไม่ใช่ของคนนี้ — ออกได้ และไม่ลบฐาน (เจ้าของ login แล้วส่งต่อได้)
+     * `relogin` = เปิด M1 ขั้น OTP ด้วยเบอร์นี้หลังออก (สลับบริษัท) · มี push = ล้าง token ของเครื่องที่ server ก่อน revoke
+     */
     async signOut(o: { relogin?: { phone: string } | null } = {}): Promise<SignOutResult> {
       const c = cur;
       const own = !!c?.usable;
@@ -340,6 +341,11 @@ export function createAppController(deps: AppDeps) {
         await c.h.gps?.stop(); // DRV-242: ออกจากระบบ = หยุดขอตำแหน่งทันที
         set({});
       }
+      // P2D-ST2-T06 เลิกรับ push ของเครื่องนี้ก่อน revoke (server ล้าง push_token ตอน revoke ด้วย — ทำซ้ำได้) · ออฟไลน์ = ข้าม
+      if (deps.push)
+        await deps.api
+          .call('PUT', '/v1/driver/me/devices/current/push-token', { body: { token: null } })
+          .catch(() => undefined);
       await deps.api.logout();
       // ตรวจซ้ำก่อนลบ (TOCTOU): มีรายการเข้าคิวระหว่างรอ revoke → ไม่ลบฐาน คงไว้ให้คนเดิม login แล้วส่งต่อ
       const left = await serial(async () => {

@@ -246,7 +246,7 @@ export const th = {
   // ชนิดอื่นใน outbox (lane อื่นเพิ่ม — ชื่อทั่วไป รวมรายละเอียดตอน merge)
   'queue.kind.issue': 'แจ้งปัญหา',
   'queue.kind.expense': 'บันทึกค่าใช้จ่าย',
-  'queue.kind.dvir': 'ผลตรวจรถ',
+  'queue.kind.dvirReport': 'ผลตรวจรถ',
   'queue.kind.dvirOverride': 'ขอใช้รถที่ตรวจไม่ผ่าน',
   'queue.kind.tripResponse': 'ตอบรับงาน',
   'queue.kind.other': 'รายการบันทึก',

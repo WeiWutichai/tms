@@ -14,7 +14,7 @@ export type QueueState = 'pending' | 'sending' | 'failed' | 'synced';
 export interface QueueRow {
   key: string;
   clientEventId: string;
-  /** ชนิดอื่นใน outbox (issue / expense / dvir / dvirOverride / tripResponse — lane อื่นเพิ่ม) แสดงด้วยชื่อทั่วไป (`queue.kind.*`) */
+  /** ชนิดอื่นใน outbox (issue / expense / dvirReport / dvirOverride / tripResponse — lane อื่นเพิ่ม) แสดงด้วยชื่อทั่วไป (`queue.kind.*`) */
   kind: 'event' | 'odometerReading' | 'files' | (string & {});
   tripId: string | null;
   tripStopId: string | null;

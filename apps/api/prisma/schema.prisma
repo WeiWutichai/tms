@@ -6022,6 +6022,8 @@ enum DriverNotificationKind {
 /// เก็บ 180 วัน = DRV-232 [PROPOSED] / DR-26 [OPEN — PO] — ยังไม่มี job ลบ (ทางระมัดระวัง) · ไม่มี hard delete จาก API
 model DriverNotification {
   id              String                 @id @default(uuid()) @db.Uuid
+  /// ลำดับการสร้าง (ตัวตัดสินเมื่อ created_at เท่ากัน — แถวที่สร้างใน transaction เดียวกัน)
+  seq             BigInt                 @default(autoincrement())
   tenantId        String                 @map("tenant_id") @db.Uuid
   driverId        String                 @map("driver_id") @db.Uuid
   driver          Driver                 @relation(fields: [driverId], references: [id], onDelete: Restrict)
@@ -6050,8 +6052,8 @@ model DriverNotification {
   updatedAt       DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   @@unique([tenantId, dedupeKey])
-  @@index([tenantId, driverId, createdAt])
-  @@index([tenantId, tripId, driverId, createdAt])
+  @@index([tenantId, driverId, createdAt, seq])
+  @@index([tenantId, tripId, driverId, createdAt, seq])
   @@index([pushStatus, pushRunAt])
   @@map("driver_notification")
 }

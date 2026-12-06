@@ -114,6 +114,8 @@ export const zh: Partial<Record<MessageKey, string>> = {
   'queue.sentAll': '已上传',
   'queue.netOnline': '在线',
   'queue.netOffline': '离线',
+  'queue.kind.issue': '报告问题',
+  'queue.kind.expense': '记录费用',
   'me.title': '我的',
   'me.emp.EMPLOYEE_SALARIED': '带薪司机',
   'me.month': '本月',

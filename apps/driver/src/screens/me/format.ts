@@ -105,18 +105,19 @@ export function notifText(
   }
 }
 
-const KIND_KEYS = new Set(['issue', 'expense', 'dvir', 'dvirOverride', 'tripResponse']);
+const KIND_KEYS = new Set(['issue', 'expense', 'dvirReport', 'dvirOverride', 'tripResponse']);
 
 /** ชื่อแถวในคิว (ต้นแบบ "ยืนยันส่ง DO-2611-00060 · โรงงานสยามพลาสติก ชลบุรี" / "รูปหลักฐาน 3 รูป" / "เวลาถึงจุด 09:12 น.") */
 export function queueLabel(t: T, r: QueueRow, data: DriverToday | null): string {
-  if (r.kind === 'files') {
-    const f = r.files!;
+  if (r.kind === 'files' && r.files) {
+    const f = r.files;
     return f.uploaded > 0 && f.uploaded < f.total
       ? t('queue.filesPart', { done: f.uploaded, n: f.total })
       : t('queue.files', { n: f.total });
   }
   if (r.kind === 'odometerReading') return t('queue.odo', { km: num(r.readingKm ?? 0) });
-  if (r.kind !== 'event' || !r.event) {
+  const e = r.event;
+  if (r.kind !== 'event' || !e) {
     // ชนิดอื่นใน outbox (M6 แจ้งปัญหา / M15 ค่าใช้จ่าย / M7 ตรวจรถ / M11 ตอบรับงาน) — ชื่อทั่วไป ไม่รู้จัก = "รายการบันทึก"
     const k = `queue.kind.${r.kind}` as MessageKey;
     return t(KIND_KEYS.has(r.kind) ? k : 'queue.kind.other');
@@ -124,7 +125,6 @@ export function queueLabel(t: T, r: QueueRow, data: DriverToday | null): string 
   const trip = data?.trips.find((x) => x.id === r.tripId) ?? null;
   const stop = trip?.stops.find((s) => s.id === r.tripStopId) ?? null;
   const no = stop?.deliveryOrders.find((d) => d.doNo)?.doNo ?? trip?.tripNo ?? '';
-  const e = r.event!;
   const marker = e.payload?.marker ?? null;
   let label: string;
   switch (e.type) {

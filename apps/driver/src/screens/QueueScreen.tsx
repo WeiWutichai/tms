@@ -28,7 +28,7 @@ export function queueIcon(r: QueueRow): IconName {
   if (r.kind === 'odometerReading') return 'gauge';
   if (r.kind === 'issue') return 'triangle-alert';
   if (r.kind === 'expense') return 'wallet';
-  if (r.kind === 'dvir' || r.kind === 'dvirOverride') return 'clipboard-check';
+  if (r.kind === 'dvirReport' || r.kind === 'dvirOverride') return 'clipboard-check';
   if (r.kind === 'tripResponse') return 'check';
   const e = r.event;
   if (!e) return 'cloud-upload';

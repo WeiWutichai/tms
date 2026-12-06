@@ -402,12 +402,21 @@ describe('P2D-ST6-T02 / P2D-ST2-T06 ข้อความถึงคนขั�
           .data as { id: string; status: string; automatic: boolean }[]
       ).find((m) => m.id === msg.id)!;
     expect((await st()).status).toBe('delivered');
+    const deliveredAt = (await db.driverNotification.findUnique({
+      where: { id: uuid('driverNotification', msg.id) },
+    }))!.deliveredAt!;
     const read = await api(app, tk.token)
       .post('/v1/driver/notifications/read')
       .send({ ids: [msg.id] })
       .expect(200);
     expect(read.body.unread).toBe(box.unread - 1);
     expect((await st()).status).toBe('read');
+    // อ่านแล้วไม่ทับเวลาที่ถึงเครื่อง (DRV-231)
+    expect(
+      (await db.driverNotification.findUnique({
+        where: { id: uuid('driverNotification', msg.id) },
+      }))!.deliveredAt,
+    ).toEqual(deliveredAt);
     // อ่านทั้งหมด
     expect(
       (await api(app, tk.token).post('/v1/driver/notifications/read').send({}).expect(200)).body,
@@ -472,6 +481,62 @@ describe('P2D-ST6-T02 / P2D-ST2-T06 ข้อความถึงคนขั�
       stopsDone: 1,
       stopsFailed: 1,
     });
+  });
+
+  it('เปลี่ยนคนขับ (reassign) → คนเก่าได้ TRIP_CANCELLED (ถูกถอน) · คนใหม่ได้ NEW_JOB', async () => {
+    const a = await newDriver();
+    const b = await newDriver();
+    const trip = await assignedTrip(a);
+    const row = await db.trip.findUnique({ where: { id: uuid('trip', trip.id) } });
+    const body = { vehicleId: encodeId('vehicle', row!.vehicleId!), driverId: b.id };
+    let r = await api(app, admin).post(`/v1/trips/${trip.id}/assign`).send(body);
+    if (r.status === 409 && r.body.code === 'assignment_warnings')
+      r = await api(app, admin)
+        .post(`/v1/trips/${trip.id}/assign`)
+        .send({
+          ...body,
+          ruleKeys: r.body.warnings.map((w: { key: string }) => w.key),
+          overrideReason: 'ทดสอบเปลี่ยนคนขับของเที่ยว',
+        });
+    expect(r.status, JSON.stringify(r.body)).toBe(200);
+    const of = (d: { id: string }) =>
+      db.driverNotification.findMany({
+        where: { tripId: uuid('trip', trip.id), driverId: uuid('driver', d.id) },
+        orderBy: [{ createdAt: 'asc' }, { seq: 'asc' }],
+      });
+    expect((await of(a)).map((n) => [n.kind, (n.vars as { removed?: boolean }).removed])).toEqual([
+      ['NEW_JOB', undefined],
+      ['TRIP_CANCELLED', true],
+    ]);
+    expect((await of(b)).map((n) => n.kind)).toEqual(['NEW_JOB']);
+  });
+
+  it('เครื่องถูกเพิกถอน (ล้าง push_token) / หมดอายุ → ไม่ได้ push (SKIPPED no_token)', async () => {
+    const me = await newDriver();
+    const tk = await tokenOf(tenantId, me.id);
+    await api(app, tk.token)
+      .put('/v1/driver/me/devices/current/push-token')
+      .send({ token: 'fcm-token-revoked-0001' })
+      .expect(200);
+    await api(app, admin)
+      .delete(`/v1/drivers/${me.id}/devices/${encodeId('driverDevice', tk.deviceId)}`)
+      .send({ reason: 'เครื่องหายระหว่างทาง ทดสอบ' })
+      .expect(204);
+    expect(
+      (await db.driverDevice.findUnique({ where: { id: tk.deviceId } }))!.pushToken,
+    ).toBeNull();
+    // เครื่องหมดอายุ (มี token ค้าง) → ไม่ส่ง
+    const tk2 = await tokenOf(tenantId, me.id);
+    await db.driverDevice.update({
+      where: { id: tk2.deviceId },
+      data: { pushToken: 'fcm-token-expired-0001', trustedUntil: new Date(Date.now() - 60_000) },
+    });
+    const trip = await assignedTrip(me);
+    await drain();
+    expect(mem.sent).toEqual([]);
+    expect(
+      await db.driverNotification.findFirst({ where: { tripId: uuid('trip', trip.id) } }),
+    ).toMatchObject({ pushStatus: 'SKIPPED', pushError: 'no_token' });
   });
 
   it('แยกข้อมูล: คนขับ/ผู้ใช้ของบริษัทอื่นไม่เห็นข้อความ · คนขับคนอื่นในบริษัทเดียวกันไม่เห็น/อ่านแทนไม่ได้', async () => {

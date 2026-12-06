@@ -118,6 +118,8 @@ export const en: Partial<Record<MessageKey, string>> = {
   'queue.sentAll': 'Synced',
   'queue.netOnline': 'Online',
   'queue.netOffline': 'Offline',
+  'queue.kind.issue': 'Report issue',
+  'queue.kind.expense': 'Log expense',
   'me.title': 'Me',
   'me.emp.EMPLOYEE_SALARIED': 'Salaried driver',
   'me.month': 'This month',

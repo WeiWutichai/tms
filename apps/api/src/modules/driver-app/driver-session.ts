@@ -124,7 +124,7 @@ export async function revokeDevicesOnPhoneChange(
   const now = new Date();
   await tx.driverDevice.updateMany({
     where: { id: { in: active.map((d) => d.id) }, revokedAt: null },
-    data: { revokedAt: now, revokedBy: 'system', revokeReason: reason },
+    data: { revokedAt: now, revokedBy: 'system', revokeReason: reason, pushToken: null },
   });
   for (const d of active)
     await tx.auditLog.create({

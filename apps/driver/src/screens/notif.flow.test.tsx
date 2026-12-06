@@ -189,6 +189,23 @@ describe('push (P2D-ST2-T06)', () => {
     expect(await screen.findByText('ฝ่ายจัดรถ: New note')).toBeOnTheScreen();
   });
 
+  it('ออกจากระบบ → ล้าง push token ของเครื่องที่ server ก่อน revoke (token: null)', async () => {
+    const push = fakePush('fcm-tok-out');
+    const { srv, t } = await boot({ push });
+    await waitFor(() => expect(srv.state.pushTokens).toEqual(['fcm-tok-out']));
+    await fireEvent.press(screen.getByTestId('tab-me'));
+    await fireEvent.press(await screen.findByTestId('me-logout'));
+    await fireEvent.press(
+      within(await screen.findByTestId('dialog-logout')).getByTestId('dialog-logout-ok'),
+    );
+    expect(await screen.findByTestId('screen-login')).toBeOnTheScreen();
+    expect(srv.state.pushTokens).toEqual(['fcm-tok-out', null]);
+    const paths = t.seen.map((r) => r.path);
+    expect(paths.lastIndexOf('/v1/driver/me/devices/current/push-token')).toBeLessThan(
+      paths.lastIndexOf('/v1/oauth/revoke'),
+    );
+  });
+
   it('ไม่มี token (ไม่ให้สิทธิ์แจ้งเตือน / build ไม่มี Firebase) → ไม่ส่ง ไม่ error', async () => {
     const push = fakePush(null);
     const { srv, t } = await boot({ push });

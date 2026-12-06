@@ -7,6 +7,7 @@ CREATE TYPE "DriverNotificationKind" AS ENUM ('NEW_JOB', 'TRIP_CHANGED', 'TRIP_C
 
 CREATE TABLE "driver_notification" (
     "id" UUID NOT NULL,
+    "seq" BIGSERIAL NOT NULL,
     "tenant_id" UUID NOT NULL,
     "driver_id" UUID NOT NULL,
     "kind" "DriverNotificationKind" NOT NULL,
@@ -30,10 +31,10 @@ CREATE TABLE "driver_notification" (
 );
 
 -- CreateIndex
-CREATE INDEX "driver_notification_tenant_id_driver_id_created_at_idx" ON "driver_notification"("tenant_id", "driver_id", "created_at");
+CREATE INDEX "driver_notification_tenant_id_driver_id_created_at_seq_idx" ON "driver_notification"("tenant_id", "driver_id", "created_at", "seq");
 
 -- CreateIndex
-CREATE INDEX "driver_notification_tenant_id_trip_id_driver_id_created_at_idx" ON "driver_notification"("tenant_id", "trip_id", "driver_id", "created_at");
+CREATE INDEX "driver_notification_tenant_id_trip_id_driver_id_created_at__idx" ON "driver_notification"("tenant_id", "trip_id", "driver_id", "created_at", "seq");
 
 -- CreateIndex
 CREATE INDEX "driver_notification_push_status_push_run_at_idx" ON "driver_notification"("push_status", "push_run_at");
