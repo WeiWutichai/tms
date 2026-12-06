@@ -18,6 +18,8 @@ export const EXTRA = {
   'badge.expiresIn': { en: 'Expires in {n} days', zh: '{n} 天后到期' },
   // ตัดสินตามบริบทของแอป (ป้ายสถานะ = คำคุณศัพท์/สถานะ ไม่ใช่คำสั่ง) — เลือกจากคำแปลที่พจนานุกรมต้นแบบมีเมื่อมี
   'tab.issue': { en: 'Report issue' },
+  // M17 ชนิดรายการในคิว (P2D-ST3-T04) — พจนานุกรมมี 2 คำแปล
+  'queue.kind.issue': { en: 'Report issue' },
   'badge.failed': { en: 'Delivery failed', zh: '送货失败' }, // ส่งของไม่สำเร็จ (จุดส่ง)
   'badge.sendFailed': { en: 'Send failed', zh: '发送失败' }, // ส่งข้อมูลในคิวไม่ได้
   'badge.approved': { en: 'Approved', zh: '已批准' },
@@ -48,4 +50,25 @@ export const EXTRA = {
   'nj.accept': { en: 'Accept job', zh: '接受任务' },
   'issue.call': { en: 'Call dispatcher', zh: '致电调度员' },
   'dvir.callDispatcher': { en: 'Call dispatch', zh: '致电调度' },
+  'issue.OTHER': { en: 'Other issue', zh: '其他问题' },
+  'exp.OTHER': { en: 'Other expense', zh: '其他费用' },
+  'nj.r.OTHER': { en: 'Other reason', zh: '其他原因' },
+  'dvir.odoSection': { zh: '出车里程' },
+  // P2D-ST4 งานหน้างาน — คำแปลซ้ำกับป้ายสถานะ (ตัดสินตามบริบท)
+  'wait.arr': { en: 'Arrived at stop', zh: '到达站点' },
+  'done.ok': { en: 'Delivered successfully', zh: '送货成功' },
+  'done.delivered': { en: 'Delivered qty', zh: '送达数量' },
+  'pod.qty': { en: 'Delivered quantity', zh: '实际送达数量' },
+  'pod.note': { en: 'Note' },
+  'fail.note': { en: 'Note' },
+  'pod.fail': { zh: '送货失败' },
+  'fail.modeFail': { zh: '送货失败' },
+  'done.fail': { zh: '送货失败' },
+  'end.failed': { zh: '送货失败' },
+  'done.items': { en: 'Items' },
+  'end.drops': { en: 'Drops', zh: '送货点' },
+  'date.months': {
+    en: 'Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec',
+    zh: '1月,2月,3月,4月,5月,6月,7月,8月,9月,10月,11月,12月',
+  },
 };

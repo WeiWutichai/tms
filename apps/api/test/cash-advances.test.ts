@@ -257,6 +257,12 @@ describe('cash advances (P2D-ST5-T04)', () => {
     expect(ok.body.reviews).toEqual([
       expect.objectContaining({ decision: 'APPROVE', reason: REASON }),
     ]);
+    // P2D-ST6-T02 คนขับได้ข้อความ "ผลตรวจค่าใช้จ่าย" (M18) + เข้าคิว push
+    const note = await db.driverNotification.findFirst({
+      where: { kind: 'EXPENSE_RESULT', vars: { path: ['no'], equals: ok.body.advanceNo } },
+    });
+    expect(note).toMatchObject({ pushStatus: 'QUEUED' });
+    expect(note!.vars).toMatchObject({ decision: 'approved', reason: REASON });
     // อนุมัติซ้ำ → 409
     await api(app, appr)
       .post(`/v1/cash-advances/${id}/approve`)

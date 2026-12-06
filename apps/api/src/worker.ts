@@ -6,6 +6,7 @@ import { assertNoDevKeys } from './common/crypto';
 import { JobQueue } from './jobs/job-queue.service';
 import { EmailDispatcher } from './modules/email/email.service';
 import { MessageDispatcher } from './modules/messaging/message-dispatcher';
+import { DriverPushDispatcher } from './modules/driver-app/push/driver-push.dispatcher';
 import { OutboxDispatcher } from './modules/integration/outbox.dispatcher';
 import { OutboxWorkerPool } from './modules/integration/outbox-worker';
 import { purgeAuthData } from './auth/maintenance';
@@ -77,6 +78,8 @@ async function main() {
   mail.init();
   // ST3-T21 LINE/SMS outbox (ผู้ให้บริการเลือกจาก env ตอนสร้าง context — ตั้งผิด = ล้มตั้งแต่บูต)
   const messages = ctx.get(MessageDispatcher);
+  // P2D-ST2-T06 push ถึงแอปคนขับ (FCM HTTP v1 — ไม่ได้ตั้ง = ข้าม/SKIPPED)
+  const driverPush = ctx.get(DriverPushDispatcher);
   // ST7-T03 integration outbox (webhook ST7-T04 / ERP push ST7-T16 เสียบเป็น sink)
   const outbox = ctx.get(OutboxDispatcher);
   // ST7-T03 outbox ลูปแยก (sink ช้าไม่ขวางอีเมล/job) — ส่งพร้อมกัน OUTBOX_CONCURRENCY (ค่าเริ่ม 4)
@@ -391,7 +394,9 @@ async function main() {
     // ST1-T03: อีเมลใน outbox ส่งก่อน job (ลิงก์ลืมรหัสผ่านมีอายุ 30 นาที)
     const mailed = await mail.runOnce().catch((e) => (log.error(e), false));
     const sent = await messages.runOnce().catch((e) => (log.error(e), false));
-    const worked = (await queue.runOnce().catch((e) => (log.error(e), false))) || mailed || sent;
+    const pushed = await driverPush.runOnce().catch((e) => (log.error(e), false));
+    const worked =
+      (await queue.runOnce().catch((e) => (log.error(e), false))) || mailed || sent || pushed;
     if (!worked) await new Promise((r) => setTimeout(r, 1000));
   }
   clearInterval(timer);

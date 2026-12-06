@@ -65079,6 +65079,154 @@
         ]
       }
     },
+    "/v1/trips/{id}/driver-messages": {
+      "get": {
+        "operationId": "TripDriverMessages_list",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripDriverMessageListDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_trips.read"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ข้อความถึงคนขับของเที่ยว (อัตโนมัติ + ที่ผู้จัดรถพิมพ์) พร้อมสถานะ ส่งแล้ว/ถึงเครื่อง/อ่านแล้ว",
+        "tags": [
+          "trips"
+        ],
+        "x-required-scopes": [
+          "trips:read"
+        ]
+      },
+      "post": {
+        "description": "≤ 500 ตัวอักษร · เที่ยวที่ยังไม่มีคนขับ = 422 `tripId` no_driver · เที่ยวที่จบ/ยกเลิกแล้ว = 409 `invalid_state_transition`",
+        "operationId": "TripDriverMessages_send",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendDriverMessageDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TripDriverMessageListDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_trips.dispatch"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ส่งข้อความถึงคนขับของเที่ยว (คนขับหลัก + สำรอง) — push + กล่องข้อความในแอป",
+        "tags": [
+          "trips"
+        ],
+        "x-required-scopes": [
+          "trips:dispatch"
+        ]
+      }
+    },
     "/v1/tracking/vehicles": {
       "get": {
         "description": "เที่ยวของวันที่ `date` (ค่าเริ่ม วันนี้ เวลาไทย) ที่ปล่อยรถแล้ว (DISPATCHED → SETTLED ไม่รวมยกเลิก) + เที่ยวที่ยังวิ่ง (`IN_PROGRESS`) จากวันก่อนเมื่อดูวันนี้ · ต่อเที่ยว: รถ/คนขับ/ลูกค้า/จุดแวะ, ตำแหน่งล่าสุด (`position` — ไม่มี = ใช้ `lastEventType`/`lastEventAt` สถานะล่าสุดจาก event), `trackingState` + `flags` คำนวณตอนอ่าน (: ล่าช้า = ETA เกินปลายช่วงนัด + 15 นาที · จอดนาน = ความเร็ว < 5 กม./ชม. ≥ 30 นาทีนอก geofence · ออกนอกเส้นทาง = ห่างเส้นทางแผน > 2 กม. ≥ 10 นาที (เฉพาะเที่ยวที่มี `plannedRoute`) · สัญญาณขาด = ไม่มีตำแหน่งใหม่ ≥ 30 นาที) · `etaAt` **โดยประมาณ** (ระยะเส้นตรง × 1.3 ÷ 50 กม./ชม. — ยังไม่มี routing provider) · ไม่มีราคา/ต้นทุน · แพ็กเกจต้องมีโมดูลติดตามรถ (`track`)",
@@ -85382,6 +85530,71 @@
           "updatedAt"
         ]
       },
+      "DriverNotificationVarsDto": {
+        "type": "object",
+        "properties": {
+          "tripNo": {
+            "type": "string",
+            "nullable": true,
+            "example": "TRP-2611-0012"
+          },
+          "from": {
+            "type": "string",
+            "nullable": true,
+            "description": "ชื่อจุดแรก (NEW_JOB)"
+          },
+          "to": {
+            "type": "string",
+            "nullable": true,
+            "description": "ชื่อจุดสุดท้าย (NEW_JOB)"
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "NEW_JOB: เวลานัดจุดแรก · TRIP_CHANGED (time): เวลานัดใหม่ของจุดที่เปลี่ยน"
+          },
+          "change": {
+            "type": "string",
+            "enum": [
+              "time",
+              "route"
+            ],
+            "description": "TRIP_CHANGED: time = เวลานัดเปลี่ยน · route = จุด/ลำดับ/วันเปลี่ยน"
+          },
+          "stop": {
+            "type": "string",
+            "nullable": true,
+            "description": "TRIP_CHANGED: ชื่อจุดที่เวลาเปลี่ยน"
+          },
+          "removed": {
+            "type": "boolean",
+            "description": "TRIP_CANCELLED: true = ถูกถอนจากงาน (เที่ยวยังอยู่)"
+          },
+          "no": {
+            "type": "string",
+            "example": "ADV-2611-0021",
+            "description": "EXPENSE_RESULT: เลขใบเบิก"
+          },
+          "decision": {
+            "type": "string",
+            "enum": [
+              "approved",
+              "returned"
+            ],
+            "description": "EXPENSE_RESULT"
+          },
+          "reason": {
+            "type": "string",
+            "description": "EXPENSE_RESULT: เหตุผลของผู้ตัดสิน"
+          },
+          "expiresOn": {
+            "type": "string",
+            "example": "2026-12-31",
+            "description": "DOC_EXPIRING: วันหมดอายุใบขับขี่"
+          }
+        }
+      },
       "DriverPageDto": {
         "type": "object",
         "properties": {
@@ -99754,6 +99967,20 @@
           "channel"
         ]
       },
+      "SendDriverMessageDto": {
+        "type": "object",
+        "properties": {
+          "text": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 500,
+            "example": "โทรหาลูกค้าก่อนถึง 30 นาที"
+          }
+        },
+        "required": [
+          "text"
+        ]
+      },
       "SendInvoiceDto": {
         "type": "object",
         "properties": {
@@ -105134,6 +105361,91 @@
           "id",
           "name",
           "phone"
+        ]
+      },
+      "TripDriverMessageDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "dmsg_0123456789abcdef0123456789abcdef"
+          },
+          "kind": {
+            "type": "string",
+            "enum": [
+              "NEW_JOB",
+              "TRIP_CHANGED",
+              "TRIP_CANCELLED",
+              "MESSAGE",
+              "EXPENSE_RESULT",
+              "DOC_EXPIRING"
+            ]
+          },
+          "driverId": {
+            "type": "string",
+            "example": "drv_0123456789abcdef0123456789abcdef"
+          },
+          "body": {
+            "type": "string",
+            "nullable": true
+          },
+          "vars": {
+            "$ref": "#/components/schemas/DriverNotificationVarsDto"
+          },
+          "automatic": {
+            "type": "boolean",
+            "description": "true = ส่งโดยระบบอัตโนมัติ (DRV-230)"
+          },
+          "createdAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "sent",
+              "delivered",
+              "read"
+            ],
+            "description": "sent = ยังไม่ถึงเครื่อง · delivered = แอปดึงไปแล้ว · read = อ่านแล้ว (DRV-231)"
+          },
+          "pushStatus": {
+            "type": "string",
+            "enum": [
+              "NONE",
+              "QUEUED",
+              "SENDING",
+              "SENT",
+              "SKIPPED",
+              "FAILED"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "driverId",
+          "body",
+          "vars",
+          "automatic",
+          "createdAt",
+          "status",
+          "pushStatus"
+        ]
+      },
+      "TripDriverMessageListDto": {
+        "type": "object",
+        "properties": {
+          "data": {
+            "description": "ใหม่สุดก่อน",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/TripDriverMessageDto"
+            }
+          }
+        },
+        "required": [
+          "data"
         ]
       },
       "TripDto": {
@@ -118172,6 +118484,60 @@
                   "module": "driver",
                   "required": [
                     "driver"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "Forbidden_trips.read": {
+        "description": "ไม่มีสิทธิ์ (`trips:read`)",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDto"
+            },
+            "examples": {
+              "permission_denied": {
+                "value": {
+                  "type": "https://docs.tms.example/problems/permission_denied",
+                  "title": "ไม่มีสิทธิ์ทำรายการนี้",
+                  "status": 403,
+                  "code": "permission_denied",
+                  "instance": "/v1/trips/3f2a…/driver-messages",
+                  "requestId": "b6a1c2d3-…",
+                  "module": "trips",
+                  "action": "read",
+                  "required": [
+                    "trips:read"
+                  ]
+                }
+              }
+            }
+          }
+        }
+      },
+      "Forbidden_trips.dispatch": {
+        "description": "ไม่มีสิทธิ์ (`trips:dispatch`)",
+        "content": {
+          "application/problem+json": {
+            "schema": {
+              "$ref": "#/components/schemas/ProblemDto"
+            },
+            "examples": {
+              "permission_denied": {
+                "value": {
+                  "type": "https://docs.tms.example/problems/permission_denied",
+                  "title": "ไม่มีสิทธิ์ทำรายการนี้",
+                  "status": 403,
+                  "code": "permission_denied",
+                  "instance": "/v1/trips/3f2a…/driver-messages",
+                  "requestId": "b6a1c2d3-…",
+                  "module": "trips",
+                  "action": "dispatch",
+                  "required": [
+                    "trips:dispatch"
                   ]
                 }
               }

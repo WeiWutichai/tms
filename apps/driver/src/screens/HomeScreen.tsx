@@ -15,6 +15,7 @@ import { ApiProblemError, NetworkError } from '../api/errors';
 import type { DriverTodayVehicle } from '../api/types';
 import { useT } from '../i18n';
 import { useJobs } from '../jobs/context';
+import { useAccount } from '../me/context';
 import { hasOpenJob, homeTrips, type TripView } from '../jobs/derive';
 import type { RootStackParamList } from '../navigation/types';
 import { useApp } from '../session/context';
@@ -50,10 +51,16 @@ export function HomeScreen() {
   const { t } = useT();
   const { app } = useApp();
   const { store, jobs } = useJobs();
+  const { acc } = useAccount();
   const nav = useNavigation<Nav>();
   const inset = useSafeAreaInsets().bottom;
   const [toast, say, toastSub] = useToast();
   const actions = useJobActions(say);
+  // ข้อความจากจอก่อนหน้า (M16 ปิดใบคุมรถ → กลับ M2 แล้วแจ้งผลที่นี่ — P2D-ST4-T05)
+  const notice = useRoute<RouteProp<RootStackParamList, 'Home'>>().params?.notice;
+  useEffect(() => {
+    if (notice) say(notice.msg, notice.sub);
+  }, [notice, say]);
   const [vehSheet, setVehSheet] = useState<{ pick: string } | null>(null);
   const [vehReason, setVehReason] = useState<DriverTodayVehicle | null>(null);
   // Idempotency-Key ต่อการเปลี่ยนรถหนึ่งครั้ง (กดซ้ำ/ลองใหม่หลังเน็ตหลุด = คีย์เดิม)
@@ -88,9 +95,8 @@ export function HomeScreen() {
   const gate = dvirGate(dvir);
 
   useEffect(() => {
-    if (params?.notice) say(params.notice.msg, params.notice.sub);
+    // M7 "เปลี่ยนรถ" → เปิดแผ่นเลือกรถ (ครั้งเดียวต่อการนำทาง — params เปลี่ยน = มาใหม่)
     if (params?.openVeh) setVehSheet({ pick: vehicle?.id ?? '' });
-    // เปิดครั้งเดียวต่อการนำทาง (params เปลี่ยน = มาใหม่)
   }, [params]);
   const openTrip = (v: TripView) => {
     if (v.phase === 'cancelled') setCancelled(v);
@@ -169,11 +175,11 @@ export function HomeScreen() {
     <View style={s.root} testID="screen-home">
       <AppBar
         title={t('home.title')}
-        bell={{ count: 0, onPress: () => nav.navigate('Soon', { title: 'common.notifications' }) }}
+        bell={{ count: acc.unread, onPress: () => nav.navigate('Notif') }}
         sync={{
           pending: jobs.pending,
           online: jobs.online,
-          onPress: () => nav.navigate('Soon', { title: 'common.syncQueue' }),
+          onPress: () => nav.navigate('Queue'),
         }}
       />
       <ScrollView

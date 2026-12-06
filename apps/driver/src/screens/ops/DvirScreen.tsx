@@ -20,8 +20,9 @@ import { telUrl } from '../../jobs/links';
 import type { RootStackParamList } from '../../navigation/types';
 import { dayVehicle, dvirToday, loadTemplate, saveCritical, useDvirCritical } from '../../ops/dvir';
 import { parseKm } from '../../ops/money';
-import { newUuid, photoFile, recordOps, useOpsItems } from '../../ops/outbox';
-import { usePhotoCapture, type CapturedPhoto } from '../../ops/photo';
+import { toNewFile, type Shot } from '../../media/pipeline';
+import { recordOps, useOpsItems } from '../../ops/outbox';
+import { useCamera } from '../exec/capture';
 import { useApp } from '../../session/context';
 import { color, radius, size, space, text } from '../../theme';
 import { useJobActions } from '../jobs/useJobActions';
@@ -29,7 +30,6 @@ import { EndGap, hhmm, PhotoStrip, SectionHead, whenText } from './parts';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 type Mark = 'PASS' | 'FAIL' | '';
-type Shot = { id: string; photo: CapturedPhoto };
 
 /** หมายเหตุข้อผิดปกติขั้นต่ำ (DVIR_NOTE_MIN ของ packages/domain) · เหตุผลออกรถ (DVIR_OVERRIDE_REASON_MIN) */
 export const DVIR_NOTE_MIN = 3;
@@ -55,7 +55,7 @@ export function DvirScreen() {
   useEffect(() => {
     if (notice) say(notice.msg, notice.sub);
   }, [notice, say]);
-  const photo = usePhotoCapture();
+  const cam = useCamera(say);
   const { items, engine } = useOpsItems();
   const [crit, reloadCrit] = useDvirCritical();
   const vehicle = dayVehicle(jobs.data, jobs.events);
@@ -104,13 +104,8 @@ export function DvirScreen() {
     else say(t('issue.noDispatcher'));
   };
   const addPhoto = async (code: string) => {
-    const r = await photo.take('DVIR_PHOTO');
-    if (r === 'denied') say(t('photo.denied'));
-    else if (r)
-      setShots((x) => ({
-        ...x,
-        [code]: [...(x[code] ?? []), { id: newUuid(app.newId), photo: r }],
-      }));
+    const shot = await cam.capture('DVIR_PHOTO');
+    if (shot) setShots((x) => ({ ...x, [code]: [...(x[code] ?? []), shot] }));
   };
 
   /** เริ่มงานที่กดมา (ต้นแบบ dvirReq: ตรวจผ่านแล้วงานนั้น "กำลังไป") → M3 · ไม่ได้มาจากปุ่มเริ่มงาน → กลับ M2 */
@@ -132,9 +127,7 @@ export function DvirScreen() {
     setBusy(true);
     try {
       const failed = list.filter((x) => marks[x.code] === 'FAIL');
-      const files = failed.flatMap((x) =>
-        (shots[x.code] ?? []).map((sh) => photoFile(sh.photo, 'DVIR_PHOTO', sh.id)),
-      );
+      const files = failed.flatMap((x) => (shots[x.code] ?? []).map(toNewFile));
       const r = await recordOps(engine, {
         kind: 'dvirReport',
         tripId: startTripId ?? null,
@@ -156,7 +149,8 @@ export function DvirScreen() {
               itemCode: it.code,
               status,
               ...(status === 'FAIL' ? { note: (notes[it.code] ?? '').trim() } : {}),
-              photoDocumentIds: status === 'FAIL' ? (shots[it.code] ?? []).map((s2) => s2.id) : [],
+              photoDocumentIds:
+                status === 'FAIL' ? (shots[it.code] ?? []).map((s2) => s2.clientDocumentId) : [],
             };
           }),
         }),
@@ -259,7 +253,7 @@ export function DvirScreen() {
         sync={{
           pending: jobs.pending,
           online: jobs.online,
-          onPress: () => nav.navigate('Soon', { title: 'common.syncQueue' }),
+          onPress: () => nav.navigate('Queue'),
         }}
       />
       <ScrollView style={s.scroll} keyboardShouldPersistTaps="handled">
@@ -337,7 +331,7 @@ export function DvirScreen() {
                       <View style={s.badBox}>
                         <PhotoStrip
                           testID={`dvir-photos-${it.code}`}
-                          times={(shots[it.code] ?? []).map((x) => hhmm(x.photo.takenAt))}
+                          times={(shots[it.code] ?? []).map((x) => hhmm(Date.parse(x.takenAt)))}
                           label={t('photo.take')}
                           onAdd={() => void addPhoto(it.code)}
                         />
@@ -409,7 +403,6 @@ export function DvirScreen() {
           onChangeText={setReason}
         />
       </BottomSheet>
-      {photo.modal}
     </View>
   );
 }

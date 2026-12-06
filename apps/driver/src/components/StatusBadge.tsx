@@ -31,12 +31,23 @@ export const BADGES = {
   cancelled: { tone: 'err', icon: 'x', label: 'badge.cancelled' },
   changed: { tone: 'warn', icon: 'circle-alert', label: 'badge.changed' },
   skipped: { tone: 'off', icon: 'x', label: 'badge.skipped' },
+  // P2D-ST3-T04 คิวกำลังส่ง (spec/04 §19 "กำลังส่ง xx%") · P2D-ST6-T01 ใบขับขี่หมดอายุแล้ว — ประกอบจากโทน/ไอคอนของ BM
+  sending: { tone: 'info', icon: 'cloud-upload', label: 'badge.sending' },
+  sendingPct: { tone: 'info', icon: 'cloud-upload', label: 'badge.sendingPct' },
+  expired: { tone: 'err', icon: 'circle-alert', label: 'badge.expired' },
 } as const satisfies Record<string, { tone: Tone; icon: IconName; label: MessageKey }>;
 
 export type BadgeKey = keyof typeof BADGES;
 
 /** ป้ายที่ต้นแบบไม่มี (ประกอบจากโทน/ไอคอนของ BM — spec/12 §3 P2D-ST3-T03) — test เทียบ BM ข้ามรายการนี้ */
-export const COMPOSED_BADGES: readonly BadgeKey[] = ['cancelled', 'changed', 'skipped'];
+export const COMPOSED_BADGES: readonly BadgeKey[] = [
+  'cancelled',
+  'changed',
+  'skipped',
+  'sending',
+  'sendingPct',
+  'expired',
+];
 
 /** ป้ายสถานะ: สูง 26 · padding 0 10 · มุม 999 · ไอคอน 14 + ข้อความ 13/600 · สีตามโทน */
 export function StatusBadge({ k, params }: { k: BadgeKey; params?: Params }) {

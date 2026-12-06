@@ -8,9 +8,9 @@ import type {
   DriverTripResponseItem,
 } from '../api/types';
 import { fakeLocation } from '../jobs/location';
-import { AT_A, today, trip } from '../jobs/testing';
-import { PhotoCaptureProvider } from '../ops/photo';
-import { fakeCamera, opsServer } from '../ops/testing';
+import { AT_A, notification, today, trip } from '../jobs/testing';
+import { fakeMedia } from '../media/testing';
+import { opsServer } from '../ops/testing';
 import { session, testApp } from '../session/testing';
 
 /**
@@ -27,23 +27,38 @@ async function run<T>(f: () => Promise<T>): Promise<T> {
 
 async function boot(
   data: DriverToday = today(),
-  o: { camera?: ReturnType<typeof fakeCamera> } = {},
+  o: { cam?: 'granted' | 'blocked'; notifications?: ReturnType<typeof notification>[] } = {},
 ) {
   const srv = opsServer(data);
-  const camera = o.camera ?? fakeCamera();
+  if (o.notifications) srv.state.notifications = o.notifications;
+  const media = fakeMedia();
   const t = testApp(srv.handler, {
     session: session(),
     permDone: true,
     withEngine: true,
+    perms: { cam: o.cam ?? 'granted' },
     location: fakeLocation({ status: 'on', at: AT_A }),
+    media,
   });
-  await render(
-    <PhotoCaptureProvider value={camera}>
-      <App app={t.app} />
-    </PhotoCaptureProvider>,
-  );
+  await render(<App app={t.app} />);
   await screen.findByTestId('screen-home');
-  return { t, srv, camera };
+  return { t, srv, media };
+}
+
+/** ถ่ายรูป 1 ใบผ่านจอกล้องกลาง (P2D-ST4-T01 — กล้องปลอม) */
+async function shoot(addTestId: string) {
+  await fireEvent.press(screen.getByTestId(addTestId));
+  await screen.findByTestId('screen-camera');
+  await fireEvent.press(screen.getByTestId('camera-shoot'));
+  await waitFor(() => expect(screen.queryByTestId('screen-camera')).toBeNull());
+}
+
+/** ชนิดไฟล์ในคิวของรายการชนิดหนึ่ง */
+async function fileKinds(t: ReturnType<typeof testApp>) {
+  const db = t.app.workspace()!.db!;
+  return (
+    await db.getAllAsync<{ kind: string }>(`SELECT kind FROM files ORDER BY created_ms`, [])
+  ).map((x) => x.kind);
 }
 
 function offline(x: { t: ReturnType<typeof testApp>; srv: ReturnType<typeof opsServer> }) {
@@ -91,9 +106,9 @@ describe('M6 แจ้งปัญหา (P2D-ST5-T03)', () => {
     await screen.findByTestId('screen-issue');
     offline(x);
     await fireEvent.press(screen.getByTestId('issue-type-BREAKDOWN'));
-    await fireEvent.press(screen.getByTestId('issue-photos-add'));
+    await shoot('issue-photos-add');
     await waitFor(() => expect(screen.getAllByTestId('issue-photos-photo')).toHaveLength(1));
-    expect(within(screen.getByTestId('issue-photos')).getByText('10:30')).toBeOnTheScreen();
+    expect(within(screen.getByTestId('issue-photos')).getByText(/^\d\d:\d\d$/)).toBeOnTheScreen();
     await fireEvent.changeText(screen.getByTestId('issue-desc'), 'ยางหลังซ้ายแตก');
     expect(screen.getByTestId('issue-loc')).toHaveTextContent('แนบอัตโนมัติ · แม่นยำ 8 ม.', {
       exact: false,
@@ -103,7 +118,7 @@ describe('M6 แจ้งปัญหา (P2D-ST5-T03)', () => {
     expect(screen.getByText('ส่งแจ้งปัญหา "รถเสีย" แล้ว')).toBeOnTheScreen();
     expect(screen.getByText('บันทึกแล้ว จะส่งเมื่อมีสัญญาณ')).toBeOnTheScreen();
     expect(screen.getByTestId('issue-ref')).toHaveTextContent('รอส่ง', { exact: false });
-    expect(x.camera.calls).toEqual(['ISSUE_PHOTO']);
+    expect(await fileKinds(x.t)).toEqual(['ISSUE_PHOTO']);
     expect(issues(x.srv)).toHaveLength(0);
     await online(x);
     await waitFor(() => expect(issues(x.srv)).toHaveLength(1));
@@ -145,10 +160,11 @@ describe('M6 แจ้งปัญหา (P2D-ST5-T03)', () => {
   });
 
   it('ไม่ได้สิทธิ์กล้อง → "ไม่ได้ให้สิทธิ์กล้อง" (ต้นแบบ addPh)', async () => {
-    await boot(today(), { camera: fakeCamera(() => 'denied') });
+    await boot(today(), { cam: 'blocked' });
     await fireEvent.press(screen.getByTestId('tab-issue'));
     await fireEvent.press(await screen.findByTestId('issue-photos-add'));
     expect(await screen.findByText('ไม่ได้ให้สิทธิ์กล้อง')).toBeOnTheScreen();
+    expect(screen.queryByTestId('screen-camera')).toBeNull();
   });
 });
 
@@ -196,9 +212,9 @@ describe('M8 เบิกเงิน / M15 บันทึกค่าใช้
     expect(screen.getByText('ถ่ายรูปใบเสร็จก่อน แล้วกรอกรายละเอียดตามใบเสร็จ')).toBeOnTheScreen();
     await fireEvent.press(screen.getByTestId('exp-send'));
     expect(await screen.findByText('ถ่ายรูปใบเสร็จก่อน')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByTestId('exp-receipt-add'));
+    await shoot('exp-receipt-add');
     await screen.findByTestId('exp-liters');
-    expect(screen.getByTestId('exp-date')).toHaveProp('value', '1 ธ.ค. 2569');
+    expect(screen.getByTestId('exp-date').props.value).toMatch(/^\d{1,2} \S+ \d{4}$/);
     await fireEvent.press(screen.getByTestId('exp-send'));
     expect(await screen.findByText('กรอกยอดรวม')).toBeOnTheScreen();
     await fireEvent.changeText(screen.getByTestId('exp-amount'), '14,139.00');
@@ -227,7 +243,7 @@ describe('M8 เบิกเงิน / M15 บันทึกค่าใช้
     await fireEvent.press(await screen.findByTestId('adv-add'));
     await screen.findByTestId('screen-exp');
     offline(x);
-    await fireEvent.press(screen.getByTestId('exp-receipt-add'));
+    await shoot('exp-receipt-add');
     await fireEvent.changeText(await screen.findByTestId('exp-st'), 'PTT Bangna');
     await fireEvent.changeText(screen.getByTestId('exp-liters'), '182.40');
     await fireEvent.changeText(screen.getByTestId('exp-ppl'), '31.42');
@@ -238,7 +254,7 @@ describe('M8 เบิกเงิน / M15 บันทึกค่าใช้
     expect(await screen.findByText('บันทึกน้ำมัน ฿5,731.01')).toBeOnTheScreen();
     expect(screen.getByText('บันทึกแล้ว จะส่งเมื่อมีสัญญาณ')).toBeOnTheScreen();
     await waitFor(() => expect(screen.getAllByText('รอส่ง').length).toBeGreaterThan(0));
-    expect(x.camera.calls).toEqual(['RECEIPT']);
+    expect(await fileKinds(x.t)).toEqual(['RECEIPT']);
     await online(x);
     await waitFor(() => expect(expenses(x.srv)).toHaveLength(1));
     const e = expenses(x.srv)[0]!;
@@ -361,7 +377,7 @@ describe('M7 ตรวจรถก่อนออก (P2D-ST7-T02)', () => {
     expect(screen.getByTestId('dvir-primary')).toHaveTextContent('แจ้งฝ่ายจัดรถ');
     await fireEvent.press(screen.getByTestId('dvir-primary'));
     expect(await screen.findByText('ถ่ายรูปและเขียนหมายเหตุข้อที่ผิดปกติ')).toBeOnTheScreen();
-    await fireEvent.press(screen.getByTestId('dvir-photos-TIRES-add'));
+    await shoot('dvir-photos-TIRES-add');
     await fireEvent.changeText(screen.getByTestId('dvir-note-TIRES'), 'ยางแบน');
     await fireEvent.press(screen.getByTestId('dvir-primary'));
     // ส่งแล้ว: callout info + WO จาก server · ปุ่มออกรถโดยระบุเหตุผล
@@ -461,6 +477,26 @@ describe('M11 งานใหม่ รับ/ปฏิเสธงาน (P2D-S
         expect.objectContaining({ tripId: 't9', response: 'ACCEPT' }),
       ]),
     );
+  });
+
+  it('M18: แจ้งเตือน "งานใหม่" ของเที่ยวที่รอตอบรับ → เปิด M11 (ต้นแบบ n.go = newjob) · ตอบแล้ว → เปิด M3', async () => {
+    const n = notification({
+      id: 'n9',
+      kind: 'NEW_JOB',
+      tripId: 't9',
+      vars: { tripNo: 'TRP-t9', from: 'Bangna', to: 'Chonburi', at: '2026-12-01T07:00:00.000Z' },
+      createdAt: '2026-12-01T03:05:00.000Z',
+    });
+    await boot(offer(true), { notifications: [n] });
+    await screen.findByTestId('offer-card-t9');
+    await fireEvent.press(screen.getByTestId('app-bar-bell'));
+    await fireEvent.press(await screen.findByTestId('notif-n9'));
+    expect(await screen.findByTestId('screen-newjob')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('nj-accept'));
+    await screen.findByTestId('job-card-t9');
+    await fireEvent.press(screen.getByTestId('app-bar-bell'));
+    await fireEvent.press(await screen.findByTestId('notif-n9'));
+    expect(await screen.findByTestId('screen-job')).toBeOnTheScreen();
   });
 
   it('ปฏิเสธ → เหตุผลบังคับ → ไม่แสดงงาน → server ได้ REJECT + เหตุผล + หมายเหตุ', async () => {

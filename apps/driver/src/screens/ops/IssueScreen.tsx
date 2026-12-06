@@ -18,8 +18,9 @@ import { deriveTrip } from '../../jobs/derive';
 import { telUrl } from '../../jobs/links';
 import type { RootStackParamList } from '../../navigation/types';
 import type { Gps } from '../../offline/sync';
-import { issuesOf, newUuid, photoFile, recordOps, useOpsItems } from '../../ops/outbox';
-import { usePhotoCapture, type CapturedPhoto } from '../../ops/photo';
+import { toNewFile, type Shot } from '../../media/pipeline';
+import { issuesOf, recordOps, useOpsItems } from '../../ops/outbox';
+import { useCamera } from '../exec/capture';
 import { useApp } from '../../session/context';
 import { color, iconSize, radius, size, space, text } from '../../theme';
 import { Box, EndGap, goTab, hhmm, KvRow, PhotoStrip, SectionHead, TextArea } from './parts';
@@ -39,8 +40,6 @@ export const PHOTO_REQUIRED: readonly IssueCategory[] = ['BREAKDOWN', 'ACCIDENT'
 export const ISSUE_PHOTOS_MAX = 10;
 const DESC_MAX = 2000;
 
-type Shot = { id: string; photo: CapturedPhoto };
-
 /**
  * M6 แจ้งปัญหา (ต้นแบบ `is.issue` — P2D-ST5-T03 · docs/04 E2 M6 · DRV-190–193)
  * ประเภท 5 แบบ · รูป (บังคับเมื่อรถเสีย/อุบัติเหตุ) · รายละเอียด · ตำแหน่งแนบอัตโนมัติ · เที่ยว/จุดที่กำลังทำแนบอัตโนมัติ
@@ -53,7 +52,7 @@ export function IssueScreen() {
   const nav = useNavigation<Nav>();
   const inset = useSafeAreaInsets().bottom;
   const [toast, say, toastSub] = useToast();
-  const photo = usePhotoCapture();
+  const cam = useCamera(say);
   const { items, engine } = useOpsItems();
   const [type, setType] = useState<IssueCategory | null>(null);
   const [shots, setShots] = useState<Shot[]>([]);
@@ -94,9 +93,9 @@ export function IssueScreen() {
   };
   const addPhoto = async () => {
     if (shots.length >= ISSUE_PHOTOS_MAX) return;
-    const r = await photo.take('ISSUE_PHOTO');
-    if (r === 'denied') say(t('photo.denied'));
-    else if (r) setShots((x) => [...x, { id: newUuid(app.newId), photo: r }]);
+    // กล้องกลาง (P2D-ST4-T01): บีบอัด ≤ 1 MB + EXIF + ลายน้ำ · ไม่ได้สิทธิ์ = toast ของกล้องเอง
+    const shot = await cam.capture('ISSUE_PHOTO');
+    if (shot) setShots((x) => [...x, shot]);
   };
   const reset = () => {
     setType(null);
@@ -109,7 +108,7 @@ export function IssueScreen() {
     if (!type || busy) return;
     setBusy(true);
     try {
-      const files = shots.map((x) => photoFile(x.photo, 'ISSUE_PHOTO', x.id));
+      const files = shots.map(toNewFile);
       const text = desc.trim();
       const r = await recordOps(engine, {
         kind: 'issue',
@@ -122,7 +121,7 @@ export function IssueScreen() {
           tripId: related?.tripId ?? null,
           tripStopId: related?.stopId ?? null,
           description: text || null,
-          photoDocumentIds: shots.map((s) => s.id),
+          photoDocumentIds: shots.map((s) => s.clientDocumentId),
           lat: x.gps?.lat ?? null,
           lng: x.gps?.lng ?? null,
           accuracyM: x.gps?.accuracyM ?? null,
@@ -154,7 +153,7 @@ export function IssueScreen() {
         sync={{
           pending: jobs.pending,
           online: jobs.online,
-          onPress: () => nav.navigate('Soon', { title: 'common.syncQueue' }),
+          onPress: () => nav.navigate('Queue'),
         }}
       />
       <ScrollView style={s.scroll} keyboardShouldPersistTaps="handled">
@@ -211,7 +210,7 @@ export function IssueScreen() {
             <Box>
               <PhotoStrip
                 testID="issue-photos"
-                times={shots.map((x) => hhmm(x.photo.takenAt))}
+                times={shots.map((x) => hhmm(Date.parse(x.takenAt)))}
                 label={t('photo.take')}
                 onAdd={() => void addPhoto()}
               />
@@ -287,7 +286,6 @@ export function IssueScreen() {
         sub={toastSub}
         bottom={toastBottom({ ...(!sent ? { bar: 'pri+sec' as const } : {}), tabs: true, inset })}
       />
-      {photo.modal}
     </View>
   );
 }

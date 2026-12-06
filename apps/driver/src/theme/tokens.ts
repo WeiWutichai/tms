@@ -85,6 +85,7 @@ export const size = {
   tab: 56, // ปุ่มแท็บล่าง (min-height)
   tabPill: { w: 64, h: 32 }, // พื้นไอคอนแท็บที่เลือก
   iconBox: 40,
+  avatar: 52, // วงชื่อย่อใน M9 (me: 52×52)
   badge: 26, // ป้ายสถานะ (BM)
   count: 18, // ตัวเลขบนกระดิ่ง / sync
   countRow: 22, // ตัวเลขท้ายแถว list
@@ -104,8 +105,17 @@ export const size = {
   stepDot: 28,
   stepLine: 2,
   stepLineMin: 12,
-  // lane mops — รูปย่อ (ph: 72×72 มุม 10 padding 5) · แถบความคืบหน้า M7 (dv.pct: สูง 4 มุม 2)
+  // งานหน้างาน (P2D-ST4 — ld/wt/pd/fl/dn/en ของต้นแบบ): วงเลขขั้น 24 · รูปย่อ 72 · ตัวเลขจำนวน min-width 44 · กรอบลายเซ็นสูง 160
+  // · กล่องกล้องสแกนสูง 200 กรอบเล็ง 200×120 เส้น 3 (sheet kind 'scan')
+  stepNum: 24,
   thumb: 72,
+  qtyNum: 44,
+  sigBox: 160,
+  scanBox: 200,
+  scanFrame: { w: 200, h: 120 },
+  scanFrameLine: 3,
+  weightInput: 130, // ช่องน้ำหนักชั่งใน M4 (pd.w width:130px)
+  // lane mops — รูปย่อ (ph: 72×72 มุม 10 padding 5) · แถบความคืบหน้า M7 (dv.pct: สูง 4 มุม 2)
   progress: 4,
 } as const;
 
@@ -164,10 +174,14 @@ export const text = {
   addr: { fontSize: 15, lineHeight: 15 * 1.6, fontFamily: fontFamily.regular }, // ที่อยู่ / รายการสินค้า / ผู้ติดต่อ
   addrStrong: { fontSize: 15, lineHeight: 15 * 1.6, fontFamily: fontFamily.semibold }, // จำนวนสินค้า (600)
   emptyTitle: { fontSize: 17, lineHeight: 17 * 1.6, fontFamily: fontFamily.semibold }, // S1 "ไม่มีงานวันนี้"
+  // P2D-ST4 งานหน้างาน: ตัวเลขจำนวน (18/600) · เวลารอลงของ (34/600 1.35) · เวลาบนรูปย่อ (12 1.3)
+  qty: { fontSize: 18, fontFamily: fontFamily.semibold },
+  timer: { fontSize: 34, lineHeight: 34 * 1.35, fontFamily: fontFamily.semibold },
+  thumb: { fontSize: 12, lineHeight: 12 * 1.3, fontFamily: fontFamily.regular },
+  stat: { fontSize: 20, fontFamily: fontFamily.semibold }, // M9 สรุปเดือนนี้ (20/600)
   // lane mops — M8 ยอดคงเหลือ (ad.remain 28/600 1.35) · M11 เส้นทาง (nj 20/600) · ป้ายเวลาบนรูป (ph.t 12/1.3)
   balance: { fontSize: 28, lineHeight: 28 * 1.35, fontFamily: fontFamily.semibold },
   route: { fontSize: 20, lineHeight: 20 * 1.6, fontFamily: fontFamily.semibold },
-  thumb: { fontSize: 12, lineHeight: 12 * 1.3, fontFamily: fontFamily.regular },
 } as const;
 
 /** ขนาดไอคอน lucide ที่ต้นแบบใช้ (`<lu-i s="…">`) */

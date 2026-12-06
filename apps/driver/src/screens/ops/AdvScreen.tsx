@@ -145,7 +145,7 @@ export function AdvScreen() {
         sync={{
           pending: jobs.pending,
           online: jobs.online,
-          onPress: () => nav.navigate('Soon', { title: 'common.syncQueue' }),
+          onPress: () => nav.navigate('Queue'),
         }}
       />
       <ScrollView style={s.scroll}>

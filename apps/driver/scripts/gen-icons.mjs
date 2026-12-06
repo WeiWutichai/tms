@@ -50,7 +50,20 @@ export const ICONS = [
   'phone', // โทร
   'message-square-text', // หมายเหตุของจุด
   'circle', // จุดที่ยังไม่ถึงใน stepper
-  'minus', // จุดที่ส่งบางส่วน
+  'minus', // จุดที่ส่งบางส่วน / ปุ่มลดจำนวน
+  // P2D-ST4 งานหน้างาน (ld / pd / fl / dn / en / S3)
+  'plus', // ปุ่มเพิ่มจำนวน
+  'scan-barcode', // M12 สแกนบาร์โค้ด
+  'scan-qr-code', // M4 สแกน QR / บาร์โค้ด
+  'camera-off', // S3 ไม่ให้สิทธิ์กล้อง
+  'package-check', // M12 ขึ้นของเสร็จ (act)
+  'save', // M13 บันทึก
+  'lock', // M16 ปิดใบคุมรถ
+  'image', // จอกล้อง: เลือกจากคลังภาพ
+  // M17 คิวส่งข้อมูล / M9 ของฉัน (P2D-ST3-T04 · P2D-ST6-T01)
+  'refresh-cw', // ส่งซ้ำทั้งหมด
+  'log-out', // ออกจากระบบ
+  'gauge', // แถวเลขไมล์ในคิว (ต้นแบบไม่มี — ประกอบ)
   // M6 แจ้งปัญหา / M8 เบิกเงิน / M15 ค่าใช้จ่าย / M7 ตรวจรถ / M11 งานใหม่ (lane mops)
   'send',
   'octagon-x',
@@ -58,7 +71,6 @@ export const ICONS = [
   'milestone',
   'square-parking',
   'receipt',
-  'plus',
 ];
 
 const require = createRequire(import.meta.url);

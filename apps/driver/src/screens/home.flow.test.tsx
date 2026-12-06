@@ -229,15 +229,22 @@ describe('M2 งานวันนี้', () => {
     );
   });
 
-  it('ไอคอน sync → M17 (จอถัดไป) · แท็บอื่น → จอถัดไป', async () => {
+  it('ไอคอน sync → M17 · กระดิ่ง → M18 · แท็บของฉัน → M9 · แท็บแจ้งปัญหา → M6 · เบิกเงิน → M8', async () => {
     await boot();
     await fireEvent.press(await screen.findByTestId('app-bar-sync'));
-    expect(await screen.findByTestId('screen-soon')).toHaveTextContent('คิวส่งข้อมูล', {
+    expect(await screen.findByTestId('screen-queue')).toHaveTextContent('คิวส่งข้อมูล', {
       exact: false,
     });
     await fireEvent.press(screen.getByTestId('app-bar-back'));
+    await fireEvent.press(await screen.findByTestId('app-bar-bell'));
+    expect(await screen.findByTestId('screen-notif')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('app-bar-back'));
     await fireEvent.press(await screen.findByTestId('tab-me'));
-    expect(await screen.findByTestId('screen-soon')).toHaveTextContent('ของฉัน', { exact: false });
+    expect(await screen.findByTestId('screen-me')).toHaveTextContent('ของฉัน', { exact: false });
+    await fireEvent.press(await screen.findByTestId('tab-adv'));
+    expect(await screen.findByTestId('screen-adv')).toBeOnTheScreen();
+    await fireEvent.press(await screen.findByTestId('tab-issue'));
+    expect(await screen.findByTestId('screen-issue')).toBeOnTheScreen();
   });
 });
 

@@ -1177,6 +1177,84 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
    * เวลา wall-clock บนเครื่อง dev ที่รัน test ขนานแกว่งเกินใช้ตัดสิน (2.9–7.5 วิ ที่ load เดียวกัน) → เกณฑ์ "< 5 วิ" ตัดสินบน
    * server จริงใน P2D-ST8-T01 ([OPEN — PO] spec/12 §3) · CPU ของ process = เพดานกันพังรุนแรงเท่านั้น
    */
+  it('P2D-ST4-T02/T04 payload ของ LOADED (lines + รูป) / FAIL (รูปที่จุดรับ) — docs/01 §3.9 · ชนิดอื่น/บรรทัดนอกจุด/ไฟล์คนอื่น = rejected', async () => {
+    const s = await setup();
+    const line = await db.deliveryOrderLine.findFirstOrThrow({
+      where: { deliveryOrderId: s.do.uuid },
+    });
+    const dol = encodeId('deliveryOrderLine', line.id);
+    const photoRef = randomUUID(); // clientDocumentId ของรูปที่จะอัปโหลดตามมา
+    const arrive = ev(s.pickup, 'ARRIVE', { occurredAt: at(-40) });
+    const loaded = ev(s.pickup, 'LOADED', {
+      occurredAt: at(-35),
+      note: 'ของไม่พอ',
+      payload: { lines: [{ doLineId: dol, qtyLoaded: '1.5' }], photoDocumentIds: [photoRef] },
+    });
+    const r = await sync(s.token, { events: [arrive, loaded] }).expect(207);
+    expect(r.body.results.map((x: { status: string }) => x.status)).toEqual(['applied', 'applied']);
+    const row = await rowOf(loaded.clientEventId);
+    expect(row.payload).toMatchObject({
+      lines: [{ doLineId: dol, qtyLoaded: '1.5' }],
+      photoDocumentIds: [photoRef],
+      note: 'ของไม่พอ',
+    });
+    // ไม่แก้จำนวนของ DO
+    expect(
+      (await db.deliveryOrderLine.findUniqueOrThrow({ where: { id: line.id } })).qtyActual,
+    ).toBeNull();
+    // ไฟล์ที่อ้างด้วย clientDocumentId อัปโหลดตามมาได้ (POD_PHOTO + clientEventId ของ LOADED)
+    const up = await api(app, s.token)
+      .post('/v1/documents')
+      .send({
+        kind: 'POD_PHOTO',
+        mime: 'image/jpeg',
+        bytes: 1000,
+        clientDocumentId: photoRef,
+        clientEventId: loaded.clientEventId,
+      })
+      .expect(201);
+    expect(up.body.uploadUrl).toBeTruthy();
+
+    const s2 = await setup();
+    const otherLine = encodeId('deliveryOrderLine', line.id); // บรรทัดของเที่ยวอื่น
+    const bad = [
+      ev(s2.pickup, 'ARRIVE', { payload: { lines: [{ doLineId: otherLine, qtyLoaded: '1' }] } }),
+      ev(s2.pickup, 'LOADED', { payload: { lines: [{ doLineId: otherLine, qtyLoaded: '1' }] } }),
+      ev(s2.pickup, 'LOADED', {
+        payload: { photoDocumentIds: [await doc('POD_PHOTO', s.driver.id)] },
+      }),
+      ev(s2.pickup, 'ARRIVE', { payload: { photoDocumentIds: [randomUUID()] } }),
+    ];
+    const rb = await sync(s2.token, { events: bad }).expect(207);
+    expect(rb.body.results.map((x: { status: string }) => x.status)).toEqual([
+      'rejected',
+      'rejected',
+      'rejected',
+      'rejected',
+    ]);
+    expect(rb.body.results[0].error.errors[0]).toMatchObject({
+      field: 'events.0.payload.lines',
+      code: 'not_applicable',
+    });
+    expect(rb.body.results[1].error.errors[0]).toMatchObject({ code: 'not_found' });
+    expect(rb.body.results[2].error.errors[0]).toMatchObject({ code: 'not_found' });
+
+    // FAIL ที่จุดรับ (DRV-173) แนบรูปใน payload ได้
+    const fail = ev(s2.pickup, 'FAIL', {
+      outcome: 'FAILED',
+      reasonCodeId: await reason('DELIVERY_FAILED'),
+      note: 'ร้านปิด',
+      payload: { photoDocumentIds: [await doc('POD_PHOTO', s2.driver.id)] },
+    });
+    const rf = await sync(s2.token, {
+      events: [ev(s2.pickup, 'ARRIVE', { occurredAt: at(-40) }), fail],
+    }).expect(207);
+    expect(rf.body.results[1].status, JSON.stringify(rf.body.results[1])).not.toBe('rejected');
+    expect((await rowOf(fail.clientEventId)).payload).toMatchObject({
+      photoDocumentIds: [expect.stringMatching(/^doc_/)],
+    });
+  });
+
   const QUERY_BUDGET = {
     batchNoPods: 3_100,
     batchPods: 3_950,

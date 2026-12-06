@@ -128,7 +128,10 @@ const ITEM_LEVEL_4XX = new Set([400, 413, 422]);
 const FILE_LEVEL_4XX = new Set([400, 413, 415, 422]);
 
 export interface NewFile {
-  /** ระบุเอง = รายการอ้างไฟล์ด้วย id นี้ใน body ได้ทันที (แจ้งปัญหา/ใบเสร็จ/ตรวจรถ) · ไม่ระบุ = สร้างใหม่ */
+  /**
+   * id ฝั่งเครื่องของไฟล์ (UUIDv4) — ส่ง = ใช้ค่านี้ (หลักฐานใน `pods[]` / `payload.photoDocumentIds` อ้างไฟล์ก่อนอัปโหลดได้
+   * ด้วย id นี้ — P2D-ST2-T04) · ไม่ส่ง = สร้างใหม่
+   */
   clientDocumentId?: string;
   kind: string;
   uri: string;

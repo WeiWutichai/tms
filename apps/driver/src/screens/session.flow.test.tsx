@@ -24,7 +24,13 @@ function server(o: { reloginDriver?: string; upgradeAfterLogin?: boolean } = {})
   const applied = new Set<string>();
   const handler = (r: Seen) => {
     // M2 ดึงงานวันนี้เองตอนเปิด (P2D-ST3-T03) — test นี้ดู outbox: ให้ /today ต่อไม่ได้ (ไม่ทำให้เกิด S5 ก่อนเวลา)
-    if (r.path === '/v1/driver/today') throw new TypeError('offline');
+    // M9/M18 (P2D-ST6-T01/T02) ดึงโปรไฟล์/ข้อความตอนเปิดเหมือนกัน — ต่อไม่ได้เช่นกัน
+    if (
+      r.path === '/v1/driver/today' ||
+      r.path === '/v1/driver/me' ||
+      r.path === '/v1/driver/notifications'
+    )
+      throw new TypeError('offline');
     if (r.path === '/v1/oauth/otp') return otpAccepted();
     if (r.path === '/v1/oauth/revoke') return json(200, {});
     if (r.path === '/v1/oauth/token') {
@@ -419,6 +425,14 @@ describe('review รอบ 2', () => {
       (r) => {
         if (r.path === '/v1/oauth/token') return json(200, token(8, { driver }));
         if (r.path === '/v1/oauth/revoke') return json(200, {});
+        // P2D-ST4-T01 อัปโหลดรูปจริง: จอง → PUT
+        if (r.path === '/v1/documents')
+          return json(201, {
+            id: 'doc_a',
+            status: 'pending',
+            uploadUrl: 'https://api.example.com/v1/documents/doc_a/content?sig=x',
+          });
+        if (r.path === '/v1/documents/doc_a/content') return json(200, { id: 'doc_a' });
         return json(207, { results: [], serverTime: new Date(T0).toISOString() });
       },
       { permDone: true, withEngine: true, device: { kv: a.kv, dbs: a.dbs } },

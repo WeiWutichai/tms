@@ -716,7 +716,12 @@ export class DriverAuthService {
     await this.db.$transaction(async (tx) => {
       const n = await tx.driverDevice.updateMany({
         where: { id: dev.id, revokedAt: null },
-        data: { revokedAt: now, revokedBy: `driver:${dev.driverId}`, revokeReason: reason },
+        data: {
+          revokedAt: now,
+          revokedBy: `driver:${dev.driverId}`,
+          revokeReason: reason,
+          pushToken: null, // P2D-ST2-T06 เครื่องที่ออกแล้วไม่รับ push
+        },
       });
       if (n.count !== 1) return;
       await tx.auditLog.create({
@@ -739,7 +744,12 @@ export class DriverAuthService {
     await this.db.$transaction(async (tx) => {
       const n = await tx.driverDevice.updateMany({
         where: { id, revokedAt: null },
-        data: { revokedAt: this.clock.now(), revokedBy: 'system', revokeReason: reason },
+        data: {
+          revokedAt: this.clock.now(),
+          revokedBy: 'system',
+          revokeReason: reason,
+          pushToken: null,
+        },
       });
       if (n.count !== 1) return;
       await tx.auditLog.create({

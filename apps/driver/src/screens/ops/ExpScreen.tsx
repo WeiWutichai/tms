@@ -20,8 +20,9 @@ import {
   parseDecimal,
   parseKm,
 } from '../../ops/money';
-import { newUuid, photoFile, recordOps, useOpsItems } from '../../ops/outbox';
-import { usePhotoCapture, type CapturedPhoto } from '../../ops/photo';
+import { toNewFile, type Shot } from '../../media/pipeline';
+import { recordOps, useOpsItems } from '../../ops/outbox';
+import { useCamera } from '../exec/capture';
 import { useApp } from '../../session/context';
 import { color, space, text } from '../../theme';
 import { baht } from './AdvScreen';
@@ -34,7 +35,7 @@ export const EXP_TYPES: readonly ExpenseEntryType[] = ['FUEL', 'TOLL', 'PARKING'
 
 type Form = {
   type: ExpenseEntryType;
-  receipt: { id: string; photo: CapturedPhoto } | null;
+  receipt: Shot | null;
   st: string;
   L: string;
   ppl: string;
@@ -100,7 +101,7 @@ export function ExpScreen() {
   const nav = useNavigation<Nav>();
   const inset = useSafeAreaInsets().bottom;
   const [toast, say, toastSub] = useToast();
-  const photo = usePhotoCapture();
+  const cam = useCamera(say);
   const { engine } = useOpsItems();
   const [f, setF] = useState<Form>(empty('FUEL'));
   const [busy, setBusy] = useState(false);
@@ -119,10 +120,9 @@ export function ExpScreen() {
   const c = checkExpense(f, ctx.tank);
 
   const shoot = async () => {
-    const r = await photo.take('RECEIPT');
-    if (r === 'denied') say(t('photo.denied'));
     // docs/01 §5.5 `receiptDocumentId` = 1 ใบ → ถ่ายใหม่ = แทนใบเดิม
-    else if (r) set({ receipt: { id: newUuid(app.newId), photo: r } });
+    const shot = await cam.capture('RECEIPT', 'exp.takeReceipt');
+    if (shot) set({ receipt: shot });
   };
 
   const submit = async () => {
@@ -133,8 +133,8 @@ export function ExpScreen() {
       const r = await recordOps(engine, {
         kind: 'expense',
         tripId: ctx.tripId,
-        occurredAt: rc.photo.takenAt,
-        files: [photoFile(rc.photo, 'RECEIPT', rc.id)],
+        occurredAt: Date.parse(rc.takenAt),
+        files: [toNewFile(rc)],
         body: (x) => ({
           clientEventId: x.clientEventId,
           entryType: f.type,
@@ -150,7 +150,7 @@ export function ExpScreen() {
           stationName: f.st.trim() || null,
           lat: x.gps?.lat ?? null,
           lng: x.gps?.lng ?? null,
-          receiptDocumentId: rc.id,
+          receiptDocumentId: rc.clientDocumentId,
           tripId: ctx.tripId,
           note: f.note.trim() || null,
           occurredAt: x.occurredAt,
@@ -178,7 +178,7 @@ export function ExpScreen() {
         sync={{
           pending: jobs.pending,
           online: jobs.online,
-          onPress: () => nav.navigate('Soon', { title: 'common.syncQueue' }),
+          onPress: () => nav.navigate('Queue'),
         }}
       />
       <ScrollView style={s.scroll} keyboardShouldPersistTaps="handled">
@@ -199,7 +199,7 @@ export function ExpScreen() {
         <Box gap={space[10]}>
           <PhotoStrip
             testID="exp-receipt"
-            times={f.receipt ? [hhmm(f.receipt.photo.takenAt)] : []}
+            times={f.receipt ? [hhmm(Date.parse(f.receipt.takenAt))] : []}
             label={t('exp.takeReceipt')}
             onAdd={() => void shoot()}
           />
@@ -213,7 +213,7 @@ export function ExpScreen() {
                 <View style={s.half}>
                   <TextField
                     label={t('exp.date')}
-                    value={thaiDate(t, f.receipt.photo.takenAt)}
+                    value={thaiDate(t, Date.parse(f.receipt.takenAt))}
                     editable={false}
                     testID="exp-date"
                   />
@@ -328,7 +328,6 @@ export function ExpScreen() {
         }}
       />
       <Toast message={toast} sub={toastSub} bottom={toastBottom({ bar: 'pri', inset })} />
-      {photo.modal}
     </View>
   );
 }

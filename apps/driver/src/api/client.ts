@@ -13,6 +13,8 @@ import type {
   DriverChangeVehicle,
   DriverDvirTemplate,
   DriverExpenses,
+  DriverCreateDocument,
+  DriverDocument,
   DriverLocationState,
   DriverLocationStateResult,
   DriverOtpRequestResult,
@@ -518,6 +520,17 @@ export function createDriverApi(opts: DriverApiOptions) {
           idempotencyKey,
         })
       ).data;
+    },
+    /**
+     * `POST /v1/documents` (P2D-ST2-T04) — จองไฟล์ด้วย `clientDocumentId` (ส่งซ้ำได้ ได้แถวเดิม) → `uploadUrl` สำหรับ PUT เนื้อไฟล์
+     * (ลิงก์มีลายเซ็น อายุ 15 นาที — ไม่ใช้ token) · ไฟล์ที่อัปโหลดเสร็จแล้ว = status ready (ไม่ต้อง PUT ซ้ำ)
+     */
+    async createDocument(body: DriverCreateDocument): Promise<DriverDocument> {
+      return (
+        // Idempotency-Key ใหม่ทุกครั้ง (ค่าเริ่ม) — ตอบซ้ำจาก cache ของ key เดิมจะได้ uploadUrl ที่หมดอายุแล้ว
+        // การกันซ้ำใช้ `clientDocumentId` (server คืนแถวเดิม + URL ใหม่)
+        (await call<DriverDocument>('POST', '/v1/documents', { body })).data
+      );
     },
     /** `POST /v1/driver/stops/{id}/events` — event เดียวทันทีเมื่อออนไลน์ (body/ผลเหมือน batch 1 รายการ) */
     async stopEvent(

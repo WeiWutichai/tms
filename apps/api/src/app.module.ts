@@ -344,6 +344,13 @@ import {
 import { DriverAuthService } from './modules/driver-app/driver-auth.service';
 import { ActiveDriverMeter } from './modules/driver-app/active-driver-meter';
 import { DriverDevicesController } from './modules/driver-app/driver-devices.controller';
+import {
+  DriverNotificationsController,
+  TripDriverMessagesController,
+} from './modules/driver-app/driver-notifications.controller';
+import { DriverNotificationsService } from './modules/driver-app/driver-notifications.service';
+import { DriverPushDispatcher } from './modules/driver-app/push/driver-push.dispatcher';
+import { DriverPushSender } from './modules/driver-app/push/push-sender';
 import { DriverScope } from './modules/driver-app/driver-scope';
 import { DriverTodayController } from './modules/driver-app/driver-today.controller';
 import { DriverTodayService } from './modules/driver-app/driver-today.service';
@@ -529,6 +536,8 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     DriverSyncController,
     DriverOpsController,
     DriverPositionsController,
+    DriverNotificationsController,
+    TripDriverMessagesController,
     TrackingBoardController,
     TripPositionsController,
     VehicleDocumentsController,
@@ -679,6 +688,9 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     DriverAuthService,
     ActiveDriverMeter,
     DriverScope,
+    DriverNotificationsService,
+    DriverPushSender,
+    DriverPushDispatcher,
     DriverTodayService,
     DriverSyncService,
     DriverOpsService,

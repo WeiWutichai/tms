@@ -11,7 +11,6 @@ import type {
   DriverToday,
 } from '../api/types';
 import { driverServer } from '../jobs/testing';
-import type { CaptureResult, PhotoCapture } from './photo';
 
 export const TEMPLATE: DriverDvirTemplate = {
   vehicleId: 'veh-1',
@@ -126,25 +125,3 @@ export function opsServer(data: DriverToday) {
   };
   return { ...base, ops, handler };
 }
-
-/** กล้องปลอม: คืนรูปทุกครั้ง (หรือ 'denied' / null ตามที่ตั้ง) */
-export function fakeCamera(result: () => CaptureResult = () => photo()): PhotoCapture & {
-  calls: string[];
-} {
-  const calls: string[] = [];
-  return {
-    calls,
-    take: async (kind) => {
-      calls.push(kind);
-      return result();
-    },
-  };
-}
-
-let n = 0;
-export const photo = () => ({
-  uri: `file://photo-${++n}.jpg`,
-  mime: 'image/jpeg',
-  bytes: 120_000,
-  takenAt: Date.parse('2026-12-01T10:30:00+07:00'),
-});

@@ -9,13 +9,13 @@ import { color, radius, size, space, text } from '../../theme';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 
-/** แท็บล่าง (TABS ของต้นแบบ): งาน → M2 · แจ้งปัญหา → M6 · เบิกเงิน → M8 · ของฉัน → (งานถัดไป P2D-ST6-T01) */
+/** แท็บล่าง (TABS ของต้นแบบ): งาน → M2 · แจ้งปัญหา → M6 · เบิกเงิน → M8 · ของฉัน → M9 */
 export function goTab(nav: Nav, k: TabKey, current: TabKey | null): void {
   if (k === current) return;
   if (k === 'home') nav.popToTop();
   else if (k === 'issue') nav.navigate('Issue');
   else if (k === 'adv') nav.navigate('Adv');
-  else nav.navigate('Soon', { title: 'tab.me', tab: 'me' });
+  else nav.navigate('Me');
 }
 
 /** หัวกลุ่ม + ป้ายขวา (ต้นแบบ "รูปประกอบ | บังคับ": padding 20 16 8 · 14/600 · ขวาสีตามบังคับ) */

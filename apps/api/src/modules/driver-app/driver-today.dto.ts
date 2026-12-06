@@ -168,6 +168,25 @@ export class DriverTodayTrailerDto {
   @ApiProperty({ example: '70-5678' }) plate!: string;
 }
 
+/** P2D-ST4-T05 เลขไมล์ของเที่ยวสำหรับ M16 (DR-16 — กฎตรวจจริงอยู่ที่ server ตอนรับ `odometerReadings[]`) */
+export class DriverTodayOdometerDto {
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    example: 245180,
+    description:
+      'เลขไมล์เริ่ม = เลขไมล์ล่าสุดของรถที่ไม่ใช่เลขไมล์ปิดของเที่ยวนี้ (กม.) — null = รถยังไม่มีเลขไมล์',
+  })
+  startKm!: number | null;
+  @ApiProperty({
+    type: Number,
+    nullable: true,
+    example: 245366,
+    description: 'เลขไมล์ปิดเที่ยวที่ server รับแล้ว (source TRIP) — null = ยังไม่บันทึก',
+  })
+  endKm!: number | null;
+}
+
 export class DriverTodayTripDto {
   @ApiProperty({ example: 'trp_0123456789abcdef0123456789abcdef' }) id!: string;
   @ApiProperty({ type: String, nullable: true, example: 'TRP-2611-0041' }) tripNo!: string | null;
@@ -211,12 +230,36 @@ export class DriverTodayTripDto {
       'M11 รับ/ปฏิเสธงาน (ค่าตั้ง `driverApp.requireAcceptance` — ปิด = `required: false`)',
   })
   acceptance!: DriverTripAcceptanceDto;
+  @ApiProperty({
+    type: DriverTodayOdometerDto,
+    nullable: true,
+    description: 'P2D-ST4-T05 เลขไมล์ของเที่ยว (M16 จบเที่ยว — DR-16) · null = เที่ยวไม่มีรถ',
+  })
+  odometer!: DriverTodayOdometerDto | null;
 }
 
 export class DriverTodayReasonDto {
   @ApiProperty({ example: 'rsn_0123456789abcdef0123456789abcdef' }) id!: string;
   @ApiProperty({ example: 'ฉุกเฉินของลูกค้า' }) label!: string;
   @ApiProperty({ description: 'ต้องพิมพ์หมายเหตุ (`note`) ด้วย' }) requiresNote!: boolean;
+}
+
+/**
+ * P2D-ST4-T03/T04 เหตุผลหน้างานที่แอปเลือกได้ (reason master — snapshot ข้อความเก็บที่ server ตอนรับ event: DRV-170)
+ * DELIVERY_FAILED = ส่งไม่สำเร็จ (M13) · REJECTED_BY_RECEIVER = ปฏิเสธรับ (M13 ส่งบางส่วน / บรรทัดที่ส่งไม่ครบใน M4 — D68-90)
+ */
+export class DriverTodayStopReasonDto {
+  @ApiProperty({ example: 'rsn_0123456789abcdef0123456789abcdef' }) id!: string;
+  @ApiProperty({ enum: ['DELIVERY_FAILED', 'REJECTED_BY_RECEIVER'] })
+  category!: 'DELIVERY_FAILED' | 'REJECTED_BY_RECEIVER';
+  @ApiProperty({ example: 'ไม่มีผู้รับ' }) label!: string;
+  @ApiProperty({ description: 'ต้องพิมพ์หมายเหตุ (`note`) ด้วย' }) requiresNote!: boolean;
+  @ApiProperty({ description: 'ต้องมีรูปหลักฐานอย่างน้อย 1 รูป' }) requiresPhoto!: boolean;
+  @ApiProperty({
+    description:
+      'นัดส่งใหม่อัตโนมัติเมื่อของยังอยู่บนรถ (`UNDELIVERED_RETAIN` — D68-50 · ใช้ได้กับ DELIVERY_FAILED เท่านั้น)',
+  })
+  autoReschedule!: boolean;
 }
 
 /** P2D-ST2-T05 ค่าตั้งแอปของบริษัท (ตั้งค่า → แอปคนขับ · plan/14 §4.1) — แอปใช้ตามที่ได้ในคำตอบล่าสุด */
@@ -329,6 +372,12 @@ export class DriverTodayDto {
       'เหตุผลที่เลือกได้เมื่อเปลี่ยนรถวันนี้ (reason master หมวด OVERRIDE ที่ใช้งานอยู่)',
   })
   vehicleChangeReasons!: DriverTodayReasonDto[];
+  @ApiProperty({
+    type: [DriverTodayStopReasonDto],
+    description:
+      'P2D-ST4-T03/T04 เหตุผลส่งไม่สำเร็จ/ปฏิเสธรับที่ใช้งานอยู่ (reason master หมวด DELIVERY_FAILED, REJECTED_BY_RECEIVER) เรียงตามลำดับที่ตั้ง',
+  })
+  stopReasons!: DriverTodayStopReasonDto[];
   @ApiProperty({
     type: [DriverTodayTripDto],
     description:

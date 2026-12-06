@@ -22,9 +22,9 @@ export function SoonScreen() {
   const { title, params, tab } = useRoute<RouteProp<RootStackParamList, 'Soon'>>().params;
   const inset = useSafeAreaInsets().bottom;
   const go = (k: TabKey) => {
-    if (k === 'me') {
-      if (k !== tab) nav.setParams({ title: `tab.${k}`, tab: k });
-    } else goTab(nav, k, tab ?? null);
+    if (k === 'me')
+      nav.replace('Me'); // M9 (P2D-ST6-T01)
+    else goTab(nav, k, tab ?? null);
   };
   return (
     <View style={s.root} testID="screen-soon">
