@@ -51,6 +51,14 @@ export const ICONS = [
   'message-square-text', // หมายเหตุของจุด
   'circle', // จุดที่ยังไม่ถึงใน stepper
   'minus', // จุดที่ส่งบางส่วน
+  // M6 แจ้งปัญหา / M8 เบิกเงิน / M15 ค่าใช้จ่าย / M7 ตรวจรถ / M11 งานใหม่ (lane mops)
+  'send',
+  'octagon-x',
+  'fuel',
+  'milestone',
+  'square-parking',
+  'receipt',
+  'plus',
 ];
 
 const require = createRequire(import.meta.url);

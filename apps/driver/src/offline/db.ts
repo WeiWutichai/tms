@@ -17,7 +17,7 @@ export interface SqlDb {
  * migration ตามลำดับ — `PRAGMA user_version` = จำนวนที่ใช้แล้ว (เพิ่มต่อท้ายเท่านั้น ห้ามแก้ของเดิม)
  * เวลาเก็บเป็น epoch ms (`*_ms`) + `occurred_at` ISO ตามที่ส่ง server · body = JSON ของรายการที่ส่งจริง
  */
-const MIGRATIONS: string[] = [
+export const MIGRATIONS: string[] = [
   `
   CREATE TABLE meta (k TEXT PRIMARY KEY NOT NULL, v TEXT NOT NULL);
 
@@ -93,6 +93,40 @@ const MIGRATIONS: string[] = [
     created_ms INTEGER NOT NULL
   );
   CREATE INDEX positions_order ON positions (state, occurred_ms, seq);
+  `,
+  // 5: งานปฏิบัติการของคนขับ (lane mops — แจ้งปัญหา / ค่าใช้จ่าย / ตรวจรถ / รับงาน) — outbox รับรายการชนิดใหม่
+  //    SQLite แก้ CHECK ไม่ได้ → สร้างตารางใหม่ (ไม่มี CHECK ของ kind: ชนิดตรวจในโค้ด `OutboxKind` — เพิ่มชนิดต่อไปไม่ต้องสร้างตารางใหม่)
+  //    + `result_extra` = ผลเฉพาะชนิดจาก server (เลขอ้างอิงใบแจ้งปัญหา / ผลตรวจรถ / เลขบันทึกค่าใช้จ่าย)
+  `
+  CREATE TABLE outbox_v5 (
+    seq INTEGER PRIMARY KEY AUTOINCREMENT,
+    client_event_id TEXT NOT NULL UNIQUE,
+    kind TEXT NOT NULL,
+    trip_id TEXT,
+    trip_stop_id TEXT,
+    occurred_at TEXT NOT NULL,
+    occurred_ms INTEGER NOT NULL,
+    body TEXT NOT NULL,
+    state TEXT NOT NULL CHECK (state IN ('pending', 'sending', 'synced', 'failed')),
+    attempts INTEGER NOT NULL DEFAULT 0,
+    last_error TEXT,
+    result_status TEXT,
+    server_id TEXT,
+    flags TEXT,
+    created_ms INTEGER NOT NULL,
+    synced_ms INTEGER,
+    clock_offset_ms INTEGER,
+    driver_id TEXT,
+    result_extra TEXT
+  );
+  INSERT INTO outbox_v5 (seq, client_event_id, kind, trip_id, trip_stop_id, occurred_at, occurred_ms, body, state,
+    attempts, last_error, result_status, server_id, flags, created_ms, synced_ms, clock_offset_ms, driver_id)
+  SELECT seq, client_event_id, kind, trip_id, trip_stop_id, occurred_at, occurred_ms, body, state,
+    attempts, last_error, result_status, server_id, flags, created_ms, synced_ms, clock_offset_ms, driver_id FROM outbox;
+  DROP TABLE outbox;
+  ALTER TABLE outbox_v5 RENAME TO outbox;
+  CREATE INDEX outbox_state_order ON outbox (state, occurred_ms, seq);
+  CREATE INDEX outbox_trip ON outbox (trip_id);
   `,
 ];
 

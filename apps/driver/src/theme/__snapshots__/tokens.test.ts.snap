@@ -99,6 +99,7 @@ exports[`design tokens (P2D-ST1-T02) snapshot ของ token — เปลี�
     "input": 52,
     "permRow": 72,
     "primary": 56,
+    "progress": 4,
     "radio": 22,
     "radioDot": 12,
     "row": 56,
@@ -115,6 +116,7 @@ exports[`design tokens (P2D-ST1-T02) snapshot ของ token — เปลี�
       "h": 32,
       "w": 64,
     },
+    "thumb": 72,
     "touch": 48,
   },
   "space": {
@@ -155,6 +157,11 @@ exports[`design tokens (P2D-ST1-T02) snapshot ของ token — เปลี�
     "badge": {
       "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
       "fontSize": 13,
+    },
+    "balance": {
+      "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
+      "fontSize": 28,
+      "lineHeight": 37.800000000000004,
     },
     "body": {
       "fontFamily": "IBMPlexSansThaiLooped_400Regular",
@@ -256,6 +263,11 @@ exports[`design tokens (P2D-ST1-T02) snapshot ของ token — เปลี�
       "fontSize": 17,
       "lineHeight": 24.65,
     },
+    "route": {
+      "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
+      "fontSize": 20,
+      "lineHeight": 32,
+    },
     "rowSub": {
       "fontFamily": "IBMPlexSansThaiLooped_400Regular",
       "fontSize": 14,
@@ -302,6 +314,11 @@ exports[`design tokens (P2D-ST1-T02) snapshot ของ token — เปลี�
     "textButton": {
       "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",
       "fontSize": 15,
+    },
+    "thumb": {
+      "fontFamily": "IBMPlexSansThaiLooped_400Regular",
+      "fontSize": 12,
+      "lineHeight": 15.600000000000001,
     },
     "title": {
       "fontFamily": "IBMPlexSansThaiLooped_600SemiBold",

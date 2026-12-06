@@ -22,6 +22,8 @@ import { dist, jobMeta } from './jobs/format';
 import { GpsCallout, StopStep } from './jobs/parts';
 import { ReasonSheet } from './jobs/ReasonSheet';
 import { useJobActions } from './jobs/useJobActions';
+import { dayVehicle, dvirGate, dvirToday, useDvirCritical } from '../ops/dvir';
+import { useOpsItems } from '../ops/outbox';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 
@@ -41,6 +43,8 @@ export function JobScreen() {
   const inset = useSafeAreaInsets().bottom;
   const [toast, say, toastSub] = useToast();
   const actions = useJobActions(say);
+  const { items: ops } = useOpsItems();
+  const [crit] = useDvirCritical();
   // ข้อความจากจอก่อนหน้า (M2 "เริ่มงาน" → เปิด M3 แล้วแจ้งผลที่นี่)
   useEffect(() => {
     if (notice) say(notice.msg, notice.sub);
@@ -71,6 +75,15 @@ export function JobScreen() {
     );
   }
   const cur = v.stops[v.cur] ?? null;
+  // M7: ตรวจรถก่อนเริ่มงาน (บริษัทบังคับ) / ข้อวิกฤตไม่ผ่าน → ระบุเหตุผลก่อนออกรถ (DR-04) — รถของเที่ยวนี้
+  const gate = dvirGate(
+    dvirToday(
+      jobs.data,
+      ops,
+      crit,
+      v.trip.vehicle?.id ?? dayVehicle(jobs.data, jobs.events)?.id ?? null,
+    ),
+  );
   const open = v.phase === 'active' || v.phase === 'waitStart' || v.phase === 'assigned';
   const changed = jobs.changed.has(v.trip.id) && v.phase !== 'cancelled';
 
@@ -81,6 +94,12 @@ export function JobScreen() {
       label: t('job.end'),
       icon: 'flag',
       onPress: () => nav.navigate('Soon', { title: 'job.end' }),
+    };
+  else if (v.phase === 'waitStart' && gate !== 'ok')
+    primary = {
+      label: t('job.dvirFirst'),
+      icon: 'clipboard-check',
+      onPress: () => nav.navigate('Dvir', { startTripId: v.trip.id }),
     };
   else if (v.phase === 'assigned' || v.phase === 'waitStart')
     primary = {

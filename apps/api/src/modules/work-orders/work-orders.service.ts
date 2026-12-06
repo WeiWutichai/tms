@@ -70,7 +70,8 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const PHOTO_MIME = ['image/png', 'image/jpeg', 'image/webp'];
 const RECEIPT_MIME = ['application/pdf', ...PHOTO_MIME];
 /** ไฟล์ที่ผูกกับใบสั่งซ่อมได้ (อัปโหลดผ่าน POST /v1/documents) — รูปอาการ / ใบเสร็จอู่ */
-const PHOTO_KINDS = ['POD_PHOTO', 'OTHER'];
+/** P2D-ST5-T03 รูปแจ้งปัญหาจากแอปคนขับ = ISSUE_PHOTO */
+const PHOTO_KINDS = ['POD_PHOTO', 'ISSUE_PHOTO', 'OTHER'];
 const RECEIPT_KINDS = ['RECEIPT', 'PDF', 'OTHER'];
 const ENTITY = 'work_order';
 
@@ -626,6 +627,47 @@ export class WorkOrdersService {
       urgent: created.priority === 'URGENT',
     });
     return { row: created, created: true };
+  }
+
+  /**
+   * P2D-ST5-T03 รูปอาการจากแอปคนขับที่อัปโหลดเสร็จทีหลัง (แจ้งรถเสียออฟไลน์) → เพิ่มใน `symptom_photo_document_ids` + ผูกไฟล์ ·
+   * version +1 · audit · ใบที่จบแล้ว (CLOSED/REJECTED/CANCELLED — trigger กันแก้) = ไม่แก้ (รูปยังอยู่ที่เรื่องแจ้งปัญหา)
+   */
+  async attachDriverPhotos(woId: string, docIds: string[]): Promise<string[]> {
+    const tx = this.db.tx;
+    await tx.$queryRaw`SELECT id FROM work_order WHERE id = ${woId}::uuid FOR UPDATE`;
+    const w = await tx.workOrder.findUnique({ where: { id: woId } });
+    if (!w || ['CLOSED', 'REJECTED', 'CANCELLED'].includes(w.status)) return [];
+    const docs = await tx.storedDocument.findMany({ where: { id: { in: docIds } } });
+    const ok = docs
+      .filter(
+        (d) =>
+          d.status === 'READY' &&
+          PHOTO_KINDS.includes(d.kind) &&
+          PHOTO_MIME.includes(d.mimeType) &&
+          d.entityId === null &&
+          !w.symptomPhotoDocumentIds.includes(d.id),
+      )
+      .map((d) => d.id);
+    if (!ok.length) return [];
+    await tx.storedDocument.updateMany({
+      where: { id: { in: ok }, entityId: null },
+      data: { entityType: ENTITY, entityId: woId },
+    });
+    await tx.workOrder.update({
+      where: { id: woId },
+      data: {
+        symptomPhotoDocumentIds: [...w.symptomPhotoDocumentIds, ...ok],
+        version: { increment: 1 },
+      },
+    });
+    await this.audit.record({
+      action: 'work_order.photos_added',
+      entityType: ENTITY,
+      entityId: woId,
+      after: { photoDocumentIds: ok },
+    });
+    return ok;
   }
 
   /** ผู้อนุมัติ ≠ ผู้แจ้ง (docs/01 §4.6 APPROVED "approved_by ≠ ผู้แจ้ง") — เฉพาะการอนุมัติ · ไม่อนุมัติใช้สิทธิ์ตามปกติ */

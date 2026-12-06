@@ -2,6 +2,7 @@ import { Injectable } from '@nestjs/common';
 import type { StoredDocument } from '@prisma/client';
 import type { Tx } from '../../db/db.service';
 import { StopProjectionService } from '../stops/stop-projection.service';
+import { DriverOpsService } from './driver-ops.service';
 import { DRIVER_ACTOR_PREFIX, pendingFilesOf } from './driver-files';
 
 /**
@@ -13,7 +14,10 @@ import { DRIVER_ACTOR_PREFIX, pendingFilesOf } from './driver-files';
  */
 @Injectable()
 export class DriverFilesService {
-  constructor(private readonly projection: StopProjectionService) {}
+  constructor(
+    private readonly projection: StopProjectionService,
+    private readonly ops: DriverOpsService,
+  ) {}
 
   async onReady(tx: Tx, doc: Pick<StoredDocument, 'createdBy'>): Promise<void> {
     const actor = doc.createdBy;
@@ -38,5 +42,7 @@ export class DriverFilesService {
       if (pending === 0 && cur.podsState === 'WAITING')
         await this.projection.completeWaitingPods(tx, e.id);
     }
+    // lane mops: รูปแจ้งปัญหา (→ ใบสั่งซ่อม/เคส) · ใบเสร็จค่าใช้จ่าย · รูป DVIR ที่รออยู่
+    await this.ops.onFileReady(tx, actor);
   }
 }

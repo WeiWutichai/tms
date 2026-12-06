@@ -268,6 +268,73 @@ export class NotificationEvents implements OnModuleInit {
   }
 
   /**
+   * P2D-ST5-T03 คนขับแจ้งปัญหาจากแอป (docs/04 E2 M6 "แจ้ง dispatcher") → ผู้จ่ายงาน (`trips:dispatch`) · ในระบบเท่านั้น
+   * (template นอกหมวดของศูนย์แจ้งเตือน = ส่งเสมอ — เรื่องหน้างาน) · ลิงก์หน้าวางแผนของเที่ยว (ถ้ามี)
+   */
+  async driverIssueReported(
+    tx: Tx,
+    input: {
+      tenantId: string;
+      issueId: string;
+      issueNo: string;
+      category: string;
+      driver: string;
+      tripNo: string | null;
+      tripId: string | null;
+      text: string | null;
+    },
+  ): Promise<void> {
+    await this.safely(tx, 'driver_issue.reported', () =>
+      this.notifications.notify(tx, {
+        tenantId: input.tenantId,
+        to: { permissions: ['trips:dispatch'] },
+        channels: ['in_app'],
+        template: 'driver_issue.reported',
+        vars: {
+          issueNo: input.issueNo,
+          category: input.category,
+          driver: input.driver,
+          tripNo: input.tripNo,
+          text: input.text,
+        },
+        ...(input.tripId ? { link: `/plan?trip=${encodeId('trip', input.tripId)}` } : {}),
+        entity: { type: 'driver_issue', id: encodeId('driverIssue', input.issueId) },
+      }),
+    );
+  }
+
+  /** P2D-ST6-T03 คนขับปฏิเสธงาน (M11 · DR-03 "ปฏิเสธ = แจ้ง dispatcher") → ผู้จ่ายงาน · ในระบบเท่านั้น · ลิงก์หน้าวางแผน */
+  async driverTripRejected(
+    tx: Tx,
+    input: {
+      tenantId: string;
+      tripId: string;
+      tripNo: string;
+      driver: string;
+      reasonCode: string;
+      note: string | null;
+    },
+  ): Promise<void> {
+    const id = encodeId('trip', input.tripId);
+    await this.safely(tx, 'driver.trip_rejected', () =>
+      this.notifications.notify(tx, {
+        tenantId: input.tenantId,
+        to: { permissions: ['trips:dispatch'] },
+        channels: ['in_app'],
+        template: 'driver.trip_rejected',
+        vars: {
+          tripNo: input.tripNo,
+          driver: input.driver,
+          reasonCode: input.reasonCode,
+          note: input.note,
+        },
+        link: `/plan?trip=${id}`,
+        entity: { type: 'trip', id },
+      }),
+    );
+  }
+
+  /**
    * P2 fleet-alerts (spec/06 FLT-182) วัดยอดถังน้ำมันแล้วส่วนต่างเกินเกณฑ์ → ผู้ปรับยอดตามวัดได้ (`fuel-logs:approve` — manager/owner/admin/
    * บัญชี/ผู้อนุมัติ) ยกเว้นผู้บันทึกเอง · ทันทีใน transaction ของการวัด (rollback = ไม่แจ้ง) · ลิงก์หน้าถังน้ำมัน
    */

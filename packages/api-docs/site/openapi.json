@@ -99824,7 +99824,8 @@
               "INC",
               "PAY",
               "ADV",
-              "FX"
+              "FX",
+              "ISS"
             ]
           },
           "prefix": {

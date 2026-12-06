@@ -6,8 +6,14 @@ import {
 } from '../api/errors';
 import type {
   DriverBatchEvent,
+  DriverDvirItem,
+  DriverDvirOverrideItem,
+  DriverExpenseItem,
+  DriverIssueItem,
   DriverOdometerReading,
   DriverSyncBatch,
+  DriverTripResponseItem,
+  OutboxKind,
   DriverSyncBatchResult,
   DriverSyncResult,
   StopEventType,
@@ -122,6 +128,8 @@ const ITEM_LEVEL_4XX = new Set([400, 413, 422]);
 const FILE_LEVEL_4XX = new Set([400, 413, 415, 422]);
 
 export interface NewFile {
+  /** ระบุเอง = รายการอ้างไฟล์ด้วย id นี้ใน body ได้ทันที (แจ้งปัญหา/ใบเสร็จ/ตรวจรถ) · ไม่ระบุ = สร้างใหม่ */
+  clientDocumentId?: string;
   kind: string;
   uri: string;
   mime: string;
@@ -159,9 +167,46 @@ export interface SyncError {
   messageKey: MessageKey;
 }
 
+/** รายการชนิดใหม่ของ outbox (lane mops — DR-24) → ชื่อ array ใน body ของ `POST /v1/driver/events` */
+export const OPS_BATCH_KEY = {
+  issue: 'issues',
+  expense: 'expenses',
+  dvirReport: 'dvirReports',
+  dvirOverride: 'dvirOverrides',
+  tripResponse: 'tripResponses',
+} as const satisfies Partial<Record<OutboxKind, keyof DriverSyncBatch>>;
+export type OpsKind = keyof typeof OPS_BATCH_KEY;
+export interface OpsBody {
+  issue: DriverIssueItem;
+  expense: DriverExpenseItem;
+  dvirReport: DriverDvirItem;
+  dvirOverride: DriverDvirOverrideItem;
+  tripResponse: DriverTripResponseItem;
+}
+
+export interface OpsItemInput<K extends OpsKind> {
+  kind: K;
+  tripId?: string | null;
+  /** เวลาที่ทำจริง (epoch ms) — ไม่ส่ง = ตอนนี้ */
+  occurredAt?: number;
+  /** ส่ง = ใช้ค่านี้ (null = ไม่มีพิกัด) · ไม่ส่ง = ถาม LocationProvider */
+  gps?: Gps | null;
+  files?: NewFile[];
+  /** สร้าง body ที่ส่งจริงจาก id/เวลา/พิกัดที่ engine กำหนด */
+  body: (x: {
+    clientEventId: string;
+    occurredAt: string;
+    gps: Gps | null;
+    deviceClockOffsetMs: number | null;
+  }) => OpsBody[K];
+}
+
+/** ผลเฉพาะชนิดจาก server (เลขอ้างอิง / ผลตรวจรถ / สถานะค่าใช้จ่าย) */
+export type OutboxExtra = Pick<DriverSyncResult, 'issue' | 'expense' | 'dvir'>;
+
 export interface OutboxItem {
   clientEventId: string;
-  kind: 'event' | 'odometerReading';
+  kind: OutboxKind;
   tripId: string | null;
   tripStopId: string | null;
   occurredAt: string;
@@ -171,7 +216,9 @@ export interface OutboxItem {
   resultStatus: string | null;
   serverId: string | null;
   flags: string[];
-  body: DriverBatchEvent | DriverOdometerReading;
+  body: DriverBatchEvent | DriverOdometerReading | OpsBody[OpsKind];
+  /** ผลเฉพาะชนิด (ได้หลัง sync) */
+  extra: OutboxExtra | null;
 }
 
 /**
@@ -217,7 +264,7 @@ export interface SignOutCheck {
 interface OutboxRow {
   seq: number;
   client_event_id: string;
-  kind: 'event' | 'odometerReading';
+  kind: OutboxKind;
   trip_id: string | null;
   trip_stop_id: string | null;
   occurred_at: string;
@@ -230,6 +277,7 @@ interface OutboxRow {
   server_id: string | null;
   flags: string | null;
   created_ms: number;
+  result_extra?: string | null;
 }
 
 interface FileRow {
@@ -314,13 +362,18 @@ export function createSyncEngine(deps: SyncDeps) {
     }
   }
 
-  async function insertFiles(files: NewFile[], clientEventId: string, tripId: string, now: number) {
+  async function insertFiles(
+    files: NewFile[],
+    clientEventId: string,
+    tripId: string | null,
+    now: number,
+  ) {
     for (const f of files) {
       await db.runAsync(
         `INSERT INTO files (client_document_id, client_event_id, trip_id, kind, uri, mime, bytes, meta, state, created_ms)
          VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'queued', ?)`,
         [
-          deps.newId(),
+          f.clientDocumentId ?? deps.newId(),
           clientEventId,
           tripId,
           f.kind,
@@ -479,6 +532,49 @@ export function createSyncEngine(deps: SyncDeps) {
     return clientEventId;
   }
 
+  /**
+   * รายการชนิดใหม่ (แจ้งปัญหา / ค่าใช้จ่าย / ตรวจรถ / ออกรถทั้งที่ไม่ผ่าน / ตอบรับงาน) — กติกาเดียวกับ event:
+   * บันทึกในเครื่องก่อน · clientEventId + occurredAt + พิกัด · ไฟล์ส่งหลังรายการ sync แล้ว (อ้างด้วย clientDocumentId)
+   */
+  async function recordItem<K extends OpsKind>(input: OpsItemInput<K>): Promise<string> {
+    await assertOwner();
+    const now = clock.now();
+    const at = input.occurredAt ?? now;
+    const gps = await gpsOf(input.gps);
+    const offset = await clockOffset();
+    const clientEventId = deps.newId();
+    const body = input.body({
+      clientEventId,
+      occurredAt: new Date(at).toISOString(),
+      gps,
+      deviceClockOffsetMs: offset,
+    });
+    const tripId = input.tripId ?? null;
+    await serial(() =>
+      db.withTransactionAsync(async () => {
+        await db.runAsync(
+          `INSERT INTO outbox (client_event_id, kind, trip_id, occurred_at, occurred_ms, clock_offset_ms, body, state, created_ms, driver_id)
+           VALUES (?, ?, ?, ?, ?, ?, ?, 'pending', ?, ?)`,
+          [
+            clientEventId,
+            input.kind,
+            tripId,
+            new Date(at).toISOString(),
+            at,
+            offset,
+            JSON.stringify(body),
+            now,
+            deps.driverId ?? null,
+          ],
+        );
+        if (input.files?.length) await insertFiles(input.files, clientEventId, tripId, now);
+      }),
+    );
+    notify();
+    kick();
+    return clientEventId;
+  }
+
   // ---------- ส่ง ----------
   function scheduleRetry(retryAfterSec: number | null) {
     failures += 1;
@@ -536,7 +632,11 @@ export function createSyncEngine(deps: SyncDeps) {
     for (const r of rows) {
       const b = JSON.parse(r.body) as DriverBatchEvent & DriverOdometerReading;
       if (r.kind === 'event') (batch.events ??= []).push(b);
-      else (batch.odometerReadings ??= []).push(b);
+      else if (r.kind === 'odometerReading') (batch.odometerReadings ??= []).push(b);
+      else {
+        const k = OPS_BATCH_KEY[r.kind as OpsKind];
+        ((batch[k] ??= []) as unknown[]).push(JSON.parse(r.body));
+      }
     }
     const t0 = clock.now();
     let res: DriverSyncBatchResult;
@@ -601,10 +701,23 @@ export function createSyncEngine(deps: SyncDeps) {
             await markFailed(r.seq, errOf(e));
           } else {
             synced += 1;
+            const extra: OutboxExtra = {
+              ...(x.issue ? { issue: x.issue } : {}),
+              ...(x.expense ? { expense: x.expense } : {}),
+              ...(x.dvir ? { dvir: x.dvir } : {}),
+            };
             await db.runAsync(
-              `UPDATE outbox SET state = 'synced', result_status = ?, server_id = ?, flags = ?, last_error = NULL, synced_ms = ?
+              `UPDATE outbox SET state = 'synced', result_status = ?, server_id = ?, flags = ?, last_error = NULL, synced_ms = ?,
+                 result_extra = ?
                WHERE seq = ?`,
-              [x.status, x.serverId, JSON.stringify(x.flags ?? []), clock.now(), r.seq],
+              [
+                x.status,
+                x.serverId,
+                JSON.stringify(x.flags ?? []),
+                clock.now(),
+                Object.keys(extra).length ? JSON.stringify(extra) : null,
+                r.seq,
+              ],
             );
           }
         }
@@ -836,6 +949,7 @@ export function createSyncEngine(deps: SyncDeps) {
   return {
     recordStopEvent,
     recordOdometer,
+    recordItem,
     syncNow,
     status,
 
@@ -941,6 +1055,7 @@ export function createSyncEngine(deps: SyncDeps) {
         serverId: r.server_id,
         flags: r.flags ? (JSON.parse(r.flags) as string[]) : [],
         body: JSON.parse(r.body) as OutboxItem['body'],
+        extra: r.result_extra ? (JSON.parse(r.result_extra) as OutboxExtra) : null,
       }));
     },
 
@@ -1011,6 +1126,27 @@ export function createSyncEngine(deps: SyncDeps) {
           }),
         );
       }
+      // รายการที่ไม่ผูกเที่ยว (แจ้งปัญหา/ค่าใช้จ่าย/ตรวจรถ — lane mops): ส่งครบ ≥ 7 วัน และไฟล์ขึ้นครบแล้ว → ลบ
+      await serial(() =>
+        db.withTransactionAsync(async () => {
+          const idle = `SELECT client_event_id FROM outbox WHERE trip_id IS NULL AND state = 'synced' AND synced_ms <= ?
+             AND client_event_id NOT IN (SELECT client_event_id FROM files WHERE state != 'uploaded')`;
+          const fs = await db.getAllAsync<{ uri: string }>(
+            `SELECT uri FROM files WHERE state = 'uploaded' AND client_event_id IN (${idle})`,
+            [cutoff],
+          );
+          uris.push(...fs.map((x) => x.uri));
+          files += (
+            await db.runAsync(
+              `DELETE FROM files WHERE state = 'uploaded' AND client_event_id IN (${idle})`,
+              [cutoff],
+            )
+          ).changes;
+          items += (
+            await db.runAsync(`DELETE FROM outbox WHERE client_event_id IN (${idle})`, [cutoff])
+          ).changes;
+        }),
+      );
       await db.runAsync(`DELETE FROM today_cache WHERE fetched_ms <= ?`, [cutoff]);
       for (const u of uris) await deps.removeFile?.(u).catch(() => undefined);
       return { trips, items, files };

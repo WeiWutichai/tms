@@ -504,13 +504,23 @@ describe('fuel logs (P2D-ST5-T06)', () => {
             fn,
           ),
         );
-    const doc = await receipt();
+    // P2D-ST5-T05 ใบเสร็จต้องเป็นไฟล์ของคนขับคนนั้น (จองด้วย token แอป)
+    const mine = async (driverUuid: string) => {
+      const id = await receipt();
+      await db.storedDocument.update({
+        where: { id: tryDecodeId('document', id)! },
+        data: { createdBy: `driver:${driverUuid}` },
+      });
+      return id;
+    };
+    const doc = await mine(d.uuid);
     const input = {
       clientEventId: randomUUID(),
       entryType: 'FUEL' as const,
       amount: '500.00',
       liters: '15.66',
       pricePerLiter: '31.94',
+      odometerKm: 120500,
       isFullTank: false,
       stationName: 'บางจาก วังน้อย',
       gps: { lat: 14.21, lng: 100.7 },
@@ -547,7 +557,17 @@ describe('fuel logs (P2D-ST5-T06)', () => {
     ).rejects.toMatchObject({ code: 'validation_failed' });
     // event id เดียวกันของคนขับอื่น = คนละรายการ (idempotent ต่อคนขับ)
     const d2 = await driver(v.uuid);
-    const doc2 = await receipt();
+    const doc2 = await mine(d2.uuid);
+    // ใบเสร็จของคนขับอื่น = ไม่พบ
+    await expect(
+      run(() =>
+        svc.recordFromDriver(
+          d2.uuid,
+          { ...input, clientEventId: randomUUID(), receiptDocumentId: doc },
+          'http://x',
+        ),
+      ),
+    ).rejects.toMatchObject({ code: 'validation_failed' });
     const c = await run(() =>
       svc.recordFromDriver(d2.uuid, { ...input, receiptDocumentId: doc2 }, 'http://x'),
     );

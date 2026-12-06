@@ -348,6 +348,8 @@ import { DriverTodayController } from './modules/driver-app/driver-today.control
 import { DriverTodayService } from './modules/driver-app/driver-today.service';
 import { DriverSyncController } from './modules/driver-app/driver-sync.controller';
 import { DriverSyncService } from './modules/driver-app/driver-sync.service';
+import { DriverOpsController } from './modules/driver-app/driver-ops.controller';
+import { DriverOpsService } from './modules/driver-app/driver-ops.service';
 import {
   DriverPositionsController,
   TrackingBoardController,
@@ -524,6 +526,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     DriverMeController,
     DriverTodayController,
     DriverSyncController,
+    DriverOpsController,
     DriverPositionsController,
     TrackingBoardController,
     TripPositionsController,
@@ -676,6 +679,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     DriverScope,
     DriverTodayService,
     DriverSyncService,
+    DriverOpsService,
     VehicleTrackingService,
     DriverFilesService,
     CarrierDocsService,

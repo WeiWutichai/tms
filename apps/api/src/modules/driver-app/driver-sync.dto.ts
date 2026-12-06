@@ -25,6 +25,17 @@ import { IsDecimal, IsDateTimeWithOffset } from '../../common/validation';
 import { IsNullable } from '../master/master-kit';
 import { SubmitPodDto, PodMissingDto } from '../pod/pod.dto';
 import { DRIVER_DOC_REF } from './driver-files';
+import {
+  DriverDvirOverrideDto,
+  DriverDvirReportDto,
+  DriverExpenseItemDto,
+  DriverIssueItemDto,
+  DriverSyncDvirDto,
+  DriverSyncExpenseDto,
+  DriverSyncIssueDto,
+  DriverSyncTripResponseDto,
+  DriverTripResponseItemDto,
+} from './driver-ops.dto';
 
 /** P2D-ST2-T04 วิธีอ้างไฟล์ในหลักฐานจากแอป */
 const REF_NOTE =
@@ -40,7 +51,16 @@ export const DRIVER_SYNC_MAX_ITEMS = 100;
 export const DRIVER_SYNC_STATUSES = ['applied', 'duplicate', 'conflict', 'rejected'] as const;
 export type DriverSyncStatus = (typeof DRIVER_SYNC_STATUSES)[number];
 export const DRIVER_PODS_STATES = ['PENDING', 'WAITING', 'APPLIED', 'FAILED'] as const;
-export const DRIVER_SYNC_KINDS = ['event', 'odometerReading'] as const;
+export const DRIVER_SYNC_KINDS = [
+  'event',
+  'odometerReading',
+  /** lane mops (DR-24): แจ้งปัญหา M6 · ค่าใช้จ่าย M15 · ตรวจรถ M7 · ออกรถทั้งที่ตรวจไม่ผ่าน (DR-04) · รับ/ปฏิเสธงาน M11 */
+  'issue',
+  'expense',
+  'dvirReport',
+  'dvirOverride',
+  'tripResponse',
+] as const;
 export type DriverSyncKind = (typeof DRIVER_SYNC_KINDS)[number];
 
 /**
@@ -242,7 +262,8 @@ export class DriverOdometerReadingDto {
 
 /**
  * body ของ `POST /v1/driver/events` — รายการแต่ละตัวตรวจแยกกัน (รายการผิดรูปแบบ = `rejected` ไม่ทำให้ทั้ง batch ล้ม)
- * รวมทุกชนิด ≤ 100 รายการ · `issues[]` / `expenses[]` / `dvirReports[]` ตาม docs/01 §5.5 เพิ่มในงานถัดไป (DR-24)
+ * รวมทุกชนิด ≤ 100 รายการ · `issues[]` / `expenses[]` / `dvirReports[]` ตาม docs/01 §5.5 (DR-24) + `dvirOverrides[]` (DR-04) +
+ * `tripResponses[]` (M11 — DR-03) [DECISION — lead 6 ธ.ค. 2569, ย้อนได้]
  */
 export class DriverSyncBatchDto {
   @ApiPropertyOptional({ type: [DriverBatchEventDto], maxItems: DRIVER_SYNC_MAX_ITEMS })
@@ -256,6 +277,57 @@ export class DriverSyncBatchDto {
   @IsArray()
   @ArrayMaxSize(DRIVER_SYNC_MAX_ITEMS)
   odometerReadings?: unknown[];
+
+  @ApiPropertyOptional({
+    type: [DriverIssueItemDto],
+    maxItems: DRIVER_SYNC_MAX_ITEMS,
+    description: 'แจ้งปัญหา (M6) — ผล `issue`',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(DRIVER_SYNC_MAX_ITEMS)
+  issues?: unknown[];
+
+  @ApiPropertyOptional({
+    type: [DriverExpenseItemDto],
+    maxItems: DRIVER_SYNC_MAX_ITEMS,
+    description: 'ค่าใช้จ่าย/น้ำมัน (M15) — ผล `expense`',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(DRIVER_SYNC_MAX_ITEMS)
+  expenses?: unknown[];
+
+  @ApiPropertyOptional({
+    type: [DriverDvirReportDto],
+    maxItems: DRIVER_SYNC_MAX_ITEMS,
+    description: 'ตรวจรถก่อนออก (M7) — ผล `dvir`',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(DRIVER_SYNC_MAX_ITEMS)
+  dvirReports?: unknown[];
+
+  @ApiPropertyOptional({
+    type: [DriverDvirOverrideDto],
+    maxItems: DRIVER_SYNC_MAX_ITEMS,
+    description: 'ออกรถทั้งที่ตรวจไม่ผ่าน + เหตุผล (DR-04) — ผล `dvir`',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(DRIVER_SYNC_MAX_ITEMS)
+  dvirOverrides?: unknown[];
+
+  @ApiPropertyOptional({
+    type: [DriverTripResponseItemDto],
+    maxItems: DRIVER_SYNC_MAX_ITEMS,
+    description:
+      'รับ/ปฏิเสธงาน (M11 — เฉพาะเมื่อบริษัทเปิด `driverApp.requireAcceptance` · ปิด = rejected `acceptance_disabled`)',
+  })
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(DRIVER_SYNC_MAX_ITEMS)
+  tripResponses?: unknown[];
 }
 
 export class DriverSyncErrorFieldDto {
@@ -317,6 +389,20 @@ export class DriverSyncResultDto {
   })
   podsError?: DriverSyncErrorDto;
   @ApiPropertyOptional({ type: DriverSyncErrorDto }) error?: DriverSyncErrorDto;
+  @ApiPropertyOptional({ type: DriverSyncIssueDto, description: '`issue`: เลขอ้างอิง' })
+  issue?: DriverSyncIssueDto;
+  @ApiPropertyOptional({
+    type: DriverSyncExpenseDto,
+    description: '`expense`: เลขบันทึก + สถานะตรวจ',
+  })
+  expense?: DriverSyncExpenseDto;
+  @ApiPropertyOptional({
+    type: DriverSyncDvirDto,
+    description: '`dvirReport` / `dvirOverride`: ผลตรวจ',
+  })
+  dvir?: DriverSyncDvirDto;
+  @ApiPropertyOptional({ type: DriverSyncTripResponseDto, description: '`tripResponse`' })
+  tripResponse?: DriverSyncTripResponseDto;
 }
 
 export class DriverSyncBatchResultDto {

@@ -7,6 +7,7 @@ import { BottomTabs, type TabKey } from '../components/BottomTabs';
 import { useT } from '../i18n';
 import type { RootStackParamList } from '../navigation/types';
 import { color, space, text } from '../theme';
+import { goTab } from './ops/parts';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 
@@ -21,8 +22,9 @@ export function SoonScreen() {
   const { title, params, tab } = useRoute<RouteProp<RootStackParamList, 'Soon'>>().params;
   const inset = useSafeAreaInsets().bottom;
   const go = (k: TabKey) => {
-    if (k === 'home') nav.popToTop();
-    else if (k !== tab) nav.setParams({ title: `tab.${k}`, tab: k });
+    if (k === 'me') {
+      if (k !== tab) nav.setParams({ title: `tab.${k}`, tab: k });
+    } else goTab(nav, k, tab ?? null);
   };
   return (
     <View style={s.root} testID="screen-soon">

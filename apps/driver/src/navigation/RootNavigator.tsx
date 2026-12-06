@@ -9,6 +9,11 @@ import { LoginScreen } from '../screens/LoginScreen';
 import { PermScreen } from '../screens/PermScreen';
 import { SessionOverlay } from '../screens/SessionOverlay';
 import { SoonScreen } from '../screens/SoonScreen';
+import { AdvScreen } from '../screens/ops/AdvScreen';
+import { DvirScreen } from '../screens/ops/DvirScreen';
+import { ExpScreen } from '../screens/ops/ExpScreen';
+import { IssueScreen } from '../screens/ops/IssueScreen';
+import { NewJobScreen } from '../screens/ops/NewJobScreen';
 import { useApp } from '../session/context';
 import { color } from '../theme';
 import type { RootStackParamList } from './types';
@@ -64,6 +69,11 @@ export function RootNavigator({ gallery = galleryEnabled() }: { gallery?: boolea
             <Stack.Screen name="Home" component={HomeScreen} />
             <Stack.Screen name="Job" component={JobScreen} />
             <Stack.Screen name="Soon" component={SoonScreen} />
+            <Stack.Screen name="Issue" component={IssueScreen} />
+            <Stack.Screen name="Adv" component={AdvScreen} />
+            <Stack.Screen name="Exp" component={ExpScreen} />
+            <Stack.Screen name="Dvir" component={DvirScreen} />
+            <Stack.Screen name="NewJob" component={NewJobScreen} />
           </>
         ) : snap.phase === 'perm' ? (
           <Stack.Screen name="Perm" component={PermScreen} />

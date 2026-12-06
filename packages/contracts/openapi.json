@@ -85172,7 +85172,7 @@
     },
     "/v1/driver/events": {
       "post": {
-        "description": "docs/01 §5.5: `events[]` (ถึง/ออก/ขึ้นของ/ปิดงาน/ไม่สำเร็จ/ล่าช้า/บันทึก + หลักฐานส่งต่อ DO) และ `odometerReadings[]` (เลขไมล์ปิดเที่ยว — DR-25) รวม ≤ 100 รายการ · ตอบ **207** `results[]` เรียงตามที่ส่ง (events ก่อน แล้ว odometerReadings): `applied` บันทึกและมีผล · `duplicate` clientEventId เดิม (ผลเดิม ไม่สร้างแถวใหม่) · `conflict` บันทึกแล้วแต่ติดธงรอผู้จัดรถ (ขัดลำดับ/เวลาเครื่องเพี้ยน/มาหลังปิด — ไม่แก้เวลา) · `rejected` ไม่บันทึก + `error` (รูปแบบผิด / ไม่ใช่งานของตน / ขัดกฎ) · **ไม่ใช่ transaction เดียว**: รายการที่ผ่านมีผลแม้รายการอื่นถูกปฏิเสธ · หลักฐานส่ง (`pods[]`) เก็บใน event และบันทึกลง DO เมื่อการปิดงานมีผล (`podsState`) — ไม่ครบ = PARTIAL · บันทึกไม่ได้ (มีแล้ว/ไฟล์ไม่พร้อม) = `FAILED` แต่การปิดงานยังมีผล · นอกรัศมี geofence = รับเก็บ + `geofenceWarning` (ไม่บังคับเหตุผล — เหตุการณ์เกิดไปแล้ว) · ค้างในเครื่องเกิน 72 ชม. (DR-22) / เกิดหลังถูกเปลี่ยนคนขับ = รับเก็บ + ธง LATE ไม่นับจนผู้จัดรถ \"ใช้\" · **webhook `stop.*`/`trip.*`/`delivery_order.*` ของ batch ยิงตอนไล่สถานะครั้งเดียวต่อเที่ยว** — ชนิดครบเท่าส่งทีละรายการ แต่ลำดับ/เวลา/snapshot เป็นสถานะท้ายชุด (ผู้รับห้ามพึ่งลำดับหรือ snapshot ระหว่างทาง — ใช้ `occurredAt` ของ event) · ไม่มีราคา/ต้นทุนในคำตอบ · `issues[]`/`expenses[]`/`dvirReports[]` เพิ่มภายหลัง (DR-24)",
+        "description": "docs/01 §5.5: `events[]` (ถึง/ออก/ขึ้นของ/ปิดงาน/ไม่สำเร็จ/ล่าช้า/บันทึก + หลักฐานส่งต่อ DO) และ `odometerReadings[]` (เลขไมล์ปิดเที่ยว — DR-25) รวม ≤ 100 รายการ · ตอบ **207** `results[]` เรียงตามที่ส่ง (events ก่อน แล้ว odometerReadings): `applied` บันทึกและมีผล · `duplicate` clientEventId เดิม (ผลเดิม ไม่สร้างแถวใหม่) · `conflict` บันทึกแล้วแต่ติดธงรอผู้จัดรถ (ขัดลำดับ/เวลาเครื่องเพี้ยน/มาหลังปิด — ไม่แก้เวลา) · `rejected` ไม่บันทึก + `error` (รูปแบบผิด / ไม่ใช่งานของตน / ขัดกฎ) · **ไม่ใช่ transaction เดียว**: รายการที่ผ่านมีผลแม้รายการอื่นถูกปฏิเสธ · หลักฐานส่ง (`pods[]`) เก็บใน event และบันทึกลง DO เมื่อการปิดงานมีผล (`podsState`) — ไม่ครบ = PARTIAL · บันทึกไม่ได้ (มีแล้ว/ไฟล์ไม่พร้อม) = `FAILED` แต่การปิดงานยังมีผล · นอกรัศมี geofence = รับเก็บ + `geofenceWarning` (ไม่บังคับเหตุผล — เหตุการณ์เกิดไปแล้ว) · ค้างในเครื่องเกิน 72 ชม. (DR-22) / เกิดหลังถูกเปลี่ยนคนขับ = รับเก็บ + ธง LATE ไม่นับจนผู้จัดรถ \"ใช้\" · **webhook `stop.*`/`trip.*`/`delivery_order.*` ของ batch ยิงตอนไล่สถานะครั้งเดียวต่อเที่ยว** — ชนิดครบเท่าส่งทีละรายการ แต่ลำดับ/เวลา/snapshot เป็นสถานะท้ายชุด (ผู้รับห้ามพึ่งลำดับหรือ snapshot ระหว่างทาง — ใช้ `occurredAt` ของ event) · ไม่มีราคา/ต้นทุนในคำตอบ · lane mops (DR-24): `issues[]` แจ้งปัญหา (ผล `issue`) · `expenses[]` ค่าใช้จ่าย/น้ำมัน (`expense`) · `dvirReports[]` ตรวจรถก่อนออก + `dvirOverrides[]` ออกรถทั้งที่ไม่ผ่าน (`dvir`) · `tripResponses[]` รับ/ปฏิเสธงาน (`tripResponse` — เฉพาะเมื่อเปิด `driverApp.requireAcceptance`) · ผลเรียง events → odometerReadings → issues → expenses → dvirReports → dvirOverrides → tripResponses · บริษัทอ่านอย่างเดียว = รายการชนิดใหม่ `rejected` `driver_tenant_unavailable`",
         "operationId": "DriverSync_batch",
         "parameters": [
           {
@@ -85909,6 +85909,868 @@
           }
         ],
         "summary": "ปิดงานจุดส่งพร้อมหลักฐานส่ง (ePOD) ต่อ DO",
+        "tags": [
+          "driver"
+        ],
+        "x-required-scopes": [
+          "driver"
+        ]
+      }
+    },
+    "/v1/driver/issues": {
+      "post": {
+        "description": "body = รายการหนึ่งของ `issues[]` · BREAKDOWN/ACCIDENT ต้องมีรูป ≥ 1 (`photo_required`) · รูปอ้างด้วย clientDocumentId ได้ (อัปโหลดตามมา — ผูกให้อัตโนมัติ) · รถเสีย = ใบสั่งซ่อม REPORTED origin DRIVER_REPORT (แจ้งผู้จ่ายงาน/ผู้อนุมัติ) · อุบัติเหตุ = เคส OPEN source DRIVER_APP · ล่าช้า = stop_event DELAY ที่จุด (เที่ยวที่ยังวิ่ง) · ไม่มีรถบริษัท = เก็บเรื่องอย่างเดียว",
+        "operationId": "DriverOps_issue",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DriverIssueItemDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ส่งซ้ำ (clientEventId เดิม)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverIssueResultDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverIssueResultDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "description": "token หมดอายุ / เครื่องถูกเพิกถอน / คนขับถูกปิดใช้งาน",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "unauthorized": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/unauthorized",
+                      "title": "ต้องเข้าสู่ระบบ",
+                      "status": 401,
+                      "code": "unauthorized",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ไม่ใช่ token แอปคนขับ · บริษัทไม่ได้เปิดแอปคนขับ / ระงับ / หมดวันใช้งาน / อ่านอย่างเดียว",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "driver_app_not_enabled": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/driver_app_not_enabled",
+                      "title": "บริษัทยังไม่ได้เปิดใช้แอปคนขับ ติดต่อฝ่ายจัดรถของบริษัท",
+                      "status": 403,
+                      "code": "driver_app_not_enabled",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  },
+                  "driver_tenant_unavailable": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/driver_tenant_unavailable",
+                      "title": "ตอนนี้ใช้แอปคนขับกับบริษัทนี้ไม่ได้ ติดต่อฝ่ายจัดรถของบริษัท",
+                      "status": 403,
+                      "code": "driver_tenant_unavailable",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "เที่ยว/จุด/รถ ไม่ใช่ของคนขับคนนี้ (หรือบริษัทอื่น)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/not_found",
+                      "title": "ไม่พบข้อมูล",
+                      "status": 404,
+                      "code": "not_found",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "validation_failed": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/validation_failed",
+                      "title": "ข้อมูลไม่ถูกต้อง",
+                      "status": 422,
+                      "code": "validation_failed",
+                      "requestId": "b6a1c2d3-…",
+                      "errors": [
+                        {
+                          "field": "photoDocumentIds",
+                          "code": "photo_required",
+                          "message": "…"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "แจ้งปัญหา (M6) — รถเสีย → ใบสั่งซ่อม · อุบัติเหตุ → เคส · ล่าช้า → event DELAY · แจ้งผู้จัดรถ",
+        "tags": [
+          "driver"
+        ],
+        "x-required-scopes": [
+          "driver"
+        ]
+      }
+    },
+    "/v1/driver/expenses": {
+      "get": {
+        "description": "คงเหลือ = ได้รับ − ใช้ไป (อนุมัติ + รอตรวจ) − คืนแล้ว ของเงินเบิกที่ยังเปิดอยู่ (เบิกแล้ว/รอเคลียร์/รออนุมัติ) · ค่าใช้จ่าย = รายการที่ตนบันทึกจากแอปในเดือน `month` (เวลาไทย) พร้อมสถานะตรวจ + เหตุผลเมื่อปฏิเสธ · เงินเป็น string ทศนิยม 2 ตำแหน่ง",
+        "operationId": "DriverOps_expenses",
+        "parameters": [
+          {
+            "name": "month",
+            "required": false,
+            "in": "query",
+            "description": "เดือน (เวลาไทย) ของรายการค่าใช้จ่าย — ไม่ส่ง = เดือนนี้",
+            "schema": {
+              "example": "2026-12",
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverExpensesDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "description": "token หมดอายุ / เครื่องถูกเพิกถอน / คนขับถูกปิดใช้งาน",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "unauthorized": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/unauthorized",
+                      "title": "ต้องเข้าสู่ระบบ",
+                      "status": 401,
+                      "code": "unauthorized",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ไม่ใช่ token แอปคนขับ · บริษัทไม่ได้เปิดแอปคนขับ / ระงับ / หมดวันใช้งาน / อ่านอย่างเดียว",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "driver_app_not_enabled": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/driver_app_not_enabled",
+                      "title": "บริษัทยังไม่ได้เปิดใช้แอปคนขับ ติดต่อฝ่ายจัดรถของบริษัท",
+                      "status": 403,
+                      "code": "driver_app_not_enabled",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  },
+                  "driver_tenant_unavailable": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/driver_tenant_unavailable",
+                      "title": "ตอนนี้ใช้แอปคนขับกับบริษัทนี้ไม่ได้ ติดต่อฝ่ายจัดรถของบริษัท",
+                      "status": 403,
+                      "code": "driver_tenant_unavailable",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "validation_failed": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/validation_failed",
+                      "title": "ข้อมูลไม่ถูกต้อง",
+                      "status": 422,
+                      "code": "validation_failed",
+                      "requestId": "b6a1c2d3-…",
+                      "errors": [
+                        {
+                          "field": "month",
+                          "code": "matches",
+                          "message": "…"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "เงินเบิกคงเหลือ + เงินเบิกที่ได้รับ + ค่าใช้จ่ายที่บันทึก (M8)",
+        "tags": [
+          "driver"
+        ],
+        "x-required-scopes": [
+          "driver"
+        ]
+      },
+      "post": {
+        "description": "body = รายการหนึ่งของ `expenses[]` · ใบเสร็จบังคับ (อ้างด้วย clientDocumentId ได้ — ผูกเมื่ออัปโหลดเสร็จ) · น้ำมัน: ลิตร + เลขไมล์บังคับ · ลิตร ≤ ความจุถัง × 1.05 (`liters_exceed_tank`) · |ลิตร × ราคา/ลิตร − ยอด| ≤ 1.00 (`amount_mismatch`)",
+        "operationId": "DriverOps_expense",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DriverExpenseItemDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ส่งซ้ำ (clientEventId เดิม)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverExpenseResultDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverExpenseResultDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "description": "token หมดอายุ / เครื่องถูกเพิกถอน / คนขับถูกปิดใช้งาน",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "unauthorized": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/unauthorized",
+                      "title": "ต้องเข้าสู่ระบบ",
+                      "status": 401,
+                      "code": "unauthorized",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ไม่ใช่ token แอปคนขับ · บริษัทไม่ได้เปิดแอปคนขับ / ระงับ / หมดวันใช้งาน / อ่านอย่างเดียว",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "driver_app_not_enabled": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/driver_app_not_enabled",
+                      "title": "บริษัทยังไม่ได้เปิดใช้แอปคนขับ ติดต่อฝ่ายจัดรถของบริษัท",
+                      "status": 403,
+                      "code": "driver_app_not_enabled",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  },
+                  "driver_tenant_unavailable": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/driver_tenant_unavailable",
+                      "title": "ตอนนี้ใช้แอปคนขับกับบริษัทนี้ไม่ได้ ติดต่อฝ่ายจัดรถของบริษัท",
+                      "status": 403,
+                      "code": "driver_tenant_unavailable",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "validation_failed": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/validation_failed",
+                      "title": "ข้อมูลไม่ถูกต้อง",
+                      "status": 422,
+                      "code": "validation_failed",
+                      "requestId": "b6a1c2d3-…",
+                      "errors": [
+                        {
+                          "field": "liters",
+                          "code": "liters_exceed_tank",
+                          "message": "…"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "บันทึกค่าใช้จ่าย/น้ำมัน (M15) → บันทึกน้ำมัน \"รอตรวจ\" (source DRIVER_APP) + ผูกเงินเบิกที่เปิดอยู่",
+        "tags": [
+          "driver"
+        ],
+        "x-required-scopes": [
+          "driver"
+        ]
+      }
+    },
+    "/v1/driver/dvir/template": {
+      "get": {
+        "description": "ไม่ส่ง `vehicleId` = รถของวันนี้ (เที่ยวแรกของวันที่ตนเป็นคนขับหลัก → รถประจำ) · รถต้องเป็นรถประจำหรือรถของเที่ยวตัวเอง (อื่น = 404) · รถร่วม = 422 `subcontract_vehicle`",
+        "operationId": "DriverOps_dvirTemplate",
+        "parameters": [
+          {
+            "name": "vehicleId",
+            "required": false,
+            "in": "query",
+            "description": "ไม่ส่ง = รถของวันนี้ (เที่ยวแรกของวัน → รถประจำ)",
+            "schema": {
+              "example": "veh_…",
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverDvirTemplateDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "description": "token หมดอายุ / เครื่องถูกเพิกถอน / คนขับถูกปิดใช้งาน",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "unauthorized": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/unauthorized",
+                      "title": "ต้องเข้าสู่ระบบ",
+                      "status": 401,
+                      "code": "unauthorized",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ไม่ใช่ token แอปคนขับ · บริษัทไม่ได้เปิดแอปคนขับ / ระงับ / หมดวันใช้งาน / อ่านอย่างเดียว",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "driver_app_not_enabled": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/driver_app_not_enabled",
+                      "title": "บริษัทยังไม่ได้เปิดใช้แอปคนขับ ติดต่อฝ่ายจัดรถของบริษัท",
+                      "status": 403,
+                      "code": "driver_app_not_enabled",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  },
+                  "driver_tenant_unavailable": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/driver_tenant_unavailable",
+                      "title": "ตอนนี้ใช้แอปคนขับกับบริษัทนี้ไม่ได้ ติดต่อฝ่ายจัดรถของบริษัท",
+                      "status": 403,
+                      "code": "driver_tenant_unavailable",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "เที่ยว/จุด/รถ ไม่ใช่ของคนขับคนนี้ (หรือบริษัทอื่น)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/not_found",
+                      "title": "ไม่พบข้อมูล",
+                      "status": 404,
+                      "code": "not_found",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "validation_failed": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/validation_failed",
+                      "title": "ข้อมูลไม่ถูกต้อง",
+                      "status": 422,
+                      "code": "validation_failed",
+                      "requestId": "b6a1c2d3-…",
+                      "errors": [
+                        {
+                          "field": "vehicleId",
+                          "code": "subcontract_vehicle",
+                          "message": "…"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "checklist ตรวจรถก่อนออกของรถ (M7) + ต้องตรวจวันนี้ไหม + เลขไมล์ล่าสุด",
+        "tags": [
+          "driver"
+        ],
+        "x-required-scopes": [
+          "driver"
+        ]
+      }
+    },
+    "/v1/driver/dvir": {
+      "post": {
+        "description": "body = รายการหนึ่งของ `dvirReports[]` · ครบทุกข้อ · ไม่ผ่าน = หมายเหตุ + รูป ≥ 1 (อ้างด้วย clientDocumentId ได้) · ข้อวิกฤตไม่ผ่าน → ผล FAIL + ใบสั่งซ่อมอัตโนมัติ — **ไม่บล็อก** ออกรถได้ด้วยเหตุผล (`overrideReason` หรือ `dvirOverrides[]` ภายหลัง — DR-04)",
+        "operationId": "DriverOps_dvir",
+        "parameters": [
+          {
+            "name": "Idempotency-Key",
+            "in": "header",
+            "required": false,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DriverDvirReportDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ส่งซ้ำ (clientEventId เดิม)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverDvirResultDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverDvirResultDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "description": "token หมดอายุ / เครื่องถูกเพิกถอน / คนขับถูกปิดใช้งาน",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "unauthorized": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/unauthorized",
+                      "title": "ต้องเข้าสู่ระบบ",
+                      "status": 401,
+                      "code": "unauthorized",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "403": {
+            "description": "ไม่ใช่ token แอปคนขับ · บริษัทไม่ได้เปิดแอปคนขับ / ระงับ / หมดวันใช้งาน / อ่านอย่างเดียว",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "driver_app_not_enabled": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/driver_app_not_enabled",
+                      "title": "บริษัทยังไม่ได้เปิดใช้แอปคนขับ ติดต่อฝ่ายจัดรถของบริษัท",
+                      "status": 403,
+                      "code": "driver_app_not_enabled",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  },
+                  "driver_tenant_unavailable": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/driver_tenant_unavailable",
+                      "title": "ตอนนี้ใช้แอปคนขับกับบริษัทนี้ไม่ได้ ติดต่อฝ่ายจัดรถของบริษัท",
+                      "status": 403,
+                      "code": "driver_tenant_unavailable",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "description": "เที่ยว/จุด/รถ ไม่ใช่ของคนขับคนนี้ (หรือบริษัทอื่น)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "not_found": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/not_found",
+                      "title": "ไม่พบข้อมูล",
+                      "status": 404,
+                      "code": "not_found",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "422": {
+            "description": "ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "validation_failed": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/validation_failed",
+                      "title": "ข้อมูลไม่ถูกต้อง",
+                      "status": 422,
+                      "code": "validation_failed",
+                      "requestId": "b6a1c2d3-…",
+                      "errors": [
+                        {
+                          "field": "items",
+                          "code": "incomplete",
+                          "message": "…"
+                        }
+                      ]
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "ส่งผลตรวจรถก่อนออก (M7)",
         "tags": [
           "driver"
         ],
@@ -108226,7 +109088,8 @@
               "INC",
               "PAY",
               "ADV",
-              "FX"
+              "FX",
+              "ISS"
             ]
           },
           "prefix": {
@@ -142967,12 +143830,19 @@
             "type": "string",
             "nullable": true,
             "example": "10 ล้อ"
+          },
+          "tankCapacityL": {
+            "type": "string",
+            "nullable": true,
+            "example": "200",
+            "description": "ความจุถังน้ำมัน (ลิตร) — แอปตรวจ \"ลิตร ≤ ความจุ × 1.05\" ตอนบันทึกน้ำมัน (M15) · null = ไม่ได้ตั้ง"
           }
         },
         "required": [
           "id",
           "plate",
-          "vehicleType"
+          "vehicleType",
+          "tankCapacityL"
         ]
       },
       "DriverTodayReasonDto": {
@@ -143339,6 +144209,47 @@
           "deliveryOrders"
         ]
       },
+      "DriverTripAcceptanceDto": {
+        "type": "object",
+        "properties": {
+          "required": {
+            "type": "boolean",
+            "description": "ต้องตอบรับ (ค่าตั้ง `driverApp.requireAcceptance` เปิด + ปล่อยงานแล้ว) — false = ไม่แสดงจอ M11"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "ACCEPTED",
+              "REJECTED"
+            ],
+            "nullable": true,
+            "description": "PENDING = รอตอบ (เที่ยวยังไม่เริ่ม) · null = ไม่ต้องตอบ"
+          },
+          "respondBy": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time",
+            "description": "ตอบภายใน (ปล่อยงาน + 30 นาที)"
+          },
+          "reasonCode": {
+            "type": "string",
+            "enum": [
+              "NOT_AVAILABLE",
+              "TOO_FAR",
+              "WRONG_VEHICLE",
+              "OTHER"
+            ],
+            "nullable": true
+          }
+        },
+        "required": [
+          "required",
+          "status",
+          "respondBy",
+          "reasonCode"
+        ]
+      },
       "DriverTodayTripDto": {
         "type": "object",
         "properties": {
@@ -143430,6 +144341,14 @@
             "items": {
               "$ref": "#/components/schemas/DriverTodayStopDto"
             }
+          },
+          "acceptance": {
+            "description": "M11 รับ/ปฏิเสธงาน (ค่าตั้ง `driverApp.requireAcceptance` — ปิด = `required: false`)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DriverTripAcceptanceDto"
+              }
+            ]
           }
         },
         "required": [
@@ -143446,7 +144365,84 @@
           "trailer",
           "partnerName",
           "vehicleChangeable",
-          "stops"
+          "stops",
+          "acceptance"
+        ]
+      },
+      "DriverTodayDvirLastDto": {
+        "type": "object",
+        "properties": {
+          "clientEventId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "inspectedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "PASS_WITH_DEFECTS",
+              "FAIL"
+            ]
+          },
+          "criticalDefectCount": {
+            "type": "number"
+          },
+          "overridden": {
+            "type": "boolean",
+            "description": "อนุญาตออกรถแล้ว (คนขับใส่เหตุผล / ผู้จัดรถอนุญาต)"
+          },
+          "workOrderNo": {
+            "type": "string",
+            "nullable": true,
+            "example": "WO-2612-0012"
+          }
+        },
+        "required": [
+          "clientEventId",
+          "inspectedAt",
+          "result",
+          "criticalDefectCount",
+          "overridden",
+          "workOrderNo"
+        ]
+      },
+      "DriverTodayDvirDto": {
+        "type": "object",
+        "properties": {
+          "required": {
+            "type": "boolean",
+            "description": "บริษัทบังคับตรวจรถก่อนออก (`dvir.required`) และรถของวันนี้เป็นรถบริษัท"
+          },
+          "vehicleId": {
+            "type": "string",
+            "nullable": true,
+            "description": "รถของวันนี้ (เที่ยวแรกของวัน → รถประจำ)"
+          },
+          "doneToday": {
+            "type": "boolean",
+            "description": "คนขับคนนี้ตรวจรถคันนี้แล้ววันนี้ (เวลาไทย)"
+          },
+          "last": {
+            "nullable": true,
+            "description": "ใบตรวจล่าสุดของวันนี้",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DriverTodayDvirLastDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "required",
+          "vehicleId",
+          "doneToday",
+          "last"
         ]
       },
       "DriverTodayDto": {
@@ -143527,6 +144523,14 @@
             "items": {
               "$ref": "#/components/schemas/DriverTodayTripDto"
             }
+          },
+          "dvir": {
+            "description": "M7 ตรวจรถก่อนออกของวันนี้ (การ์ดบังคับใน M2 เมื่อ `required` และยังไม่ `doneToday`)",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DriverTodayDvirDto"
+              }
+            ]
           }
         },
         "required": [
@@ -143539,7 +144543,8 @@
           "defaultVehicle",
           "vehicleOptions",
           "vehicleChangeReasons",
-          "trips"
+          "trips",
+          "dvir"
         ]
       },
       "DriverChangeVehicleDto": {
@@ -143913,6 +144918,366 @@
           "occurredAt"
         ]
       },
+      "DriverIssueItemDto": {
+        "type": "object",
+        "properties": {
+          "clientEventId": {
+            "type": "string",
+            "format": "uuid",
+            "example": "6f1d3c1e-8a7b-4c2d-9e0f-1a2b3c4d5e6f",
+            "description": "UUID ที่ client สร้างตอนกดปุ่ม (UUIDv4) — unique ต่อบริษัท: ส่งซ้ำ (จุด + ชนิดเดิม) → **200 + event เดิม** ไม่สร้างแถวใหม่ · ใช้กับจุด/ชนิดอื่น → 409 `stop_event_duplicate`"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-11-17T09:42:00+07:00",
+            "description": "เวลาที่เกิดจริงบนเครื่อง (RFC 3339 `YYYY-MM-DDTHH:MM:SS[.fff]` + `Z`/`±HH:MM` — รับ `±HHMM`) — ใช้เรียงลำดับและเป็นเวลาถึง/ออก · บันทึกย้อนหลังได้"
+          },
+          "lat": {
+            "type": "number",
+            "nullable": true,
+            "minimum": -90,
+            "maximum": 90,
+            "example": 13.6447,
+            "description": "ละติจูด ณ เวลากด (ส่งคู่กับ lng; เก็บทศนิยม 6 ตำแหน่ง) — null/ไม่ส่ง = ไม่ได้ให้สิทธิ์ตำแหน่ง"
+          },
+          "lng": {
+            "type": "number",
+            "nullable": true,
+            "minimum": -180,
+            "maximum": 180,
+            "example": 100.6089
+          },
+          "accuracyM": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 9999999,
+            "example": 12.5,
+            "description": "ความแม่นของพิกัด (เมตร)"
+          },
+          "category": {
+            "type": "string",
+            "enum": [
+              "BREAKDOWN",
+              "ACCIDENT",
+              "DELAY",
+              "CUSTOMER",
+              "OTHER"
+            ],
+            "description": "BREAKDOWN รถเสีย → ใบสั่งซ่อม REPORTED · ACCIDENT อุบัติเหตุ → เคสอุบัติเหตุ · DELAY ล่าช้า → stop_event DELAY · CUSTOMER ปัญหาที่ลูกค้า · OTHER อื่นๆ — ทุกประเภทแจ้งผู้จัดรถ"
+          },
+          "tripId": {
+            "type": "string",
+            "nullable": true,
+            "example": "trp_0123456789abcdef0123456789abcdef"
+          },
+          "tripStopId": {
+            "type": "string",
+            "nullable": true,
+            "example": "stp_0123456789abcdef0123456789abcdef",
+            "description": "จุดที่เกี่ยว (ต้องอยู่ในเที่ยว `tripId` ถ้าส่งทั้งคู่) — DELAY ไม่ส่ง = จุดถัดไปที่ยังไม่เสร็จของเที่ยว"
+          },
+          "description": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 2000
+          },
+          "photoDocumentIds": {
+            "maxItems": 10,
+            "description": "รูป (kind `ISSUE_PHOTO`) — บังคับ ≥ 1 เมื่อ BREAKDOWN/ACCIDENT (`photo_required`) · อ้างไฟล์ด้วย `doc_…` หรือ `clientDocumentId` (UUID) ของไฟล์ที่จะอัปโหลดตามมา (ไฟล์ส่งหลังรายการ) · ไฟล์ต้องเป็นของคนขับคนนี้",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "deviceClockOffsetMs": {
+            "type": "number",
+            "nullable": true,
+            "description": "เวลาเครื่อง − เวลา server (ms)"
+          }
+        },
+        "required": [
+          "clientEventId",
+          "occurredAt",
+          "category"
+        ]
+      },
+      "DriverExpenseItemDto": {
+        "type": "object",
+        "properties": {
+          "clientEventId": {
+            "type": "string",
+            "format": "uuid",
+            "example": "6f1d3c1e-8a7b-4c2d-9e0f-1a2b3c4d5e6f",
+            "description": "UUID ที่ client สร้างตอนกดปุ่ม (UUIDv4) — unique ต่อบริษัท: ส่งซ้ำ (จุด + ชนิดเดิม) → **200 + event เดิม** ไม่สร้างแถวใหม่ · ใช้กับจุด/ชนิดอื่น → 409 `stop_event_duplicate`"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time",
+            "example": "2026-11-17T09:42:00+07:00",
+            "description": "เวลาที่เกิดจริงบนเครื่อง (RFC 3339 `YYYY-MM-DDTHH:MM:SS[.fff]` + `Z`/`±HH:MM` — รับ `±HHMM`) — ใช้เรียงลำดับและเป็นเวลาถึง/ออก · บันทึกย้อนหลังได้"
+          },
+          "lat": {
+            "type": "number",
+            "nullable": true,
+            "minimum": -90,
+            "maximum": 90,
+            "example": 13.6447,
+            "description": "ละติจูด ณ เวลากด (ส่งคู่กับ lng; เก็บทศนิยม 6 ตำแหน่ง) — null/ไม่ส่ง = ไม่ได้ให้สิทธิ์ตำแหน่ง"
+          },
+          "lng": {
+            "type": "number",
+            "nullable": true,
+            "minimum": -180,
+            "maximum": 180,
+            "example": 100.6089
+          },
+          "accuracyM": {
+            "type": "number",
+            "nullable": true,
+            "minimum": 0,
+            "maximum": 9999999,
+            "example": 12.5,
+            "description": "ความแม่นของพิกัด (เมตร)"
+          },
+          "entryType": {
+            "type": "string",
+            "enum": [
+              "FUEL",
+              "TOLL",
+              "FINE",
+              "PARKING",
+              "OTHER"
+            ]
+          },
+          "amount": {
+            "type": "string",
+            "example": "5731.01",
+            "description": "ยอดรวมตามใบเสร็จ (string ทศนิยม ≤ 2 ตำแหน่ง)"
+          },
+          "liters": {
+            "type": "string",
+            "nullable": true,
+            "example": "182.40",
+            "description": "น้ำมันเท่านั้น (บังคับ) — ≤ ความจุถัง × 1.05 (`liters_exceed_tank`)"
+          },
+          "pricePerLiter": {
+            "type": "string",
+            "nullable": true,
+            "example": "31.42",
+            "description": "น้ำมันเท่านั้น — |ลิตร × ราคา/ลิตร − ยอด| ≤ 1.00 (`amount_mismatch`)"
+          },
+          "isFullTank": {
+            "type": "boolean",
+            "default": false
+          },
+          "odometerKm": {
+            "type": "number",
+            "nullable": true,
+            "example": 245180,
+            "description": "น้ำมันเท่านั้น (บังคับ)"
+          },
+          "stationName": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 200,
+            "example": "ปตท. สาขาบางนา กม.5"
+          },
+          "receiptDocumentId": {
+            "type": "string",
+            "example": "7c0f…-uuid",
+            "description": "ใบเสร็จ (kind `RECEIPT`) — บังคับ · อ้างไฟล์ด้วย `doc_…` หรือ `clientDocumentId` (UUID) ของไฟล์ที่จะอัปโหลดตามมา (ไฟล์ส่งหลังรายการ) · ไฟล์ต้องเป็นของคนขับคนนี้"
+          },
+          "tripId": {
+            "type": "string",
+            "nullable": true,
+            "example": "trp_0123456789abcdef0123456789abcdef"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500
+          }
+        },
+        "required": [
+          "clientEventId",
+          "occurredAt",
+          "entryType",
+          "amount",
+          "receiptDocumentId"
+        ]
+      },
+      "DriverDvirItemDto": {
+        "type": "object",
+        "properties": {
+          "itemCode": {
+            "type": "string",
+            "example": "BRAKES"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "FAIL",
+              "NA"
+            ]
+          },
+          "note": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500,
+            "description": "บังคับเมื่อ FAIL"
+          },
+          "photoDocumentIds": {
+            "maxItems": 5,
+            "description": "รูป (kind `DVIR_PHOTO`) — บังคับ ≥ 1 เมื่อ FAIL · อ้างไฟล์ด้วย `doc_…` หรือ `clientDocumentId` (UUID) ของไฟล์ที่จะอัปโหลดตามมา (ไฟล์ส่งหลังรายการ) · ไฟล์ต้องเป็นของคนขับคนนี้",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        },
+        "required": [
+          "itemCode",
+          "status"
+        ]
+      },
+      "DriverDvirReportDto": {
+        "type": "object",
+        "properties": {
+          "clientEventId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "vehicleId": {
+            "type": "string",
+            "example": "veh_0123456789abcdef0123456789abcdef"
+          },
+          "tripId": {
+            "type": "string",
+            "nullable": true
+          },
+          "inspectionType": {
+            "type": "string",
+            "enum": [
+              "PRE_TRIP",
+              "POST_TRIP"
+            ],
+            "default": "PRE_TRIP"
+          },
+          "inspectedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "odometerKm": {
+            "type": "number",
+            "example": 245180
+          },
+          "lat": {
+            "type": "number",
+            "nullable": true
+          },
+          "lng": {
+            "type": "number",
+            "nullable": true
+          },
+          "items": {
+            "description": "ครบทุกข้อของ checklist",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriverDvirItemDto"
+            }
+          },
+          "overrideReason": {
+            "type": "string",
+            "nullable": true,
+            "description": "ออกรถทั้งที่ข้อวิกฤตไม่ผ่าน (DR-04 — ≥ 10 ตัว)"
+          }
+        },
+        "required": [
+          "clientEventId",
+          "vehicleId",
+          "inspectedAt",
+          "odometerKm",
+          "items"
+        ]
+      },
+      "DriverDvirOverrideDto": {
+        "type": "object",
+        "properties": {
+          "clientEventId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "dvirClientEventId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "`clientEventId` ของใบตรวจที่ส่งไปแล้ว (ของคนขับคนนี้)"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 500
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "clientEventId",
+          "dvirClientEventId",
+          "reason",
+          "occurredAt"
+        ]
+      },
+      "DriverTripResponseItemDto": {
+        "type": "object",
+        "properties": {
+          "clientEventId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "tripId": {
+            "type": "string",
+            "example": "trp_0123456789abcdef0123456789abcdef"
+          },
+          "response": {
+            "type": "string",
+            "enum": [
+              "ACCEPT",
+              "REJECT"
+            ]
+          },
+          "reasonCode": {
+            "type": "string",
+            "enum": [
+              "NOT_AVAILABLE",
+              "TOO_FAR",
+              "WRONG_VEHICLE",
+              "OTHER"
+            ],
+            "nullable": true,
+            "description": "บังคับเมื่อ REJECT (ต้นแบบ M11: รถไม่ว่าง / อยู่ไกล / รถไม่ตรงประเภท / อื่นๆ)"
+          },
+          "note": {
+            "type": "string",
+            "nullable": true,
+            "maxLength": 500
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "clientEventId",
+          "tripId",
+          "response",
+          "occurredAt"
+        ]
+      },
       "DriverSyncBatchDto": {
         "type": "object",
         "properties": {
@@ -143928,6 +145293,46 @@
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/DriverOdometerReadingDto"
+            }
+          },
+          "issues": {
+            "maxItems": 100,
+            "description": "แจ้งปัญหา (M6) — ผล `issue`",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriverIssueItemDto"
+            }
+          },
+          "expenses": {
+            "maxItems": 100,
+            "description": "ค่าใช้จ่าย/น้ำมัน (M15) — ผล `expense`",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriverExpenseItemDto"
+            }
+          },
+          "dvirReports": {
+            "maxItems": 100,
+            "description": "ตรวจรถก่อนออก (M7) — ผล `dvir`",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriverDvirReportDto"
+            }
+          },
+          "dvirOverrides": {
+            "maxItems": 100,
+            "description": "ออกรถทั้งที่ตรวจไม่ผ่าน + เหตุผล (DR-04) — ผล `dvir`",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriverDvirOverrideDto"
+            }
+          },
+          "tripResponses": {
+            "maxItems": 100,
+            "description": "รับ/ปฏิเสธงาน (M11 — เฉพาะเมื่อบริษัทเปิด `driverApp.requireAcceptance` · ปิด = rejected `acceptance_disabled`)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriverTripResponseItemDto"
             }
           }
         }
@@ -144022,6 +145427,93 @@
           "title"
         ]
       },
+      "DriverSyncIssueDto": {
+        "type": "object",
+        "properties": {
+          "issueNo": {
+            "type": "string",
+            "example": "ISS-2612-0001"
+          },
+          "workOrderNo": {
+            "type": "string",
+            "nullable": true
+          },
+          "incidentNo": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "issueNo",
+          "workOrderNo",
+          "incidentNo"
+        ]
+      },
+      "DriverSyncExpenseDto": {
+        "type": "object",
+        "properties": {
+          "logNo": {
+            "type": "string",
+            "example": "FX-2612-0001"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED"
+            ]
+          }
+        },
+        "required": [
+          "logNo",
+          "status"
+        ]
+      },
+      "DriverSyncDvirDto": {
+        "type": "object",
+        "properties": {
+          "result": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "PASS_WITH_DEFECTS",
+              "FAIL"
+            ]
+          },
+          "criticalDefectCount": {
+            "type": "number"
+          },
+          "workOrderNo": {
+            "type": "string",
+            "nullable": true
+          },
+          "overridden": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "result",
+          "criticalDefectCount",
+          "workOrderNo",
+          "overridden"
+        ]
+      },
+      "DriverSyncTripResponseDto": {
+        "type": "object",
+        "properties": {
+          "response": {
+            "type": "string",
+            "enum": [
+              "ACCEPT",
+              "REJECT"
+            ]
+          }
+        },
+        "required": [
+          "response"
+        ]
+      },
       "DriverSyncResultDto": {
         "type": "object",
         "properties": {
@@ -144029,7 +145521,12 @@
             "type": "string",
             "enum": [
               "event",
-              "odometerReading"
+              "odometerReading",
+              "issue",
+              "expense",
+              "dvirReport",
+              "dvirOverride",
+              "tripResponse"
             ]
           },
           "clientEventId": {
@@ -144101,6 +145598,38 @@
           },
           "error": {
             "$ref": "#/components/schemas/DriverSyncErrorDto"
+          },
+          "issue": {
+            "description": "`issue`: เลขอ้างอิง",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DriverSyncIssueDto"
+              }
+            ]
+          },
+          "expense": {
+            "description": "`expense`: เลขบันทึก + สถานะตรวจ",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DriverSyncExpenseDto"
+              }
+            ]
+          },
+          "dvir": {
+            "description": "`dvirReport` / `dvirOverride`: ผลตรวจ",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DriverSyncDvirDto"
+              }
+            ]
+          },
+          "tripResponse": {
+            "description": "`tripResponse`",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DriverSyncTripResponseDto"
+              }
+            ]
           }
         },
         "required": [
@@ -144240,6 +145769,440 @@
           "clientEventId",
           "occurredAt",
           "type"
+        ]
+      },
+      "DriverIssueResultDto": {
+        "type": "object",
+        "properties": {
+          "issueId": {
+            "type": "string",
+            "example": "iss_0123456789abcdef0123456789abcdef"
+          },
+          "issueNo": {
+            "type": "string",
+            "example": "ISS-2612-0001"
+          },
+          "workOrderId": {
+            "type": "string",
+            "nullable": true,
+            "example": "wo_…"
+          },
+          "workOrderNo": {
+            "type": "string",
+            "nullable": true,
+            "example": "WO-2612-0012"
+          },
+          "incidentId": {
+            "type": "string",
+            "nullable": true,
+            "example": "inc_…"
+          },
+          "incidentNo": {
+            "type": "string",
+            "nullable": true,
+            "example": "ACC-2612-0007"
+          },
+          "attachmentsPending": {
+            "type": "number",
+            "description": "รูปที่อ้างแต่ยังไม่มา (ผูกให้อัตโนมัติเมื่ออัปโหลดเสร็จ)"
+          }
+        },
+        "required": [
+          "issueId",
+          "issueNo",
+          "workOrderId",
+          "workOrderNo",
+          "incidentId",
+          "incidentNo",
+          "attachmentsPending"
+        ]
+      },
+      "DriverExpenseSummaryDto": {
+        "type": "object",
+        "properties": {
+          "received": {
+            "type": "string",
+            "example": "3000.00",
+            "description": "เงินเบิกที่ได้รับ (เงินเบิกที่ยังเปิดอยู่)"
+          },
+          "used": {
+            "type": "string",
+            "example": "2065.28",
+            "description": "ใช้ไป = ค่าใช้จ่ายที่อนุมัติแล้ว + รอตรวจ"
+          },
+          "balance": {
+            "type": "string",
+            "example": "934.72",
+            "description": "คงเหลือ = ได้รับ − ใช้ไป − คืนแล้ว"
+          }
+        },
+        "required": [
+          "received",
+          "used",
+          "balance"
+        ]
+      },
+      "DriverExpenseAdvanceRefDto": {
+        "type": "object",
+        "properties": {
+          "advanceNo": {
+            "type": "string",
+            "example": "ADV-2611-0021"
+          },
+          "tripNo": {
+            "type": "string",
+            "nullable": true,
+            "example": "TRP-2611-0041"
+          }
+        },
+        "required": [
+          "advanceNo",
+          "tripNo"
+        ]
+      },
+      "DriverExpenseAdvanceDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "cadv_…"
+          },
+          "advanceNo": {
+            "type": "string",
+            "example": "ADV-2611-0021"
+          },
+          "tripNo": {
+            "type": "string",
+            "nullable": true
+          },
+          "status": {
+            "type": "string",
+            "example": "PAID"
+          },
+          "amount": {
+            "type": "string",
+            "example": "3000.00"
+          },
+          "spent": {
+            "type": "string",
+            "example": "2065.28"
+          },
+          "returned": {
+            "type": "string",
+            "example": "0.00"
+          },
+          "balance": {
+            "type": "string",
+            "example": "934.72"
+          },
+          "paidAt": {
+            "type": "string",
+            "nullable": true,
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "advanceNo",
+          "tripNo",
+          "status",
+          "amount",
+          "spent",
+          "returned",
+          "balance",
+          "paidAt"
+        ]
+      },
+      "DriverExpenseRowDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "fuel_…"
+          },
+          "logNo": {
+            "type": "string",
+            "example": "FX-2612-0001"
+          },
+          "clientEventId": {
+            "type": "string",
+            "nullable": true,
+            "format": "uuid"
+          },
+          "entryType": {
+            "type": "string",
+            "enum": [
+              "FUEL",
+              "TOLL",
+              "FINE",
+              "PARKING",
+              "OTHER"
+            ]
+          },
+          "amount": {
+            "type": "string",
+            "example": "1980.28"
+          },
+          "liters": {
+            "type": "string",
+            "nullable": true,
+            "example": "62.00"
+          },
+          "odometerKm": {
+            "type": "number",
+            "nullable": true,
+            "example": 245010
+          },
+          "stationName": {
+            "type": "string",
+            "nullable": true
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED"
+            ]
+          },
+          "rejectReason": {
+            "type": "string",
+            "nullable": true,
+            "description": "เหตุผลเมื่อปฏิเสธ"
+          },
+          "receiptPending": {
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "id",
+          "logNo",
+          "clientEventId",
+          "entryType",
+          "amount",
+          "liters",
+          "odometerKm",
+          "stationName",
+          "occurredAt",
+          "status",
+          "rejectReason",
+          "receiptPending"
+        ]
+      },
+      "DriverExpensesDto": {
+        "type": "object",
+        "properties": {
+          "summary": {
+            "$ref": "#/components/schemas/DriverExpenseSummaryDto"
+          },
+          "current": {
+            "nullable": true,
+            "description": "เงินเบิกที่เปิดอยู่ล่าสุด (ค่าใช้จ่ายใหม่ผูกกับใบนี้ก่อน ถ้าไม่ระบุเที่ยว)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DriverExpenseAdvanceRefDto"
+              }
+            ]
+          },
+          "advances": {
+            "description": "เงินเบิกที่ยังเปิดอยู่ + ที่เบิกในเดือนนี้ (ไม่รวมที่ยกเลิก)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriverExpenseAdvanceDto"
+            }
+          },
+          "expenses": {
+            "description": "ค่าใช้จ่ายที่บันทึกจากแอปในเดือนนี้ (ใหม่ก่อน)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DriverExpenseRowDto"
+            }
+          }
+        },
+        "required": [
+          "summary",
+          "current",
+          "advances",
+          "expenses"
+        ]
+      },
+      "DriverExpenseResultDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "fuel_0123456789abcdef0123456789abcdef"
+          },
+          "logNo": {
+            "type": "string",
+            "example": "FX-2612-0001"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "PENDING",
+              "APPROVED",
+              "REJECTED"
+            ]
+          },
+          "receiptPending": {
+            "type": "boolean",
+            "description": "ใบเสร็จยังไม่อัปโหลด (ผูกให้อัตโนมัติเมื่อเสร็จ)"
+          }
+        },
+        "required": [
+          "id",
+          "logNo",
+          "status",
+          "receiptPending"
+        ]
+      },
+      "DvirTemplateItemDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "example": "BRAKES"
+          },
+          "label": {
+            "type": "string",
+            "example": "เบรกและเบรกมือ"
+          },
+          "critical": {
+            "type": "boolean",
+            "description": "ข้อวิกฤต — ไม่ผ่าน = ผล FAIL + เปิดใบสั่งซ่อมอัตโนมัติ"
+          }
+        },
+        "required": [
+          "code",
+          "label",
+          "critical"
+        ]
+      },
+      "DriverOdometerRefDto": {
+        "type": "object",
+        "properties": {
+          "km": {
+            "type": "number",
+            "example": 244872
+          },
+          "at": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "km",
+          "at"
+        ]
+      },
+      "DriverDvirTemplateDto": {
+        "type": "object",
+        "properties": {
+          "vehicleId": {
+            "type": "string",
+            "example": "veh_…"
+          },
+          "templateVersion": {
+            "type": "string",
+            "example": "v-1a2b3c4d"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "VEHICLE_TYPE",
+              "TENANT",
+              "SYSTEM"
+            ],
+            "description": "ที่มาของ checklist: ค่าตั้งต่อประเภทรถ / ค่าตั้งของบริษัท / ชุดของระบบ"
+          },
+          "items": {
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/DvirTemplateItemDto"
+            }
+          },
+          "required": {
+            "type": "boolean",
+            "description": "บริษัทเปิดบังคับตรวจ (`dvir.required`)"
+          },
+          "requiredToday": {
+            "type": "boolean",
+            "description": "ต้องตรวจวันนี้ = บังคับ และยังไม่มีใบ PRE_TRIP ของรถ (+ คนขับ ถ้าส่ง) วันนี้ (เวลาไทย) — docs/01 §5.5 `requiredToday`"
+          },
+          "doneToday": {
+            "type": "boolean",
+            "description": "คนขับคนนี้ตรวจรถคันนี้ (PRE_TRIP) แล้ววันนี้ — ตรวจเช้าแล้วเที่ยวบ่ายไม่ต้องตรวจซ้ำ"
+          },
+          "lastOdometer": {
+            "nullable": true,
+            "description": "เลขไมล์ล่าสุดของรถ (\"ครั้งก่อน …\")",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DriverOdometerRefDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "vehicleId",
+          "templateVersion",
+          "source",
+          "items",
+          "required",
+          "requiredToday",
+          "doneToday",
+          "lastOdometer"
+        ]
+      },
+      "DriverDvirResultDto": {
+        "type": "object",
+        "properties": {
+          "dvirReportId": {
+            "type": "string",
+            "example": "dvir_…"
+          },
+          "result": {
+            "type": "string",
+            "enum": [
+              "PASS",
+              "PASS_WITH_DEFECTS",
+              "FAIL"
+            ]
+          },
+          "criticalDefectCount": {
+            "type": "number"
+          },
+          "workOrderId": {
+            "type": "string",
+            "nullable": true
+          },
+          "workOrderNo": {
+            "type": "string",
+            "nullable": true,
+            "example": "WO-2612-0012"
+          },
+          "overridden": {
+            "type": "boolean"
+          },
+          "attachmentsPending": {
+            "type": "number"
+          }
+        },
+        "required": [
+          "dvirReportId",
+          "result",
+          "criticalDefectCount",
+          "workOrderId",
+          "workOrderNo",
+          "overridden",
+          "attachmentsPending"
         ]
       },
       "DriverPositionDto": {
@@ -148328,28 +150291,6 @@
           "date",
           "summary",
           "rows"
-        ]
-      },
-      "DvirTemplateItemDto": {
-        "type": "object",
-        "properties": {
-          "code": {
-            "type": "string",
-            "example": "BRAKES"
-          },
-          "label": {
-            "type": "string",
-            "example": "เบรกและเบรกมือ"
-          },
-          "critical": {
-            "type": "boolean",
-            "description": "ข้อวิกฤต — ไม่ผ่าน = ผล FAIL + เปิดใบสั่งซ่อมอัตโนมัติ"
-          }
-        },
-        "required": [
-          "code",
-          "label",
-          "critical"
         ]
       },
       "DvirTemplateDto": {

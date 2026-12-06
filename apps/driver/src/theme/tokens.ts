@@ -104,6 +104,9 @@ export const size = {
   stepDot: 28,
   stepLine: 2,
   stepLineMin: 12,
+  // lane mops — รูปย่อ (ph: 72×72 มุม 10 padding 5) · แถบความคืบหน้า M7 (dv.pct: สูง 4 มุม 2)
+  thumb: 72,
+  progress: 4,
 } as const;
 
 /**
@@ -161,6 +164,10 @@ export const text = {
   addr: { fontSize: 15, lineHeight: 15 * 1.6, fontFamily: fontFamily.regular }, // ที่อยู่ / รายการสินค้า / ผู้ติดต่อ
   addrStrong: { fontSize: 15, lineHeight: 15 * 1.6, fontFamily: fontFamily.semibold }, // จำนวนสินค้า (600)
   emptyTitle: { fontSize: 17, lineHeight: 17 * 1.6, fontFamily: fontFamily.semibold }, // S1 "ไม่มีงานวันนี้"
+  // lane mops — M8 ยอดคงเหลือ (ad.remain 28/600 1.35) · M11 เส้นทาง (nj 20/600) · ป้ายเวลาบนรูป (ph.t 12/1.3)
+  balance: { fontSize: 28, lineHeight: 28 * 1.35, fontFamily: fontFamily.semibold },
+  route: { fontSize: 20, lineHeight: 20 * 1.6, fontFamily: fontFamily.semibold },
+  thumb: { fontSize: 12, lineHeight: 12 * 1.3, fontFamily: fontFamily.regular },
 } as const;
 
 /** ขนาดไอคอน lucide ที่ต้นแบบใช้ (`<lu-i s="…">`) */

@@ -131,6 +131,24 @@ export interface NotificationVars {
     driver: string | null;
     urgent: boolean;
   };
+  /**
+   * P2D-ST5-T03 คนขับแจ้งปัญหาจากแอป M6 (อุบัติเหตุ/ล่าช้า/ปัญหาที่ลูกค้า/อื่นๆ — รถเสียแจ้งผ่าน `work_order.reported`) ·
+   * category = BREAKDOWN/ACCIDENT/DELAY/CUSTOMER/OTHER · ไม่ใส่ยอดเงิน/พิกัด
+   */
+  'driver_issue.reported': {
+    issueNo: string;
+    category: string;
+    driver: string;
+    tripNo: string | null;
+    text: string | null;
+  };
+  /** P2D-ST6-T03 คนขับปฏิเสธงาน (M11 — ค่าตั้ง requireAcceptance) · reasonCode = NOT_AVAILABLE/TOO_FAR/WRONG_VEHICLE/OTHER */
+  'driver.trip_rejected': {
+    tripNo: string;
+    driver: string;
+    reasonCode: string;
+    note: string | null;
+  };
   /** ST6-T06 ใบสำคัญจ่ายรถร่วมมีรายการโต้แย้ง (docs/04 I "dispute") · ref = เลขใบ/งวด · count = รายการโต้แย้งค้าง — ไม่ใส่ยอดเงิน */
   'settlement.disputed': { carrier: string; ref: string; count: number };
   /** ST9-T08 connector หยุดทำงาน (status ERROR — docs/04 I "connector ล่ม") · label = รหัส adapter · code = รหัสปัญหา */
@@ -349,6 +367,34 @@ interface ImportVars {
   reason: string;
 }
 const n = (x: number) => x.toLocaleString('en-US');
+/** P2D-ST5-T03 ประเภทปัญหา (ข้อความตามต้นแบบ Driver App M6) */
+const ISSUE_TH: Record<string, string> = {
+  BREAKDOWN: 'รถเสีย',
+  ACCIDENT: 'อุบัติเหตุ',
+  DELAY: 'ล่าช้า',
+  CUSTOMER: 'ปัญหาที่ลูกค้า',
+  OTHER: 'อื่นๆ',
+};
+const ISSUE_EN: Record<string, string> = {
+  BREAKDOWN: 'Breakdown',
+  ACCIDENT: 'Accident',
+  DELAY: 'Delay',
+  CUSTOMER: 'Customer issue',
+  OTHER: 'Other',
+};
+/** P2D-ST6-T03 เหตุผลปฏิเสธงาน (ต้นแบบ Driver App M11) */
+const REJECT_TH: Record<string, string> = {
+  NOT_AVAILABLE: 'รถไม่ว่างช่วงเวลานั้น',
+  TOO_FAR: 'อยู่ไกลจุดรับเกินไป',
+  WRONG_VEHICLE: 'รถไม่ตรงประเภทงาน',
+  OTHER: 'อื่นๆ',
+};
+const REJECT_EN: Record<string, string> = {
+  NOT_AVAILABLE: 'vehicle not available then',
+  TOO_FAR: 'too far from pickup',
+  WRONG_VEHICLE: 'vehicle type does not match',
+  OTHER: 'other',
+};
 
 /** ชื่อประเภทเอกสารรถ (ไทยตรงกับต้นแบบ/T17) */
 const VEHICLE_DOC_NAME: Record<string, { th: string; en: string }> = {
@@ -924,6 +970,26 @@ const TEMPLATES: {
     en: (v) => ({
       title: v.driver ? 'Driver reported a breakdown' : 'Work order awaiting approval',
       body: `${v.woNo} · ${safeName(v.plate, 40)}${v.urgent ? ' (urgent — vehicle cannot run)' : ''} — ${safeName(v.symptom, 120)}${v.driver ? ` · reported by ${safeName(v.driver, 60)}` : ''}`,
+    }),
+  },
+  'driver_issue.reported': {
+    th: (v) => ({
+      title: `คนขับแจ้งปัญหา: ${ISSUE_TH[v.category] ?? v.category}`,
+      body: `${v.issueNo} · ${safeName(v.driver, 60)}${v.tripNo ? ` · ${safeName(v.tripNo, 40)}` : ''}${v.text ? ` — ${safeName(v.text, 120)}` : ''}`,
+    }),
+    en: (v) => ({
+      title: `Driver reported an issue: ${ISSUE_EN[v.category] ?? v.category}`,
+      body: `${v.issueNo} · ${safeName(v.driver, 60)}${v.tripNo ? ` · ${safeName(v.tripNo, 40)}` : ''}${v.text ? ` — ${safeName(v.text, 120)}` : ''}`,
+    }),
+  },
+  'driver.trip_rejected': {
+    th: (v) => ({
+      title: 'คนขับปฏิเสธงาน',
+      body: `${safeName(v.tripNo, 40)} · ${safeName(v.driver, 60)} — ${REJECT_TH[v.reasonCode] ?? v.reasonCode}${v.note ? ` (${safeName(v.note, 120)})` : ''} · จัดคนขับใหม่ในหน้าวางแผน`,
+    }),
+    en: (v) => ({
+      title: 'Driver rejected a trip',
+      body: `${safeName(v.tripNo, 40)} · ${safeName(v.driver, 60)} — ${REJECT_EN[v.reasonCode] ?? v.reasonCode}${v.note ? ` (${safeName(v.note, 120)})` : ''} · reassign it on the planning board`,
     }),
   },
   'settlement.disputed': {

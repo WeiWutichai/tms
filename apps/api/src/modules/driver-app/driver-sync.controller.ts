@@ -105,7 +105,9 @@ export class DriverSyncController {
       'หลักฐานส่ง (`pods[]`) เก็บใน event และบันทึกลง DO เมื่อการปิดงานมีผล (`podsState`) — ไม่ครบ = PARTIAL · บันทึกไม่ได้ (มีแล้ว/ไฟล์ไม่พร้อม) = `FAILED` แต่การปิดงานยังมีผล · ' +
       'นอกรัศมี geofence = รับเก็บ + `geofenceWarning` (ไม่บังคับเหตุผล — เหตุการณ์เกิดไปแล้ว) · ค้างในเครื่องเกิน 72 ชม. (DR-22) / เกิดหลังถูกเปลี่ยนคนขับ = รับเก็บ + ธง LATE ไม่นับจนผู้จัดรถ "ใช้" · ' +
       '**webhook `stop.*`/`trip.*`/`delivery_order.*` ของ batch ยิงตอนไล่สถานะครั้งเดียวต่อเที่ยว** — ชนิดครบเท่าส่งทีละรายการ แต่ลำดับ/เวลา/snapshot เป็นสถานะท้ายชุด (ผู้รับห้ามพึ่งลำดับหรือ snapshot ระหว่างทาง — ใช้ `occurredAt` ของ event) · ' +
-      'ไม่มีราคา/ต้นทุนในคำตอบ · `issues[]`/`expenses[]`/`dvirReports[]` เพิ่มภายหลัง (DR-24)',
+      'ไม่มีราคา/ต้นทุนในคำตอบ · lane mops (DR-24): `issues[]` แจ้งปัญหา (ผล `issue`) · `expenses[]` ค่าใช้จ่าย/น้ำมัน (`expense`) · ' +
+      '`dvirReports[]` ตรวจรถก่อนออก + `dvirOverrides[]` ออกรถทั้งที่ไม่ผ่าน (`dvir`) · `tripResponses[]` รับ/ปฏิเสธงาน (`tripResponse` — เฉพาะเมื่อเปิด `driverApp.requireAcceptance`) · ' +
+      'ผลเรียง events → odometerReadings → issues → expenses → dvirReports → dvirOverrides → tripResponses · บริษัทอ่านอย่างเดียว = รายการชนิดใหม่ `rejected` `driver_tenant_unavailable`',
   })
   @ApiHeader({
     name: 'X-App-Version',

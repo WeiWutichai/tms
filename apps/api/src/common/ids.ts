@@ -139,6 +139,10 @@ export const ID_PREFIX = {
   maintenanceSchedule: 'msc',
   /** P2-FLEET-DSCORE คะแนนการขับรายเดือนต่อคนขับ (driving_score_monthly — spec/06 FLT-M; docs ไม่ได้ระบุ prefix) */
   drivingScore: 'dscr',
+  /** P2D-ST5-T03 เรื่องแจ้งปัญหาจากแอปคนขับ (driver_issue — docs/01 §5.5 `issueId`; docs ไม่ได้ระบุ prefix) */
+  driverIssue: 'iss',
+  /** P2D-ST6-T03 คำตอบรับ/ปฏิเสธงานของคนขับ (driver_trip_response — docs ไม่มี) */
+  driverTripResponse: 'dtr',
 } as const;
 export type IdKind = keyof typeof ID_PREFIX;
 

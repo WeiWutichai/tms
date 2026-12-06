@@ -37,4 +37,15 @@ export const EXTRA = {
     en: 'Stops when the trip ends or you sign out',
     zh: '行程结束或退出登录时自动停止',
   },
+  // lane mops (M6/M8/M15/M7/M11) — พจนานุกรมมีหลายคำแปล / สอง key ได้คำแปลซ้ำ
+  'issue.title': { en: 'Report a problem' },
+  'issue.DELAY': { en: 'Delay' },
+  'issue.photoOpt': { zh: '可选' },
+  'exp.notePh': { zh: '可选' },
+  'issue.refWo': { en: 'Work order', zh: '维修单' },
+  'nj.drop': { en: 'Drop-off', zh: '送货点' },
+  'nj.reject': { en: 'Decline', zh: '拒绝' },
+  'nj.accept': { en: 'Accept job', zh: '接受任务' },
+  'issue.call': { en: 'Call dispatcher', zh: '致电调度员' },
+  'dvir.callDispatcher': { en: 'Call dispatch', zh: '致电调度' },
 };
