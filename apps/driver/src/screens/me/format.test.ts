@@ -1,0 +1,32 @@
+import { t } from '../../i18n';
+import type { QueueRow } from '../../offline/queueView';
+import { queueIcon } from '../QueueScreen';
+import { queueLabel, thaiDate } from './format';
+
+const row = (kind: string): QueueRow => ({
+  key: kind,
+  clientEventId: kind,
+  kind,
+  tripId: null,
+  tripStopId: null,
+  occurredMs: 0,
+  state: 'pending',
+  attempts: 0,
+  error: null,
+});
+
+describe('M17 ชื่อ/ไอคอนของชนิดรายการอื่นใน outbox (fallback — lane อื่นเพิ่มชนิด)', () => {
+  it('issue / expense / dvir / dvirOverride / tripResponse มีชื่อทั่วไป · ไม่รู้จัก = "รายการบันทึก"', () => {
+    expect(queueLabel(t, row('issue'), null)).toBe('แจ้งปัญหา');
+    expect(queueLabel(t, row('expense'), null)).toBe('บันทึกค่าใช้จ่าย');
+    expect(queueLabel(t, row('dvir'), null)).toBe('ผลตรวจรถ');
+    expect(queueLabel(t, row('dvirOverride'), null)).toBe('ขอใช้รถที่ตรวจไม่ผ่าน');
+    expect(queueLabel(t, row('tripResponse'), null)).toBe('ตอบรับงาน');
+    expect(queueLabel(t, row('somethingNew'), null)).toBe('รายการบันทึก');
+    expect(queueIcon(row('issue'))).toBe('triangle-alert');
+    expect(queueIcon(row('somethingNew'))).toBe('cloud-upload');
+  });
+  it('วันที่ไทย พ.ศ.', () => {
+    expect(thaiDate(t, '2026-11-28')).toBe('28 พ.ย. 2569');
+  });
+});

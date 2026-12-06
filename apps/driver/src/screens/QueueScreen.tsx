@@ -26,7 +26,12 @@ type Nav = NativeStackNavigationProp<RootStackParamList>;
 export function queueIcon(r: QueueRow): IconName {
   if (r.kind === 'files') return 'camera';
   if (r.kind === 'odometerReading') return 'gauge';
-  const e = r.event!;
+  if (r.kind === 'issue') return 'triangle-alert';
+  if (r.kind === 'expense') return 'wallet';
+  if (r.kind === 'dvir' || r.kind === 'dvirOverride') return 'clipboard-check';
+  if (r.kind === 'tripResponse') return 'check';
+  const e = r.event;
+  if (!e) return 'cloud-upload';
   if (e.type === 'ARRIVE') return 'timer';
   if (e.type === 'DEPART') return e.payload?.marker === 'WORK_START' ? 'play' : 'navigation';
   if (e.type === 'LOADED') return 'package';

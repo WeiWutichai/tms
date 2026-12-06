@@ -243,6 +243,13 @@ export const th = {
   'queue.ev.delay': 'แจ้งล่าช้า {no}',
   'queue.ev.note': 'บันทึกหมายเหตุ {no}',
   'queue.odo': 'เลขไมล์ {km} กม.',
+  // ชนิดอื่นใน outbox (lane อื่นเพิ่ม — ชื่อทั่วไป รวมรายละเอียดตอน merge)
+  'queue.kind.issue': 'แจ้งปัญหา',
+  'queue.kind.expense': 'บันทึกค่าใช้จ่าย',
+  'queue.kind.dvir': 'ผลตรวจรถ',
+  'queue.kind.dvirOverride': 'ขอใช้รถที่ตรวจไม่ผ่าน',
+  'queue.kind.tripResponse': 'ตอบรับงาน',
+  'queue.kind.other': 'รายการบันทึก',
   'queue.files': 'รูปหลักฐาน {n} รูป',
   'queue.filesPart': 'รูปหลักฐาน {done}/{n} รูป',
 
