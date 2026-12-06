@@ -51,6 +51,10 @@ export const ICONS = [
   'message-square-text', // หมายเหตุของจุด
   'circle', // จุดที่ยังไม่ถึงใน stepper
   'minus', // จุดที่ส่งบางส่วน
+  // M17 คิวส่งข้อมูล / M9 ของฉัน (P2D-ST3-T04 · P2D-ST6-T01)
+  'refresh-cw', // ส่งซ้ำทั้งหมด
+  'log-out', // ออกจากระบบ
+  'gauge', // แถวเลขไมล์ในคิว (ต้นแบบไม่มี — ประกอบ)
 ];
 
 const require = createRequire(import.meta.url);

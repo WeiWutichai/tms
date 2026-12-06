@@ -85,6 +85,7 @@ export const size = {
   tab: 56, // ปุ่มแท็บล่าง (min-height)
   tabPill: { w: 64, h: 32 }, // พื้นไอคอนแท็บที่เลือก
   iconBox: 40,
+  avatar: 52, // วงชื่อย่อใน M9 (me: 52×52)
   badge: 26, // ป้ายสถานะ (BM)
   count: 18, // ตัวเลขบนกระดิ่ง / sync
   countRow: 22, // ตัวเลขท้ายแถว list
@@ -161,6 +162,7 @@ export const text = {
   addr: { fontSize: 15, lineHeight: 15 * 1.6, fontFamily: fontFamily.regular }, // ที่อยู่ / รายการสินค้า / ผู้ติดต่อ
   addrStrong: { fontSize: 15, lineHeight: 15 * 1.6, fontFamily: fontFamily.semibold }, // จำนวนสินค้า (600)
   emptyTitle: { fontSize: 17, lineHeight: 17 * 1.6, fontFamily: fontFamily.semibold }, // S1 "ไม่มีงานวันนี้"
+  stat: { fontSize: 20, fontFamily: fontFamily.semibold }, // M9 สรุปเดือนนี้ (20/600)
 } as const;
 
 /** ขนาดไอคอน lucide ที่ต้นแบบใช้ (`<lu-i s="…">`) */

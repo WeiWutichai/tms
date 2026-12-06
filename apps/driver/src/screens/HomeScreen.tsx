@@ -14,6 +14,7 @@ import { ApiProblemError, NetworkError } from '../api/errors';
 import type { DriverTodayVehicle } from '../api/types';
 import { useT } from '../i18n';
 import { useJobs } from '../jobs/context';
+import { useAccount } from '../me/context';
 import { hasOpenJob, homeTrips, type TripView } from '../jobs/derive';
 import type { RootStackParamList } from '../navigation/types';
 import { useApp } from '../session/context';
@@ -43,6 +44,7 @@ export function HomeScreen() {
   const { t } = useT();
   const { app } = useApp();
   const { store, jobs } = useJobs();
+  const { acc } = useAccount();
   const nav = useNavigation<Nav>();
   const inset = useSafeAreaInsets().bottom;
   const [toast, say, toastSub] = useToast();
@@ -72,6 +74,7 @@ export function HomeScreen() {
 
   const go = (k: TabKey) => {
     if (k === 'home') return;
+    if (k === 'me') return nav.navigate('Me'); // M9 (P2D-ST6-T01)
     const tab = TABS.find((x) => x.key === k)!;
     nav.navigate('Soon', { title: tab.label, tab: k });
   };
@@ -144,11 +147,11 @@ export function HomeScreen() {
     <View style={s.root} testID="screen-home">
       <AppBar
         title={t('home.title')}
-        bell={{ count: 0, onPress: () => nav.navigate('Soon', { title: 'common.notifications' }) }}
+        bell={{ count: acc.unread, onPress: () => nav.navigate('Notif') }}
         sync={{
           pending: jobs.pending,
           online: jobs.online,
-          onPress: () => nav.navigate('Soon', { title: 'common.syncQueue' }),
+          onPress: () => nav.navigate('Queue'),
         }}
       />
       <ScrollView

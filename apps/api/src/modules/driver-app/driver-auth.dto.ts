@@ -1,3 +1,4 @@
+import { DriverMonthSummaryDto } from './driver-notifications.dto';
 import { ApiProperty, ApiPropertyOptional } from '@nestjs/swagger';
 import { Type } from 'class-transformer';
 import {
@@ -160,6 +161,24 @@ export class DriverMeDto {
   tenant!: DriverTenantRefDto;
   @ApiProperty({ type: DriverSessionDeviceDto })
   device!: DriverSessionDeviceDto;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: '••••4127',
+    description: 'P2D-ST6-T01 เลขใบขับขี่แบบปิดบางส่วน (4 ตัวท้าย) — M9',
+  })
+  licenceNoMasked!: string | null;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: '6 ล้อ',
+    description: 'P2D-ST6-T01 ประเภทรถประจำ (M9)',
+  })
+  defaultVehicleType!: string | null;
+  @ApiProperty({ type: DriverMonthSummaryDto, description: 'P2D-ST6-T01 สรุปเดือนนี้ (M9)' })
+  month!: DriverMonthSummaryDto;
+  @ApiProperty({ description: 'P2D-ST6-T02 ข้อความที่ยังไม่อ่าน (badge กระดิ่ง)' })
+  unreadNotifications!: number;
 }
 
 export class DriverDeviceDto {

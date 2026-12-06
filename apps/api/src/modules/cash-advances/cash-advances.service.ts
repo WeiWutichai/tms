@@ -127,6 +127,23 @@ export class CashAdvancesService {
     this.checkHooks.push(hook);
   }
 
+  private readonly decidedHooks: ((x: {
+    advance: CashAdvance;
+    action: 'approve' | 'return';
+    reason: string;
+  }) => Promise<void>)[] = [];
+
+  /** P2D-ST6-T02 หลังอนุมัติ/ตีกลับเคลียร์ (ข้อความ "ผลอนุมัติค่าใช้จ่าย" ถึงคนขับ) — ใน transaction เดียวกัน */
+  onClearingDecided(
+    hook: (x: {
+      advance: CashAdvance;
+      action: 'approve' | 'return';
+      reason: string;
+    }) => Promise<void>,
+  ): void {
+    this.decidedHooks.push(hook);
+  }
+
   /** P2D-ST5-T06 ลงทะเบียนงานตอนอนุมัติเคลียร์ (บันทึกน้ำมัน — กัน dependency วนระหว่างสองโมดูล) */
   onClearingApproved(hook: ClearingApprovedHook): void {
     this.approvedHooks.push(hook);
@@ -492,6 +509,7 @@ export class CashAdvancesService {
       after: { status: to, amounts: after.amounts },
       reason,
     });
+    for (const hook of this.decidedHooks) await hook({ advance: a, action, reason });
     return after;
   }
 

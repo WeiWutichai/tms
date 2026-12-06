@@ -16,6 +16,7 @@ import { DbService } from '../../db/db.service';
 import { encodeId } from '../../common/ids';
 import { DriverMeDto, DriverOtpRequestDto, DriverOtpRequestResultDto } from './driver-auth.dto';
 import { DriverAuthService, driverProfile } from './driver-auth.service';
+import { DriverNotificationsService } from './driver-notifications.service';
 
 const noStore = (res: Response) => res.setHeader('Cache-Control', 'no-store');
 
@@ -56,11 +57,19 @@ export class DriverOtpController {
 @ApiBearerAuth()
 @Controller('driver')
 export class DriverMeController {
-  constructor(private readonly db: DbService) {}
+  constructor(
+    private readonly db: DbService,
+    private readonly notes: DriverNotificationsService,
+  ) {}
 
   @Get('me')
   @DriverApp()
-  @ApiOperation({ summary: 'โปรไฟล์คนขับ + บริษัท + เครื่องนี้ (token แอปคนขับเท่านั้น)' })
+  @ApiOperation({
+    summary: 'โปรไฟล์คนขับ + บริษัท + เครื่องนี้ (token แอปคนขับเท่านั้น)',
+    description:
+      'M9 ของฉัน (P2D-ST6-T01): เลขใบขับขี่แบบปิดบางส่วน · ประเภทรถประจำ · สรุปเดือนนี้ (เที่ยวที่จบ, กม., จุดสำเร็จ/ไม่สำเร็จ — เวลาไทย) · ' +
+      'จำนวนข้อความที่ยังไม่อ่าน · ไม่มีค่าเที่ยว/ใบจ่าย (DR-17)',
+  })
   @ApiOkResponse({ type: DriverMeDto })
   async me(): Promise<DriverMeDto> {
     const ctx = requestContext.require();
@@ -69,7 +78,9 @@ export class DriverMeController {
     const [driver, tenant, device] = await Promise.all([
       this.db.tx.driver.findFirst({
         where: { id: who.id },
-        include: { defaultVehicle: { select: { plate: true } } },
+        include: {
+          defaultVehicle: { select: { plate: true, vehicleType: { select: { nameTh: true } } } },
+        },
       }),
       this.db.tx.tenant.findFirst({
         where: { id: ctx.tenantId },
@@ -89,6 +100,10 @@ export class DriverMeController {
         remembered: device.remembered,
         trustedUntil: device.trustedUntil.toISOString(),
       },
+      licenceNoMasked: driver.licenceNo ? `••••${driver.licenceNo.slice(-4)}` : null,
+      defaultVehicleType: driver.defaultVehicle?.vehicleType.nameTh ?? null,
+      month: await this.notes.monthSummary(driver.id),
+      unreadNotifications: await this.notes.unreadOf(driver.id),
     };
   }
 }

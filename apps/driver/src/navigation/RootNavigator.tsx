@@ -3,14 +3,19 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import type { ComponentType } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { JobsProvider } from '../jobs/context';
+import { MeProvider } from '../me/context';
 import { HomeScreen } from '../screens/HomeScreen';
 import { JobScreen } from '../screens/JobScreen';
 import { LoginScreen } from '../screens/LoginScreen';
+import { MeScreen } from '../screens/MeScreen';
+import { NotifScreen } from '../screens/NotifScreen';
 import { PermScreen } from '../screens/PermScreen';
+import { QueueScreen } from '../screens/QueueScreen';
 import { SessionOverlay } from '../screens/SessionOverlay';
 import { SoonScreen } from '../screens/SoonScreen';
 import { useApp } from '../session/context';
 import { color } from '../theme';
+import { navigationRef } from './ref';
 import type { RootStackParamList } from './types';
 
 export type { RootStackParamList } from './types';
@@ -55,7 +60,7 @@ export function RootNavigator({ gallery = galleryEnabled() }: { gallery?: boolea
   const showGallery = gallery && GalleryScreen !== null;
   if (snap.phase === 'booting' && !showGallery) return <View style={s.boot} testID="screen-boot" />;
   const nav = (
-    <NavigationContainer theme={theme}>
+    <NavigationContainer ref={navigationRef} theme={theme}>
       <Stack.Navigator screenOptions={{ headerShown: false }}>
         {showGallery && GalleryScreen ? (
           <Stack.Screen name="Gallery" component={GalleryScreen} />
@@ -64,6 +69,10 @@ export function RootNavigator({ gallery = galleryEnabled() }: { gallery?: boolea
             <Stack.Screen name="Home" component={HomeScreen} />
             <Stack.Screen name="Job" component={JobScreen} />
             <Stack.Screen name="Soon" component={SoonScreen} />
+            <Stack.Screen name="Queue" component={QueueScreen} />
+            <Stack.Screen name="Notif" component={NotifScreen} />
+            <Stack.Screen name="Me" component={MeScreen} options={{ animation: 'none' }} />
+            <Stack.Screen name="Perm" component={PermScreen} />
           </>
         ) : snap.phase === 'perm' ? (
           <Stack.Screen name="Perm" component={PermScreen} />
@@ -76,7 +85,13 @@ export function RootNavigator({ gallery = galleryEnabled() }: { gallery?: boolea
   return (
     <View style={s.root}>
       {/* M2/M3 ใช้ข้อมูลงานชุดเดียวกัน (store ต่อ session) — มีเฉพาะชุดจอ "ready" */}
-      {snap.phase === 'ready' && !showGallery ? <JobsProvider>{nav}</JobsProvider> : nav}
+      {snap.phase === 'ready' && !showGallery ? (
+        <JobsProvider>
+          <MeProvider>{nav}</MeProvider>
+        </JobsProvider>
+      ) : (
+        nav
+      )}
       <SessionOverlay />
     </View>
   );

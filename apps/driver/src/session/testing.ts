@@ -2,6 +2,7 @@
  * ของสำหรับ test flow การเข้าใช้ (P2D-ST3-T02) — ไม่ถูก import จากโค้ดแอป
  * ชั้น API จริง (createDriverApi) + fetch ปลอม (ไม่มีเครือข่าย) + secure storage ในหน่วยความจำ + สิทธิ์ปลอม
  */
+import type { PushGateway } from '../push/push';
 import { createDriverApi } from '../api/client';
 import { INSTALLATION_KEY, SESSION_KEY, createTokenStore, memoryKv } from '../api/session';
 import type { DriverSession } from '../api/session';
@@ -82,6 +83,8 @@ export function testApp(
     hideContactPhone?: boolean;
     /** ตำแหน่งต่อเนื่องระหว่างมีเที่ยว (P2D-ST6-T04) — ส่ง = เปิดตัวส่งตำแหน่งต่อ session */
     gps?: ReturnType<typeof fakeBackgroundLocation>;
+    /** P2D-ST2-T06 push ของเครื่อง (ไม่ส่ง = ไม่มี push) */
+    push?: PushGateway;
   } = {},
 ) {
   const kv = o.device?.kv ?? memoryKv();
@@ -125,6 +128,7 @@ export function testApp(
       urls.push(u);
     },
     flags: { hideContactPhone: o.hideContactPhone ?? false },
+    ...(o.push ? { push: o.push } : {}),
     ...(o.withEngine
       ? {
           async openEngine(tenantId: string, driverId: string) {

@@ -123,6 +123,7 @@ export class DriverDevicesController {
       where: { id: dev.id, revokedAt: null },
       data: {
         revokedAt: now,
+        pushToken: null, // P2D-ST2-T06 เครื่องที่ถูกเพิกถอนไม่รับ push
         revokedBy: requestContext.require().actorId ?? 'unknown',
         revokeReason: body.reason,
       },
