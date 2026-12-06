@@ -21,6 +21,7 @@ import { requestContext } from '../../common/request-context';
 import { DbService } from '../../db/db.service';
 import { CashAdvancesService } from '../cash-advances/cash-advances.service';
 import { readyDocumentDto } from '../documents/documents.controller';
+import { DRIVER_DOC_REF, driverActor, loadRefDocs } from '../driver-app/driver-files';
 import { lockKey } from '../master/master-kit';
 import { issueNumber } from '../sequences/sequences.service';
 import { VehiclesService } from '../vehicles/vehicles.service';
@@ -251,8 +252,12 @@ export class FuelLogsService implements OnModuleInit {
   }
 
   /**
-   * ค่าใช้จ่ายจากแอปคนขับ (docs/01 §5.5 `POST /driver/expenses` · แอป M15 — route มาใน P2D-ST4-T05)
+   * ค่าใช้จ่ายจากแอปคนขับ (docs/01 §5.5 `POST /driver/expenses` · แอป M15 — P2D-ST5-T05)
    * - idempotent ด้วย `clientEventId` (ส่งซ้ำได้รายการเดิม) · ใบเสร็จบังคับ (docs/04 E2 M8)
+   * - ใบเสร็จอ้างด้วย `doc_…` หรือ `clientDocumentId` (UUID) ที่ยังไม่อัปโหลด (แอปออฟไลน์ — ไฟล์ส่งหลังรายการ) → เก็บใน
+   *   `receipt_client_document_id` แล้วผูกเมื่อไฟล์ READY (`bindDriverReceipt`) · ไฟล์ต้องเป็นของคนขับคนนี้
+   * - น้ำมัน (plan/14 P2D-ST5-T05): ลิตร + เลขไมล์บังคับ · ลิตร ≤ ความจุถัง × 1.05 (`liters_exceed_tank`) ·
+   *   |ลิตร × ราคา/ลิตร − ยอด| ≤ 1.00 (`amount_mismatch`) — เฉพาะช่องทางแอป (บันทึกมือในเว็บ = ธงผิดปกติเหมือนเดิม)
    * - รถ = รถของเที่ยว (ถ้าระบุ) ไม่งั้นรถประจำของคนขับ · ไม่มี = 422 `vehicle_required`
    * - `cash_advance_id` = เงินเบิกที่เปิดอยู่ของคนขับ (เบิกแล้ว/รอเคลียร์ — เที่ยวเดียวกันก่อน แล้วล่าสุด) ถ้ามี
    */
@@ -261,6 +266,16 @@ export class FuelLogsService implements OnModuleInit {
     input: DriverExpenseInput,
     origin: string,
   ): Promise<FuelLogDto> {
+    const id = await this.recordFromDriverId(driverId, input);
+    return this.get(id, origin);
+  }
+
+  /** เหมือน `recordFromDriver` แต่คืน id (uuid) + `out.created` (false = ส่งซ้ำ) — ให้ sync batch ของแอปใช้ */
+  async recordFromDriverId(
+    driverId: string,
+    input: DriverExpenseInput,
+    out: { created?: boolean } = {},
+  ): Promise<string> {
     const tx = this.db.tx;
     if (!UUID_RE.test(driverId)) throw new ProblemException('not_found');
     const cev = String(input.clientEventId ?? '').trim();
@@ -269,16 +284,26 @@ export class FuelLogsService implements OnModuleInit {
     // ส่งซ้ำพร้อมกัน (ออฟไลน์ sync) เข้าคิวต่อคนขับ + event — ไม่ชน unique (กัน P2002 ที่ทำให้ transaction ล้ม)
     await lockKey(tx, `fuel_log.cev:${driverId}:${cev}`);
     const dup = await tx.fuelLog.findFirst({ where: { driverId, clientEventId: cev } });
-    if (dup) return this.get(dup.id, origin);
+    if (dup) {
+      out.created = false;
+      return dup.id;
+    }
     const driver = await tx.driver.findFirst({ where: { id: driverId, deletedAt: null } });
     if (!driver) throw new ProblemException('not_found');
     // id ภายนอก (trp_… / doc_…) → uuid · ผิดรูป = 422 (ไม่ใช่ 500)
     const tripId = input.tripId ? tryDecodeId('trip', input.tripId) : null;
     if (input.tripId && !tripId) throw field422('tripId', 'invalid_reference', 'trip not found');
-    const docId = input.receiptDocumentId ? tryDecodeId('document', input.receiptDocumentId) : null;
-    if (!input.receiptDocumentId)
-      throw field422('receiptDocumentId', 'required', 'receipt photo is required');
-    if (!docId) throw field422('receiptDocumentId', 'not_found', 'document not found');
+    const ref = input.receiptDocumentId ? String(input.receiptDocumentId) : '';
+    if (!ref) throw field422('receiptDocumentId', 'required', 'receipt photo is required');
+    if (!DRIVER_DOC_REF.test(ref))
+      throw field422('receiptDocumentId', 'not_found', 'document not found');
+    const doc = (await loadRefDocs(tx, [ref])).get(ref) ?? null;
+    if (doc && doc.createdBy !== driverActor(driverId))
+      throw field422('receiptDocumentId', 'not_found', 'document not found');
+    if (!doc && ref.startsWith('doc_'))
+      throw field422('receiptDocumentId', 'not_found', 'document not found');
+    // พร้อมแล้ว = ผูกตอนบันทึก · ยังไม่มา/ยังอัปโหลดไม่เสร็จ = ผูกเมื่อ READY
+    const readyDoc = doc && doc.status === 'READY' ? doc.id : null;
     let vehicleId = driver.defaultVehicleId;
     if (tripId) {
       const trip = await tx.trip.findUnique({ where: { id: tripId } });
@@ -287,6 +312,36 @@ export class FuelLogsService implements OnModuleInit {
       vehicleId = trip.vehicleId ?? vehicleId;
     }
     if (!vehicleId) throw field422('vehicleId', 'vehicle_required', 'no vehicle for this expense');
+    if (input.entryType === 'FUEL') {
+      if (input.liters === null || input.liters === undefined)
+        throw field422('liters', 'required', 'liters is required for fuel');
+      if (input.odometerKm === null || input.odometerKm === undefined)
+        throw field422('odometerKm', 'required', 'odometerKm is required for fuel');
+      const v = await tx.vehicle.findFirst({
+        where: { id: vehicleId },
+        select: { tankCapacityL: true },
+      });
+      if (
+        v?.tankCapacityL &&
+        new Prisma.Decimal(input.liters).greaterThan(
+          new Prisma.Decimal(v.tankCapacityL).mul('1.05'),
+        )
+      )
+        throw field422(
+          'liters',
+          'liters_exceed_tank',
+          `liters must not exceed tank capacity × 1.05 (${v.tankCapacityL} L)`,
+        );
+      if (input.pricePerLiter !== null && input.pricePerLiter !== undefined) {
+        const calc = new Prisma.Decimal(input.liters).mul(input.pricePerLiter);
+        if (calc.minus(input.amount).abs().greaterThan(1))
+          throw field422(
+            'amount',
+            'amount_mismatch',
+            'amount must equal liters × pricePerLiter (± 1.00)',
+          );
+      }
+    }
     const id = await this.insert({
       vehicleId,
       driverId,
@@ -302,14 +357,59 @@ export class FuelLogsService implements OnModuleInit {
       station: input.stationName?.trim() || null,
       stationLat: input.gps?.lat ?? null,
       stationLng: input.gps?.lng ?? null,
-      receiptDocumentId: docId,
+      receiptDocumentId: readyDoc,
+      receiptClientRef: readyDoc ? null : ref,
       cashAdvanceId: null,
       advanceMode: 'auto',
-      note: null,
+      note: input.note?.trim() || null,
       source: 'DRIVER_APP',
       clientEventId: cev,
     });
-    return this.get(id, origin);
+    out.created = true;
+    return id;
+  }
+
+  /**
+   * P2D-ST5-T05 ใบเสร็จจากแอปที่อัปโหลดเสร็จทีหลัง → ผูกกับบันทึกที่รออยู่ (`receipt_client_document_id`) + ค่าใช้จ่ายของเงินเบิกที่ผูกไว้
+   * เรียกจากงานไฟล์ของแอป (DriverFilesService.onReady) · คืนจำนวนบันทึกที่ผูก
+   */
+  async bindDriverReceipts(
+    driverId: string,
+    resolve: (refs: string[]) => Promise<Map<string, { id: string; status: string; kind: string }>>,
+  ): Promise<number> {
+    const tx = this.db.tx;
+    const waiting = await tx.fuelLog.findMany({
+      where: { driverId, receiptDocumentId: null, receiptClientRef: { not: null } },
+      select: { id: true, receiptClientRef: true },
+    });
+    if (!waiting.length) return 0;
+    const docs = await resolve(waiting.map((w) => w.receiptClientRef!));
+    let n = 0;
+    for (const w of waiting) {
+      const d = docs.get(w.receiptClientRef!);
+      if (!d || d.status !== 'READY' || d.kind !== RECEIPT_KIND) continue;
+      const bound = await tx.storedDocument.updateMany({
+        where: { id: d.id, entityId: null },
+        data: { entityType: ENTITY, entityId: w.id },
+      });
+      if (bound.count !== 1) continue;
+      await tx.fuelLog.update({
+        where: { id: w.id },
+        data: { receiptDocumentId: d.id, receiptClientRef: null, version: { increment: 1 } },
+      });
+      await tx.cashAdvanceExpense.updateMany({
+        where: { source: 'FUEL_LOG', sourceRefId: w.id, receiptDocumentId: null },
+        data: { receiptDocumentId: d.id },
+      });
+      await this.audit.record({
+        action: 'fuel_log.receipt_attached',
+        entityType: ENTITY,
+        entityId: w.id,
+        after: { receiptDocumentId: d.id },
+      });
+      n++;
+    }
+    return n;
   }
 
   /**
@@ -401,6 +501,8 @@ export class FuelLogsService implements OnModuleInit {
     stationLat: number | null;
     stationLng: number | null;
     receiptDocumentId: string | null;
+    /** แอปคนขับ: ใบเสร็จที่ยังไม่อัปโหลด (ผูกเมื่อ READY) */
+    receiptClientRef?: string | null;
     cashAdvanceId: string | null;
     /** explicit = ใช้ cashAdvanceId ที่ส่งมา · auto = หาเงินเบิกที่เปิดอยู่ของคนขับ */
     advanceMode: 'explicit' | 'auto';
@@ -518,6 +620,7 @@ export class FuelLogsService implements OnModuleInit {
         stationLng: x.stationLng,
         source: x.source,
         clientEventId: x.clientEventId,
+        receiptClientRef: x.receiptClientRef ?? null,
         externalRef: x.externalRef ?? null,
         cashAdvanceId: advance?.id ?? null,
         kmPerLiterCalc: kmpl,

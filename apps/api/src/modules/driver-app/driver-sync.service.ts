@@ -34,6 +34,14 @@ import {
 import { ReadOnlyTripGate } from '../tenants/read-only-gate';
 import { bangkokToday } from '../vehicle-documents/expiry';
 import { VehiclesService } from '../vehicles/vehicles.service';
+import { DriverOpsService } from './driver-ops.service';
+import {
+  DriverDvirOverrideDto,
+  DriverDvirReportDto,
+  DriverExpenseItemDto,
+  DriverIssueItemDto,
+  DriverTripResponseItemDto,
+} from './driver-ops.dto';
 import { DriverScope } from './driver-scope';
 import {
   CLIENT_DOC_REF,
@@ -88,7 +96,10 @@ function errorOf(e: ProblemException, prefix = ''): DriverSyncErrorDto {
           errors: e.errors.map((x) => ({
             ...x,
             field:
-              prefix && !/^(events|odometerReadings)\./.test(x.field)
+              prefix &&
+              !/^(events|odometerReadings|issues|expenses|dvirReports|dvirOverrides|tripResponses)\./.test(
+                x.field,
+              )
                 ? `${prefix}${x.field}`
                 : x.field,
           })),
@@ -159,6 +170,7 @@ export class DriverSyncService {
     private readonly readOnly: ReadOnlyTripGate,
     private readonly audit: AuditService,
     private readonly clock: Clock,
+    private readonly ops: DriverOpsService,
   ) {}
 
   private cipher = (): FieldCipher => (this.cipherInstance ??= new FieldCipher());
@@ -181,11 +193,19 @@ export class DriverSyncService {
     const started = Date.now();
     const events = body.events ?? [];
     const readings = body.odometerReadings ?? [];
-    if (events.length + readings.length > DRIVER_SYNC_MAX_ITEMS)
+    const total =
+      events.length +
+      readings.length +
+      (body.issues?.length ?? 0) +
+      (body.expenses?.length ?? 0) +
+      (body.dvirReports?.length ?? 0) +
+      (body.dvirOverrides?.length ?? 0) +
+      (body.tripResponses?.length ?? 0);
+    if (total > DRIVER_SYNC_MAX_ITEMS)
       throw field422(
         'events',
         'too_many_items',
-        `at most ${DRIVER_SYNC_MAX_ITEMS} items per request (events + odometerReadings)`,
+        `at most ${DRIVER_SYNC_MAX_ITEMS} items per request (all arrays together)`,
       );
     const appVersion = await this.appVersion(appHeader);
     const tx = this.db.tx;
@@ -213,6 +233,51 @@ export class DriverSyncService {
           ),
         ).catch((e: unknown) => rejected('odometerReading', raw, e, `odometerReadings.${i}.`)),
       );
+    // lane mops (DR-24): รายการหน้างานอื่น — ทีละรายการใน SAVEPOINT (ไม่ใช่ transaction เดียว)
+    const opsKinds = [
+      ['issue', 'issues', DriverIssueItemDto, (d: never) => this.ops.applyIssue(d), 'issue'],
+      [
+        'expense',
+        'expenses',
+        DriverExpenseItemDto,
+        (d: never) => this.ops.applyExpense(d),
+        'expense',
+      ],
+      [
+        'dvirReport',
+        'dvirReports',
+        DriverDvirReportDto,
+        (d: never) => this.ops.applyDvir(d),
+        'dvir',
+      ],
+      [
+        'dvirOverride',
+        'dvirOverrides',
+        DriverDvirOverrideDto,
+        (d: never) => this.ops.applyDvirOverride(d),
+        'dvir',
+      ],
+      [
+        'tripResponse',
+        'tripResponses',
+        DriverTripResponseItemDto,
+        (d: never) => this.ops.applyTripResponse(d),
+        'tripResponse',
+      ],
+    ] as const;
+    // ตาราง 1.6 read_only: แอปคนขับทำได้แค่ปิดงานที่ออกวิ่งแล้ว + POD — รายการใหม่อื่นไม่รับ
+    let readOnly: boolean | null = null;
+    for (const [kind, key, cls, apply, extraKey] of opsKinds)
+      for (const [i, raw] of (body[key] ?? []).entries())
+        results.push(
+          await this.item(async () => {
+            readOnly ??= await this.readOnly.isReadOnly();
+            if (readOnly) throw new ProblemException('driver_tenant_unavailable');
+            const dto = await this.parse(cls as new () => object, raw, `${key}.${i}`);
+            const out = await (apply as (d: object) => ReturnType<typeof this.ops.applyIssue>)(dto);
+            return opsResult(kind, (dto as { clientEventId: string }).clientEventId, out, extraKey);
+          }).catch((e: unknown) => rejected(kind, raw, e, `${key}.${i}.`)),
+        );
     const ms = Date.now() - started;
     await this.count(results, ms);
     await this.audit.record({
@@ -861,6 +926,38 @@ export class DriverSyncService {
       ...(expired ? { flags: ['LATE'] } : {}),
     };
   }
+}
+
+/** ผลต่อรายการของ issue/expense/dvir/tripResponse (ไม่มีราคา) */
+function opsResult(
+  kind: DriverSyncResultDto['kind'],
+  clientEventId: string,
+  out: { created: boolean; serverId: string; extra: object },
+  extraKey: 'issue' | 'expense' | 'dvir' | 'tripResponse',
+): DriverSyncResultDto {
+  const x = out.extra as Record<string, unknown>;
+  const extra =
+    extraKey === 'issue'
+      ? { issue: { issueNo: x.issueNo, workOrderNo: x.workOrderNo, incidentNo: x.incidentNo } }
+      : extraKey === 'expense'
+        ? { expense: { logNo: x.logNo, status: x.status } }
+        : extraKey === 'dvir'
+          ? {
+              dvir: {
+                result: x.result,
+                criticalDefectCount: x.criticalDefectCount,
+                workOrderNo: x.workOrderNo,
+                overridden: x.overridden,
+              },
+            }
+          : { tripResponse: { response: x.response } };
+  return {
+    kind,
+    clientEventId,
+    status: out.created ? 'applied' : 'duplicate',
+    serverId: out.serverId,
+    ...(extra as Partial<DriverSyncResultDto>),
+  };
 }
 
 /** สภาพที่ใช้ตัดสินว่าต้องไล่ projection ก่อนรายการถัดไป (ต่อเที่ยว) */

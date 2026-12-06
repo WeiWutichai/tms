@@ -374,6 +374,8 @@ enum DocType {
   ADV
   /// P2D-ST5-T06 เลขบันทึกน้ำมัน/ค่าใช้จ่ายเดินรถ (ต้นแบบ v4 `fuel` FX-…) — เลขภายใน ไม่ใช่เอกสารภาษี
   FX
+  /// P2D-ST5-T03 เลขเรื่องแจ้งปัญหาจากแอปคนขับ (ต้นแบบ Driver App `issue` ISS-2611-0342) — เลขภายใน
+  ISS
 
   @@map("doc_type")
 }
@@ -910,6 +912,7 @@ model Vehicle {
   workOrders         WorkOrder[]
   incidents          Incident[]
   dvirReports        DvirReport[]
+  driverIssues       DriverIssue[]
   pmSchedules        MaintenanceSchedule[]
   tankDispenses      FuelTankMovement[]
 
@@ -1005,6 +1008,9 @@ model Driver {
   reportedWorkOrders WorkOrder[]
   incidents          Incident[]
   dvirReports        DvirReport[]
+  driverIssues       DriverIssue[]
+  tripResponses      DriverTripResponse[]
+  responseTimeouts   DriverTripResponseTimeout[]
   cashAdvances       CashAdvance[]
   fuelLogs           FuelLog[]
   tankDispenses      FuelTankMovement[]
@@ -1202,6 +1208,7 @@ model WorkOrder {
   incidentId              String?               @map("incident_id") @db.Uuid /// เคสอุบัติเหตุที่ผูก (P2D-ST5-T02 — เปิดจากเคส origin INCIDENT หรือผูกใบที่มีอยู่)
   incident                Incident?             @relation(fields: [incidentId], references: [id], onDelete: Restrict)
   dvirReports             DvirReport[]
+  driverIssues            DriverIssue[]
   reportedByDriverId      String?               @map("reported_by_driver_id") @db.Uuid
   reportedByDriver        Driver?               @relation(fields: [reportedByDriverId], references: [id], onDelete: Restrict)
   reportedVia             String?               @map("reported_via") /// APP / LINK / WEB
@@ -1416,6 +1423,7 @@ model Incident {
   createdAt              DateTime            @default(now()) @map("created_at") @db.Timestamptz(6) /// receivedAt
   updatedAt              DateTime            @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   workOrders             WorkOrder[]
+  driverIssues           DriverIssue[]
 
   @@unique([tenantId, incidentNo])
   @@unique([tenantId, clientEventId])
@@ -2173,6 +2181,9 @@ model Trip {
   stops                TripStop[]
   incidents            Incident[]
   dvirReports          DvirReport[]
+  driverIssues         DriverIssue[]
+  driverResponses      DriverTripResponse[]
+  responseTimeouts     DriverTripResponseTimeout[]
   subconOffers         SubconOffer[]
   stopEvents           StopEvent[]
   stopEventResolutions StopEventResolution[]
@@ -2246,6 +2257,7 @@ model TripStop {
   events         StopEvent[]
   pods           DeliveryOrderPod[]
   incidents      Incident[]
+  driverIssues   DriverIssue[]
 
   /// เป้าของ FK คู่ (จุด, เที่ยว) — migration 0064 (DO) / 0082 (stop_event)
   @@unique([id, tripId], map: "trip_stop_id_trip_id_key")
@@ -5756,6 +5768,8 @@ model FuelLog {
   clientEventId        String?         @map("client_event_id")
   receiptDocumentId    String?         @map("receipt_document_id") @db.Uuid
   receiptDocument      StoredDocument? @relation(fields: [receiptDocumentId], references: [id], onDelete: Restrict)
+  /// แอปคนขับ: อ้างใบเสร็จที่ยังไม่อัปโหลด (clientDocumentId UUID / doc_… ที่ยัง PENDING) — ผูกเมื่อไฟล์ READY (P2D-ST5-T05)
+  receiptClientRef     String?         @map("receipt_client_document_id")
   cashAdvanceId        String?         @map("cash_advance_id") @db.Uuid
   cashAdvance          CashAdvance?    @relation(fields: [cashAdvanceId], references: [id], onDelete: Restrict)
   kmPerLiterCalc       Decimal?        @map("km_per_liter_calc") @db.Decimal(8, 2)
@@ -6003,6 +6017,90 @@ model DrivingScoreMonthly {
   @@unique([tenantId, driverId, month])
   @@index([tenantId, month])
   @@map("driving_score_monthly")
+}
+
+/// P2D-ST5-T03 แจ้งปัญหาจากแอปคนขับ M6 (docs/01 §5.5 `POST /driver/issues` → `issueId` · docs/04 E2 M6) — ตารางนอก docs/01 §3 [DECISION — lead 6 ธ.ค. 2569]
+/// BREAKDOWN → work_order · ACCIDENT → incident · DELAY → stop_event DELAY · ทุกประเภทแจ้งผู้จัดรถ · ไม่มีการลบ
+model DriverIssue {
+  id                  String     @id @default(uuid()) @db.Uuid
+  tenantId            String     @map("tenant_id") @db.Uuid
+  issueNo             String     @map("issue_no") /// document_series ISS
+  driverId            String     @map("driver_id") @db.Uuid
+  driver              Driver     @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  driverDeviceId      String?    @map("driver_device_id") @db.Uuid
+  vehicleId           String?    @map("vehicle_id") @db.Uuid
+  vehicle             Vehicle?   @relation(fields: [vehicleId], references: [id], onDelete: Restrict)
+  tripId              String?    @map("trip_id") @db.Uuid
+  trip                Trip?      @relation(fields: [tripId], references: [id], onDelete: Restrict)
+  tripStopId          String?    @map("trip_stop_id") @db.Uuid
+  tripStop            TripStop?  @relation(fields: [tripStopId], references: [id], onDelete: Restrict)
+  category            String /// BREAKDOWN / ACCIDENT / DELAY / CUSTOMER / OTHER (CHECK)
+  description         String?
+  lat                 Decimal?   @db.Decimal(9, 6)
+  lng                 Decimal?   @db.Decimal(9, 6)
+  accuracyM           Decimal?   @map("accuracy_m") @db.Decimal(8, 1)
+  occurredAt          DateTime   @map("occurred_at") @db.Timestamptz(3) /// เวลาเครื่อง
+  deviceClockOffsetMs Int?       @map("device_clock_offset_ms")
+  clientEventId       String     @map("client_event_id") @db.Uuid
+  photoDocumentIds    String[]   @default([]) @map("photo_document_ids") @db.Uuid
+  /// รูปที่อ้างแต่ยังไม่พร้อม (clientDocumentId / doc_…) — ผูกเมื่อไฟล์ READY
+  pendingPhotoRefs    String[]   @default([]) @map("pending_photo_refs")
+  attachmentsPending  Int        @default(0) @map("attachments_pending")
+  workOrderId         String?    @map("work_order_id") @db.Uuid
+  workOrder           WorkOrder? @relation(fields: [workOrderId], references: [id], onDelete: Restrict)
+  incidentId          String?    @map("incident_id") @db.Uuid
+  incident            Incident?  @relation(fields: [incidentId], references: [id], onDelete: Restrict)
+  stopEventId         String?    @map("stop_event_id") @db.Uuid /// DELAY → stop_event ที่สร้าง
+  createdBy           String?    @map("created_by")
+  version             Int        @default(1)
+  createdAt           DateTime   @default(now()) @map("created_at") @db.Timestamptz(6) /// receivedAt
+  updatedAt           DateTime   @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+
+  @@unique([tenantId, issueNo])
+  @@unique([tenantId, clientEventId])
+  @@index([tenantId, driverId, occurredAt])
+  @@index([tenantId, id])
+  @@map("driver_issue")
+}
+
+/// P2D-ST6-T03 คนขับรับ/ปฏิเสธงาน M11 (ค่าตั้ง `driverApp.requireAcceptance` — DR-03) — ไม่เปลี่ยน state machine ของเที่ยว · ตอบครั้งแรกเป็นที่สุด
+model DriverTripResponse {
+  id             String   @id @default(uuid()) @db.Uuid
+  tenantId       String   @map("tenant_id") @db.Uuid
+  tripId         String   @map("trip_id") @db.Uuid
+  trip           Trip     @relation(fields: [tripId], references: [id], onDelete: Restrict)
+  driverId       String   @map("driver_id") @db.Uuid
+  driver         Driver   @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  driverDeviceId String?  @map("driver_device_id") @db.Uuid
+  response       String /// ACCEPT / REJECT (CHECK)
+  reasonCode     String?  @map("reason_code") /// REJECT: NOT_AVAILABLE / TOO_FAR / WRONG_VEHICLE / OTHER (CHECK)
+  note           String?
+  occurredAt     DateTime @map("occurred_at") @db.Timestamptz(3)
+  clientEventId  String   @map("client_event_id") @db.Uuid
+  createdAt      DateTime @default(now()) @map("created_at") @db.Timestamptz(6) /// receivedAt
+  /// ตอบหลังเวลาที่ต้องตอบ (dispatchedAt + 30 นาที) — ยังรับได้ (review lead 6 ธ.ค. 2569)
+  late           Boolean  @default(false)
+
+  @@unique([tenantId, clientEventId])
+  @@unique([tenantId, tripId, driverId])
+  @@index([tenantId, id])
+  @@map("driver_trip_response")
+}
+
+/// P2D-ST6-T03 คนขับไม่ตอบรับงานภายในเวลา → แจ้งผู้จ่ายงานแล้ว (1 ครั้งต่อเที่ยว × คนขับ) — ไม่เปลี่ยนสถานะเที่ยว (DR-03)
+model DriverTripResponseTimeout {
+  id         String   @id @default(uuid()) @db.Uuid
+  tenantId   String   @map("tenant_id") @db.Uuid
+  tripId     String   @map("trip_id") @db.Uuid
+  trip       Trip     @relation(fields: [tripId], references: [id], onDelete: Restrict)
+  driverId   String   @map("driver_id") @db.Uuid
+  driver     Driver   @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  respondBy  DateTime @map("respond_by") @db.Timestamptz(3)
+  notifiedAt DateTime @map("notified_at") @db.Timestamptz(3)
+
+  @@unique([tenantId, tripId, driverId])
+  @@index([tenantId, id])
+  @@map("driver_trip_response_timeout")
 }
 
 /// P2D-ST6-T02 ชนิดข้อความถึงคนขับ (spec/04 §20 · ต้นแบบ `notif`): งานใหม่ / งานถูกแก้ไข (เวลา/จุด/ลำดับ — DRV-230) / งานยกเลิก (หรือถูกถอนจากงาน) /

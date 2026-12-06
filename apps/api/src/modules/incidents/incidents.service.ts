@@ -70,7 +70,8 @@ const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/
 const PHOTO_MIME = ['image/png', 'image/jpeg', 'image/webp'];
 const FILE_MIME = ['application/pdf', ...PHOTO_MIME];
 /** ไฟล์ที่ผูกกับเคสได้ (อัปโหลดผ่าน POST /v1/documents) — รูปที่เกิดเหตุ / ใบแจ้งความ / เอกสารเคลม */
-const PHOTO_KINDS = ['POD_PHOTO', 'OTHER'];
+/** P2D-ST5-T03 รูปแจ้งปัญหาจากแอปคนขับ = ISSUE_PHOTO */
+const PHOTO_KINDS = ['POD_PHOTO', 'ISSUE_PHOTO', 'OTHER'];
 const FILE_KINDS = ['PDF', 'RECEIPT', 'POD_PHOTO', 'OTHER'];
 const ENTITY = 'incident';
 const NO_ID = '00000000-0000-0000-0000-000000000000';
@@ -144,6 +145,11 @@ export interface ReportIncidentInput {
   workOrderId?: string | null;
   /** id ฝั่งอุปกรณ์ — ส่งซ้ำได้เคสเดิม (docs/01 §5.5 idempotent) */
   clientEventId?: string | null;
+  /**
+   * P2D-ST5-T03 แอปคนขับ: รูปอ้างไว้แล้วแต่ยังอัปโหลดไม่เสร็จ (ไฟล์ส่งหลังรายการ — docs/01 §5.5) → ไม่บังคับรูป ≥ 1 ตอนเปิดเคส
+   * (รูปผูกภายหลังด้วย `attachDriverPhotos`)
+   */
+  photosPending?: boolean;
 }
 
 /** ค่าที่ลง audit */
@@ -567,7 +573,7 @@ export class IncidentsService {
     )
       throw field422('lat', 'required', 'lat and lng go together');
     const photoIds = [...new Set(input.photoDocumentIds)];
-    if (!photoIds.length && input.source !== 'DVIR')
+    if (!photoIds.length && input.source !== 'DVIR' && !input.photosPending)
       throw field422('photoDocumentIds', 'required', 'at least one photo is required');
     await this.files('photoDocumentIds', photoIds, PHOTO_KINDS, PHOTO_MIME);
     const policeDoc = input.policeReportDocumentId ?? null;
@@ -637,6 +643,44 @@ export class IncidentsService {
       },
     });
     return { row, created: true };
+  }
+
+  /**
+   * P2D-ST5-T03 รูปจากแอปคนขับที่อัปโหลดเสร็จทีหลัง (แจ้งอุบัติเหตุออฟไลน์) → เพิ่มในรูปของเคส + ผูกไฟล์ · version +1 · audit
+   * เคสปิดแล้ว = ไม่แก้ (รูปยังอยู่ที่เรื่องแจ้งปัญหา) · ไฟล์ที่ผูกรายการอื่นแล้ว/ชนิดไม่ตรง = ข้าม
+   */
+  async attachDriverPhotos(incidentId: string, docIds: string[]): Promise<string[]> {
+    const tx = this.db.tx;
+    await tx.$queryRaw`SELECT id FROM incident WHERE id = ${incidentId}::uuid FOR UPDATE`;
+    const inc = await tx.incident.findUnique({ where: { id: incidentId } });
+    if (!inc || inc.status === 'CLOSED') return [];
+    const docs = await tx.storedDocument.findMany({ where: { id: { in: docIds } } });
+    const ok = docs
+      .filter(
+        (d) =>
+          d.status === 'READY' &&
+          PHOTO_KINDS.includes(d.kind) &&
+          PHOTO_MIME.includes(d.mimeType) &&
+          d.entityId === null &&
+          !inc.photoDocumentIds.includes(d.id),
+      )
+      .map((d) => d.id);
+    if (!ok.length) return [];
+    await tx.storedDocument.updateMany({
+      where: { id: { in: ok }, entityId: null },
+      data: { entityType: ENTITY, entityId: incidentId },
+    });
+    await tx.incident.update({
+      where: { id: incidentId },
+      data: { photoDocumentIds: [...inc.photoDocumentIds, ...ok], version: { increment: 1 } },
+    });
+    await this.audit.record({
+      action: 'incident.photos_added',
+      entityType: ENTITY,
+      entityId: incidentId,
+      after: { photoDocumentIds: ok },
+    });
+    return ok;
   }
 
   /** lock เคส + ตรวจ version (If-Match) */

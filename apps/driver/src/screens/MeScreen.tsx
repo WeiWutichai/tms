@@ -6,7 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AlertDialog } from '../components/AlertDialog';
 import { AppBar } from '../components/AppBar';
 import { toastBottom } from '../components/BottomBar';
-import { BottomTabs, TABS, type TabKey } from '../components/BottomTabs';
+import { BottomTabs, type TabKey } from '../components/BottomTabs';
 import { Icon } from '../components/Icon';
 import { ListGroup, ListRow, SectionLabel } from '../components/ListRow';
 import { Segmented } from '../components/Segmented';
@@ -21,6 +21,7 @@ import type { SignOutCheck } from '../offline/sync';
 import { useApp } from '../session/context';
 import { color, iconSize, size, space, text } from '../theme';
 import { daysUntil, thaiDate } from './me/format';
+import { goTab } from './ops/parts';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 
@@ -80,15 +81,7 @@ export function MeScreen() {
   const emp = me ? t(`me.emp.${me.driver.employmentType}` as MessageKey) : '';
   const now = app.now();
 
-  const go = (k: TabKey) => {
-    if (k === 'me') return;
-    if (k === 'home') {
-      nav.popToTop();
-      return;
-    }
-    const tab = TABS.find((x) => x.key === k)!;
-    nav.navigate('Soon', { title: tab.label, tab: k });
-  };
+  const go = (k: TabKey) => goTab(nav, k, 'me');
 
   // ใบขับขี่
   const lic = me?.driver;

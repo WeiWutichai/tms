@@ -78,6 +78,8 @@ export interface DriverTodayVehicle {
   id: string;
   plate: string;
   vehicleType: string | null;
+  /** P2D-ST5-T05 ความจุถัง (ลิตร) — M15 ตรวจ "ลิตร ≤ ความจุถัง × 1.05" (null = ไม่ตรวจ) */
+  tankCapacityL?: string | null;
 }
 
 export type TripStatus =
@@ -162,6 +164,8 @@ export interface DriverTodayTrip {
   partnerName: string | null;
   vehicleChangeable: boolean;
   stops: DriverTodayStop[];
+  /** P2D-ST6-T03 M11 รับ/ปฏิเสธงาน (ค่าตั้ง `driverApp.requireAcceptance` — DR-03) · ไม่มี = ไม่ต้องตอบ */
+  acceptance?: DriverTripAcceptance;
   /** P2D-ST4-T05 เลขไมล์เริ่ม/ปิดของเที่ยว (M16 — DR-16) · optional = server รุ่นก่อน */
   odometer?: { startKm: number | null; endKm: number | null } | null;
 }
@@ -204,6 +208,8 @@ export interface DriverToday {
   /** P2D-ST4-T03/T04 · optional = server รุ่นก่อน */
   stopReasons?: DriverStopReason[];
   trips: DriverTodayTrip[];
+  /** P2D-ST7-T02 ตรวจรถก่อนออกวันนี้ (ค่าตั้ง `dvir.required`) · ไม่มี = ไม่ใช้ DVIR */
+  dvir?: DriverTodayDvir;
 }
 
 /** `PATCH /v1/driver/today/vehicle` (DriverChangeVehicleDto → DriverVehicleChangeResultDto) */
@@ -285,12 +291,18 @@ export interface DriverOdometerReading {
 export interface DriverSyncBatch {
   events?: DriverBatchEvent[];
   odometerReadings?: DriverOdometerReading[];
+  /** DR-24 ชนิดที่เพิ่มใน P2D-ST5-T03 / T05 / P2D-ST7-T02 / P2D-ST6-T03 (docs/01 §5.5) */
+  issues?: DriverIssueItem[];
+  expenses?: DriverExpenseItem[];
+  dvirReports?: DriverDvirItem[];
+  dvirOverrides?: DriverDvirOverrideItem[];
+  tripResponses?: DriverTripResponseItem[];
 }
 
 export type SyncItemStatus = 'applied' | 'duplicate' | 'conflict' | 'rejected';
 
 export interface DriverSyncResult {
-  kind: 'event' | 'odometerReading';
+  kind: OutboxKind;
   clientEventId: string | null;
   status: SyncItemStatus;
   serverId: string | null;
@@ -306,6 +318,17 @@ export interface DriverSyncResult {
     title: string;
     errors?: { field: string; code: string; message: string }[];
     missing?: unknown[];
+  };
+  /** ผลของ `issues[]` — เลขอ้างอิงที่แสดงหลังส่ง (ต้นแบบ ix.refs) */
+  issue?: { issueNo: string; workOrderNo: string | null; incidentNo: string | null };
+  /** ผลของ `expenses[]` */
+  expense?: { logNo: string; status: ExpenseStatus };
+  /** ผลของ `dvirReports[]` */
+  dvir?: {
+    reportNo?: string | null;
+    result: DvirResult;
+    criticalDefectCount: number;
+    workOrderNo: string | null;
   };
 }
 
@@ -375,4 +398,164 @@ export interface DriverLocationStateResult {
   occurredAt: string;
   /** false = รายงานนี้เก่ากว่าค่าที่ server เก็บแล้ว */
   applied: boolean;
+}
+
+// ---------- งานปฏิบัติการของคนขับ: แจ้งปัญหา / ค่าใช้จ่าย / ตรวจรถ / รับงาน (lane mops — P2D-ST5-T03/T05, P2D-ST7-T02, P2D-ST6-T03) ----------
+/** ชนิดรายการใน outbox = `kind` ของผล 207 */
+export type OutboxKind =
+  | 'event'
+  | 'odometerReading'
+  | 'issue'
+  | 'expense'
+  | 'dvirReport'
+  | 'dvirOverride'
+  | 'tripResponse';
+
+/** ไฟล์ที่อ้างในรายการ: `doc_…` (อัปโหลดแล้ว) หรือ clientDocumentId (UUID — อัปโหลดตามหลังรายการ) */
+export type FileRef = string;
+
+export type IssueCategory = 'BREAKDOWN' | 'ACCIDENT' | 'DELAY' | 'CUSTOMER' | 'OTHER';
+
+/** `issues[]` / `POST /v1/driver/issues` (docs/01 §5.5) */
+export interface DriverIssueItem {
+  clientEventId: string;
+  category: IssueCategory;
+  tripId?: string | null;
+  tripStopId?: string | null;
+  description?: string | null;
+  photoDocumentIds: FileRef[];
+  lat: number | null;
+  lng: number | null;
+  accuracyM: number | null;
+  occurredAt: string;
+  deviceClockOffsetMs?: number | null;
+}
+
+export type ExpenseEntryType = 'FUEL' | 'TOLL' | 'PARKING' | 'FINE' | 'OTHER';
+export type ExpenseStatus = 'PENDING' | 'APPROVED' | 'REJECTED';
+
+/** `expenses[]` / `POST /v1/driver/expenses` — เงินเป็น string ทศนิยม (ไม่มี float — plan/14 P2D-ST5-T05) */
+export interface DriverExpenseItem {
+  clientEventId: string;
+  entryType: ExpenseEntryType;
+  amount: string;
+  liters?: string | null;
+  pricePerLiter?: string | null;
+  isFullTank?: boolean;
+  odometerKm?: number | null;
+  stationName?: string | null;
+  lat: number | null;
+  lng: number | null;
+  receiptDocumentId: FileRef;
+  tripId?: string | null;
+  note?: string | null;
+  occurredAt: string;
+}
+
+/** `GET /v1/driver/expenses?month=` — M8 */
+export interface DriverExpenses {
+  summary: { received: string; used: string; balance: string };
+  current: { advanceNo: string; tripNo: string | null } | null;
+  advances: {
+    id: string;
+    advanceNo: string;
+    tripNo: string | null;
+    status: string;
+    amount: string;
+    spent: string;
+    returned: string;
+    balance: string;
+    paidAt: string | null;
+  }[];
+  expenses: {
+    id: string;
+    logNo: string;
+    clientEventId: string | null;
+    entryType: ExpenseEntryType;
+    amount: string;
+    liters: string | null;
+    odometerKm: number | null;
+    stationName: string | null;
+    occurredAt: string;
+    status: ExpenseStatus;
+    rejectReason: string | null;
+    receiptPending?: boolean;
+  }[];
+}
+
+export type DvirItemStatus = 'PASS' | 'FAIL' | 'NA';
+export type DvirResult = 'PASS' | 'PASS_WITH_DEFECTS' | 'FAIL';
+
+/** `GET /v1/driver/dvir/template?vehicleId=` (DvirTemplateDto + ของแอป) */
+export interface DriverDvirTemplate {
+  vehicleId: string;
+  templateVersion: string;
+  source?: string;
+  items: { code: string; label: string; critical: boolean }[];
+  required: boolean;
+  requiredToday: boolean;
+  doneToday?: boolean;
+  lastOdometer?: { km: number; at: string } | null;
+}
+
+/** `dvirReports[]` / `POST /v1/driver/dvir` */
+export interface DriverDvirItem {
+  clientEventId: string;
+  vehicleId: string;
+  tripId?: string | null;
+  inspectionType: 'PRE_TRIP';
+  inspectedAt: string;
+  odometerKm: number;
+  lat: number | null;
+  lng: number | null;
+  items: {
+    itemCode: string;
+    status: DvirItemStatus;
+    note?: string | null;
+    photoDocumentIds: FileRef[];
+  }[];
+  overrideReason?: string | null;
+}
+
+/** `dvirOverrides[]` — ออกรถทั้งที่ข้อวิกฤตไม่ผ่าน + เหตุผล (DR-04 "ไม่บล็อก" — override + audit) */
+export interface DriverDvirOverrideItem {
+  clientEventId: string;
+  dvirClientEventId: string;
+  reason: string;
+  occurredAt: string;
+}
+
+/** `GET /v1/driver/today` → `dvir` */
+export interface DriverTodayDvir {
+  required: boolean;
+  vehicleId: string | null;
+  doneToday: boolean;
+  last: {
+    clientEventId: string | null;
+    inspectedAt: string;
+    result: DvirResult;
+    criticalDefectCount: number;
+    overridden: boolean;
+    workOrderNo: string | null;
+  } | null;
+}
+
+/** `GET /v1/driver/today` → trip.acceptance */
+export interface DriverTripAcceptance {
+  required: boolean;
+  status: 'PENDING' | 'ACCEPTED' | 'REJECTED' | null;
+  respondBy: string | null;
+  reasonCode?: string | null;
+}
+
+export type TripRejectReason = 'NOT_AVAILABLE' | 'TOO_FAR' | 'WRONG_VEHICLE' | 'OTHER';
+
+/** `tripResponses[]` — M11 รับ/ปฏิเสธงาน (ไม่เปลี่ยน state machine — DR-03) */
+export interface DriverTripResponseItem {
+  clientEventId: string;
+  tripId: string;
+  response: 'ACCEPT' | 'REJECT';
+  reasonCode?: TripRejectReason | null;
+  note?: string | null;
+  occurredAt: string;
 }

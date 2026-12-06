@@ -325,6 +325,7 @@ import { DvirController } from './modules/dvir/dvir.controller';
 import { DvirService } from './modules/dvir/dvir.service';
 import { Clock } from './common/clock';
 import { SubconTimeoutService } from './modules/trips/subcon-timeout.service';
+import { DriverResponseTimeoutService } from './modules/driver-app/driver-response-timeout.service';
 import { DepreciationService } from './modules/depreciation/depreciation.service';
 import { ConnectorIntakeService } from './modules/connectors/connector-intake.service';
 import { OrderSourceRegistry } from './modules/connectors/order-source-registry';
@@ -355,6 +356,9 @@ import { DriverTodayController } from './modules/driver-app/driver-today.control
 import { DriverTodayService } from './modules/driver-app/driver-today.service';
 import { DriverSyncController } from './modules/driver-app/driver-sync.controller';
 import { DriverSyncService } from './modules/driver-app/driver-sync.service';
+import { DriverOpsController } from './modules/driver-app/driver-ops.controller';
+import { DriverOpsService } from './modules/driver-app/driver-ops.service';
+import { DRIVER_OPS } from './modules/driver-app/driver-files';
 import {
   DriverPositionsController,
   TrackingBoardController,
@@ -531,6 +535,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     DriverMeController,
     DriverTodayController,
     DriverSyncController,
+    DriverOpsController,
     DriverPositionsController,
     DriverNotificationsController,
     TripDriverMessagesController,
@@ -656,6 +661,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     SubconOfferService,
     SubconOfferListService,
     SubconTimeoutService,
+    DriverResponseTimeoutService,
     OfferLinks,
     PodLinkService,
     AttachmentsService,
@@ -688,6 +694,9 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     DriverPushDispatcher,
     DriverTodayService,
     DriverSyncService,
+    DriverOpsService,
+    // วง import ของ DriverFilesService (driver-files.service.ts) — หา DriverOpsService ด้วย token นี้
+    { provide: DRIVER_OPS, useExisting: DriverOpsService },
     VehicleTrackingService,
     DriverFilesService,
     CarrierDocsService,

@@ -407,10 +407,25 @@ export class DocumentsController {
           where: { clientEventId: body.clientEventId },
           select: { tripId: true, createdBy: true },
         });
-        // review MINOR 5: เลขไมล์ต้องบันทึกโดยคนขับคนนี้
-        if (!odo?.tripId || odo.createdBy !== driverActor(me.id))
-          throw new ProblemException('not_found');
-        await this.driverScope!.requireEventTrip(odo.tripId); // ไม่เคยเป็นคนขับของเที่ยวนี้ = 404
+        if (odo) {
+          // review MINOR 5: เลขไมล์ต้องบันทึกโดยคนขับคนนี้
+          if (!odo.tripId || odo.createdBy !== driverActor(me.id))
+            throw new ProblemException('not_found');
+          await this.driverScope!.requireEventTrip(odo.tripId); // ไม่เคยเป็นคนขับของเที่ยวนี้ = 404
+        } else {
+          // lane mops: แจ้งปัญหา (M6) / ค่าใช้จ่าย (M15) / ตรวจรถ (M7) ของคนขับคนนี้
+          const own =
+            (await tx.driverIssue.count({
+              where: { clientEventId: body.clientEventId, driverId: me.id },
+            })) +
+            (await tx.fuelLog.count({
+              where: { clientEventId: body.clientEventId, driverId: me.id },
+            })) +
+            (await tx.dvirReport.count({
+              where: { clientEventId: body.clientEventId, driverId: me.id },
+            }));
+          if (!own) throw new ProblemException('not_found');
+        }
       }
       meta.clientEventId = body.clientEventId;
     }

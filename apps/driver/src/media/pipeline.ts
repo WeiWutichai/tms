@@ -17,7 +17,9 @@ export const QUALITIES = [0.8, 0.7, 0.6, 0.5] as const;
 /** ≤ 10 รูปต่อจุด (docs/04 J) */
 export const MAX_PHOTOS_PER_STOP = 10;
 
-export type DocKind = 'POD_PHOTO' | 'POD_SIGNATURE' | 'ODOMETER_PHOTO';
+/** + รูปแจ้งปัญหา (M6) / ตรวจรถ (M7) / ใบเสร็จ (M15) — lane mops */
+export type DocKind =
+  'POD_PHOTO' | 'POD_SIGNATURE' | 'ODOMETER_PHOTO' | 'ISSUE_PHOTO' | 'DVIR_PHOTO' | 'RECEIPT';
 
 export interface Img {
   uri: string;

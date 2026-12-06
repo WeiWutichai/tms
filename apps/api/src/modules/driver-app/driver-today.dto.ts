@@ -3,6 +3,7 @@ import { IsOptional, IsString, Matches, MaxLength, MinLength } from 'class-valid
 import { POD_STATUSES } from '@tms/domain';
 import { PodFieldDto } from '../pod/pod-checklist.dto';
 import { SiteAddressDto } from '../sites/site.dto';
+import { DriverTodayDvirDto, DriverTripAcceptanceDto } from './driver-ops.dto';
 
 /**
  * P2-ST2-T02 `GET /v1/driver/today` (docs/01 §5.5 · docs/04 E2 M2/M3) — ข้อมูลที่แอปคนขับ cache ไว้ใช้ทั้งวัน (ออฟไลน์)
@@ -152,6 +153,14 @@ export class DriverTodayVehicleDto {
   @ApiProperty({ example: 'veh_0123456789abcdef0123456789abcdef' }) id!: string;
   @ApiProperty({ example: '70-1234', description: 'ทะเบียน (snapshot ของเที่ยว)' }) plate!: string;
   @ApiProperty({ type: String, nullable: true, example: '10 ล้อ' }) vehicleType!: string | null;
+  @ApiProperty({
+    type: String,
+    nullable: true,
+    example: '200',
+    description:
+      'ความจุถังน้ำมัน (ลิตร) — แอปตรวจ "ลิตร ≤ ความจุ × 1.05" ตอนบันทึกน้ำมัน (M15) · null = ไม่ได้ตั้ง',
+  })
+  tankCapacityL!: string | null;
 }
 
 export class DriverTodayTrailerDto {
@@ -215,6 +224,12 @@ export class DriverTodayTripDto {
   })
   vehicleChangeable!: boolean;
   @ApiProperty({ type: [DriverTodayStopDto] }) stops!: DriverTodayStopDto[];
+  @ApiProperty({
+    type: DriverTripAcceptanceDto,
+    description:
+      'M11 รับ/ปฏิเสธงาน (ค่าตั้ง `driverApp.requireAcceptance` — ปิด = `required: false`)',
+  })
+  acceptance!: DriverTripAcceptanceDto;
   @ApiProperty({
     type: DriverTodayOdometerDto,
     nullable: true,
@@ -369,6 +384,12 @@ export class DriverTodayDto {
       'เที่ยวที่คนขับนี้เป็นคนขับหลักหรือคนขับสำรอง เรียงตามวัน → เวลาเริ่มตามแผน → เลขเที่ยว',
   })
   trips!: DriverTodayTripDto[];
+  @ApiProperty({
+    type: DriverTodayDvirDto,
+    description:
+      'M7 ตรวจรถก่อนออกของวันนี้ (การ์ดบังคับใน M2 เมื่อ `required` และยังไม่ `doneToday`)',
+  })
+  dvir!: DriverTodayDvirDto;
 }
 
 export class DriverChangeVehicleDto {

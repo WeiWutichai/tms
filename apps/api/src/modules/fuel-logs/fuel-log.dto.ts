@@ -265,11 +265,12 @@ export interface DriverExpenseInput {
   odometerKm?: number | null;
   stationName?: string | null;
   gps?: { lat: number; lng: number } | null;
-  /** id ไฟล์ใบเสร็จแบบ API (`doc_…`) — บังคับ (docs/04 E2 M8) */
+  /** id ไฟล์ใบเสร็จแบบ API (`doc_…`) หรือ clientDocumentId (UUID) ที่ยังไม่อัปโหลด — บังคับ (docs/04 E2 M8) */
   receiptDocumentId: string;
   /** id เที่ยวแบบ API (`trp_…`) */
   tripId?: string | null;
   occurredAt: string;
+  note?: string | null;
 }
 
 export class FuelLogVehicleDto {

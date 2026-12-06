@@ -7,7 +7,8 @@ import { AlertDialog } from '../components/AlertDialog';
 import { AppBar } from '../components/AppBar';
 import { BottomBar, toastBottom, type PrimaryAction } from '../components/BottomBar';
 import { BottomSheet, SheetOption, SheetOptions } from '../components/BottomSheet';
-import { BottomTabs, TABS, type TabKey } from '../components/BottomTabs';
+import { BottomTabs } from '../components/BottomTabs';
+import { Callout } from '../components/Callout';
 import { Icon } from '../components/Icon';
 import { Toast, useToast } from '../components/Toast';
 import { ApiProblemError, NetworkError } from '../api/errors';
@@ -20,6 +21,11 @@ import type { RootStackParamList } from '../navigation/types';
 import { useApp } from '../session/context';
 import { color, iconSize, radius, size, space, text } from '../theme';
 import { GpsCallout, JobCard } from './jobs/parts';
+import { splitOffers } from '../ops/accept';
+import { dvirGate, dvirToday, useDvirCritical } from '../ops/dvir';
+import { useOpsItems } from '../ops/outbox';
+import { OfferCard } from './ops/NewJobScreen';
+import { goTab, hhmm } from './ops/parts';
 import { ReasonSheet } from './jobs/ReasonSheet';
 import { useJobActions } from './jobs/useJobActions';
 
@@ -38,7 +44,8 @@ function todayVehicle(trips: readonly TripView[], fallback: DriverTodayVehicle |
  * M2 งานวันนี้ (TMS Driver App.dc.html `is.home` + S1 `s_empty` + S2 `s_gps`) — P2D-ST3-T03
  * แถบหัว: กระดิ่ง (M18 — P2D-ST6-T02) + sync (M17 — P2D-ST3-T04) · callout S2 · แถวรถวันนี้ (+ เปลี่ยน + เหตุผล) · การ์ดงาน
  * ดึงลงรีเฟรช · ปุ่มหลัก: เริ่มงาน / ทำงานต่อ งานแรกที่ยังไม่จบ · แท็บล่าง 4 ปุ่ม (DR-02)
- * สถานะตรวจรถ (DVIR) ซ่อนจน P2D-ST7 · งานใหม่รอตอบรับ (M11) ซ่อนตาม DR-03 (`requireAcceptance` ค่าเริ่ม false)
+ * สถานะตรวจรถ (DVIR — P2D-ST7-T02): แสดงเมื่อบริษัทบังคับตรวจ (callout "ยังไม่ได้ตรวจรถวันนี้" + เริ่มงานต้องตรวจก่อน)
+ * งานใหม่รอตอบรับ (M11 — P2D-ST6-T03): แสดงเมื่อบริษัทเปิด `requireAcceptance` (ค่าเริ่ม false — DR-03)
  */
 export function HomeScreen() {
   const { t } = useT();
@@ -61,12 +68,19 @@ export function HomeScreen() {
   const [vehBusy, setVehBusy] = useState(false);
   const [cancelled, setCancelled] = useState<TripView | null>(null);
   const [pulling, setPulling] = useState(false);
+  const params = useRoute<RouteProp<RootStackParamList, 'Home'>>().params;
+  const { items: ops } = useOpsItems();
+  const [crit] = useDvirCritical();
 
   const data = jobs.data;
-  const trips = useMemo(
+  // M11: เที่ยวที่รอตอบรับแยกเป็น "งานใหม่รอตอบรับ" · ปฏิเสธแล้วไม่แสดง
+  const split = useMemo(() => splitOffers(data, ops), [data, ops]);
+  const all = useMemo(
     () => (data ? homeTrips(data, jobs.events, jobs.ackedCancelled) : []),
     [data, jobs.events, jobs.ackedCancelled],
   );
+  const trips = all.filter((v) => !split.offers.has(v.trip.id) && !split.hidden.has(v.trip.id));
+  const offers = all.filter((v) => split.offers.has(v.trip.id) && v.phase !== 'cancelled');
   const counted = trips.filter((v) => v.phase !== 'cancelled');
   // ปุ่มหลัก: งานแรกที่ทำต่อ/เริ่มได้ก่อน · งานที่ยังไม่ปล่อยรถ (ASSIGNED) เฉพาะเมื่อไม่มีงานอื่น
   const first =
@@ -76,13 +90,14 @@ export function HomeScreen() {
   const canChange =
     !!data && data.vehicleOptions.length > 0 && data.trips.some((x) => x.vehicleChangeable);
   const gpsOff = jobs.gps !== 'on' && hasOpenJob(trips);
+  // M7 ตรวจรถวันนี้ของรถคันนี้ (server + ใบในเครื่อง)
+  const dvir = dvirToday(data, ops, crit, vehicle?.id ?? null);
+  const gate = dvirGate(dvir);
 
-  const go = (k: TabKey) => {
-    if (k === 'home') return;
-    if (k === 'me') return nav.navigate('Me'); // M9 (P2D-ST6-T01)
-    const tab = TABS.find((x) => x.key === k)!;
-    nav.navigate('Soon', { title: tab.label, tab: k });
-  };
+  useEffect(() => {
+    // M7 "เปลี่ยนรถ" → เปิดแผ่นเลือกรถ (ครั้งเดียวต่อการนำทาง — params เปลี่ยน = มาใหม่)
+    if (params?.openVeh) setVehSheet({ pick: vehicle?.id ?? '' });
+  }, [params]);
   const openTrip = (v: TripView) => {
     if (v.phase === 'cancelled') setCancelled(v);
     else nav.navigate('Job', { tripId: v.trip.id });
@@ -112,6 +127,14 @@ export function HomeScreen() {
         ok: first.phase === 'waitStart' && !actions.busy,
         why: first.phase === 'assigned' ? t('job.waitDispatch') : undefined,
         onPress: () => {
+          // ต้นแบบ start(): ยังไม่ได้ตรวจรถ → M7 (ตรวจเสร็จเริ่มงานต่อ) · ข้อวิกฤตไม่ผ่าน → M7 ระบุเหตุผลออกรถ (DR-04)
+          if (gate !== 'ok') {
+            nav.navigate('Dvir', {
+              startTripId: first.trip.id,
+              ...(gate === 'check' ? { notice: { msg: t('home.dvirFirst') } } : {}),
+            });
+            return;
+          }
           void actions.depart(first, true, true).then((n) => {
             if (n) nav.navigate('Job', { tripId: first.trip.id, notice: n });
           });
@@ -164,7 +187,18 @@ export function HomeScreen() {
         testID="home-scroll"
         refreshControl={<RefreshControl refreshing={pulling} onRefresh={() => void onPull()} />}
       >
-        {gpsOff ? <GpsCallout onEnable={() => void store.enableGps()} /> : null}
+        {gpsOff ? (
+          <GpsCallout onEnable={() => void store.enableGps()} />
+        ) : gate === 'check' && first ? (
+          <Callout
+            tone="warn"
+            icon="clipboard-check"
+            title={t('home.dvirTitle')}
+            desc={t('home.dvirDesc')}
+            action={t('home.dvirAct')}
+            onAction={() => nav.navigate('Dvir')}
+          />
+        ) : null}
         {data && (vehicle || canChange) ? (
           <Pressable
             accessibilityRole="button"
@@ -181,10 +215,41 @@ export function HomeScreen() {
             </View>
             <View style={s.vehMid}>
               <Text style={s.plate}>{vehicle?.plate ?? t('home.noVehicle')}</Text>
-              {vehicle?.vehicleType ? <Text style={s.vehSub}>{vehicle.vehicleType}</Text> : null}
+              {vehicle?.vehicleType || dvir.required ? (
+                <Text style={s.vehSub} testID="home-vehicle-sub">
+                  {[
+                    vehicle?.vehicleType,
+                    !dvir.required
+                      ? null
+                      : dvir.done && dvir.doneAt
+                        ? t('home.dvirDone', { time: hhmm(Date.parse(dvir.doneAt)) })
+                        : t('home.dvirNone'),
+                  ]
+                    .filter(Boolean)
+                    .join(' · ')}
+                </Text>
+              ) : null}
             </View>
             <Text style={s.change}>{t('home.change')}</Text>
           </Pressable>
+        ) : null}
+        {offers.length > 0 ? (
+          <>
+            <View style={s.secHead}>
+              <Text style={s.secTitle} accessibilityRole="header">
+                {t('home.offers')}
+              </Text>
+            </View>
+            <View style={s.offers}>
+              {offers.map((v) => (
+                <OfferCard
+                  key={v.trip.id}
+                  v={v}
+                  onPress={() => nav.navigate('NewJob', { tripId: v.trip.id })}
+                />
+              ))}
+            </View>
+          </>
         ) : null}
         {trips.length > 0 ? (
           <>
@@ -210,7 +275,7 @@ export function HomeScreen() {
               ))}
             </View>
           </>
-        ) : jobs.loaded ? (
+        ) : jobs.loaded && offers.length === 0 ? (
           <View style={s.empty} testID="home-empty">
             <Icon n="calendar-check" s={iconSize.empty} color={color.muted} />
             <Text style={s.emptyTitle}>{t('home.emptyTitle')}</Text>
@@ -219,7 +284,7 @@ export function HomeScreen() {
         ) : null}
       </ScrollView>
       {primary ? <BottomBar withTabs primary={primary} onBlocked={say} /> : null}
-      <BottomTabs current="home" onChange={go} bottomInset={inset} />
+      <BottomTabs current="home" onChange={(k) => goTab(nav, k, 'home')} bottomInset={inset} />
       <Toast
         message={toast}
         sub={toastSub}
@@ -334,6 +399,8 @@ const s = StyleSheet.create({
   secTitle: { ...text.section, color: color.text3 },
   secSum: { ...text.caption, color: color.text3, fontVariant: ['tabular-nums'] },
   cards: { gap: space[12], paddingHorizontal: space[16], paddingBottom: space[16] },
+  // งานใหม่รอตอบรับ (hm.offers): padding 0 16
+  offers: { gap: space[12], paddingHorizontal: space[16] },
   // S1 (hm.empty): padding 56 24 · gap 8 · กึ่งกลาง
   empty: {
     paddingVertical: space[56],

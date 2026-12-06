@@ -115,6 +115,8 @@ export const size = {
   scanFrame: { w: 200, h: 120 },
   scanFrameLine: 3,
   weightInput: 130, // ช่องน้ำหนักชั่งใน M4 (pd.w width:130px)
+  // lane mops — รูปย่อ (ph: 72×72 มุม 10 padding 5) · แถบความคืบหน้า M7 (dv.pct: สูง 4 มุม 2)
+  progress: 4,
 } as const;
 
 /**
@@ -177,6 +179,9 @@ export const text = {
   timer: { fontSize: 34, lineHeight: 34 * 1.35, fontFamily: fontFamily.semibold },
   thumb: { fontSize: 12, lineHeight: 12 * 1.3, fontFamily: fontFamily.regular },
   stat: { fontSize: 20, fontFamily: fontFamily.semibold }, // M9 สรุปเดือนนี้ (20/600)
+  // lane mops — M8 ยอดคงเหลือ (ad.remain 28/600 1.35) · M11 เส้นทาง (nj 20/600) · ป้ายเวลาบนรูป (ph.t 12/1.3)
+  balance: { fontSize: 28, lineHeight: 28 * 1.35, fontFamily: fontFamily.semibold },
+  route: { fontSize: 20, lineHeight: 20 * 1.6, fontFamily: fontFamily.semibold },
 } as const;
 
 /** ขนาดไอคอน lucide ที่ต้นแบบใช้ (`<lu-i s="…">`) */

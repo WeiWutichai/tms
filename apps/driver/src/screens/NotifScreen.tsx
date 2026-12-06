@@ -15,6 +15,8 @@ import { useAccount } from '../me/context';
 import type { RootStackParamList } from '../navigation/types';
 import { color, iconSize, size, space, text } from '../theme';
 import { notifAt, notifText } from './me/format';
+import { offerState } from '../ops/accept';
+import { useOpsItems } from '../ops/outbox';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
 
@@ -36,6 +38,7 @@ export function NotifScreen() {
   const inset = useSafeAreaInsets().bottom;
   const [toast, say, toastSub] = useToast();
   const now = app.now();
+  const { items: ops } = useOpsItems();
 
   useEffect(() => {
     void store.refreshInbox();
@@ -44,8 +47,11 @@ export function NotifScreen() {
   const open = (n: DriverNotification) => {
     if (!n.readAt) void store.markRead([n.id]);
     if (!n.tripId || !OPENS_TRIP.has(n.kind)) return;
-    const live = jobs.data?.trips.some((x) => x.id === n.tripId && x.status !== 'CANCELLED');
-    if (live) nav.navigate('Job', { tripId: n.tripId });
+    const trip = jobs.data?.trips.find((x) => x.id === n.tripId && x.status !== 'CANCELLED');
+    // งานใหม่ที่ยังรอตอบรับ (M11 — ค่าตั้ง requireAcceptance) → เปิด M11 ตามต้นแบบ (`n.go === 'newjob'`)
+    if (trip && n.kind === 'NEW_JOB' && offerState(jobs.data, trip, ops) === 'offer')
+      nav.navigate('NewJob', { tripId: trip.id });
+    else if (trip) nav.navigate('Job', { tripId: n.tripId });
     else say(t('notif.tripGone'));
   };
 

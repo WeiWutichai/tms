@@ -8,8 +8,8 @@ export type RootStackParamList = {
   Login: undefined;
   /** M10 — `fromMe` = เปิดจาก M9 "สิทธิ์ของแอป" (ต้นแบบ permFrom 'me': ย้อนกลับได้ ไม่มีปุ่มเริ่มใช้งาน) */
   Perm: { fromMe?: boolean } | undefined;
-  /** M2 — `notice` = toast จากจอก่อนหน้า (M16 ปิดใบคุมรถ) */
-  Home: { notice?: { msg: string; sub?: string } } | undefined;
+  /** M2 — `notice` = toast จากจอก่อนหน้า (M16 ปิดใบคุมรถ / M7 ตรวจรถเสร็จ / M11) · `openVeh` = เปิดแผ่นเลือกรถ (M7 "เปลี่ยนรถ") */
+  Home: { notice?: { msg: string; sub?: string }; openVeh?: boolean } | undefined;
   /** M3 รายละเอียดงาน */
   Job: { tripId: string; notice?: { msg: string; sub?: string } };
   /** จอที่ยังไม่เปิดในรุ่นนี้ (M17 คิว / M18 ข้อความ / M12 / M14 / M16 / แท็บอื่น) — มาในงานถัดไปของ plan/14 */
@@ -20,6 +20,13 @@ export type RootStackParamList = {
   Notif: undefined;
   /** M9 ของฉัน (แท็บ) — P2D-ST6-T01 */
   Me: undefined;
+  /** lane mops — M6 แจ้งปัญหา (แท็บ) · M8 เบิกเงิน (แท็บ) · M15 บันทึกค่าใช้จ่าย · M7 ตรวจรถ · M11 งานใหม่ */
+  Issue: undefined;
+  Adv: { notice?: { msg: string; sub?: string } } | undefined;
+  Exp: undefined;
+  /** `startTripId` = มาจากปุ่มเริ่มงาน → ตรวจผ่านแล้วเริ่มงานนั้นต่อ (ต้นแบบ dvirReq) */
+  Dvir: { startTripId?: string; notice?: { msg: string; sub?: string } } | undefined;
+  NewJob: { tripId: string };
   Gallery: undefined;
   // ---- P2D-ST4 งานหน้างาน ----
   /** จอกล้อง (P2D-ST4-T01) — `req` = คำขอใน captureBus (ผลส่งกลับจอที่เรียก) */

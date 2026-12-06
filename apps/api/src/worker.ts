@@ -59,6 +59,10 @@ import {
   OFFER_TIMEOUT_EVERY_MS,
   SubconTimeoutService,
 } from './modules/trips/subcon-timeout.service';
+import {
+  DRIVER_RESPONSE_TIMEOUT_EVERY_MS,
+  DriverResponseTimeoutService,
+} from './modules/driver-app/driver-response-timeout.service';
 
 /**
  * Worker process (outbox, webhook, job) — ใช้โค้ดร่วมกับ api (plan/02 T-01)
@@ -309,6 +313,18 @@ async function main() {
       .catch((e) => log.error(e));
   void scheduleOfferTimeouts();
   const offerTimeoutTimer = setInterval(scheduleOfferTimeouts, OFFER_TIMEOUT_EVERY_MS);
+  // P2D-ST6-T03 คนขับไม่ตอบรับงานภายใน 30 นาที (ค่าตั้ง requireAcceptance) → แจ้งผู้จ่ายงานครั้งเดียว — ตรวจทุก 1 นาที
+  const responseTimeouts = ctx.get(DriverResponseTimeoutService);
+  const scheduleResponseTimeouts = () =>
+    responseTimeouts
+      .scheduleDue()
+      .then((n) => n && log.info({ tenants: n }, 'driver response timeouts scheduled'))
+      .catch((e) => log.error(e));
+  void scheduleResponseTimeouts();
+  const responseTimeoutTimer = setInterval(
+    scheduleResponseTimeouts,
+    DRIVER_RESPONSE_TIMEOUT_EVERY_MS,
+  );
   // ST7-T14 ดึง order ผ่าน connector ที่เปิด pullOrders ทุก 5 นาที (docs/01 §6.1) — job ค้างของ connector เดิมไม่สร้างซ้ำ
   const pulls = ctx.get(ConnectorPullScheduler);
   const schedulePulls = () =>
@@ -399,6 +415,7 @@ async function main() {
   clearInterval(drivingScoreTimer);
   clearInterval(usageFinalizeTimer);
   clearInterval(offerTimeoutTimer);
+  clearInterval(responseTimeoutTimer);
   clearInterval(pullTimer);
   clearInterval(paymentPullTimer);
   clearInterval(reconcileTimer);

@@ -11,6 +11,8 @@ import type { DriverSession, TokenStore } from './session';
 import type {
   DriverBatchEvent,
   DriverChangeVehicle,
+  DriverDvirTemplate,
+  DriverExpenses,
   DriverCreateDocument,
   DriverDocument,
   DriverLocationState,
@@ -473,6 +475,20 @@ export function createDriverApi(opts: DriverApiOptions) {
       return (
         await call<DriverLocationStateResult>('PUT', '/v1/driver/location-state', {
           body: { state, occurredAt },
+        })
+      ).data;
+    },
+
+    /** `GET /v1/driver/expenses?month=YYYY-MM` — M8 เงินเบิกคงเหลือ + ค่าใช้จ่ายที่ส่ง (P2D-ST5-T05) */
+    async expenses(month?: string): Promise<DriverExpenses> {
+      return (await call<DriverExpenses>('GET', '/v1/driver/expenses', { query: { month } })).data;
+    },
+
+    /** `GET /v1/driver/dvir/template?vehicleId=` — M7 checklist ของรถ (P2D-ST7-T02) */
+    async dvirTemplate(vehicleId?: string | null): Promise<DriverDvirTemplate> {
+      return (
+        await call<DriverDvirTemplate>('GET', '/v1/driver/dvir/template', {
+          query: { vehicleId: vehicleId ?? undefined },
         })
       ).data;
     },

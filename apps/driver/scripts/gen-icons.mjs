@@ -64,6 +64,13 @@ export const ICONS = [
   'refresh-cw', // ส่งซ้ำทั้งหมด
   'log-out', // ออกจากระบบ
   'gauge', // แถวเลขไมล์ในคิว (ต้นแบบไม่มี — ประกอบ)
+  // M6 แจ้งปัญหา / M8 เบิกเงิน / M15 ค่าใช้จ่าย / M7 ตรวจรถ / M11 งานใหม่ (lane mops)
+  'send',
+  'octagon-x',
+  'fuel',
+  'milestone',
+  'square-parking',
+  'receipt',
 ];
 
 const require = createRequire(import.meta.url);

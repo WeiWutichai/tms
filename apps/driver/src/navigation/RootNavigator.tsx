@@ -20,6 +20,11 @@ import { FailScreen } from '../screens/exec/FailScreen';
 import { LoadScreen } from '../screens/exec/LoadScreen';
 import { PodScreen } from '../screens/exec/PodScreen';
 import { WaitScreen } from '../screens/exec/WaitScreen';
+import { AdvScreen } from '../screens/ops/AdvScreen';
+import { DvirScreen } from '../screens/ops/DvirScreen';
+import { ExpScreen } from '../screens/ops/ExpScreen';
+import { IssueScreen } from '../screens/ops/IssueScreen';
+import { NewJobScreen } from '../screens/ops/NewJobScreen';
 import { useApp } from '../session/context';
 import { color } from '../theme';
 import { navigationRef } from './ref';
@@ -88,6 +93,11 @@ export function RootNavigator({ gallery = galleryEnabled() }: { gallery?: boolea
             <Stack.Screen name="Notif" component={NotifScreen} />
             <Stack.Screen name="Me" component={MeScreen} options={{ animation: 'none' }} />
             <Stack.Screen name="Perm" component={PermScreen} />
+            <Stack.Screen name="Issue" component={IssueScreen} />
+            <Stack.Screen name="Adv" component={AdvScreen} />
+            <Stack.Screen name="Exp" component={ExpScreen} />
+            <Stack.Screen name="Dvir" component={DvirScreen} />
+            <Stack.Screen name="NewJob" component={NewJobScreen} />
           </>
         ) : snap.phase === 'perm' ? (
           <Stack.Screen name="Perm" component={PermScreen} />

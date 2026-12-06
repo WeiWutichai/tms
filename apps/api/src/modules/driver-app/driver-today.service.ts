@@ -14,6 +14,7 @@ import { driverAppConfig } from './driver-app-settings';
 import type { SiteAddressDto } from '../sites/site.dto';
 import { TripService, type TripWarning } from '../trips/trip.service';
 import { bangkokToday } from '../vehicle-documents/expiry';
+import { DriverOpsService } from './driver-ops.service';
 import { DriverScope } from './driver-scope';
 import type {
   DriverTodayDeliveryOrderDto,
@@ -33,6 +34,7 @@ const iso = (d: Date | null | undefined) => (d ? d.toISOString() : null);
 /** Decimal → "120" / "12.5" (ตัดศูนย์ท้าย) */
 const num = (d: Prisma.Decimal | null | undefined) =>
   d === null || d === undefined ? null : d.toFixed(3).replace(/\.?0+$/, '') || '0';
+const tank = (l: number | null | undefined) => (l === null || l === undefined ? null : String(l));
 const field422 = (field: string, code: string, message: string) =>
   new ProblemException('validation_failed', undefined, [{ field, code, message }]);
 
@@ -44,7 +46,7 @@ const STOP_REASON_CATEGORIES = ['DELIVERY_FAILED', 'REJECTED_BY_RECEIVER'] as co
 const LOCKED_STATUSES = ['DISPATCHED', 'IN_PROGRESS'] as const;
 
 const TRIP_INCLUDE = {
-  vehicle: { select: { vehicleType: { select: { nameTh: true } } } },
+  vehicle: { select: { tankCapacityL: true, vehicleType: { select: { nameTh: true } } } },
   stops: {
     where: { removedAt: null },
     orderBy: { sequence: 'asc' },
@@ -82,6 +84,7 @@ export class DriverTodayService {
     private readonly checklist: PodChecklistService,
     private readonly trips: TripService,
     private readonly audit: AuditService,
+    private readonly ops: DriverOpsService,
   ) {}
 
   async today(date?: string): Promise<DriverTodayDto> {
@@ -108,6 +111,7 @@ export class DriverTodayService {
               plate: true,
               status: true,
               deletedAt: true,
+              tankCapacityL: true,
               vehicleType: { select: { nameTh: true } },
             },
           },
@@ -193,6 +197,8 @@ export class DriverTodayService {
       podRequirements: drop ? await podOf(d.customerId) : null,
     });
 
+    // M11 (DR-03): ค่าตั้งปิด = ไม่ต้องตอบทุกเที่ยว (ไม่มีผลข้างเคียง)
+    const acceptance = await this.ops.acceptance(trips, config.appSettings.requireAcceptance);
     const odo = await this.odometers(trips);
     const out: DriverTodayTripDto[] = [];
     for (const t of trips) {
@@ -245,6 +251,7 @@ export class DriverTodayService {
                 id: encodeId('vehicle', t.vehicleId),
                 plate: t.vehiclePlateSnapshot,
                 vehicleType: t.vehicleTypeSnapshot ?? t.vehicle?.vehicleType.nameTh ?? null,
+                tankCapacityL: tank(t.vehicle?.tankCapacityL),
               }
             : null,
         trailer:
@@ -257,6 +264,7 @@ export class DriverTodayService {
           t.status === 'ASSIGNED' &&
           t.tripDate.toISOString().slice(0, 10) === this.todayStr(),
         stops,
+        acceptance: acceptance.get(t.id)!,
         odometer: t.vehicleId ? (odo.get(t.id) ?? { startKm: null, endKm: null }) : null,
       });
     }
@@ -276,12 +284,18 @@ export class DriverTodayService {
       appSettings: config.appSettings,
       privacyNotice: config.privacyNotice,
       defaultVehicle: dv
-        ? { id: encodeId('vehicle', dv.id), plate: dv.plate, vehicleType: dv.vehicleType.nameTh }
+        ? {
+            id: encodeId('vehicle', dv.id),
+            plate: dv.plate,
+            vehicleType: dv.vehicleType.nameTh,
+            tankCapacityL: tank(dv.tankCapacityL),
+          }
         : null,
       vehicleOptions,
       vehicleChangeReasons: reasons,
       stopReasons,
       trips: out,
+      dvir: await this.ops.todayDvir(),
     };
   }
 
@@ -438,7 +452,12 @@ export class DriverTodayService {
         ownership: 'OWN',
         unitRole: { not: 'TRAILER' },
       },
-      select: { id: true, plate: true, vehicleType: { select: { nameTh: true } } },
+      select: {
+        id: true,
+        plate: true,
+        tankCapacityL: true,
+        vehicleType: { select: { nameTh: true } },
+      },
       orderBy: { plate: 'asc' },
     });
     const def = driver?.defaultVehicleId;
@@ -447,6 +466,7 @@ export class DriverTodayService {
       id: encodeId('vehicle', r.id),
       plate: r.plate,
       vehicleType: r.vehicleType.nameTh,
+      tankCapacityL: tank(r.tankCapacityL),
     }));
   }
 

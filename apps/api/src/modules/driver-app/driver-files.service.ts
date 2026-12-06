@@ -1,8 +1,10 @@
 import { Injectable } from '@nestjs/common';
+import { ModuleRef } from '@nestjs/core';
 import type { StoredDocument } from '@prisma/client';
 import type { Tx } from '../../db/db.service';
 import { StopProjectionService } from '../stops/stop-projection.service';
-import { DRIVER_ACTOR_PREFIX, pendingFilesOf } from './driver-files';
+import type { DriverOpsService } from './driver-ops.service';
+import { DRIVER_ACTOR_PREFIX, DRIVER_OPS, pendingFilesOf } from './driver-files';
 
 /**
  * P2D-ST2-T04 ไฟล์จากแอปอัปโหลดเสร็จ (READY) → event ของคนขับคนนั้นที่ยังรอไฟล์ (`attachments_pending > 0`) นับใหม่
@@ -13,7 +15,20 @@ import { DRIVER_ACTOR_PREFIX, pendingFilesOf } from './driver-files';
  */
 @Injectable()
 export class DriverFilesService {
-  constructor(private readonly projection: StopProjectionService) {}
+  /**
+   * `DriverOpsService` อ่านแบบ lazy (ModuleRef) ไม่ inject ตรง: วง import cash-advances → documents.controller →
+   * driver-files.service → driver-ops.service → fuel-logs.service → cash-advances ทำให้ class ยังเป็น undefined ตอน decorator
+   * metadata ถูกอ่าน (Nest "can't resolve dependencies of FuelLogsService … index [3]") — ไฟล์นี้ import แค่ type และหา service
+   * ด้วย token สตริง `DRIVER_OPS` (app.module: useExisting) ตอนเรียกเท่านั้น
+   */
+  constructor(
+    private readonly projection: StopProjectionService,
+    private readonly moduleRef: ModuleRef,
+  ) {}
+
+  private get ops(): DriverOpsService {
+    return this.moduleRef.get<DriverOpsService>(DRIVER_OPS, { strict: false });
+  }
 
   async onReady(tx: Tx, doc: Pick<StoredDocument, 'createdBy'>): Promise<void> {
     const actor = doc.createdBy;
@@ -38,5 +53,7 @@ export class DriverFilesService {
       if (pending === 0 && cur.podsState === 'WAITING')
         await this.projection.completeWaitingPods(tx, e.id);
     }
+    // lane mops: รูปแจ้งปัญหา (→ ใบสั่งซ่อม/เคส) · ใบเสร็จค่าใช้จ่าย · รูป DVIR ที่รออยู่
+    await this.ops.onFileReady(tx, actor);
   }
 }
