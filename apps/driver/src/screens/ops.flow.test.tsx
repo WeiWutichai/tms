@@ -376,6 +376,10 @@ describe('M7 ตรวจรถก่อนออก (P2D-ST7-T02)', () => {
     await fireEvent.changeText(screen.getByTestId('dvir-odo'), '245180');
     expect(screen.getByTestId('dvir-primary')).toHaveTextContent('แจ้งฝ่ายจัดรถ');
     await fireEvent.press(screen.getByTestId('dvir-primary'));
+    // ข้อวิกฤตอื่นยังไม่ตรวจ → ส่งไม่ได้ (server ไม่รับ NA ของข้อวิกฤต — critical_na ทำให้ใบค้างในคิว)
+    expect(await screen.findByText('ตรวจข้อวิกฤตให้ครบ (เหลือ 1)')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('dvir-seg-LIGHTS-PASS'));
+    await fireEvent.press(screen.getByTestId('dvir-primary'));
     expect(await screen.findByText('ถ่ายรูปและเขียนหมายเหตุข้อที่ผิดปกติ')).toBeOnTheScreen();
     await shoot('dvir-photos-TIRES-add');
     await fireEvent.changeText(screen.getByTestId('dvir-note-TIRES'), 'ยางแบน');
@@ -390,7 +394,7 @@ describe('M7 ตรวจรถก่อนออก (P2D-ST7-T02)', () => {
     const d = dvirs(x.srv)[0]!;
     expect(d.items.map((i) => [i.itemCode, i.status])).toEqual([
       ['TIRES', 'FAIL'],
-      ['LIGHTS', 'NA'],
+      ['LIGHTS', 'PASS'],
       ['HORN', 'NA'],
     ]);
     expect(d.items[0]).toMatchObject({ note: 'ยางแบน' });

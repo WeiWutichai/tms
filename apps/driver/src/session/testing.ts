@@ -19,7 +19,7 @@ import { fakeJpeg, fakeMedia } from '../media/testing';
 import { createUploader } from '../media/upload';
 import { createAppController } from './controller';
 import { fakePermissions, type PermStatus } from './permissions';
-import { PERM_KEY, PRIVACY_NOTICE_VERSION, createPrefs, type PermKind } from './prefs';
+import { PRIVACY_NOTICE_VERSION, ackKey, createPrefs, type PermKind } from './prefs';
 
 export const T0 = Date.parse('2026-12-01T08:00:00+07:00');
 export const INSTALLATION = 'inst-0001';
@@ -95,11 +95,20 @@ export function testApp(
   const dbs = o.device?.dbs ?? new Map<string, SqlDb>();
   if (!kv.data.has(INSTALLATION_KEY)) kv.data.set(INSTALLATION_KEY, INSTALLATION);
   if (o.session) kv.data.set(SESSION_KEY, JSON.stringify(o.session));
-  if (o.permDone)
-    kv.data.set(
-      PERM_KEY,
-      JSON.stringify({ noticeVersion: PRIVACY_NOTICE_VERSION, ackAt: 'x', answers: {} }),
-    );
+  if (o.permDone) {
+    // d2 = คนขับคนที่สองบนเครื่องเดียวกัน · ไม่มี driverId = '-' (รับทราบประกาศแยกต่อบริษัท + คนขับ)
+    const tenantId = o.session?.tenantId ?? 't1';
+    for (const driverId of new Set([o.session?.driverId ?? '-', 'd1', 'd2']))
+      kv.data.set(
+        ackKey({ tenantId, driverId }),
+        JSON.stringify({
+          templateVersion: PRIVACY_NOTICE_VERSION,
+          noticeVersion: null,
+          ackAt: 'x',
+          answers: {},
+        }),
+      );
+  }
   if (o.lastPhone) kv.data.set('tms.driver.lastPhone', o.lastPhone);
   const f = fakeFetch(handler);
   const clock = fakeClock(T0);
@@ -182,6 +191,7 @@ export function testApp(
               api,
               clock,
               onTrips: (trips) => engine.observeTrips(trips),
+              onSettings: (st) => engine.applySettings(st),
             });
             const gps = o.gps
               ? createGpsTracker({

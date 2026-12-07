@@ -91,7 +91,7 @@ export interface SyncDeps {
   location?: LocationProvider;
   /** ลบไฟล์ในเครื่องตอน purge (ไม่ส่ง = ไม่ลบไฟล์จริง) */
   removeFile?: (uri: string) => Promise<void>;
-  /** DR-22: แบนเนอร์เมื่อส่งข้อมูลไม่ได้นานเกินนี้ (ค่าตั้ง `driverApp.offlineMaxHours`, ค่าเริ่ม 72) */
+  /** DR-22: แบนเนอร์เมื่อส่งข้อมูลไม่ได้นานเกินนี้ — ค่าก่อนได้ค่าตั้งของบริษัท (`applySettings`) · ค่าเริ่ม 72 */
   offlineMaxHours?: number;
   /** tenant ของฐานนี้ (DRV-103) — คู่กับ `sessionTenant` : session คนละบริษัท → หยุดส่ง */
   tenantId?: string;
@@ -112,6 +112,14 @@ export interface SyncDeps {
 export class ForeignQueueError extends Error {
   override name = 'ForeignQueueError';
 }
+
+/** บริษัทปิด `driverApp.offlineEnabled` และเครื่องไม่มีเน็ต — ไม่รับรายการใหม่ (รายการที่อยู่ในคิวแล้วยังส่งต่อ ไม่ทิ้ง) */
+export class OfflineDisabledError extends Error {
+  override name = 'OfflineDisabledError';
+}
+
+const META_OFFLINE_HOURS = 'offlineMaxHours';
+const META_OFFLINE_ENABLED = 'offlineEnabled';
 
 export const BATCH_SIZE = 50;
 export const BACKOFF_MS = [5_000, 30_000, 120_000, 300_000] as const;
@@ -150,6 +158,8 @@ export interface StopEventInput {
   payload?: DriverBatchEvent['payload'];
   pods?: DriverBatchEvent['pods'];
   files?: NewFile[];
+  /** รายการต่อเนื่องของการกดครั้งเดียวที่รายการแรกบันทึกแล้ว (M12: LOADED → DEPART) — ไม่ตรวจ `offlineEnabled` ซ้ำ */
+  continued?: boolean;
   /** เวลาที่ทำจริง (epoch ms) — ไม่ส่ง = ตอนนี้ */
   occurredAt?: number;
   /** ส่ง = ใช้ค่านี้ (null = ไม่มีพิกัด) · ไม่ส่ง = ถาม LocationProvider */
@@ -244,7 +254,7 @@ export interface SyncStatus {
   unsentHours: number;
   /** DR-22 / DRV-074: แบนเนอร์ "ไม่ได้ส่งข้อมูลมา X ชม." ที่ offlineMaxHours — ไม่หยุดบันทึก */
   offlineWarning: boolean;
-  /** เตือนล่วงหน้า 12 ชม. ก่อนครบ offlineMaxHours (server ไม่รับรายการเก่ากว่านั้น) */
+  /** เตือนล่วงหน้า 12 ชม. ก่อนครบ offlineMaxHours */
   offlineWarningSoon: boolean;
   nextRetryAt: number | null;
   paused: PauseReason | null;
@@ -308,7 +318,10 @@ function errOf(e: unknown): SyncError {
 
 export function createSyncEngine(deps: SyncDeps) {
   const { db, transport, clock, network, scheduler } = deps;
-  const offlineMaxMs = (deps.offlineMaxHours ?? 72) * 3600_000;
+  let offlineMaxMs = (deps.offlineMaxHours ?? 72) * 3600_000;
+  /** ค่าที่ใช้ใน session นี้ (docs/04 E1 "มีผล session ถัดไป") — ค่าแรกที่ได้จาก server หลังเปิดแอป · ก่อนนั้นใช้ค่าที่จำไว้ */
+  let offlineEnabled = true;
+  let offlineEnabledLocked = false;
   const requestTimeoutMs = deps.requestTimeoutMs ?? 60_000;
   const uploadTimeoutMs = deps.uploadTimeoutMs ?? 300_000;
   let online = false;
@@ -448,9 +461,44 @@ export function createSyncEngine(deps: SyncDeps) {
     if (!(await checkOwner())) throw new ForeignQueueError('outbox belongs to another driver');
   }
 
+  // ---------- ค่าตั้งออฟไลน์ของบริษัท (จาก /driver/today appSettings — จำในฐานของ tenant ใช้ได้ตอนออฟไลน์) ----------
+  const setOfflineHours = (h: number) => {
+    if (Number.isFinite(h) && h > 0) offlineMaxMs = h * 3600_000;
+  };
+  async function loadSettings(): Promise<void> {
+    const h = await getMeta(db, META_OFFLINE_HOURS);
+    if (h !== null) setOfflineHours(Number(h));
+    const e = await getMeta(db, META_OFFLINE_ENABLED);
+    if (e !== null && !offlineEnabledLocked) offlineEnabled = e !== '0';
+  }
+  async function applySettings(s: {
+    offlineEnabled?: boolean;
+    offlineMaxHours?: number;
+  }): Promise<void> {
+    if (typeof s.offlineMaxHours === 'number') {
+      const was = offlineMaxMs;
+      setOfflineHours(s.offlineMaxHours);
+      await setMeta(db, META_OFFLINE_HOURS, String(s.offlineMaxHours));
+      if (was !== offlineMaxMs) notify();
+    }
+    if (typeof s.offlineEnabled === 'boolean') {
+      if (!offlineEnabledLocked) {
+        offlineEnabled = s.offlineEnabled;
+        offlineEnabledLocked = true;
+      }
+      await setMeta(db, META_OFFLINE_ENABLED, s.offlineEnabled ? '1' : '0');
+    }
+  }
+
+  async function assertCanRecord(): Promise<void> {
+    await assertOwner();
+    if (!offlineEnabled && !(await network.isOnline()))
+      throw new OfflineDisabledError('offline recording is disabled by the company');
+  }
+
   // ---------- บันทึกลง outbox ----------
   async function recordStopEvent(input: StopEventInput): Promise<string> {
-    await assertOwner();
+    await (input.continued ? assertOwner() : assertCanRecord());
     const now = clock.now();
     const at = input.occurredAt ?? now;
     const gps = await gpsOf(input.gps);
@@ -499,7 +547,7 @@ export function createSyncEngine(deps: SyncDeps) {
   }
 
   async function recordOdometer(input: OdometerInput): Promise<string> {
-    await assertOwner();
+    await assertCanRecord();
     const now = clock.now();
     const at = input.occurredAt ?? now;
     const offset = await clockOffset();
@@ -540,7 +588,7 @@ export function createSyncEngine(deps: SyncDeps) {
    * บันทึกในเครื่องก่อน · clientEventId + occurredAt + พิกัด · ไฟล์ส่งหลังรายการ sync แล้ว (อ้างด้วย clientDocumentId)
    */
   async function recordItem<K extends OpsKind>(input: OpsItemInput<K>): Promise<string> {
-    await assertOwner();
+    await assertCanRecord();
     const now = clock.now();
     const at = input.occurredAt ?? now;
     const gps = await gpsOf(input.gps);
@@ -940,7 +988,7 @@ export function createSyncEngine(deps: SyncDeps) {
       fileWarning: bytes >= FILE_WARN_BYTES,
       unsentHours: Math.floor(ageMs / 3600_000),
       offlineWarning: ageMs >= offlineMaxMs,
-      offlineWarningSoon: ageMs >= offlineMaxMs - OFFLINE_SOON_BEFORE_MS,
+      offlineWarningSoon: ageMs > 0 && ageMs >= offlineMaxMs - OFFLINE_SOON_BEFORE_MS,
       nextRetryAt,
       paused,
       pauseError,
@@ -955,12 +1003,15 @@ export function createSyncEngine(deps: SyncDeps) {
     recordItem,
     syncNow,
     status,
+    /** ค่าตั้งของบริษัทจาก /driver/today (ทุกครั้งที่ต่อ server ได้) */
+    applySettings,
 
     /**
      * เปิดแอป: รายการที่ค้าง `sending` / `uploading` (แอปถูกฆ่าระหว่างส่ง) กลับเป็นคิว — server idempotent จึงส่งซ้ำได้
      * แล้วฟังเครือข่าย: ออฟไลน์ → ออนไลน์ = ส่งทันที (ไม่ต้องรอ backoff)
      */
     async start(): Promise<void> {
+      await loadSettings();
       await db.runAsync(`UPDATE outbox SET state = 'pending' WHERE state = 'sending'`, []);
       await db.runAsync(`UPDATE files SET state = 'queued' WHERE state = 'uploading'`, []);
       await checkOwner(); // DRV-254: ฐานมีคิวค้างของคนอื่น → foreignOwner ตั้งแต่เปิด (ไม่ขึ้นกับเน็ต)

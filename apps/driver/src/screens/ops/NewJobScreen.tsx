@@ -15,6 +15,7 @@ import { ListGroup } from '../../components/ListRow';
 import { StatusBadge } from '../../components/StatusBadge';
 import { Toast, useToast } from '../../components/Toast';
 import type { DriverTodayTrip, TripRejectReason } from '../../api/types';
+import { sayRecordError } from '../../offline/recordError';
 import { useT, type T } from '../../i18n';
 import { useJobs } from '../../jobs/context';
 import { deriveTrip, type TripView } from '../../jobs/derive';
@@ -127,7 +128,7 @@ export function NewJobScreen() {
       });
     } catch (e) {
       app.onError(e);
-      say(t('job.recordFailed'));
+      sayRecordError(say, t, e);
     } finally {
       setBusy(false);
     }

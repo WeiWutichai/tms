@@ -12,6 +12,7 @@ import { ListGroup } from '../../components/ListRow';
 import { OutlineButton } from '../../components/OutlineButton';
 import { Toast, useToast } from '../../components/Toast';
 import type { IssueCategory } from '../../api/types';
+import { sayRecordError } from '../../offline/recordError';
 import { useT } from '../../i18n';
 import { useJobs } from '../../jobs/context';
 import { deriveTrip } from '../../jobs/derive';
@@ -136,7 +137,7 @@ export function IssueScreen() {
       );
     } catch (e) {
       app.onError(e);
-      say(t('job.recordFailed'));
+      sayRecordError(say, t, e);
     } finally {
       setBusy(false);
     }

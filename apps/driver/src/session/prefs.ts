@@ -1,9 +1,11 @@
 import type { SecureKv } from '../api/session';
+import type { DriverPrivacyNotice } from '../api/types';
+import { safeId } from '../offline/keys';
 
 /**
  * ค่าที่จำต่อเครื่อง (P2D-ST3-T02) — เก็บใน secure storage เดียวกับ token (ไม่ใช่ข้อมูลลับ แต่ไม่อยากให้ backup ข้ามเครื่อง)
  * - เบอร์ล่าสุดที่เข้าสู่ระบบสำเร็จ → S5 กลับ M1 ด้วยเบอร์เดิม (DRV-254)
- * - ผล M10: เวอร์ชันประกาศความเป็นส่วนตัวที่รับทราบ + คำตอบสิทธิ์ (ต้นแบบ "ตั้งค่าครั้งเดียวต่อเครื่อง")
+ * - ผล M10 ต่อบริษัท + คนขับ: เวอร์ชันประกาศความเป็นส่วนตัวที่รับทราบ + คำตอบสิทธิ์ (DRV-241)
  * (เจ้าของคิวเก็บในฐานของ tenant เอง — `meta.ownerDriverId` + `outbox.driver_id` ดู src/offline/sync.ts)
  */
 
@@ -13,8 +15,16 @@ export const PRIVACY_NOTICE_VERSION = 'draft-2026-12-01';
 export type PermKind = 'loc' | 'cam' | 'noti';
 export type PermAnswer = 'granted' | 'denied';
 
+export interface AckOwner {
+  tenantId: string;
+  driverId: string;
+}
+
 export interface PermRecord {
-  noticeVersion: string;
+  /** เวอร์ชันข้อความแม่แบบในแอป (`PRIVACY_NOTICE_VERSION`) ที่แสดงตอนรับทราบ */
+  templateVersion: string;
+  /** เวอร์ชันประกาศของบริษัท (`privacyNotice.version`) ที่แสดงตอนรับทราบ — null = ยังไม่ได้จาก server ตอนนั้น */
+  noticeVersion: string | null;
   /** ISO เวลาที่กด "เริ่มใช้งาน" */
   ackAt: string;
   answers: Partial<Record<PermKind, PermAnswer>>;
@@ -23,8 +33,10 @@ export interface PermRecord {
 export interface Prefs {
   lastPhone(): Promise<string | null>;
   setLastPhone(phone: string): Promise<void>;
-  perm(): Promise<PermRecord | null>;
-  setPerm(r: PermRecord): Promise<void>;
+  perm(o: AckOwner): Promise<PermRecord | null>;
+  setPerm(o: AckOwner, r: PermRecord): Promise<void>;
+  /** แอป ≤ 0.0.2 เก็บต่อเครื่อง: อ่านแล้วลบ (ย้ายครั้งเดียวตอนเปิดแอป / ทิ้งตอน login ใหม่) */
+  takeLegacyPerm(): Promise<PermRecord | null>;
   clearLastPhone(): Promise<void>;
   /** เครื่องนี้เคยเข้าสู่ระบบสำเร็จ (ไม่ลบตอนออกจากระบบ — ใช้เลือกข้อความไม่มีเน็ต "ครั้งแรก") */
   knownDevice(): Promise<boolean>;
@@ -35,7 +47,10 @@ export interface Prefs {
 }
 
 export const LAST_PHONE_KEY = 'tms.driver.lastPhone';
+/** แอป ≤ 0.0.2 (ต่อเครื่อง) */
 export const PERM_KEY = 'tms.driver.perm';
+export const ackKey = (o: AckOwner): string =>
+  `tms.driver.ack.${safeId(o.tenantId)}.${safeId(o.driverId)}`;
 export const KNOWN_DEVICE_KEY = 'tms.driver.knownDevice';
 export const TENANT_COUNT_KEY = 'tms.driver.tenantCount';
 
@@ -43,15 +58,31 @@ export function createPrefs(kv: SecureKv): Prefs {
   return {
     lastPhone: () => kv.getItemAsync(LAST_PHONE_KEY),
     setLastPhone: (p) => kv.setItemAsync(LAST_PHONE_KEY, p),
-    async perm() {
-      const raw = await kv.getItemAsync(PERM_KEY);
+    async perm(o) {
+      const raw = await kv.getItemAsync(ackKey(o));
       try {
         return raw ? (JSON.parse(raw) as PermRecord) : null;
       } catch {
         return null; // ค่าเสีย = ผ่าน M10 ใหม่
       }
     },
-    setPerm: (r) => kv.setItemAsync(PERM_KEY, JSON.stringify(r)),
+    setPerm: (o, r) => kv.setItemAsync(ackKey(o), JSON.stringify(r)),
+    async takeLegacyPerm() {
+      const raw = await kv.getItemAsync(PERM_KEY);
+      if (!raw) return null;
+      await kv.deleteItemAsync(PERM_KEY);
+      try {
+        const r = JSON.parse(raw) as { noticeVersion: string; ackAt: string };
+        return {
+          templateVersion: r.noticeVersion,
+          noticeVersion: null,
+          ackAt: r.ackAt,
+          answers: (r as Partial<PermRecord>).answers ?? {},
+        };
+      } catch {
+        return null;
+      }
+    },
     clearLastPhone: () => kv.deleteItemAsync(LAST_PHONE_KEY),
     knownDevice: async () => (await kv.getItemAsync(KNOWN_DEVICE_KEY)) === '1',
     setKnownDevice: () => kv.setItemAsync(KNOWN_DEVICE_KEY, '1'),
@@ -60,7 +91,9 @@ export function createPrefs(kv: SecureKv): Prefs {
   };
 }
 
-/** ผ่าน M10 แล้วด้วยประกาศเวอร์ชันปัจจุบัน */
-export function permDone(r: PermRecord | null): boolean {
-  return !!r && r.noticeVersion === PRIVACY_NOTICE_VERSION;
+/** รับทราบประกาศชุดปัจจุบันแล้ว · ยังไม่รู้ประกาศของบริษัท (ออฟไลน์ / server รุ่นเก่า) = ดูแค่แม่แบบในแอป */
+export function ackCurrent(r: PermRecord, notice: DriverPrivacyNotice | null): boolean {
+  return (
+    r.templateVersion === PRIVACY_NOTICE_VERSION && (!notice || r.noticeVersion === notice.version)
+  );
 }

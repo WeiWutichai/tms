@@ -196,9 +196,19 @@ export interface DriverAppSettings {
   minAppVersion?: string | null;
 }
 
+/** ประกาศความเป็นส่วนตัวของบริษัท (DRV-241 — DriverPrivacyNoticeDto) · `version` เปลี่ยน = ขอรับทราบใหม่ */
+export interface DriverPrivacyNotice {
+  version: string;
+  controllerName: string;
+  dpoName: string | null;
+  dpoContact: string | null;
+  retention: string | null;
+}
+
 export interface DriverToday {
   serverTime: string;
   appSettings?: DriverAppSettings;
+  privacyNotice?: DriverPrivacyNotice;
   today: string;
   dates: string[];
   dispatcherPhone: string | null;

@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { sayRecordError } from '../../offline/recordError';
 import { useT } from '../../i18n';
 import { useJobs } from '../../jobs/context';
 import { deriveTrip, type StopPhase, type StopView, type TripView } from '../../jobs/derive';
@@ -51,7 +52,7 @@ export function useJobActions(say: (m: string, sub?: string) => void) {
     } catch (e) {
       if (e instanceof Stale) return false; // งานเปลี่ยนไปแล้ว — จอแสดงสถานะใหม่เอง
       app.onError(e);
-      say(t('job.recordFailed'));
+      sayRecordError(say, t, e);
       return false;
     } finally {
       lock.current = false;

@@ -13,6 +13,7 @@ import { Segmented } from '../../components/Segmented';
 import { TextField } from '../../components/TextField';
 import { Toast, useToast } from '../../components/Toast';
 import type { DriverDvirTemplate, DvirItemStatus } from '../../api/types';
+import { sayRecordError } from '../../offline/recordError';
 import { useT } from '../../i18n';
 import { useJobs } from '../../jobs/context';
 import { deriveTrip } from '../../jobs/derive';
@@ -94,6 +95,8 @@ export function DvirScreen() {
     (x) => !(shots[x.code]?.length ?? 0) || (notes[x.code] ?? '').trim().length < DVIR_NOTE_MIN,
   );
   const crits = bads.filter((x) => x.critical);
+  // ข้อวิกฤตที่ยังไม่ตรวจ: ส่งเป็น NA ไม่ได้ (server 422 `critical_na` → ใบค้างในคิวถาวร) — ต้องตรวจครบก่อนแจ้งฝ่ายจัดรถ
+  const critLeft = list.filter((x) => x.critical && !marks[x.code]).length;
   const km = parseKm(odo);
   // ส่งแล้วและข้อวิกฤตไม่ผ่าน ยังไม่ระบุเหตุผลออกรถ = สถานะ "แจ้งฝ่ายจัดรถแล้ว" (ต้นแบบ dvSent)
   const sent = state.done && state.critical && !state.overridden;
@@ -141,7 +144,7 @@ export function DvirScreen() {
           odometerKm: km,
           lat: x.gps?.lat ?? null,
           lng: x.gps?.lng ?? null,
-          // ข้อที่ยังไม่ได้ตรวจ (แจ้งฝ่ายจัดรถเมื่อพบข้อวิกฤต — ต้นแบบไม่บังคับครบ) = NA
+          // ข้อไม่วิกฤตที่ยังไม่ได้ตรวจ (แจ้งฝ่ายจัดรถเมื่อพบข้อวิกฤต — ต้นแบบไม่บังคับครบ) = NA
           items: list.map((it) => {
             const m = marks[it.code];
             const status: DvirItemStatus = m === 'PASS' ? 'PASS' : m === 'FAIL' ? 'FAIL' : 'NA';
@@ -171,7 +174,7 @@ export function DvirScreen() {
         );
     } catch (e) {
       app.onError(e);
-      say(t('job.recordFailed'));
+      sayRecordError(say, t, e);
     } finally {
       setBusy(false);
     }
@@ -197,7 +200,7 @@ export function DvirScreen() {
       await proceed(t('act.dvirOverride'), r.online ? undefined : t('sync.savedOffline'));
     } catch (e) {
       app.onError(e);
-      say(t('job.recordFailed'));
+      sayRecordError(say, t, e);
     } finally {
       setBusy(false);
     }
@@ -219,8 +222,12 @@ export function DvirScreen() {
       testID: 'dvir-primary',
       label: t('dvir.notify'),
       icon: 'send',
-      ok: !miss.length && km !== null && !busy,
-      why: miss.length ? t('dvir.needBadInfo') : t('dvir.needOdo'),
+      ok: !critLeft && !miss.length && km !== null && !busy,
+      why: critLeft
+        ? t('dvir.needCrit', { left: critLeft })
+        : miss.length
+          ? t('dvir.needBadInfo')
+          : t('dvir.needOdo'),
       onPress: () => void submit(),
     };
   else if (tpl)

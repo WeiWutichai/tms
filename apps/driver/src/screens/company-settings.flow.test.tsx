@@ -1,0 +1,326 @@
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
+import { AppRoot as App } from '../../App';
+import type { DriverToday } from '../api/types';
+import { fakeLocation } from '../jobs/location';
+import { AT_A, driverServer, today, trip } from '../jobs/testing';
+import { json, type Seen } from '../api/testing';
+import { PERM_KEY, PRIVACY_NOTICE_VERSION, ackKey } from '../session/prefs';
+import { session, testApp, token } from '../session/testing';
+
+/** ค่าตั้งของบริษัทที่แอปใช้จาก `GET /v1/driver/today`: ประกาศความเป็นส่วนตัว (DRV-241) · ออฟไลน์ (docs/04 E1, DR-22) · จำเครื่อง */
+const notice = (version: string, o: Partial<NonNullable<DriverToday['privacyNotice']>> = {}) => ({
+  version,
+  controllerName: 'Srithai Transport PCL',
+  dpoName: 'Khun Dpo',
+  dpoContact: 'dpo@example.com',
+  retention: '2 years',
+  ...o,
+});
+
+async function run<T>(f: () => Promise<T>): Promise<T> {
+  let out!: T;
+  await act(async () => {
+    out = await f();
+  });
+  return out;
+}
+
+type Device = { kv: ReturnType<typeof testApp>['kv']; dbs: ReturnType<typeof testApp>['dbs'] };
+
+async function start(
+  data: DriverToday,
+  o: { permDone?: boolean; device?: Device; offline?: boolean; home?: boolean } = {},
+) {
+  const srv = driverServer(data);
+  srv.state.etag = `W/"${Math.floor(Math.random() * 1e9)}"`;
+  srv.state.offline = o.offline ?? false;
+  const login = { tenant: 't1' };
+  const handler = (r: Seen) =>
+    r.path === '/v1/oauth/token' ? json(200, token(9, login)) : srv.handler(r);
+  const t = testApp(handler, {
+    ...(o.device ? { device: o.device } : { session: session() }),
+    permDone: o.permDone ?? true,
+    withEngine: true,
+    perms: { loc: 'granted', cam: 'granted', noti: 'granted' },
+    location: fakeLocation({ status: 'on', at: AT_A }),
+  });
+  if (o.offline) t.network.set(false);
+  const ui = await render(<App app={t.app} />);
+  if (o.home !== false) await screen.findByTestId('screen-home');
+  return { t, srv, ui, login };
+}
+
+const ackOf = (t: ReturnType<typeof testApp>, tenant = 't1', driver = 'd1') => {
+  const v = t.kv.data.get(ackKey({ tenantId: tenant, driverId: driver }));
+  return v ? (JSON.parse(v) as Record<string, unknown>) : null;
+};
+
+/** กด "เริ่มใช้งาน" เมื่อ M10 พร้อม */
+async function acknowledge() {
+  await screen.findByTestId('screen-perm');
+  await waitFor(() => expect(screen.getAllByText('อนุญาตแล้ว')).toHaveLength(3));
+  await fireEvent.press(screen.getByTestId('perm-pdpa'));
+  await fireEvent.press(screen.getByTestId('perm-start'));
+  await screen.findByTestId('screen-home');
+}
+
+const refresh = (app: ReturnType<typeof testApp>) =>
+  run(async () => {
+    await screen.getByTestId('home-scroll').props.refreshControl.props.onRefresh();
+    await app.app.engine()?.status();
+  });
+
+const waiting = (o: Partial<DriverToday> = {}) => today({ trips: [trip({ id: 't1' })], ...o });
+const running = (o: Partial<DriverToday> = {}) =>
+  today({ trips: [trip({ id: 't1', status: 'IN_PROGRESS' })], ...o });
+
+describe('ประกาศความเป็นส่วนตัวของบริษัท (DRV-241 / NFR-301)', () => {
+  it('M10 ครั้งแรก: แสดงข้อมูลของบริษัท · บันทึกเวอร์ชันที่แสดงจริง', async () => {
+    const { t } = await start(waiting({ privacyNotice: notice('1.aaa') }), {
+      permDone: false,
+      home: false,
+    });
+    await screen.findByTestId('screen-perm');
+    await waitFor(() => expect(t.app.get().notice?.version).toBe('1.aaa'));
+    await fireEvent.press(screen.getByTestId('perm-policy'));
+    for (const s of ['Srithai Transport PCL', 'Khun Dpo', 'dpo@example.com', '2 years'])
+      expect(screen.getByTestId('policy-dialog')).toHaveTextContent(s, { exact: false });
+    await fireEvent.press(screen.getByText('ปิด'));
+    await acknowledge();
+    expect(ackOf(t)).toMatchObject({
+      noticeVersion: '1.aaa',
+      templateVersion: PRIVACY_NOTICE_VERSION,
+    });
+  });
+
+  it('ช่องที่บริษัทไม่ได้ตั้ง = ไม่แสดงแถว', async () => {
+    const { t } = await start(
+      waiting({
+        privacyNotice: notice('1.a', { dpoName: null, dpoContact: null, retention: null }),
+      }),
+      { permDone: false, home: false },
+    );
+    await waitFor(() => expect(t.app.get().notice).not.toBeNull());
+    await fireEvent.press(await screen.findByTestId('perm-policy'));
+    expect(screen.getByTestId('policy-dialog')).not.toHaveTextContent('DPO', { exact: false });
+  });
+
+  it('เวอร์ชันเปลี่ยน → M10 ใหม่ครั้งเดียว ไม่วน (ดึงซ้ำ / เปิดแอปใหม่ ไม่ถามอีก)', async () => {
+    const a = await start(waiting({ privacyNotice: notice('1.bbb') }), { home: false });
+    await acknowledge();
+    await refresh(a.t);
+    expect(screen.getByTestId('screen-home')).toBeOnTheScreen();
+    expect(a.t.app.get().noticeDue).toBe(false);
+    await a.ui.unmount();
+    const b = await start(waiting({ privacyNotice: notice('1.bbb') }), {
+      permDone: false,
+      device: { kv: a.t.kv, dbs: a.t.dbs },
+    });
+    await screen.findByTestId('job-card-t1');
+    await refresh(b.t);
+    expect(screen.queryByTestId('screen-perm')).toBeNull();
+  });
+
+  it('เก็บคำตอบลงเครื่องไม่ได้ → ยังเข้าใช้ได้ ไม่วน', async () => {
+    const { t } = await start(waiting({ privacyNotice: notice('1.bbb') }), { home: false });
+    await screen.findByTestId('screen-perm');
+    t.kv.setItemAsync = async () => {
+      throw new Error('keystore');
+    };
+    await acknowledge();
+    await refresh(t);
+    expect(screen.queryByTestId('screen-perm')).toBeNull();
+  });
+
+  it('ระหว่างเที่ยว → ไม่ขัดงาน แสดงหลังจบเที่ยว (spec/04 M10 ข้อ 8)', async () => {
+    const { t, srv } = await start(running({ privacyNotice: notice('1.ccc') }));
+    await screen.findByTestId('job-card-t1');
+    await waitFor(() => expect(t.app.get().noticeDue).toBe(true));
+    expect(screen.queryByTestId('screen-perm')).toBeNull();
+    srv.update(today({ trips: [], privacyNotice: notice('1.ccc') }));
+    await refresh(t);
+    expect(await screen.findByTestId('screen-perm')).toBeOnTheScreen();
+  });
+
+  it('เริ่มงานแบบออฟไลน์ (ยังไม่ส่ง) แล้วเปิดแอปใหม่ → นับเป็นระหว่างเที่ยว', async () => {
+    const a = await start(waiting());
+    await screen.findByTestId('job-card-t1');
+    a.t.network.set(false);
+    a.srv.state.offline = true;
+    await run(() =>
+      a.t.app
+        .engine()!
+        .recordStopEvent({ tripId: 't1', tripStopId: 't1-p', type: 'DEPART', gps: null }),
+    );
+    await a.ui.unmount();
+    // ประกาศใหม่อยู่ใน cache แล้ว (ดึงไว้ก่อนเน็ตหลุด)
+    const db = a.t.dbs.get('t1')!;
+    await db.runAsync('UPDATE today_cache SET body = ?', [
+      JSON.stringify(waiting({ privacyNotice: notice('1.ddd') })),
+    ]);
+    const b = await start(waiting(), {
+      permDone: false,
+      device: { kv: a.t.kv, dbs: a.t.dbs },
+      offline: true,
+    });
+    await waitFor(() => expect(b.t.app.get().noticeDue).toBe(true));
+    await screen.findByText('ทำงานต่อ DO-t1');
+    expect(screen.queryByTestId('screen-perm')).toBeNull();
+  });
+
+  it('ออฟไลน์และไม่มีประกาศใน cache → เข้าใช้ได้ (รุ่นเก่าที่เคยผ่าน M10 แล้ว รวมอยู่ด้วย)', async () => {
+    const a = testApp(
+      () => {
+        throw new TypeError('offline');
+      },
+      { session: session(), withEngine: true },
+    );
+    // แอป 0.0.2: บันทึกต่อเครื่อง
+    a.kv.data.set(
+      PERM_KEY,
+      JSON.stringify({ noticeVersion: PRIVACY_NOTICE_VERSION, ackAt: 'x', answers: {} }),
+    );
+    await render(<App app={a.app} />);
+    expect(await screen.findByTestId('screen-home')).toBeOnTheScreen();
+    expect(a.kv.data.has(PERM_KEY)).toBe(false);
+    expect(ackOf(a)).not.toBeNull();
+  });
+
+  it('ออฟไลน์ครั้งแรกที่ M10 → ใช้แม่แบบได้ ไม่ค้าง · ได้ประกาศทีหลังจึงขอรับทราบ', async () => {
+    const { t, srv } = await start(waiting({ privacyNotice: notice('1.eee') }), {
+      permDone: false,
+      offline: true,
+      home: false,
+    });
+    await acknowledge();
+    expect(ackOf(t)).toMatchObject({ noticeVersion: null });
+    srv.state.offline = false;
+    await refresh(t);
+    await acknowledge();
+    expect(ackOf(t)).toMatchObject({ noticeVersion: '1.eee' });
+  });
+
+  it('แยกต่อบริษัท: เข้าบริษัทที่สองบนเครื่องเดิม → M10 ของบริษัทนั้น ไม่ใช้ประกาศ/คำตอบของบริษัทแรก', async () => {
+    const { t, srv, login } = await start(waiting({ privacyNotice: notice('1.fff') }), {
+      home: false,
+    });
+    await acknowledge();
+    await run(() => t.app.signOut());
+    login.tenant = 't2';
+    srv.update(waiting({ privacyNotice: notice('1.ggg', { controllerName: 'Other Co' }) }));
+    await run(() => t.app.login({ phone: '+66812345678', otp: '111111', remember: true }));
+    await screen.findByTestId('screen-perm');
+    await waitFor(() => expect(t.app.get().notice?.controllerName).toBe('Other Co'));
+    await acknowledge();
+    expect(ackOf(t, 't2')).toMatchObject({ noticeVersion: '1.ggg' });
+    expect(ackOf(t)).toMatchObject({ noticeVersion: '1.fff' });
+  });
+
+  it('ติ๊กแล้วประกาศเปลี่ยนบนจอ → ต้องติ๊กใหม่', async () => {
+    const { t } = await start(waiting({ privacyNotice: notice('1.a') }), {
+      permDone: false,
+      home: false,
+    });
+    await waitFor(() => expect(t.app.get().notice?.version).toBe('1.a'));
+    await fireEvent.press(await screen.findByTestId('perm-pdpa'));
+    expect(screen.getByTestId('perm-pdpa')).toBeChecked();
+    await run(async () => t.app.noteNotice(notice('1.b')));
+    expect(screen.getByTestId('perm-pdpa')).not.toBeChecked();
+  });
+});
+
+describe('ค่าตั้งออฟไลน์ของบริษัท', () => {
+  const depart = () => ({
+    tripId: 't1',
+    tripStopId: 't1-p',
+    type: 'DEPART' as const,
+    gps: null,
+  });
+
+  it('offlineMaxHours: ค้างเกินที่ตั้ง → แถบเตือนใน M2 และ M17 · ยังบันทึกได้ · ส่งครบแล้วแถบหาย (DRV-074)', async () => {
+    const { t, srv } = await start(waiting({ appSettings: { offlineMaxHours: 24 } }));
+    await screen.findByTestId('job-card-t1');
+    t.network.set(false);
+    srv.state.offline = true;
+    await run(() => t.app.engine()!.recordStopEvent(depart()));
+    t.clock.advance(23 * 3600_000);
+    await refresh(t);
+    expect(screen.queryByTestId('callout-warn')).toBeNull();
+    t.clock.advance(2 * 3600_000);
+    await refresh(t);
+    const co = await screen.findByTestId('callout-warn');
+    expect(within(co).getByText('ไม่ได้ส่งข้อมูลมา 25 ชม.')).toBeOnTheScreen();
+    expect(within(co).getByText('กรุณาหาสัญญาณ')).toBeOnTheScreen();
+    await run(() => t.app.engine()!.recordStopEvent({ ...depart(), type: 'ARRIVE' }));
+    expect((await t.app.engine()!.status()).pending).toBe(2);
+    await fireEvent.press(screen.getByTestId('app-bar-sync'));
+    const q = await screen.findByTestId('screen-queue');
+    expect(await within(q).findByText('ไม่ได้ส่งข้อมูลมา 25 ชม.')).toBeOnTheScreen();
+    srv.state.offline = false;
+    await run(async () => {
+      t.network.set(true);
+      await t.app.engine()!.syncNow();
+    });
+    await waitFor(() => expect(screen.queryByText(/ไม่ได้ส่งข้อมูลมา/)).toBeNull());
+    expect(srv.state.events).toHaveLength(2);
+  });
+
+  it('offlineMaxHours จำไว้ในเครื่อง: เปิดแอปใหม่ตอนออฟไลน์ใช้ค่าเดิม', async () => {
+    const a = await start(waiting({ appSettings: { offlineMaxHours: 24 } }));
+    await screen.findByTestId('job-card-t1');
+    a.t.network.set(false);
+    a.srv.state.offline = true;
+    await run(() => a.t.app.engine()!.recordStopEvent(depart()));
+    await a.ui.unmount();
+    const b = await start(waiting(), {
+      permDone: false,
+      device: { kv: a.t.kv, dbs: a.t.dbs },
+      offline: true,
+    });
+    b.t.clock.advance(25 * 3600_000);
+    expect(await b.t.app.engine()!.status()).toMatchObject({ offlineWarning: true });
+  });
+
+  it('offlineEnabled = false: ออฟไลน์บันทึกไม่ได้ + บอกเหตุผล · ออนไลน์บันทึกได้ (docs/04 E1)', async () => {
+    const { t, srv } = await start(waiting({ appSettings: { offlineEnabled: false } }));
+    await screen.findByTestId('job-card-t1');
+    t.network.set(false);
+    srv.state.offline = true;
+    await fireEvent.press(screen.getByTestId('home-primary'));
+    expect(
+      await screen.findByText('ไม่มีอินเทอร์เน็ต บริษัทให้บันทึกงานเมื่อออนไลน์เท่านั้น'),
+    ).toBeOnTheScreen();
+    expect((await t.app.engine()!.status()).pending).toBe(0);
+    expect(screen.getByTestId('home-primary')).toHaveTextContent('เริ่มงาน DO-t1');
+    srv.state.offline = false;
+    await run(async () => t.network.set(true));
+    await fireEvent.press(screen.getByTestId('home-primary'));
+    expect(await screen.findByTestId('screen-job')).toBeOnTheScreen();
+    await waitFor(() => expect(srv.state.events.map((e) => e.type)).toEqual(['DEPART']));
+  });
+
+  it('ปิด offlineEnabled ระหว่างใช้งาน → มีผลเมื่อเปิดแอปครั้งถัดไป · รายการที่ค้างอยู่ไม่ถูกทิ้ง ส่งต่อได้', async () => {
+    const a = await start(waiting({ appSettings: { offlineEnabled: true } }));
+    await screen.findByTestId('job-card-t1');
+    a.srv.update(waiting({ appSettings: { offlineEnabled: false } }));
+    await refresh(a.t);
+    a.t.network.set(false);
+    a.srv.state.offline = true;
+    await run(() => a.t.app.engine()!.recordStopEvent(depart())); // session เดิมยังบันทึกได้
+    await a.ui.unmount();
+    const b = await start(waiting({ appSettings: { offlineEnabled: false } }), {
+      permDone: false,
+      device: { kv: a.t.kv, dbs: a.t.dbs },
+      offline: true,
+    });
+    const e = b.t.app.engine()!;
+    await expect(e.recordStopEvent({ ...depart(), type: 'ARRIVE' })).rejects.toThrow('offline');
+    expect((await e.status()).pending).toBe(1);
+    b.srv.state.offline = false;
+    await run(async () => {
+      b.t.network.set(true);
+      await e.syncNow();
+    });
+    expect(b.srv.state.events.map((x) => x.type)).toEqual(['DEPART']);
+  });
+});

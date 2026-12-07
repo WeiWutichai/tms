@@ -1,4 +1,4 @@
-import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
+import { useIsFocused, useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useEffect, useMemo, useState } from 'react';
 import { Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
@@ -16,7 +16,7 @@ import type { DriverTodayVehicle } from '../api/types';
 import { useT } from '../i18n';
 import { useJobs } from '../jobs/context';
 import { useAccount } from '../me/context';
-import { hasOpenJob, homeTrips, type TripView } from '../jobs/derive';
+import { deriveTrip, hasOpenJob, homeTrips, type TripView } from '../jobs/derive';
 import type { RootStackParamList } from '../navigation/types';
 import { useApp } from '../session/context';
 import { color, iconSize, radius, size, space, text } from '../theme';
@@ -49,7 +49,7 @@ function todayVehicle(trips: readonly TripView[], fallback: DriverTodayVehicle |
  */
 export function HomeScreen() {
   const { t } = useT();
-  const { app } = useApp();
+  const { app, snap } = useApp();
   const { store, jobs } = useJobs();
   const { acc } = useAccount();
   const nav = useNavigation<Nav>();
@@ -93,6 +93,21 @@ export function HomeScreen() {
   // M7 ตรวจรถวันนี้ของรถคันนี้ (server + ใบในเครื่อง)
   const dvir = dvirToday(data, ops, crit, vehicle?.id ?? null);
   const gate = dvirGate(dvir);
+
+  // DRV-241 ประกาศความเป็นส่วนตัวเปลี่ยน → M10 ใหม่ เฉพาะที่ M2 ว่าง ๆ: ไม่มีเที่ยวที่กำลังทำ (รวมที่เริ่มแล้วยังไม่ส่ง) ไม่มีแผ่น/กล่องเปิดค้าง
+  const focused = useIsFocused();
+  const idle =
+    focused &&
+    jobs.queueLoaded &&
+    !!data &&
+    !data.trips.some((x) => deriveTrip(x, jobs.events).phase === 'active') &&
+    !vehSheet &&
+    !vehReason &&
+    !cancelled &&
+    !actions.busy;
+  useEffect(() => {
+    if (snap.noticeDue && idle) app.reviewNotice();
+  }, [app, snap.noticeDue, idle]);
 
   useEffect(() => {
     // M7 "เปลี่ยนรถ" → เปิดแผ่นเลือกรถ (ครั้งเดียวต่อการนำทาง — params เปลี่ยน = มาใหม่)
@@ -189,6 +204,13 @@ export function HomeScreen() {
       >
         {gpsOff ? (
           <GpsCallout onEnable={() => void store.enableGps()} />
+        ) : jobs.staleHours !== null ? (
+          <Callout
+            tone="warn"
+            icon="cloud-off"
+            title={t('sync.staleTitle', { h: jobs.staleHours })}
+            desc={t('sync.staleDesc')}
+          />
         ) : gate === 'check' && first ? (
           <Callout
             tone="warn"

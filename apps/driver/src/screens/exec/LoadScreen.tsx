@@ -119,7 +119,13 @@ export function LoadScreen() {
       });
       // ต้นแบบ: ขึ้นของเสร็จแล้วออกเดินทางไปจุดถัดไปทันที (จุดถัดไป "กำลังไป")
       if (next)
-        await x.store.record({ tripId: v.trip.id, tripStopId: next.stop.id, type: 'DEPART', gps });
+        await x.store.record({
+          tripId: v.trip.id,
+          tripStopId: next.stop.id,
+          type: 'DEPART',
+          gps,
+          continued: true,
+        });
       const n = noticeOf(r.online, t('act.loaded', { no: v.no }), t('sync.savedOffline'));
       x.nav.navigate('Job', { tripId: v.trip.id, notice: n });
     });

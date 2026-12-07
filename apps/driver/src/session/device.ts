@@ -69,6 +69,7 @@ export function createDeviceApp() {
         api,
         clock: { now: Date.now },
         onTrips: (trips) => engine.observeTrips(trips),
+        onSettings: (st) => engine.applySettings(st),
       });
       return {
         engine,

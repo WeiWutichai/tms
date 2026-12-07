@@ -3,7 +3,7 @@ import { AppState, BackHandler } from 'react-native';
 import { AppRoot as App } from '../../App';
 import { json, problem, type Seen } from '../api/testing';
 import { otpAccepted, session, testApp, token } from '../session/testing';
-import { PERM_KEY } from '../session/prefs';
+import { ackKey } from '../session/prefs';
 import { phoneComplete, sanitizePhone, sanitizeOtp, toE164 } from './LoginScreen';
 
 const body = (r: Seen) => r.body as Record<string, unknown>;
@@ -411,7 +411,7 @@ describe('QA M10', () => {
     await fireEvent.press(screen.getByTestId('perm-pdpa'));
     await fireEvent.press(screen.getByTestId('perm-start'));
     expect(await screen.findByTestId('screen-home')).toBeOnTheScreen();
-    expect(JSON.parse(t.kv.data.get(PERM_KEY)!)).toMatchObject({
+    expect(JSON.parse(t.kv.data.get(ackKey({ tenantId: 't1', driverId: 'd1' }))!)).toMatchObject({
       answers: { loc: 'denied', cam: 'denied', noti: 'denied' },
     });
   });

@@ -1,6 +1,7 @@
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { useMemo, useRef, useState } from 'react';
+import { sayRecordError } from '../../offline/recordError';
 import { useT } from '../../i18n';
 import { useJobs } from '../../jobs/context';
 import { deriveTrip } from '../../jobs/derive';
@@ -42,7 +43,7 @@ export function useStop(
       return true;
     } catch (e) {
       app.onError(e);
-      say(t('job.recordFailed'));
+      sayRecordError(say, t, e);
       return false;
     } finally {
       lock.current = false;
