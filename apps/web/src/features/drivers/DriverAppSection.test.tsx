@@ -218,14 +218,18 @@ describe('drawer คนขับ → สร้าง QR เข้าแอป', 
   });
 
   it('สแกนทันวินาทีท้าย ๆ หลังรอบถามล่าสุด → หมดเวลาแล้วยังขึ้นเข้าแอปแล้ว + โหลดรายการเครื่องใหม่', async () => {
-    ttl = 5; // ถามที่ 0 และ 3 วิ · หมดเวลา 5 วิ · รอบถัดไป 6 วิ ไม่เกิดแล้ว
+    ttl = 2; // ถามตอนเปิด แล้วหมดเวลาก่อนรอบ 3 วิ — เหลือแค่การถามครั้งสุดท้าย
     const d = await open();
     await within(d).findByTestId('driver-qr-code');
-    await act(() => vi.advanceTimersByTimeAsync(3_800));
+    const asked = () =>
+      GET.mock.calls.filter((c) => c[0] === '/v1/drivers/{id}/app-login-code').length;
+    await waitFor(() => expect(asked()).toBe(1));
     const devices = () => GET.mock.calls.filter((c) => c[0] === '/v1/drivers/{id}/devices').length;
     const before = devices();
     qrState.latest = { id: 'dlc_1', status: 'used', deviceModel: 'OPPO A78' };
-    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    // ทีละช่วงสั้น ๆ (แต่ละ act = render จริง) — ก้าวยาวใน act เดียว React ไม่ทันหยุดรอบ 3 วิ
+    for (let i = 0; i < 25; i++) await act(() => vi.advanceTimersByTimeAsync(200));
+    expect(asked()).toBe(2); // ครั้งสุดท้ายครั้งเดียว แล้วหยุดถาม
     expect(await within(d).findByText('คนขับเข้าแอปแล้ว')).toBeInTheDocument();
     await waitFor(() => expect(devices()).toBe(before + 1));
   });
