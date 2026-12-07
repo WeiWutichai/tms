@@ -151,7 +151,7 @@ export function HomeScreen() {
             return;
           }
           void actions.depart(first, true, true).then((n) => {
-            if (n) nav.navigate('Job', { tripId: first.trip.id, notice: n });
+            if (n && !n.refused) nav.navigate('Job', { tripId: first.trip.id, notice: n });
           });
         },
       };

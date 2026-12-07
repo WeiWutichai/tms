@@ -9,7 +9,6 @@ import { SheetOption, SheetOptions } from '../../components/BottomSheet';
 import { TextField } from '../../components/TextField';
 import { Toast, useToast } from '../../components/Toast';
 import type { ExpenseEntryType } from '../../api/types';
-import { sayRecordError } from '../../offline/recordError';
 import { useT } from '../../i18n';
 import { useJobs } from '../../jobs/context';
 import { deriveTrip } from '../../jobs/derive';
@@ -165,7 +164,7 @@ export function ExpScreen() {
       });
     } catch (e) {
       app.onError(e);
-      sayRecordError(say, t, e);
+      say(t('job.recordFailed'));
     } finally {
       setBusy(false);
     }

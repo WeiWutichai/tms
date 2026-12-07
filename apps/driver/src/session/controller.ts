@@ -13,6 +13,9 @@ import type { PushGateway } from '../push/push';
 import type { PermissionGateway } from './permissions';
 import { PRIVACY_NOTICE_VERSION, ackCurrent, type PermRecord, type Prefs } from './prefs';
 
+/** M10 กด "เริ่มใช้งาน" ก่อนประกาศโหลดเสร็จ: รอไม่เกินนี้ แล้วใช้แม่แบบ */
+export const NOTICE_WAIT_MS = 3_000;
+
 /**
  * สถานะการเข้าใช้แอปคนขับ (P2D-ST3-T02 — M1 / M10 / S5 / บังคับอัปเดต) แยกจาก React เพื่อ test flow ได้โดยไม่ต้อง render
  *
@@ -174,18 +177,42 @@ export function createAppController(deps: AppDeps) {
    */
   async function phaseAfterLogin(s: DriverSession, boot: boolean): Promise<Phase> {
     ack = null;
-    const legacy = await deps.prefs.takeLegacyPerm();
-    ack = await deps.prefs.perm(ownerOf(s));
-    if (!ack && boot && legacy) {
-      ack = legacy;
-      await deps.prefs.setPerm(ownerOf(s), legacy).catch((e: unknown) => deps.onError?.(e));
+    const log = (e: unknown) => {
+      deps.onError?.(e);
+      return null;
+    };
+    // อ่าน/เขียน/ลบไม่ได้ = ไม่ทำให้หลุดจากระบบ (อย่างมากผ่าน M10 ใหม่)
+    ack = await deps.prefs.perm(ownerOf(s)).catch(log);
+    let migrated = true;
+    if (!ack && boot) {
+      const legacy = await deps.prefs.legacyPerm().catch((e: unknown) => {
+        migrated = false;
+        return log(e);
+      });
+      if (legacy) {
+        ack = legacy;
+        await deps.prefs.setPerm(ownerOf(s), legacy).catch((e: unknown) => {
+          migrated = false; // ยังไม่ได้เก็บแบบใหม่ → เก็บของเดิมไว้ให้รอบหน้า
+          log(e);
+        });
+      }
     }
+    if (migrated) await deps.prefs.clearLegacyPerm().catch(log);
     return ack ? 'ready' : 'perm';
   }
 
   function noteNotice(n: DriverPrivacyNotice | null | undefined): void {
     if (!n || typeof n.version !== 'string' || n.version === snap.notice?.version) return;
     set({ notice: n });
+  }
+
+  /** กำลังดึงประกาศ (M10 เพิ่งเปิด) */
+  let noticeLoad: Promise<void> | null = null;
+  function startNotice(s: DriverSession): void {
+    const p = fetchNotice(s).finally(() => {
+      if (noticeLoad === p) noticeLoad = null;
+    });
+    noticeLoad = p;
   }
 
   /** M10: ดึงประกาศของบริษัทเบื้องหลัง — ต่อเน็ตไม่ได้ = ใช้แม่แบบในแอป (ไม่ล็อกคนขับ) */
@@ -289,7 +316,7 @@ export function createAppController(deps: AppDeps) {
         const cached = cur?.usable ? await cur.h.today?.get().catch(() => null) : null;
         noteNotice(cached?.data.privacyNotice);
         set({ phase });
-        if (phase === 'perm') void fetchNotice(s);
+        if (phase === 'perm') startNotice(s);
         // token หมดอายุ/ถูกเพิกถอนระหว่างเปิดแอป (outbox ส่งตอน start แล้ว refresh ถูกปฏิเสธ) → S5
         if (expiredDuringBoot || deps.api.state().kind === 'sessionExpired') showExpired();
       } catch (e) {
@@ -340,7 +367,7 @@ export function createAppController(deps: AppDeps) {
           deps.onError?.(e);
         }
         set({ phase });
-        if (phase === 'perm') void fetchNotice(r.session);
+        if (phase === 'perm') startNotice(r.session);
       }
       return r;
     },
@@ -364,11 +391,27 @@ export function createAppController(deps: AppDeps) {
       if (snap.noticeDue) set({ phase: 'perm' });
     },
 
-    /** M10 "เริ่มใช้งาน" — บันทึกเวอร์ชันประกาศที่แสดงบนจอ (`shown`) + คำตอบสิทธิ์ (ต่อบริษัท + คนขับ) */
+    /**
+     * M10 "เริ่มใช้งาน" — บันทึกเวอร์ชันประกาศที่แสดงบนจอ (`shown`) + คำตอบสิทธิ์ (ต่อบริษัท + คนขับ)
+     * ประกาศกำลังโหลด → รอสั้น ๆ (กันถาม M10 ซ้ำ) · มาถึงและไม่ใช่ที่แสดง = `false` (จอแสดงของใหม่ให้ติ๊กอีกครั้ง)
+     */
     async completePerm(
       answers: PermRecord['answers'],
       shown: DriverPrivacyNotice | null,
-    ): Promise<void> {
+    ): Promise<boolean> {
+      const at = snap.session;
+      if (!shown && noticeLoad) {
+        let h: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+          noticeLoad,
+          new Promise<void>((resolve) => {
+            h = setTimeout(resolve, NOTICE_WAIT_MS);
+          }),
+        ]);
+        clearTimeout(h);
+        if (snap.session !== at || snap.phase !== 'perm') return true;
+        if (snap.notice) return false;
+      }
       const r: PermRecord = {
         templateVersion: PRIVACY_NOTICE_VERSION,
         noticeVersion: shown?.version ?? null,
@@ -379,6 +422,7 @@ export function createAppController(deps: AppDeps) {
       if (snap.session)
         await deps.prefs.setPerm(ownerOf(snap.session), r).catch((e: unknown) => deps.onError?.(e));
       set({ phase: 'ready' });
+      return true;
     },
 
     /** P2D-ST6-T01 จำนวนบริษัทของเบอร์นี้ (M9) */

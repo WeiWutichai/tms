@@ -113,7 +113,7 @@ export class ForeignQueueError extends Error {
   override name = 'ForeignQueueError';
 }
 
-/** บริษัทปิด `driverApp.offlineEnabled` และเครื่องไม่มีเน็ต — ไม่รับรายการใหม่ (รายการที่อยู่ในคิวแล้วยังส่งต่อ ไม่ทิ้ง) */
+/** บริษัทปิด `driverApp.offlineEnabled` และไม่มีเน็ต — รับ/ปฏิเสธ/เริ่มงานใหม่ไม่ได้ (หลักฐานของงานที่ทำอยู่เข้าคิวเสมอ ไม่ปฏิเสธ) */
 export class OfflineDisabledError extends Error {
   override name = 'OfflineDisabledError';
 }
@@ -158,8 +158,8 @@ export interface StopEventInput {
   payload?: DriverBatchEvent['payload'];
   pods?: DriverBatchEvent['pods'];
   files?: NewFile[];
-  /** รายการต่อเนื่องของการกดครั้งเดียวที่รายการแรกบันทึกแล้ว (M12: LOADED → DEPART) — ไม่ตรวจ `offlineEnabled` ซ้ำ */
-  continued?: boolean;
+  /** DEPART แรกของเที่ยวที่ยังไม่เริ่ม — ออฟไลน์ทำไม่ได้เมื่อบริษัทปิด `offlineEnabled` */
+  startsWork?: boolean;
   /** เวลาที่ทำจริง (epoch ms) — ไม่ส่ง = ตอนนี้ */
   occurredAt?: number;
   /** ส่ง = ใช้ค่านี้ (null = ไม่มีพิกัด) · ไม่ส่ง = ถาม LocationProvider */
@@ -250,7 +250,7 @@ export interface SyncStatus {
   pendingFileBytes: number;
   /** docs/04 J: ไฟล์ค้าง ≥ 500 MB */
   fileWarning: boolean;
-  /** อายุ (ชม.) ของรายการค้างที่เก่าที่สุด ตามเวลา server (หัก offset นาฬิกา) */
+  /** อายุ (ชม.) ของรายการ/ไฟล์ค้างที่เก่าที่สุด ตามเวลา server (หัก offset นาฬิกา) */
   unsentHours: number;
   /** DR-22 / DRV-074: แบนเนอร์ "ไม่ได้ส่งข้อมูลมา X ชม." ที่ offlineMaxHours — ไม่หยุดบันทึก */
   offlineWarning: boolean;
@@ -319,7 +319,7 @@ function errOf(e: unknown): SyncError {
 export function createSyncEngine(deps: SyncDeps) {
   const { db, transport, clock, network, scheduler } = deps;
   let offlineMaxMs = (deps.offlineMaxHours ?? 72) * 3600_000;
-  /** ค่าที่ใช้ใน session นี้ (docs/04 E1 "มีผล session ถัดไป") — ค่าแรกที่ได้จาก server หลังเปิดแอป · ก่อนนั้นใช้ค่าที่จำไว้ */
+  /** docs/04 E1 "มีผล session ถัดไป": ใช้ค่าที่จำไว้ตอนเปิดแอป (ไม่มี = ค่าแรกจาก server) ตลอด session · ปิด → เปิด มีผลทันที */
   let offlineEnabled = true;
   let offlineEnabledLocked = false;
   const requestTimeoutMs = deps.requestTimeoutMs ?? 60_000;
@@ -469,7 +469,10 @@ export function createSyncEngine(deps: SyncDeps) {
     const h = await getMeta(db, META_OFFLINE_HOURS);
     if (h !== null) setOfflineHours(Number(h));
     const e = await getMeta(db, META_OFFLINE_ENABLED);
-    if (e !== null && !offlineEnabledLocked) offlineEnabled = e !== '0';
+    if (e !== null && !offlineEnabledLocked) {
+      offlineEnabled = e !== '0';
+      offlineEnabledLocked = true;
+    }
   }
   async function applySettings(s: {
     offlineEnabled?: boolean;
@@ -482,23 +485,23 @@ export function createSyncEngine(deps: SyncDeps) {
       if (was !== offlineMaxMs) notify();
     }
     if (typeof s.offlineEnabled === 'boolean') {
-      if (!offlineEnabledLocked) {
-        offlineEnabled = s.offlineEnabled;
-        offlineEnabledLocked = true;
-      }
+      if (!offlineEnabledLocked || s.offlineEnabled) offlineEnabled = s.offlineEnabled;
+      offlineEnabledLocked = true;
       await setMeta(db, META_OFFLINE_ENABLED, s.offlineEnabled ? '1' : '0');
     }
   }
 
-  async function assertCanRecord(): Promise<void> {
-    await assertOwner();
-    if (!offlineEnabled && !(await network.isOnline()))
-      throw new OfflineDisabledError('offline recording is disabled by the company');
+  async function assertCanStartWork(): Promise<void> {
+    if (offlineEnabled) return;
+    // อ่านสถานะเน็ตไม่ได้ = ให้ทำได้ (ไม่ล็อกคนขับเพราะ OS ตอบผิด)
+    if (!(await network.isOnline().catch(() => true)))
+      throw new OfflineDisabledError('starting work offline is disabled by the company');
   }
 
   // ---------- บันทึกลง outbox ----------
   async function recordStopEvent(input: StopEventInput): Promise<string> {
-    await (input.continued ? assertOwner() : assertCanRecord());
+    await assertOwner();
+    if (input.startsWork) await assertCanStartWork();
     const now = clock.now();
     const at = input.occurredAt ?? now;
     const gps = await gpsOf(input.gps);
@@ -547,7 +550,7 @@ export function createSyncEngine(deps: SyncDeps) {
   }
 
   async function recordOdometer(input: OdometerInput): Promise<string> {
-    await assertCanRecord();
+    await assertOwner();
     const now = clock.now();
     const at = input.occurredAt ?? now;
     const offset = await clockOffset();
@@ -588,7 +591,8 @@ export function createSyncEngine(deps: SyncDeps) {
    * บันทึกในเครื่องก่อน · clientEventId + occurredAt + พิกัด · ไฟล์ส่งหลังรายการ sync แล้ว (อ้างด้วย clientDocumentId)
    */
   async function recordItem<K extends OpsKind>(input: OpsItemInput<K>): Promise<string> {
-    await assertCanRecord();
+    await assertOwner();
+    if (input.kind === 'tripResponse') await assertCanStartWork();
     const now = clock.now();
     const at = input.occurredAt ?? now;
     const gps = await gpsOf(input.gps);
@@ -972,11 +976,18 @@ export function createSyncEngine(deps: SyncDeps) {
        FROM files WHERE state != 'uploaded'`,
       [],
     );
+    // ไฟล์ที่ยังไม่ขึ้นของรายการที่ส่งแล้วก็นับเป็นค้าง (รายการส่งไม่ได้ถาวร → ไฟล์ไม่ขึ้นอยู่แล้ว ไม่นับ)
+    const fo = await db.getFirstAsync<{ oldest: number | null }>(
+      `SELECT MIN(COALESCE(o.occurred_ms, f.created_ms) - COALESCE(o.clock_offset_ms, ?)) AS oldest
+       FROM files f LEFT JOIN outbox o ON o.client_event_id = f.client_event_id
+       WHERE f.state IN ('queued', 'uploading') AND (o.state IS NULL OR o.state != 'failed')`,
+      [offset ?? 0],
+    );
+    const oldest = [o?.oldest, fo?.oldest].filter((x): x is number => typeof x === 'number');
     const lastSync = await getMeta(db, 'lastSyncMs');
     // อายุตามเวลา server: (ตอนนี้ − offset ปัจจุบัน) − (occurredAt − offset ตอนบันทึก) — ตรงกับที่ server ตรวจช่วงคิว 72 ชม.
     const serverNow = now - (offset ?? 0);
-    const ageMs =
-      o?.oldest === null || o?.oldest === undefined ? 0 : Math.max(0, serverNow - o.oldest);
+    const ageMs = oldest.length ? Math.max(0, serverNow - Math.min(...oldest)) : 0;
     const bytes = f?.bytes ?? 0;
     return {
       online,

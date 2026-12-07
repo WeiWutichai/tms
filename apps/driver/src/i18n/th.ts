@@ -550,9 +550,9 @@ export const th = {
   // DRV-074 ค้างเกิน `offlineMaxHours` ของบริษัท (ไม่หยุดบันทึก)
   'sync.staleTitle': 'ไม่ได้ส่งข้อมูลมา {h} ชม.',
   'sync.staleDesc': 'กรุณาหาสัญญาณ',
-  // บริษัทปิด `offlineEnabled` (docs/04 E1)
-  'sync.offlineDisabled': 'ไม่มีอินเทอร์เน็ต บริษัทให้บันทึกงานเมื่อออนไลน์เท่านั้น',
-  'sync.offlineDisabledSub': 'อยู่หน้านี้ไว้ ต่ออินเทอร์เน็ตแล้วกดอีกครั้ง',
+  // บริษัทปิด `offlineEnabled` (docs/04 E1) — เฉพาะรับ/เริ่มงานใหม่
+  'sync.offlineDisabled': 'ไม่มีอินเทอร์เน็ต บริษัทให้รับหรือเริ่มงานเมื่อออนไลน์เท่านั้น',
+  'sync.offlineDisabledSub': 'ต่ออินเทอร์เน็ตแล้วกดอีกครั้ง',
 
   // แท็บล่าง (TABS)
   'tab.home': 'งาน',

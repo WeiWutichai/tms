@@ -35,8 +35,9 @@ export interface Prefs {
   setLastPhone(phone: string): Promise<void>;
   perm(o: AckOwner): Promise<PermRecord | null>;
   setPerm(o: AckOwner, r: PermRecord): Promise<void>;
-  /** แอป ≤ 0.0.2 เก็บต่อเครื่อง: อ่านแล้วลบ (ย้ายครั้งเดียวตอนเปิดแอป / ทิ้งตอน login ใหม่) */
-  takeLegacyPerm(): Promise<PermRecord | null>;
+  /** แอป ≤ 0.0.2 เก็บต่อเครื่อง (ย้ายตอนเปิดแอป / ทิ้งตอน login ใหม่) */
+  legacyPerm(): Promise<PermRecord | null>;
+  clearLegacyPerm(): Promise<void>;
   clearLastPhone(): Promise<void>;
   /** เครื่องนี้เคยเข้าสู่ระบบสำเร็จ (ไม่ลบตอนออกจากระบบ — ใช้เลือกข้อความไม่มีเน็ต "ครั้งแรก") */
   knownDevice(): Promise<boolean>;
@@ -67,10 +68,10 @@ export function createPrefs(kv: SecureKv): Prefs {
       }
     },
     setPerm: (o, r) => kv.setItemAsync(ackKey(o), JSON.stringify(r)),
-    async takeLegacyPerm() {
+    clearLegacyPerm: () => kv.deleteItemAsync(PERM_KEY),
+    async legacyPerm() {
       const raw = await kv.getItemAsync(PERM_KEY);
       if (!raw) return null;
-      await kv.deleteItemAsync(PERM_KEY);
       try {
         const r = JSON.parse(raw) as { noticeVersion: string; ackAt: string };
         return {

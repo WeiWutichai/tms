@@ -1,4 +1,5 @@
 import { useRef, useState } from 'react';
+import { OfflineDisabledError } from '../../offline/sync';
 import { sayRecordError } from '../../offline/recordError';
 import { useT } from '../../i18n';
 import { useJobs } from '../../jobs/context';
@@ -13,7 +14,7 @@ import type { Reason } from './ReasonSheet';
 class Stale extends Error {}
 
 /** ข้อความ toast ของการกระทำ (ส่งต่อให้จอถัดไปได้) */
-export type Notice = { msg: string; sub?: string };
+export type Notice = { msg: string; sub?: string; refused?: boolean };
 
 /** ถึงจุดนอกรัศมี / ไม่มีพิกัด → แผ่นเหตุผล (เตือนไม่บล็อก) */
 export type GeoAsk = {
@@ -79,26 +80,38 @@ export function useJobActions(say: (m: string, sub?: string) => void) {
   /**
    * DEPART ออกเดินทางไปจุดปัจจุบัน — "เริ่มงาน" = DEPART ของจุดแรก (ต้นแบบ start(): จุดแรก "กำลังไป")
    * บันทึกทันที: พิกัดแบบเร็ว (ล่าสุดของเครื่อง / รอไม่เกิน 1.5 วิ — ไม่มี = null) · `quiet` = คืนข้อความให้จอถัดไปแสดง (M2 → M3)
+   * เริ่มเที่ยวตอนไม่มีเน็ตแต่บริษัทปิด `offlineEnabled` → ไม่บันทึก คืน `refused` + เหตุผล
    */
   async function depart(v: TripView, start: boolean, quiet = false): Promise<Notice | null> {
     let out: Notice | null = null;
-    const ok = await guard(async () => {
+    await guard(async () => {
       const f = fresh(v, ['waiting']);
       if (!f) throw new Stale();
       const gps = await store.quickPosition();
-      const r = await store.record({
-        tripId: f.v.trip.id,
-        tripStopId: f.st.stop.id,
-        type: 'DEPART',
-        gps,
-      });
+      const r = await store
+        .record({
+          tripId: f.v.trip.id,
+          tripStopId: f.st.stop.id,
+          type: 'DEPART',
+          gps,
+          startsWork: f.v.phase === 'waitStart',
+        })
+        .catch((e: unknown) => {
+          if (e instanceof OfflineDisabledError)
+            out = {
+              msg: t('sync.offlineDisabled'),
+              sub: t('sync.offlineDisabledSub'),
+              refused: true,
+            };
+          throw e;
+        });
       out = notice(
         r.online,
         start ? t('act.start', { no: f.v.no }) : t('act.depart', { place: f.st.stop.site.name }),
       );
       if (!quiet) say(out.msg, out.sub);
     });
-    return ok ? out : null;
+    return out;
   }
 
   async function recordArrive(v: TripView, gps: Gps | null, reason: Reason | null, note: string) {

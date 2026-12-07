@@ -13,7 +13,6 @@ import { Segmented } from '../../components/Segmented';
 import { TextField } from '../../components/TextField';
 import { Toast, useToast } from '../../components/Toast';
 import type { DriverDvirTemplate, DvirItemStatus } from '../../api/types';
-import { sayRecordError } from '../../offline/recordError';
 import { useT } from '../../i18n';
 import { useJobs } from '../../jobs/context';
 import { deriveTrip } from '../../jobs/derive';
@@ -117,6 +116,7 @@ export function DvirScreen() {
     if (trip) {
       const v = deriveTrip(trip, store.get().events);
       if (v.phase === 'waitStart') {
+        // ผลตรวจบันทึกแล้วแต่เริ่มงานไม่ได้ (`offlineEnabled` ปิด) → M3 แสดงเหตุผลที่เริ่มไม่ได้ ไม่ใช่ข้อความสำเร็จ
         const n2 = await actions.depart(v, true, true);
         nav.replace('Job', { tripId: trip.id, notice: n2 ?? { msg, ...(sub ? { sub } : {}) } });
         return;
@@ -174,7 +174,7 @@ export function DvirScreen() {
         );
     } catch (e) {
       app.onError(e);
-      sayRecordError(say, t, e);
+      say(t('job.recordFailed'));
     } finally {
       setBusy(false);
     }
@@ -200,7 +200,7 @@ export function DvirScreen() {
       await proceed(t('act.dvirOverride'), r.online ? undefined : t('sync.savedOffline'));
     } catch (e) {
       app.onError(e);
-      sayRecordError(say, t, e);
+      say(t('job.recordFailed'));
     } finally {
       setBusy(false);
     }

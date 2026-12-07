@@ -9,12 +9,12 @@ export const EXTRA = {
   'sync.staleTitle': { en: 'No data sent for {h} hours', zh: '已 {h} 小时未发送数据' },
   'sync.staleDesc': { en: 'Please find a signal', zh: '请寻找信号' },
   'sync.offlineDisabled': {
-    en: 'No internet. Your company only allows recording while online',
-    zh: '无网络，公司仅允许在线时记录',
+    en: 'No internet. Your company requires a connection to accept or start jobs',
+    zh: '无网络，公司要求联网后才能接受或开始任务',
   },
   'sync.offlineDisabledSub': {
-    en: 'Stay on this screen, reconnect and try again',
-    zh: '请停留在此页面，联网后重试',
+    en: 'Reconnect and try again',
+    zh: '请联网后重试',
   },
   'dvir.needCrit': {
     en: 'Check all critical items ({left} left)',

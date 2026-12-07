@@ -107,7 +107,9 @@ export function PermScreen() {
     const answers: Partial<Record<PermKind, PermAnswer>> = {};
     for (const [k] of ROWS)
       if (answered(a[k])) answers[k] = a[k] === 'granted' ? 'granted' : 'denied';
-    void app.completePerm(answers, notice);
+    void app.completePerm(answers, notice).then((ok) => {
+      if (!ok) say(t('perm.needPdpa'));
+    });
   };
 
   return (

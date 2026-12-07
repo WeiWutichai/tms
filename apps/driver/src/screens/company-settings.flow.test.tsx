@@ -281,46 +281,193 @@ describe('ค่าตั้งออฟไลน์ของบริษัท'
     expect(await b.t.app.engine()!.status()).toMatchObject({ offlineWarning: true });
   });
 
-  it('offlineEnabled = false: ออฟไลน์บันทึกไม่ได้ + บอกเหตุผล · ออนไลน์บันทึกได้ (docs/04 E1)', async () => {
-    const { t, srv } = await start(waiting({ appSettings: { offlineEnabled: false } }));
+  const REFUSED = 'ไม่มีอินเทอร์เน็ต บริษัทให้รับหรือเริ่มงานเมื่อออนไลน์เท่านั้น';
+  const off = { offlineEnabled: false };
+  const goOffline = (x: Awaited<ReturnType<typeof start>>) => {
+    x.t.network.set(false);
+    x.srv.state.offline = true;
+  };
+
+  it('ไฟล์ที่ยังไม่ขึ้น (event ส่งแล้ว) นับเป็นข้อมูลค้างของแถบเตือน', async () => {
+    const x = await start(waiting({ appSettings: { offlineMaxHours: 24 } }));
     await screen.findByTestId('job-card-t1');
-    t.network.set(false);
-    srv.state.offline = true;
-    await fireEvent.press(screen.getByTestId('home-primary'));
-    expect(
-      await screen.findByText('ไม่มีอินเทอร์เน็ต บริษัทให้บันทึกงานเมื่อออนไลน์เท่านั้น'),
-    ).toBeOnTheScreen();
-    expect((await t.app.engine()!.status()).pending).toBe(0);
-    expect(screen.getByTestId('home-primary')).toHaveTextContent('เริ่มงาน DO-t1');
-    srv.state.offline = false;
-    await run(async () => t.network.set(true));
-    await fireEvent.press(screen.getByTestId('home-primary'));
-    expect(await screen.findByTestId('screen-job')).toBeOnTheScreen();
-    await waitFor(() => expect(srv.state.events.map((e) => e.type)).toEqual(['DEPART']));
+    goOffline(x);
+    const e = x.t.app.engine()!;
+    await run(() =>
+      e.recordStopEvent({
+        ...depart(),
+        files: [{ kind: 'POD_PHOTO', uri: 'file:///a.jpg', mime: 'image/jpeg', bytes: 1 }],
+      }),
+    );
+    await x.t.dbs.get('t1')!.runAsync(`UPDATE outbox SET state = 'synced'`, []);
+    x.t.clock.advance(25 * 3600_000);
+    expect(await e.status()).toMatchObject({ offlineWarning: true, unsentHours: 25 });
   });
 
-  it('ปิด offlineEnabled ระหว่างใช้งาน → มีผลเมื่อเปิดแอปครั้งถัดไป · รายการที่ค้างอยู่ไม่ถูกทิ้ง ส่งต่อได้', async () => {
+  it('offlineEnabled ปิด + ออฟไลน์: เริ่มงานไม่ได้ (บอกเหตุผล) · ออนไลน์เริ่มได้', async () => {
+    const x = await start(waiting({ appSettings: off }));
+    await screen.findByTestId('job-card-t1');
+    goOffline(x);
+    await fireEvent.press(screen.getByTestId('home-primary'));
+    expect(await screen.findByText(REFUSED)).toBeOnTheScreen();
+    expect(screen.getByTestId('screen-home')).toBeOnTheScreen();
+    expect((await x.t.app.engine()!.status()).pending).toBe(0);
+    x.srv.state.offline = false;
+    await run(async () => x.t.network.set(true));
+    await fireEvent.press(screen.getByTestId('home-primary'));
+    expect(await screen.findByTestId('screen-job')).toBeOnTheScreen();
+    await waitFor(() => expect(x.srv.state.events.map((e) => e.type)).toEqual(['DEPART']));
+  });
+
+  it('offlineEnabled ปิด + ออฟไลน์: รับงานไม่ได้ · แจ้งปัญหา/ค่าใช้จ่าย/ตรวจรถ/เลขไมล์/หลักฐานของเที่ยว เข้าคิวตามปกติ', async () => {
+    const x = await start(waiting({ appSettings: off }));
+    await screen.findByTestId('job-card-t1');
+    goOffline(x);
+    const e = x.t.app.engine()!;
+    await expect(e.recordItem({ kind: 'tripResponse', body: () => ({}) as never })).rejects.toThrow(
+      'offline',
+    );
+    await run(async () => {
+      for (const kind of ['issue', 'expense', 'dvirReport', 'dvirOverride'] as const)
+        await e.recordItem({ kind, body: () => ({}) as never });
+      await e.recordOdometer({ tripId: 't1', vehicleId: 'veh-1', readingKm: 10 });
+      await e.recordStopEvent({ ...depart(), type: 'COMPLETE', outcome: 'DELIVERED' });
+    });
+    expect((await e.status()).pending).toBe(6);
+  });
+
+  it('offlineEnabled ปิด: เที่ยวที่เริ่มแล้ว (ออฟไลน์ ยังไม่ส่ง) ทำต่อได้ — ถึงจุดจาก M3 เข้าคิว', async () => {
+    const x = await start(waiting({ appSettings: off }));
+    await screen.findByTestId('job-card-t1');
+    goOffline(x);
+    await run(() => x.t.app.engine()!.recordStopEvent(depart())); // เริ่มไว้แล้วในเครื่อง
+    await fireEvent.press(await screen.findByText('ทำงานต่อ DO-t1'));
+    await screen.findByTestId('screen-job');
+    await fireEvent.press(screen.getByTestId('bottom-bar-primary'));
+    await waitFor(async () => expect((await x.t.app.engine()!.status()).pending).toBe(2));
+    expect(screen.queryByText(REFUSED)).toBeNull();
+  });
+
+  it('อ่านสถานะเน็ตไม่ได้ → เริ่มงานได้', async () => {
+    const x = await start(waiting({ appSettings: off }));
+    await screen.findByTestId('job-card-t1');
+    goOffline(x);
+    x.t.network.isOnline = async () => {
+      throw new Error('os');
+    };
+    const e = x.t.app.engine()!;
+    await run(() => e.recordStopEvent({ ...depart(), startsWork: true }).catch(() => undefined));
+    const st = await x.t.dbs
+      .get('t1')!
+      .getFirstAsync<{ n: number }>('SELECT COUNT(*) AS n FROM outbox', []);
+    expect(st?.n).toBe(1);
+  });
+
+  it('เปิดแอปด้วยค่าที่จำไว้ = เปิด · server เป็นปิดระหว่าง session → session นี้ยังเริ่มงานออฟไลน์ได้ · เปิดแอปใหม่จึงมีผล · คิวเดิมไม่หาย', async () => {
     const a = await start(waiting({ appSettings: { offlineEnabled: true } }));
     await screen.findByTestId('job-card-t1');
-    a.srv.update(waiting({ appSettings: { offlineEnabled: false } }));
-    await refresh(a.t);
-    a.t.network.set(false);
-    a.srv.state.offline = true;
-    await run(() => a.t.app.engine()!.recordStopEvent(depart())); // session เดิมยังบันทึกได้
+    goOffline(a);
     await a.ui.unmount();
-    const b = await start(waiting({ appSettings: { offlineEnabled: false } }), {
+    const dev = { kv: a.t.kv, dbs: a.t.dbs };
+    const b = await start(waiting({ appSettings: off }), {
       permDone: false,
-      device: { kv: a.t.kv, dbs: a.t.dbs },
+      device: dev,
       offline: true,
     });
-    const e = b.t.app.engine()!;
-    await expect(e.recordStopEvent({ ...depart(), type: 'ARRIVE' })).rejects.toThrow('offline');
-    expect((await e.status()).pending).toBe(1);
     b.srv.state.offline = false;
+    await run(async () => b.t.network.set(true));
+    await refresh(b.t);
+    goOffline(b);
+    const start2 = { ...depart(), startsWork: true };
+    await run(() => b.t.app.engine()!.recordStopEvent(start2));
+    await b.ui.unmount();
+    const c = await start(waiting({ appSettings: off }), {
+      permDone: false,
+      device: dev,
+      offline: true,
+    });
+    const e = c.t.app.engine()!;
+    await expect(e.recordStopEvent({ ...start2, tripId: 't2' })).rejects.toThrow('offline');
+    expect((await e.status()).pending).toBe(1);
+    c.srv.state.offline = false;
+    // ปิด → เปิด มีผลทันที
+    c.srv.update(waiting({ appSettings: { offlineEnabled: true } }));
     await run(async () => {
-      b.t.network.set(true);
+      c.t.network.set(true);
       await e.syncNow();
     });
-    expect(b.srv.state.events.map((x) => x.type)).toEqual(['DEPART']);
+    expect(c.srv.state.events.map((x) => x.type)).toEqual(['DEPART']);
+    await refresh(c.t);
+    goOffline(c);
+    await run(() => e.recordStopEvent({ ...start2, tripId: 't2' }));
+    expect((await e.status()).pending).toBe(1);
+  });
+});
+
+describe('ที่เก็บคำตอบ M10 ในเครื่องมีปัญหา', () => {
+  const legacy = JSON.stringify({
+    noticeVersion: PRIVACY_NOTICE_VERSION,
+    ackAt: 'x',
+    answers: {},
+  });
+  const make = (bad: 'get' | 'set' | 'delete', match: RegExp) => {
+    const t = testApp(
+      () => {
+        throw new TypeError('offline');
+      },
+      { session: session() },
+    );
+    t.kv.data.set(PERM_KEY, legacy);
+    const real = { ...t.kv };
+    const fail = async () => {
+      throw new Error('keystore');
+    };
+    if (bad === 'get') t.kv.getItemAsync = (k) => (match.test(k) ? fail() : real.getItemAsync(k));
+    if (bad === 'set')
+      t.kv.setItemAsync = (k, v) => (match.test(k) ? fail() : real.setItemAsync(k, v));
+    if (bad === 'delete')
+      t.kv.deleteItemAsync = (k) => (match.test(k) ? fail() : real.deleteItemAsync(k));
+    return t;
+  };
+
+  it('อ่านไม่ได้ทั้งหมด → M10 ไม่ใช่ออกจากระบบ', async () => {
+    const t = make('get', /\.(ack|perm)/);
+    await t.app.boot();
+    expect(t.app.get()).toMatchObject({ phase: 'perm', session: { tenantId: 't1' } });
+    expect(t.kv.data.has(PERM_KEY)).toBe(true); // ยังอ่านไม่ได้ = ไม่ลบ
+  });
+  it('เขียนแบบใหม่ไม่ได้ → ใช้ต่อได้ และไม่ลบของเดิม', async () => {
+    const t = make('set', /\.ack/);
+    await t.app.boot();
+    expect(t.app.get().phase).toBe('ready');
+    expect(t.kv.data.has(PERM_KEY)).toBe(true);
+  });
+  it('ลบของเดิมไม่ได้ → ใช้ต่อได้', async () => {
+    const t = make('delete', /\.perm/);
+    await t.app.boot();
+    expect(t.app.get().phase).toBe('ready');
+    expect(ackOf(t)).not.toBeNull();
+  });
+
+  it('กด "เริ่มใช้งาน" ก่อนประกาศโหลดเสร็จ → รอแล้วให้ติ๊กของจริงใน M10 เดิม (ไม่ถามซ้ำ)', async () => {
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    const data = waiting({ privacyNotice: notice('1.z') });
+    const t = testApp(
+      (async (r: Seen) => {
+        if (r.path !== '/v1/driver/today') return json(200, {});
+        await gate;
+        return json(200, data);
+      }) as unknown as Parameters<typeof testApp>[0],
+      { session: session() },
+    );
+    await t.app.boot();
+    const done = t.app.completePerm({}, null);
+    release();
+    expect(await done).toBe(false);
+    expect(t.app.get()).toMatchObject({ phase: 'perm', notice: { version: '1.z' } });
+    expect(await t.app.completePerm({}, t.app.get().notice)).toBe(true);
+    expect(ackOf(t)).toMatchObject({ noticeVersion: '1.z' });
+    expect(t.app.get().noticeDue).toBe(false);
   });
 });
