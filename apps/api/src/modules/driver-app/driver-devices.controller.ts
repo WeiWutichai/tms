@@ -12,7 +12,6 @@ import {
   ApiTooManyRequestsResponse,
 } from '@nestjs/swagger';
 import type { DriverDevice } from '@prisma/client';
-import { scopeAllows } from '@tms/domain';
 import type { Request, Response } from 'express';
 import { AuditService } from '../../audit/audit.service';
 import {
@@ -195,27 +194,27 @@ export class DriverDevicesController {
     description:
       'คนขับสแกน QR (หรือพิมพ์รหัส 8 หลัก) ในแอปแล้วเข้าสู่ระบบโดยไม่ใช้เบอร์/OTP · สร้างใหม่ = ใบเดิมของคนขับนี้ใช้ไม่ได้ทันที · ' +
       'ค่า `qrPayload`/`loginCode` แสดงครั้งเดียว จึงไม่รับ Idempotency-Key (400) · คนขับปิดใช้งาน → 409 `invalid_state_transition` · ' +
-      'ผู้ใช้: `master:write` หรือ `trips:dispatch` (ฝ่ายจัดรถ) · API key / OAuth client ต้องมี `master:write` (`trips:dispatch` อย่างเดียว = 403 `permission_denied`)',
+      'ผู้ใช้: `master:write` หรือ `trips:dispatch` (ฝ่ายจัดรถ) · API key / OAuth client ใช้ไม่ได้ไม่ว่ามี scope ใด (403 `permission_denied`)',
   })
   @ApiCreatedResponse({ type: DriverLoginCodeDto })
   @ApiConflictResponse({ description: '`invalid_state_transition` — คนขับปิดใช้งาน' })
   @ApiForbiddenResponse({
     description:
-      '`feature_not_in_plan` — ไม่มี add-on Driver app · `driver_carrier_use_link` — คนขับรถร่วมและบริษัทไม่เปิดให้เข้าแอป · `sandbox_unsupported`',
+      '`feature_not_in_plan` — ไม่มี add-on Driver app · `driver_carrier_use_link` — คนขับรถร่วมและบริษัทไม่เปิดให้เข้าแอป · `permission_denied` — API key / OAuth client หรือไม่มีสิทธิ์ · `sandbox_unsupported`',
   })
   async createLoginCode(
     @Param('id') id: string,
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<DriverLoginCodeDto> {
-    // สิทธิ์จ่ายงานเปิดให้เฉพาะคนที่ login — API client ที่มีแค่ trips:dispatch ออก credential ของคนขับไม่ได้
-    const ctx = requestContext.require();
-    if (ctx.principalType === 'client' && !scopeAllows(ctx.scopes ?? [], 'master:write'))
-      throw new ProblemException('permission_denied', undefined, undefined, {
-        module: 'master',
-        action: 'write',
-        required: ['master:write'],
-      });
+    // คนที่ login เท่านั้นออก credential ของคนขับได้ — API key / OAuth client ไม่ได้ไม่ว่ามี scope ใด
+    if (requestContext.require().principalType === 'client')
+      throw new ProblemException(
+        'permission_denied',
+        'only a signed-in user can create a driver login code',
+        undefined,
+        { module: 'driver', action: 'login-code', required: [] },
+      );
     noIdempotencyKey(req);
     res.setHeader('Cache-Control', 'no-store');
     return this.loginCodes.issue((await this.driver(id)).id);

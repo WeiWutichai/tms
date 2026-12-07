@@ -31,8 +31,8 @@ export function LoginQr({ onBack }: { onBack: () => void }) {
   const [working, setWorking] = useState(false);
   const [cam, setCam] = useState<PermStatus | null>(null);
   const busy = useRef(false);
-  /** QR ล่าสุดที่จัดการแล้ว — ไม่ทำซ้ำจนถึง `until` */
-  const seen = useRef<{ data: string; until: number } | null>(null);
+  /** QR ที่จัดการแล้วในรอบสแกนนี้ → ไม่ทำซ้ำจนถึงเวลานี้ (ถูกปฏิเสธ = Infinity) — หลายใบในกรอบสลับกันไม่ยิงซ้ำ */
+  const seen = useRef(new Map<string, number>());
   const [toast, say, toastSub] = useToast();
   const inset = useSafeAreaInsets().bottom;
   const { knownDevice } = snap;
@@ -90,13 +90,11 @@ export function LoginQr({ onBack }: { onBack: () => void }) {
 
   async function onScan(data: string) {
     if (busy.current) return;
-    const last = seen.current;
-    if (last && last.data === data && Date.now() < last.until) return;
-    seen.current = { data, until: Infinity };
+    if (Date.now() < (seen.current.get(data) ?? 0)) return;
+    seen.current.set(data, Infinity);
     const q = parseLoginQr(data);
     if (q.kind === 'ok') {
-      if (!(await submit({ qrToken: q.qrToken })))
-        seen.current = { data, until: Date.now() + RETRY_MS };
+      if (!(await submit({ qrToken: q.qrToken }))) seen.current.set(data, Date.now() + RETRY_MS);
     } else
       setErr(
         q.kind === 'newer'
@@ -183,7 +181,7 @@ export function LoginQr({ onBack }: { onBack: () => void }) {
           label: t('qr.useCode'),
           onPress: () => {
             setErr(null);
-            seen.current = null; // กลับมาสแกนใหม่ = เริ่มใหม่
+            seen.current.clear(); // กลับมาสแกนใหม่ = เริ่มใหม่
             setMode('code');
           },
         }}

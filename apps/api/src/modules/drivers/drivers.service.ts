@@ -677,7 +677,7 @@ export class DriversService {
     if (input.externalId) await this.assertUniqueExternal(input.externalId, current.id);
     if (rotate) data.nationalIdEnc = rotate;
     const d = await this.bumpVersion(current, data);
-    // P2-ST2-T01: เบอร์เปลี่ยน → เครื่องที่จำไว้ของแอปคนขับ (ผูกกับเบอร์เดิม) ถูกเพิกถอน — ต้อง OTP ด้วยเบอร์ใหม่
+    // P2-ST2-T01: เบอร์เปลี่ยน → เครื่องที่จำไว้ของแอปคนขับ ถูกเพิกถอน — ต้องเข้าสู่ระบบใหม่ (QR หรือ OTP เบอร์ใหม่)
     if (d.phoneNorm !== current.phoneNorm) {
       const ctx = requestContext.require();
       await revokeDevicesOnPhoneChange(this.db.tx, d.tenantId, d.id, {

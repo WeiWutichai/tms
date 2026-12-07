@@ -155,8 +155,10 @@ describe('drawer คนขับ → แอปคนขับ', () => {
 describe('drawer คนขับ → สร้าง QR เข้าแอป', () => {
   const codes = ['40718265', '11112222'];
   let n = 0;
+  let ttl = 600;
   beforeEach(() => {
     n = 0;
+    ttl = 600;
     vi.useFakeTimers({ shouldAdvanceTime: true });
     POST.mockImplementation((p: string) =>
       Promise.resolve({
@@ -167,7 +169,7 @@ describe('drawer คนขับ → สร้าง QR เข้าแอป', 
                 qrPayload: `TMSDRV1:${'x'.repeat(43)}`,
                 loginCode: codes[n++],
                 expiresAt: '2020-01-01T00:00:00.000Z', // นาฬิกาเครื่องเพี้ยน — ต้องนับจาก expiresInSeconds
-                expiresInSeconds: 600,
+                expiresInSeconds: ttl,
               }
             : { id: 'msg_1', status: 'queued' },
         response: { ok: true, status: 201 },
@@ -213,6 +215,19 @@ describe('drawer คนขับ → สร้าง QR เข้าแอป', 
         before + 1,
       ),
     );
+  });
+
+  it('สแกนทันวินาทีท้าย ๆ หลังรอบถามล่าสุด → หมดเวลาแล้วยังขึ้นเข้าแอปแล้ว + โหลดรายการเครื่องใหม่', async () => {
+    ttl = 5; // ถามที่ 0 และ 3 วิ · หมดเวลา 5 วิ · รอบถัดไป 6 วิ ไม่เกิดแล้ว
+    const d = await open();
+    await within(d).findByTestId('driver-qr-code');
+    await act(() => vi.advanceTimersByTimeAsync(3_800));
+    const devices = () => GET.mock.calls.filter((c) => c[0] === '/v1/drivers/{id}/devices').length;
+    const before = devices();
+    qrState.latest = { id: 'dlc_1', status: 'used', deviceModel: 'OPPO A78' };
+    await act(() => vi.advanceTimersByTimeAsync(5_000));
+    expect(await within(d).findByText('คนขับเข้าแอปแล้ว')).toBeInTheDocument();
+    await waitFor(() => expect(devices()).toBe(before + 1));
   });
 
   it('มีคนสร้างใบใหม่ที่อื่น → ซ่อน QR เดิม · ปิดแล้วเปิดใหม่ = ใบใหม่ · ใบใหม่ไม่ติดสถานะใบเดิม', async () => {

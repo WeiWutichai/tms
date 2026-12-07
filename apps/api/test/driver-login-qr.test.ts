@@ -380,28 +380,27 @@ describe('D-85 QR เข้าแอปคนขับ', () => {
     );
   });
 
-  it('API key / OAuth client ที่มี trips:dispatch แต่ไม่มี master:write ออก QR ไม่ได้ · มี master:write ได้ (เดิม)', async () => {
+  it('API key / OAuth client ออก QR ไม่ได้ ไม่ว่ามี scope ใด (รวม master:write)', async () => {
     const s = await setup();
     const owner = api(app, await tokenFor(s.t.id));
-    const key = async (name: string, scopes: string[]) => {
-      const r = await owner.post('/v1/api-keys').send({ name, scopes });
-      expect(r.status, JSON.stringify(r.body)).toBe(201);
-      return r.body as { clientId: string; secret: string };
-    };
-    const k = await key('dispatch', ['master:read', 'trips:read', 'trips:dispatch']);
-    const oauth = await request(app.getHttpServer()).post('/v1/oauth/token').send({
-      grant_type: 'client_credentials',
-      client_id: k.clientId,
-      client_secret: k.secret,
-    });
-    expect(oauth.status, JSON.stringify(oauth.body)).toBe(200);
-    for (const tok of [k.secret, oauth.body.accessToken as string]) {
-      const r = await api(app, tok).post(s.url);
-      expect([r.status, r.body.code]).toEqual([403, 'permission_denied']);
+    for (const scopes of [
+      ['master:read', 'trips:read', 'trips:dispatch'],
+      ['master:read', 'master:write', 'trips:dispatch'],
+    ]) {
+      const k = await owner.post('/v1/api-keys').send({ name: scopes.join(' '), scopes });
+      expect(k.status, JSON.stringify(k.body)).toBe(201);
+      const oauth = await request(app.getHttpServer()).post('/v1/oauth/token').send({
+        grant_type: 'client_credentials',
+        client_id: k.body.clientId,
+        client_secret: k.body.secret,
+      });
+      expect(oauth.status, JSON.stringify(oauth.body)).toBe(200);
+      for (const tok of [k.body.secret as string, oauth.body.accessToken as string]) {
+        const r = await api(app, tok).post(s.url);
+        expect([r.status, r.body.code]).toEqual([403, 'permission_denied']);
+      }
     }
     expect(await db.driverLoginCode.count({ where: { driverId: s.d.id } })).toBe(0);
-    const w = await key('master', ['master:read', 'master:write']);
-    expect((await api(app, w.secret).post(s.url)).status).toBe(201);
   });
 
   it('validation: ต้องส่ง qrToken หรือ loginCode อย่างเดียว · ข้อมูลเครื่องบังคับ', async () => {

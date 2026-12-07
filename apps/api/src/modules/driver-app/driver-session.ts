@@ -134,7 +134,8 @@ export async function revokeDevicesOnPhoneChange(
   driverId: string,
   meta: { requestId?: string; ip?: string },
 ): Promise<number> {
-  const reason = 'เบอร์โทรคนขับเปลี่ยน — เพิกถอนเครื่องที่จำไว้อัตโนมัติ (ต้อง OTP ด้วยเบอร์ใหม่)';
+  const reason =
+    'เบอร์โทรคนขับเปลี่ยน — เพิกถอนเครื่องที่จำไว้อัตโนมัติ (ต้องเข้าสู่ระบบใหม่ด้วย QR หรือ OTP เบอร์ใหม่)';
   await cancelDriverLoginCodes(tx, driverId, new Date());
   const active = await tx.driverDevice.findMany({
     where: { driverId, revokedAt: null },

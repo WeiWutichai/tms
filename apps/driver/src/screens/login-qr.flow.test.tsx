@@ -102,6 +102,34 @@ describe('D-85 เข้าด้วย QR', () => {
     expect(await screen.findByTestId('screen-perm')).toBeOnTheScreen();
   });
 
+  it('QR หลายใบในกรอบสลับกัน → ใบที่ถูกปฏิเสธส่งครั้งเดียว · ใบที่ล้มเพราะเน็ตลองใหม่ได้', async () => {
+    const [bad, good] = ['b', 'g'].map((c) => c.repeat(43));
+    let on = false;
+    const t = testApp(
+      (r) => {
+        if (body(r).qrToken === bad) return problem(422, 'driver_login_code_invalid');
+        if (!on) throw new TypeError('offline');
+        return json(200, token(2));
+      },
+      { perms: { cam: 'granted' } },
+    );
+    await toQr(t);
+    for (let i = 0; i < 3; i++)
+      for (const x of [`TMSDRV1:${bad}`, 'https://example.com', `TMSDRV1:${good}`])
+        await scan(t, x);
+    expect(grants(t.seen).map((g) => g.qrToken)).toEqual([bad, good]);
+    on = true;
+    const spy = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 4000);
+    try {
+      await scan(t, `TMSDRV1:${bad}`);
+      await scan(t, `TMSDRV1:${good}`);
+    } finally {
+      spy.mockRestore();
+    }
+    expect(await screen.findByTestId('screen-perm')).toBeOnTheScreen();
+    expect(grants(t.seen).map((g) => g.qrToken)).toEqual([bad, good, good]);
+  });
+
   it('ไม่มีเน็ต → บอกให้ต่อเน็ต · สแกนใบเดิมซ้ำได้หลัง 3 วินาที', async () => {
     let on = false;
     const t = testApp(

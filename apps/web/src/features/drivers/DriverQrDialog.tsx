@@ -97,6 +97,13 @@ export function DriverQrDialog({
     };
   }, [issued]);
 
+  // หมดเวลา → ถามสถานะครั้งสุดท้าย (คนขับอาจสแกนทันในวินาทีท้าย ๆ หลังรอบถามล่าสุด)
+  const ended = !!issued && !busy && left <= 0;
+  const { refetch } = state;
+  useEffect(() => {
+    if (ended) void refetch();
+  }, [ended, refetch]);
+
   const used = phase === 'used';
   const usedCb = useRef(onUsed);
   usedCb.current = onUsed;
