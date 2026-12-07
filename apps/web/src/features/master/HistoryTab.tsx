@@ -105,6 +105,8 @@ export function HistoryTab({
         title: string;
         tone: 'ok' | 'info' | 'warn' | 'off' | 'err';
         icon: string;
+        /** ข้อความป้าย — ไม่ส่ง = "สำเร็จ" */
+        badge?: string;
         /** รายละเอียดที่คนอ่านได้ (แสดงก่อนเหตุผล) */
         lines?: string[];
       }
@@ -163,7 +165,7 @@ export function HistoryTab({
             : (r.actor?.name ?? r.actor?.id ?? t('hist.system'))
       }`,
       badge: {
-        label: t('hist.ok'),
+        label: custom?.badge ?? t('hist.ok'),
         tone: custom?.tone ?? verb.tone,
         icon: custom?.icon ?? verb.icon,
       },

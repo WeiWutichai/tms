@@ -71,5 +71,7 @@ it('ไม่ส่งผลตรวจรถ: หัวรายการ + �
     'เหตุผล: ตรวจรถใหม่แล้ว',
   ])
     expect(container.textContent).toContain(x);
+  expect(screen.getByText('ไม่เข้าระบบ')).toBeInTheDocument();
+  expect(screen.queryByText('สำเร็จ')).toBeNull();
   expect(container.textContent).not.toContain('{');
 });

@@ -4,10 +4,10 @@ import type { MessageKey } from '../../i18n/th';
 type T = (k: MessageKey, v?: Record<string, string | number>) => string;
 interface Discarded {
   kind?: string;
-  plate?: string;
-  inspectedAt?: string;
-  odometerKm?: number;
-  overrideReason?: string;
+  plate?: string | null;
+  inspectedAt?: string | null;
+  odometerKm?: number | null;
+  overrideReason?: string | null;
   items?: {
     label: string;
     critical: boolean;
@@ -34,6 +34,7 @@ export function describeDriverEvent(
       title: t('drv.hist.overrideDiscarded'),
       tone: 'warn' as const,
       icon: 'triangle-alert',
+      badge: t('drv.hist.notRecorded'),
       lines: a.overrideReason ? [t('drv.hist.overrideReason', { r: a.overrideReason })] : [],
     };
   const items = a.items ?? [];
@@ -44,7 +45,7 @@ export function describeDriverEvent(
     a.inspectedAt
       ? t('drv.hist.inspected', {
           d: dt(a.inspectedAt),
-          km: (a.odometerKm ?? 0).toLocaleString('en-US'),
+          km: a.odometerKm?.toLocaleString('en-US') ?? '—',
         })
       : '',
     ...of('FAIL').map(
@@ -60,6 +61,7 @@ export function describeDriverEvent(
     title: t('drv.hist.dvirDiscarded', { p: a.plate ?? '—' }),
     tone: (of('FAIL').length ? 'err' : 'warn') as 'err' | 'warn',
     icon: 'triangle-alert',
+    badge: t('drv.hist.notRecorded'),
     lines,
   };
 }

@@ -2842,6 +2842,7 @@ export const th = {
   'drv.hist.overrideDiscarded': 'ไม่ส่งคำขอออกรถของผลตรวจที่ระบบไม่รับ',
   'drv.hist.overrideReason': 'เหตุผลที่ขอออกรถ: {r}',
   'drv.hist.inspected': 'ตรวจเมื่อ {d} · เลขไมล์ {km} กม.',
+  'drv.hist.notRecorded': 'ไม่เข้าระบบ',
   'drv.hist.critical': 'ข้อวิกฤต',
   'drv.hist.fail': 'ไม่ผ่าน: {i} — {n}',
   'drv.hist.na': 'ไม่ได้ตรวจ: {l}',

@@ -92,7 +92,7 @@ export function DriversTab({
   const [params, setParams] = useSearchParams();
   const linkId = params.get('driver');
   const linked = useQuery({
-    queryKey: ['driver', linkId],
+    queryKey: ['drivers', 'one', linkId], // ใต้ key เดียวกับรายการ — แก้/เปลี่ยนสถานะแล้วดึงใหม่
     enabled: !!linkId,
     queryFn: () => unwrap(api.GET('/v1/drivers/{id}', { params: { path: { id: linkId! } } })),
   });

@@ -11,9 +11,9 @@ import {
 } from 'class-validator';
 import { IsDateTimeWithOffset } from '../../common/validation';
 
-/** ข้อยกเว้นแคบของ DRV-220: เฉพาะใบตรวจรถที่ข้อตรวจผิดกติกา และคำขอออกรถที่อ้างใบนั้น — ชนิดอื่นไม่รับ */
+/** ข้อยกเว้นแคบของ DRV-220: เฉพาะใบตรวจรถที่ server ไม่รับ และคำขอออกรถที่อ้างใบนั้น — ชนิดอื่นไม่รับ */
 export const DISCARD_KINDS = ['dvirReport', 'dvirOverride'] as const;
-/** 422 = ข้อตรวจผิดกติกา · 404 = ใบเก่าที่รถ/เที่ยวไม่ใช่ของคนขับแล้ว (server ตรวจข้อตรวจเองอีกครั้ง) */
+/** 422 = ข้อมูลผิดกติกา · 404 = รถ/เที่ยวไม่ใช่ของคนขับแล้ว (server ลองเองอีกครั้ง) */
 export const DISCARD_STATUSES = [404, 422];
 
 export class DriverDiscardItemDto {
