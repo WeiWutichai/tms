@@ -57,7 +57,8 @@ export class DriverDiscardItemDto {
   errorStatus!: number;
 
   @ApiProperty({
-    type: Object,
+    type: 'object',
+    additionalProperties: true,
     description:
       'รายการเดิมทั้งก้อนตาม `dvirReports[]` / `dvirOverrides[]` (เก็บเป็นหลักฐาน ไม่นำไปใช้งาน) · ≤ 64 KB',
   })
