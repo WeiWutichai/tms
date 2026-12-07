@@ -9,7 +9,13 @@ import { readHelpConfig } from './config';
 import { cleanPath, SUPPORT_TAG } from './contact';
 import { HelpMenu } from './HelpMenu';
 import { ProblemAlert } from './ProblemAlert';
-import { connectorGuideUrl, HELP_ROUTES, helpUrlFor, problemHelpUrl } from './routes';
+import {
+  connectorGuideUrl,
+  driverAppGuideUrl,
+  HELP_ROUTES,
+  helpUrlFor,
+  problemHelpUrl,
+} from './routes';
 
 /**
  * P1-ST6-T02 ลิงก์ "คู่มือ" จากทุกหน้า + ลิงก์วิธีแก้ของ error · P1-ST6-T03 ติดต่อทีมงาน
@@ -85,6 +91,12 @@ describe('error → หัวข้อใน catalog', () => {
     wrap(<ProblemAlert err={new Error('network')} text="ระบบขัดข้อง" />);
     expect(screen.getByText('ระบบขัดข้อง')).toBeTruthy();
     expect(screen.queryByRole('link')).toBeNull();
+  });
+
+  it('P2D-ST8-T04 คู่มือผู้ดูแลแอปคนขับ (ตั้งค่า → แอปคนขับ) ชี้หัวข้อที่มีอยู่จริง', () => {
+    expect(driverAppGuideUrl()).toBe('/help/driver-app-admin.html#settings');
+    expect(html('driver-app-admin')).toContain('id="settings"');
+    expect(html('driver-app')).toContain('href="driver-app-admin.html"');
   });
 
   it('คู่มือ error การเชื่อมระบบบัญชีชี้หัวข้อของรหัส', () => {

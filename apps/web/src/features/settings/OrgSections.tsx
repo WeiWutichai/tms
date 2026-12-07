@@ -5,6 +5,7 @@ import { ApiError } from '../../api';
 import { markReviewed } from '../setup/SetupChecklist';
 import { OrgLogo } from './OrgLogo';
 import { useI18n } from '../../i18n';
+import { driverAppGuideUrl } from '../../help/routes';
 import type { MessageKey } from '../../i18n/th';
 import { rebaseDraft, type Values } from './draft';
 import { Toggle } from './Settings';
@@ -1131,7 +1132,18 @@ export function DriverAppSection({ canWrite }: { canWrite: boolean }) {
   );
   return (
     <Card title={t('set.menu.drvapp')} load={d.q}>
-      <span style={{ color: '#3B424C' }}>{t('dapp.set.note')}</span>
+      <span style={{ color: '#3B424C' }}>
+        {t('dapp.set.note')}{' '}
+        {/* P2D-ST8-T04 ลิงก์คู่มือผู้ดูแล (help center แท็บใหม่ — แบบลิงก์ "อ่านคู่มือ" ของ QueueDrawer) */}
+        <a
+          href={driverAppGuideUrl()}
+          target="_blank"
+          rel="noopener noreferrer"
+          style={{ color: '#2257C4', fontWeight: 500, textDecoration: 'none' }}
+        >
+          {t('dapp.set.guide')}
+        </a>
+      </span>
       <span style={{ fontWeight: 600 }}>{t('dapp.set.work')}</span>
       {toggle('driverApp.offlineEnabled', 'dapp.set.offline', true)}
       <IntField

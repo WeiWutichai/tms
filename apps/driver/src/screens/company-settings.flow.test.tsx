@@ -404,6 +404,20 @@ describe('ค่าตั้งออฟไลน์ของบริษัท'
   });
 });
 
+it('อ่านสถานะเน็ตไม่ได้ตอนเปิดแอป → outbox ยังเปิดและส่งได้', async () => {
+  const srv = driverServer(waiting());
+  const t = testApp(srv.handler, { session: session(), permDone: true, withEngine: true });
+  t.network.isOnline = async () => {
+    throw new Error('os');
+  };
+  await t.app.boot();
+  const e = t.app.engine()!;
+  expect(e).not.toBeNull();
+  await e.recordStopEvent({ tripId: 't1', tripStopId: 't1-p', type: 'DEPART', gps: null });
+  await e.syncNow();
+  expect(srv.state.events.map((x) => x.type)).toEqual(['DEPART']);
+});
+
 describe('ที่เก็บคำตอบ M10 ในเครื่องมีปัญหา', () => {
   const legacy = JSON.stringify({
     noticeVersion: PRIVACY_NOTICE_VERSION,

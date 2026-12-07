@@ -200,6 +200,15 @@ describe('ตั้งค่า → แอปคนขับ (P2D-ST2-T05 · DR-
     expect(screen.getByRole('switch', { name: /คนขับรถร่วมเข้าแอปได้/ })).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'บันทึก' })).toBeNull();
   });
+  it('P2D-ST8-T04 ลิงก์ "อ่านคู่มือ" → คู่มือผู้ดูแลแอปคนขับหัวข้อตั้งค่า (แท็บใหม่ · ผู้ดูได้ทุกคน)', () => {
+    state.isError = false;
+    state.data = data;
+    show(false);
+    const a = screen.getByRole('link', { name: 'อ่านคู่มือ' });
+    expect(a).toHaveAttribute('href', '/help/driver-app-admin.html#settings');
+    expect(a).toHaveAttribute('target', '_blank');
+    expect(a).toHaveAttribute('rel', 'noopener noreferrer');
+  });
 });
 
 describe('ตั้งค่า → คะแนนการขับขี่ (follow-up P2-FLEET-DSCORE · ประกอบจากโครงสร้างต้นแบบ)', () => {

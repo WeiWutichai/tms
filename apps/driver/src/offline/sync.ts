@@ -895,7 +895,8 @@ export function createSyncEngine(deps: SyncDeps) {
     if (paused) return;
     try {
       if (!(await checkOwner())) return; // ก่อนเช็กเน็ต — ออฟไลน์ก็รู้ว่าเป็นคิวของคนอื่น
-      online = await network.isOnline();
+      // อ่านสถานะเน็ตไม่ได้ = ลองส่งจริง (ล้มก็ backoff) — ไม่ให้ outbox เปิดไม่ได้/หยุดส่งเพราะ OS ตอบผิด
+      online = await network.isOnline().catch(() => true);
       if (!online) return;
       if (!(await checkTenant())) return;
       const o = await sendEvents();
