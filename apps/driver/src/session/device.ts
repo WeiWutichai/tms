@@ -37,6 +37,7 @@ export function createDeviceApp() {
         db,
         transport: {
           syncBatch: (b, k) => api.syncBatch(b, k),
+          discardItem: (b) => api.discardItem(b, { tenantId, driverId }),
           // P2D-ST4-T01 รูป/ลายเซ็น: POST /v1/documents (clientDocumentId) → PUT เนื้อไฟล์ — หลัง event ที่อ้าง sync แล้ว
           uploadFile: createUploader({ api, putFile: devicePutFile }),
         },

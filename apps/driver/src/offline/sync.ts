@@ -6,6 +6,7 @@ import {
 } from '../api/errors';
 import type {
   DriverBatchEvent,
+  DriverDiscardItem,
   DriverDvirItem,
   DriverDvirOverrideItem,
   DriverExpenseItem,
@@ -78,6 +79,8 @@ export interface SyncTransport {
   syncBatch(batch: DriverSyncBatch, idempotencyKey: string): Promise<DriverSyncBatchResult>;
   /** อัปโหลดไฟล์ (presigned `POST /v1/documents` + PUT) — idempotent ด้วย `clientDocumentId` · ต่อจริงใน P2D-ST4 */
   uploadFile(file: QueuedFile): Promise<{ documentId: string }>;
+  /** บันทึกที่ server ว่าคนขับยืนยันไม่ส่งรายการนี้ — ส่งในนามคนขับเจ้าของคิวเท่านั้น */
+  discardItem?(item: DriverDiscardItem): Promise<void>;
 }
 
 export interface SyncDeps {
@@ -134,6 +137,18 @@ const CLOSED_TRIP = new Set(['COMPLETED', 'COSTED', 'SETTLED', 'CANCELLED']);
 const ITEM_LEVEL_4XX = new Set([400, 413, 422]);
 /** ไฟล์: 415 (ชนิดไฟล์) ก็เป็นปัญหาของไฟล์นั้นเอง */
 const FILE_LEVEL_4XX = new Set([400, 413, 415, 422]);
+
+/**
+ * รายการที่คนขับยืนยันไม่ส่งได้ (ข้อยกเว้นแคบของ DRV-220): ใบตรวจรถที่ server ไม่รับ และคำขอออกรถที่อ้างใบซึ่งไม่ส่งแล้ว
+ * 404 = ใบเก่าที่รถ/เที่ยวไม่ใช่ของคนขับแล้ว · server ตรวจซ้ำก่อนรับ · ชนิดอื่น/ไฟล์ = ไม่มีทางทิ้ง
+ */
+export function canDiscard(
+  r: { kind: string; state: string; error: SyncError | null },
+  dvirGone: boolean,
+): boolean {
+  if (r.state !== 'failed' || (r.error?.status !== 422 && r.error?.status !== 404)) return false;
+  return r.kind === 'dvirReport' || (r.kind === 'dvirOverride' && dvirGone);
+}
 
 export interface NewFile {
   /**
@@ -291,6 +306,7 @@ interface OutboxRow {
   flags: string | null;
   created_ms: number;
   result_extra?: string | null;
+  discarded_ms?: number | null;
 }
 
 interface FileRow {
@@ -409,7 +425,7 @@ export function createSyncEngine(deps: SyncDeps) {
     if (!deps.driverId) return 0;
     const r = await db.getFirstAsync<{ n: number }>(
       `SELECT
-         (SELECT COUNT(*) FROM outbox WHERE state != 'synced' AND (driver_id IS NULL OR driver_id != ?))
+         (SELECT COUNT(*) FROM outbox WHERE state != 'synced' AND discarded_ms IS NULL AND (driver_id IS NULL OR driver_id != ?))
        + (SELECT COUNT(*) FROM files f LEFT JOIN outbox o ON o.client_event_id = f.client_event_id
           WHERE f.state != 'uploaded' AND (o.driver_id IS NULL OR o.driver_id != ?)) AS n`,
       [deps.driverId, deps.driverId],
@@ -438,7 +454,7 @@ export function createSyncEngine(deps: SyncDeps) {
             await db.runAsync(`DELETE FROM files WHERE state = 'uploaded'`, []);
             // แถวที่ส่งแล้วเฉพาะที่ไม่มีไฟล์ค้าง (ไฟล์ค้างต้องมี event ให้ผูก — ป้องกันซ้ำแม้ foreignUnsent ตรวจแล้ว)
             await db.runAsync(
-              `DELETE FROM outbox WHERE state = 'synced'
+              `DELETE FROM outbox WHERE (state = 'synced' OR discarded_ms IS NOT NULL)
                AND client_event_id NOT IN (SELECT client_event_id FROM files WHERE state != 'uploaded')`,
               [],
             );
@@ -808,7 +824,7 @@ export function createSyncEngine(deps: SyncDeps) {
     // event ที่อ้างถูก rejected / failed ถาวร → ไฟล์ส่งไม่ได้ (ไม่มี event ให้ผูก) — failed ตาม event
     await db.runAsync(
       `UPDATE files SET state = 'failed', last_error = ?
-       WHERE state = 'queued' AND client_event_id IN (SELECT client_event_id FROM outbox WHERE state = 'failed')`,
+       WHERE state = 'queued' AND client_event_id IN (SELECT client_event_id FROM outbox WHERE state = 'failed' AND discarded_ms IS NULL)`,
       [
         JSON.stringify({
           code: 'event_failed',
@@ -821,7 +837,7 @@ export function createSyncEngine(deps: SyncDeps) {
       // ไฟล์ส่งหลัง event ที่อ้าง sync แล้วเท่านั้น (docs/04 E2.2 · docs/01 §5.5 "ไฟล์ส่งหลัง event เสมอ")
       const f = await db.getFirstAsync<FileRow & { server_id: string | null }>(
         `SELECT f.*, o.server_id FROM files f JOIN outbox o ON o.client_event_id = f.client_event_id
-         WHERE f.state = 'queued' AND o.state = 'synced' ${deps.driverId ? 'AND o.driver_id = ?' : ''}
+         WHERE f.state = 'queued' AND (o.state = 'synced' OR o.discarded_ms IS NOT NULL) ${deps.driverId ? 'AND o.driver_id = ?' : ''}
          ORDER BY o.occurred_ms, o.seq, f.created_ms LIMIT 1`,
         deps.driverId ? [deps.driverId] : [],
       );
@@ -947,6 +963,86 @@ export function createSyncEngine(deps: SyncDeps) {
     if (nextRetryAt === null && !paused) void syncNow();
   }
 
+  /** M17 "ส่งซ้ำ": failed → pending (รวมไฟล์ของรายการนั้น) · ไม่ระบุ = ทุกรายการที่ failed */
+  async function retryFailed(clientEventIds?: string[]): Promise<void> {
+    await serial(() =>
+      db.withTransactionAsync(async () => {
+        const where = clientEventIds
+          ? `AND client_event_id IN (${clientEventIds.map(() => '?').join(',')})`
+          : '';
+        const ids = clientEventIds ?? [];
+        await db.runAsync(
+          `UPDATE outbox SET state = 'pending' WHERE state = 'failed' AND discarded_ms IS NULL ${where}`,
+          ids,
+        );
+        await db.runAsync(`UPDATE files SET state = 'queued' WHERE state = 'failed' ${where}`, ids);
+      }),
+    );
+    clearRetry();
+    notify();
+    await syncNow();
+  }
+
+  /**
+   * M17 "ไม่ส่งรายการนี้": ทางออกของใบตรวจรถที่ server ไม่รับถาวร (แอป 0.0.2 — `critical_na`) ซึ่งขวางการออกจากระบบ
+   * ลองส่งอีกครั้งก่อนเสมอ → ยังถูกปฏิเสธ จึงส่งใบเดิมทั้งก้อน + เหตุผลให้ server เก็บ แล้วค่อยเอาออกจากคิว (server ไม่รับ = ไม่เอาออก)
+   * รูปของใบยังอยู่ในคิวและต้องอัปโหลดให้ครบ · `sent` = รอบนี้ส่งได้ · `pending` = ไม่เข้าเงื่อนไข ไม่เอาออก
+   */
+  async function discardFailed(input: {
+    clientEventId: string;
+    reason: string;
+  }): Promise<'sent' | 'pending' | 'discarded'> {
+    await assertOwner();
+    const id = input.clientEventId;
+    const read = () =>
+      db.getFirstAsync<OutboxRow>(
+        `SELECT * FROM outbox WHERE client_event_id = ? AND discarded_ms IS NULL`,
+        [id],
+      );
+    const kind = (await read())?.kind;
+    if (kind !== 'dvirReport' && kind !== 'dvirOverride') return 'pending';
+    await retryFailed([id]);
+    const row = await read();
+    if (!row) return 'pending';
+    if (row.state === 'synced') return 'sent';
+    const body = JSON.parse(row.body) as DriverDvirItem | DriverDvirOverrideItem;
+    const ref =
+      'dvirClientEventId' in body
+        ? await db.getFirstAsync(
+            `SELECT 1 FROM outbox WHERE client_event_id = ? AND discarded_ms IS NULL`,
+            [body.dvirClientEventId],
+          )
+        : null;
+    const error = row.last_error ? (JSON.parse(row.last_error) as SyncError) : null;
+    if (!error || !canDiscard({ kind, state: row.state, error }, !ref) || !transport.discardItem)
+      return 'pending';
+    await transport.discardItem({
+      kind,
+      clientEventId: id,
+      occurredAt: row.occurred_at,
+      discardedAt: new Date(clock.now()).toISOString(),
+      reason: input.reason,
+      errorCode: error.code,
+      errorStatus: error.status!,
+      item: body,
+    });
+    await serial(() =>
+      db.withTransactionAsync(async () => {
+        await db.runAsync(`UPDATE outbox SET discarded_ms = ? WHERE seq = ? AND state = 'failed'`, [
+          clock.now(),
+          row.seq,
+        ]);
+        await db.runAsync(
+          `UPDATE files SET state = 'queued' WHERE state = 'failed' AND client_event_id = ?`,
+          [id],
+        );
+      }),
+    );
+    notify();
+    await syncNow(); // รูปของใบ
+    return 'discarded';
+  }
+
   async function signOutCheck(): Promise<SignOutCheck> {
     const s = await status();
     return {
@@ -966,7 +1062,7 @@ export function createSyncEngine(deps: SyncDeps) {
          COALESCE(SUM(CASE WHEN state IN ('pending', 'sending') THEN 1 ELSE 0 END), 0) AS pending,
          COALESCE(SUM(CASE WHEN state = 'failed' THEN 1 ELSE 0 END), 0) AS failed,
          MIN(CASE WHEN state IN ('pending', 'sending') THEN occurred_ms - COALESCE(clock_offset_ms, ?) END) AS oldest
-       FROM outbox WHERE state != 'synced'`,
+       FROM outbox WHERE state != 'synced' AND discarded_ms IS NULL`,
       [offset ?? 0],
     );
     const f = await db.getFirstAsync<{ pending: number; failed: number; bytes: number }>(
@@ -981,7 +1077,7 @@ export function createSyncEngine(deps: SyncDeps) {
     const fo = await db.getFirstAsync<{ oldest: number | null }>(
       `SELECT MIN(COALESCE(o.occurred_ms, f.created_ms) - COALESCE(o.clock_offset_ms, ?)) AS oldest
        FROM files f LEFT JOIN outbox o ON o.client_event_id = f.client_event_id
-       WHERE f.state IN ('queued', 'uploading') AND (o.state IS NULL OR o.state != 'failed')`,
+       WHERE f.state IN ('queued', 'uploading') AND (o.state IS NULL OR o.state != 'failed' OR o.discarded_ms IS NOT NULL)`,
       [offset ?? 0],
     );
     const oldest = [o?.oldest, fo?.oldest].filter((x): x is number => typeof x === 'number');
@@ -1071,28 +1167,9 @@ export function createSyncEngine(deps: SyncDeps) {
     },
     signOutCheck,
 
-    /** M17 "ส่งซ้ำ": failed → pending (รวมไฟล์ของรายการนั้น) · ไม่ระบุ = ทุกรายการที่ failed */
-    async retryFailed(clientEventIds?: string[]): Promise<void> {
-      await serial(() =>
-        db.withTransactionAsync(async () => {
-          const where = clientEventIds
-            ? `AND client_event_id IN (${clientEventIds.map(() => '?').join(',')})`
-            : '';
-          const ids = clientEventIds ?? [];
-          await db.runAsync(
-            `UPDATE outbox SET state = 'pending' WHERE state = 'failed' ${where}`,
-            ids,
-          );
-          await db.runAsync(
-            `UPDATE files SET state = 'queued' WHERE state = 'failed' ${where}`,
-            ids,
-          );
-        }),
-      );
-      clearRetry();
-      notify();
-      await syncNow();
-    },
+    retryFailed,
+
+    discardFailed,
 
     onChange(cb: () => void): () => void {
       listeners.add(cb);
@@ -1102,7 +1179,7 @@ export function createSyncEngine(deps: SyncDeps) {
     /** รายการในคิว (M17) — ค้าง/ส่งไม่ได้ก่อน แล้วที่ส่งแล้วล่าสุด */
     async items(o: { includeSynced?: boolean; limit?: number } = {}): Promise<OutboxItem[]> {
       const rows = await db.getAllAsync<OutboxRow>(
-        `SELECT * FROM outbox ${o.includeSynced ? '' : `WHERE state != 'synced'`}
+        `SELECT * FROM outbox WHERE discarded_ms IS NULL ${o.includeSynced ? '' : `AND state != 'synced'`}
          ORDER BY CASE state WHEN 'failed' THEN 0 WHEN 'sending' THEN 1 WHEN 'pending' THEN 1 ELSE 2 END,
                   occurred_ms DESC, seq DESC
          LIMIT ?`,
@@ -1155,7 +1232,7 @@ export function createSyncEngine(deps: SyncDeps) {
          WHERE (t.closed_ms IS NOT NULL AND t.closed_ms <= ?) OR t.last_seen_ms <= ?`,
         [cutoff, cutoff],
       );
-      const busySql = `SELECT (SELECT COUNT(*) FROM outbox WHERE trip_id = ? AND state != 'synced')
+      const busySql = `SELECT (SELECT COUNT(*) FROM outbox WHERE trip_id = ? AND state != 'synced' AND discarded_ms IS NULL)
                             + (SELECT COUNT(*) FROM files WHERE trip_id = ? AND state != 'uploaded')`;
       let trips = 0;
       let items = 0;
@@ -1183,9 +1260,10 @@ export function createSyncEngine(deps: SyncDeps) {
               ])
             ).changes;
             items += (
-              await db.runAsync(`DELETE FROM outbox WHERE trip_id = ? AND state = 'synced'`, [
-                trip_id,
-              ])
+              await db.runAsync(
+                `DELETE FROM outbox WHERE trip_id = ? AND (state = 'synced' OR discarded_ms IS NOT NULL)`,
+                [trip_id],
+              )
             ).changes;
             await db.runAsync(`DELETE FROM trip_seen WHERE trip_id = ?`, [trip_id]);
             trips += 1;
@@ -1195,7 +1273,7 @@ export function createSyncEngine(deps: SyncDeps) {
       // รายการที่ไม่ผูกเที่ยว (แจ้งปัญหา/ค่าใช้จ่าย/ตรวจรถ — lane mops): ส่งครบ ≥ 7 วัน และไฟล์ขึ้นครบแล้ว → ลบ
       await serial(() =>
         db.withTransactionAsync(async () => {
-          const idle = `SELECT client_event_id FROM outbox WHERE trip_id IS NULL AND state = 'synced' AND synced_ms <= ?
+          const idle = `SELECT client_event_id FROM outbox WHERE trip_id IS NULL AND COALESCE(discarded_ms, CASE WHEN state = 'synced' THEN synced_ms END) <= ?
              AND client_event_id NOT IN (SELECT client_event_id FROM files WHERE state != 'uploaded')`;
           const fs = await db.getAllAsync<{ uri: string }>(
             `SELECT uri FROM files WHERE state = 'uploaded' AND client_event_id IN (${idle})`,

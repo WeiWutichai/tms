@@ -17,6 +17,18 @@ export function useDriverDevices(driverId: string) {
   });
 }
 
+/** การรับทราบประกาศความเป็นส่วนตัว (M10 — อ่านอย่างเดียว) */
+export function useDriverPrivacy(driverId: string, on: boolean) {
+  return useQuery({
+    queryKey: ['driver-privacy', driverId],
+    enabled: on,
+    queryFn: () =>
+      unwrap(
+        api.GET('/v1/drivers/{id}/privacy-acknowledgement', { params: { path: { id: driverId } } }),
+      ),
+  });
+}
+
 /** เพิกถอนเครื่อง — เหตุผล ≥ 10 ตัว (ลง audit) */
 export function useRevokeDriverDevice(driverId: string) {
   const qc = useQueryClient();

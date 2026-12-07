@@ -166,7 +166,7 @@ describe('ฐานในเครื่อง', () => {
     expect(t.map((x) => x.name)).toEqual(
       expect.arrayContaining(['files', 'meta', 'outbox', 'today_cache', 'trip_seen']),
     );
-    expect(await db.getFirstAsync('PRAGMA user_version', [])).toEqual({ user_version: 5 });
+    expect(await db.getFirstAsync('PRAGMA user_version', [])).toEqual({ user_version: 6 });
   });
 
   it('กุญแจ 256 bit ต่อ tenant ใน secure storage — คงที่ และแยกไฟล์ฐานต่อ tenant (DRV-103)', async () => {

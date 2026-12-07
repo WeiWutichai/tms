@@ -1,13 +1,13 @@
 import type { DriverBatchEvent, DriverOdometerReading } from '../api/types';
 import type { SqlDb } from './db';
-import type { SyncError } from './sync';
+import { canDiscard, type SyncError } from './sync';
 
 /**
  * รายการของ M17 คิวส่งข้อมูล (P2D-ST3-T04 — spec/04 §19 · DRV-220/221) — อ่านจากฐานในเครื่องอย่างเดียว (ไม่แก้คิว)
  * - แถวละ 1 การกระทำ (event / เลขไมล์) + แถวรูปของการกระทำนั้นแยก (ต้นแบบ "รูปหลักฐาน 3 รูป")
  * - เวลา = เวลาที่บันทึก (`occurredAt`) ไม่ใช่เวลาที่ส่ง (DRV-221)
  * - ส่งแล้ว: เฉพาะที่ส่งสำเร็จตั้งแต่ `sentSince` (ต้นแบบ "ส่งแล้ววันนี้")
- * ไม่มีการลบจากจอนี้ (DRV-220)
+ * ไม่มีการลบจากจอนี้ (DRV-220) — ยกเว้นใบตรวจรถที่ server ไม่รับถาวร คนขับยืนยันไม่ส่งได้ (server เก็บรายการเดิม + เหตุผล)
  */
 export type QueueState = 'pending' | 'sending' | 'failed' | 'synced';
 
@@ -22,6 +22,8 @@ export interface QueueRow {
   state: QueueState;
   attempts: number;
   error: SyncError | null;
+  /** ใบตรวจรถที่ server ไม่รับ / คำขอออกรถที่อ้างใบซึ่งไม่ส่งแล้ว — คนขับยืนยันไม่ส่งได้ */
+  canDiscard: boolean;
   /** event: ชนิด/ผล · เลขไมล์: กม. · รูป: จำนวน */
   event?: Pick<DriverBatchEvent, 'type' | 'outcome' | 'payload'>;
   readingKm?: number;
@@ -69,7 +71,7 @@ export async function queueRows(
   const out = await db.getAllAsync<OutRow>(
     `SELECT client_event_id, kind, trip_id, trip_stop_id, occurred_ms, body, state, attempts, last_error, synced_ms
        FROM outbox
-      WHERE state != 'synced' OR synced_ms >= ?
+      WHERE discarded_ms IS NULL AND (state != 'synced' OR synced_ms >= ?)
       ORDER BY occurred_ms DESC, seq DESC
       LIMIT 300`,
     [sentSince],
@@ -82,6 +84,15 @@ export async function queueRows(
             MAX(attempts) AS attempts, MIN(created_ms) AS created_ms, MAX(uploaded_ms) AS last_ms
        FROM files GROUP BY client_event_id`,
     [],
+  );
+  // ใบตรวจรถทุกใบในเครื่องที่ยังไม่ถูกยืนยันไม่ส่ง (รวมที่ส่งแล้ว)
+  const dvirs = new Set(
+    (
+      await db.getAllAsync<{ id: string }>(
+        `SELECT client_event_id AS id FROM outbox WHERE kind = 'dvirReport' AND discarded_ms IS NULL`,
+        [],
+      )
+    ).map((x) => x.id),
   );
   const occurred = new Map(out.map((r) => [r.client_event_id, r.occurred_ms]));
   const rows: QueueRow[] = [];
@@ -97,6 +108,10 @@ export async function queueRows(
       state: r.state,
       attempts: r.attempts,
       error: parse<SyncError>(r.last_error),
+      canDiscard: canDiscard(
+        { kind: r.kind, state: r.state, error: parse<SyncError>(r.last_error) },
+        !dvirs.has(parse<{ dvirClientEventId?: string }>(r.body)?.dvirClientEventId ?? ''),
+      ),
       ...(r.kind === 'event' && body
         ? {
             event: {
@@ -122,6 +137,7 @@ export async function queueRows(
       state: done ? 'synced' : f.failed > 0 ? 'failed' : f.uploading > 0 ? 'sending' : 'pending',
       attempts: f.attempts,
       error: null,
+      canDiscard: false,
       files: { total: f.total, uploaded: f.uploaded },
     });
   }

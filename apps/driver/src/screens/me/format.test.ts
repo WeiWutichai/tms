@@ -13,6 +13,7 @@ const row = (kind: string): QueueRow => ({
   state: 'pending',
   attempts: 0,
   error: null,
+  canDiscard: false,
 });
 
 describe('M17 ชื่อ/ไอคอนของชนิดรายการอื่นใน outbox (fallback — lane อื่นเพิ่มชนิด)', () => {

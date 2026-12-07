@@ -10,6 +10,7 @@ import { DriverQrDialog } from './DriverQrDialog';
 import {
   useCreateDriverLoginCode,
   useDriverDevices,
+  useDriverPrivacy,
   useRefreshDriverDevices,
   useRevokeDriverDevice,
   useSendInstallLink,
@@ -20,15 +21,20 @@ import {
 const SOFT = {
   ok: { c: '#17733F', bg: '#E6F4EC' },
   off: { c: '#3B424C', bg: '#ECEDEA' },
+  warn: { c: '#8F5500', bg: '#FCF0DC' },
   err: { c: '#B3322A', bg: '#FBE9E7' },
 } as const;
 const TONE = { active: 'ok', expired: 'off', revoked: 'err' } as const;
+/** เวลาเครื่องต่างจากเวลาที่ระบบได้รับเกิน 24 ชม. (ส่งช้า หรือนาฬิกาเครื่องผิด) → แสดงทั้งสองเวลา */
+const farApart = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) > 24 * 3600_000;
+const ACK_TONE = { acknowledged: 'ok', outdated: 'warn', none: 'off' } as const;
 
 /**
  * P2D-ST2-T05 drawer คนขับ → ส่วน "แอปคนขับ" (docs/04 E2.3 A "เพิกถอนเครื่องได้จาก admin" · DR-20)
  * ต้นแบบ TMS v4 ไม่มีส่วนนี้ — ประกอบจากโครงสร้างต้นแบบตาม D-83: หัวข้อแบบ `tms-kv__title` ของ drawer + แถวรายการ/ป้าย/ปุ่ม
  * แบบแท็บเอกสารรถร่วม (`tms-vdoc__*`) + ReasonDialog (เหตุผล ≥ 10 ตัว) [DECISION — lead 1 ธ.ค. 2569, ย้อนได้]
  * ปุ่ม "สร้าง QR เข้าแอป" (D-85 — DriverQrDialog) แสดงเมื่อมี add-on + แก้ได้หรือเป็นฝ่ายจัดรถ + คนขับไม่ปิดใช้งาน
+ * แถว "ประกาศความเป็นส่วนตัว" (spec/04 §21 M10) อ่านอย่างเดียว — บันทึก "รับทราบ" ไม่ใช่ความยินยอม
  * ปุ่ม "ส่งลิงก์ติดตั้งแอป" (SMS — คนขับยังไม่มี LINE userId) แสดงเมื่อบริษัทมี add-on Driver app + ช่อง SMS ส่งได้ + เบอร์มือถือ
  */
 export function DriverAppSection({
@@ -58,6 +64,7 @@ export function DriverAppSection({
   const [qrOpen, setQrOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const hasApp = !!me.data?.features?.includes('driver_app');
+  const privacy = useDriverPrivacy(driverId, hasApp || !!devices.data?.length);
   // ฝ่ายจัดรถ (trips:dispatch) สร้าง QR ได้ แต่ไม่ได้สิทธิ์อื่นของส่วนนี้
   const canQr = (canWrite || can(me.data?.scopes ?? [], 'trips:dispatch')) && hasApp && !inactive;
   const canSend =
@@ -78,6 +85,18 @@ export function DriverAppSection({
         ]
           .filter(Boolean)
           .join(' · ');
+
+  const ack = privacy.data?.latest;
+  const ackSub = ack
+    ? [
+        ack.noticeVersion ? t('dapp.ack.ver', { v: ack.noticeVersion }) : t('dapp.ack.template'),
+        ack.acknowledgedAt && farApart(ack.acknowledgedAt, ack.receivedAt)
+          ? t('dapp.ack.both', { d: dt(ack.acknowledgedAt), r: dt(ack.receivedAt) })
+          : ack.acknowledgedAt
+            ? t('dapp.ack.at', { d: dt(ack.acknowledgedAt) })
+            : t('dapp.ack.noTime', { d: dt(ack.receivedAt) }),
+      ].join(' · ')
+    : t('dapp.ack.noneSub');
 
   const onSend = () =>
     send.mutate(
@@ -152,6 +171,34 @@ export function DriverAppSection({
             </div>
           );
         })}
+        {privacy.isError && (
+          <div className="tms-vdoc__empty" role="alert">
+            {t('dapp.ack.loadError')}{' '}
+            <button type="button" className="tms-textlink" onClick={() => void privacy.refetch()}>
+              {t('veh.retry')}
+            </button>
+          </div>
+        )}
+        {privacy.data && (
+          <div className="tms-vdoc__item" data-testid="driver-privacy-ack">
+            <Icon n="shield-check" s={18} style={{ color: '#59606B', flexShrink: 0 }} />
+            <div className="tms-vdoc__text">
+              <span className="tms-ellipsis">{t('dapp.ack.title')}</span>
+              <span className="tms-vdoc__sub tms-ellipsis" title={ackSub}>
+                {ackSub}
+              </span>
+            </div>
+            <span
+              className="tms-vdoc__pill"
+              style={{
+                background: SOFT[ACK_TONE[privacy.data.status]].bg,
+                color: SOFT[ACK_TONE[privacy.data.status]].c,
+              }}
+            >
+              {t(`dapp.ack.${privacy.data.status}`)}
+            </span>
+          </div>
+        )}
       </div>
       {canQr && (
         <div className="tms-vdoc__bar">

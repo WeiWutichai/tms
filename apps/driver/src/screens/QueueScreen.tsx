@@ -18,6 +18,7 @@ import { queueRows, type QueueRow } from '../offline/queueView';
 import type { SyncStatus } from '../offline/sync';
 import { useApp } from '../session/context';
 import { color, iconSize, radius, size, space, text } from '../theme';
+import { ReasonSheet } from './jobs/ReasonSheet';
 import { hhmm, localDay, queueLabel } from './me/format';
 
 type Nav = NativeStackNavigationProp<RootStackParamList>;
@@ -56,6 +57,7 @@ export function QueueScreen() {
   const [rows, setRows] = useState<{ pending: QueueRow[]; sent: QueueRow[] } | null>(null);
   const [st, setSt] = useState<SyncStatus | null>(null);
   const [busy, setBusy] = useState(false);
+  const [discarding, setDiscarding] = useState<QueueRow | null>(null);
   const ws = app.workspace();
   const engine = ws?.engine ?? null;
 
@@ -106,11 +108,37 @@ export function QueueScreen() {
     }
   };
 
+  /** ใบตรวจรถที่ระบบไม่รับถาวร → คนขับยืนยันไม่ส่ง + เหตุผล (server เก็บรายการเดิมก่อน จึงเอาออกจากคิว) */
+  const discard = async (r: QueueRow, reason: string) => {
+    if (!engine || busy) return;
+    setBusy(true);
+    try {
+      const out = await engine.discardFailed({
+        clientEventId: r.clientEventId,
+        reason,
+      });
+      if (out === 'discarded') say(t('queue.discarded'), t('queue.discardedSub'));
+      else if (out === 'sent') say(t('queue.sentAll'));
+      else say(t('queue.discardWait'), t('queue.discardWaitSub'));
+    } catch (e) {
+      app.noteError(e);
+      say(t('queue.discardFailed'));
+    } finally {
+      setDiscarding(null);
+      setBusy(false);
+      await load().catch((e: unknown) => app.onError(e));
+    }
+  };
+
   const errLine = (r: QueueRow) =>
     r.state !== 'failed'
       ? ''
       : [
-          t(r.error?.messageKey ?? 'apiErr.generic'),
+          t(
+            r.kind === 'dvirReport' && r.canDiscard
+              ? 'queue.dvirRefused'
+              : (r.error?.messageKey ?? 'apiErr.generic'),
+          ),
           r.attempts > 0 ? t('queue.tries', { n: r.attempts }) : '',
         ]
           .filter(Boolean)
@@ -195,6 +223,30 @@ export function QueueScreen() {
                           <Text style={s.retryText}>{t('queue.retry')}</Text>
                         </Pressable>
                       ) : null}
+                      {r.canDiscard && r.kind === 'dvirReport' ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() => nav.navigate('Dvir')}
+                          style={s.retry}
+                          testID={`queue-redo-${r.key}`}
+                        >
+                          <Text style={s.retryText}>{t('queue.redoDvir')}</Text>
+                        </Pressable>
+                      ) : null}
+                      {r.canDiscard ? (
+                        <Pressable
+                          accessibilityRole="button"
+                          onPress={() =>
+                            online
+                              ? setDiscarding(r)
+                              : say(t('queue.noSignal'), t('queue.discardNeedNet'))
+                          }
+                          style={s.retry}
+                          testID={`queue-discard-${r.key}`}
+                        >
+                          <Text style={s.discardText}>{t('queue.discard')}</Text>
+                        </Pressable>
+                      ) : null}
                     </View>
                   </View>
                 );
@@ -236,6 +288,19 @@ export function QueueScreen() {
           onBlocked={say}
         />
       ) : null}
+      <ReasonSheet
+        visible={discarding !== null}
+        title={t('queue.discardTitle')}
+        sub={t(discarding?.kind === 'dvirReport' ? 'queue.discardDvirSub' : 'queue.discardSub', {
+          label: discarding ? queueLabel(t, discarding, jobs.data) : '',
+        })}
+        reasons={[]}
+        okLabel={t('queue.discardOk')}
+        onConfirm={({ note }) => discarding && void discard(discarding, note)}
+        onClose={() => setDiscarding(null)}
+        onBlocked={say}
+        busy={busy}
+      />
       <Toast
         message={toast}
         sub={toastSub}
@@ -284,6 +349,7 @@ const s = StyleSheet.create({
   // "ส่งซ้ำ" ปุ่มข้อความ min-height 40 · padding 0 4 · 15/600 accent
   retry: { minHeight: size.calloutAct, paddingHorizontal: space[4], justifyContent: 'center' },
   retryText: { ...text.textButton, color: color.accent },
+  discardText: { ...text.textButton, color: color.err },
   // ส่งแล้ววันนี้: min-height 56 · check 20 ok
   sentRow: {
     minHeight: size.row,

@@ -2,10 +2,13 @@ import { randomUUID } from 'node:crypto';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DVIR_DEFAULT_TEMPLATE, SYSTEM_ROLES } from '@tms/domain';
 import request from 'supertest';
-import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { encodeId, tryDecodeId } from '../src/common/ids';
+import { ProblemException } from '../src/common/problem';
 import { requestContext } from '../src/common/request-context';
 import { DbService } from '../src/db/db.service';
+import { DISCARD_PER_DAY } from '../src/modules/driver-app/driver-queue.controller';
+import { DriverOpsService } from '../src/modules/driver-app/driver-ops.service';
 import { DriverResponseTimeoutService } from '../src/modules/driver-app/driver-response-timeout.service';
 import { DeliveryOrderService } from '../src/modules/delivery-orders/delivery-order.service';
 import { EntitlementService } from '../src/modules/entitlements/entitlement.service';
@@ -568,6 +571,310 @@ describe('lane mops: แจ้งปัญหา / ค่าใช้จ่า�
   // ---------------------------------------------------------------------------------------------
   // DVIR
 
+  it('ใบตรวจรถที่ระบบไม่รับ (แอป 0.0.2): แจ้งผู้จ่ายงานครั้งเดียว · อ่านได้ในประวัติคนขับ · รูปเห็นในเอกสารแนบ · คนอื่น/ชนิดอื่น/ใบที่ส่งได้ ไม่รับ', async () => {
+    const URL_ = '/v1/driver/discarded-items';
+    const s = await setup();
+    const o = await setup();
+    const crit = DVIR_DEFAULT_TEMPLATE.filter((x) => x.critical);
+    const [c1, c2] = [crit[0]!, crit[1]!];
+    const photo = randomUUID();
+    const report = (who = s, bad = true) => ({
+      clientEventId: randomUUID(),
+      vehicleId: who.vehicle.id,
+      inspectedAt: at(-3),
+      odometerKm: 1000,
+      items: DVIR_DEFAULT_TEMPLATE.map((x) =>
+        x.code === c1.code
+          ? { itemCode: x.code, status: 'FAIL', note: 'เบรกรั่ว', photoDocumentIds: [photo] }
+          : { itemCode: x.code, status: bad && x.code === c2.code ? 'NA' : 'PASS' },
+      ),
+    });
+    const of = (item: { clientEventId: string; [k: string]: unknown }, extra: object = {}) => ({
+      kind: 'dvirReport',
+      clientEventId: item.clientEventId,
+      occurredAt: at(-3),
+      discardedAt: at(0),
+      reason: 'ตรวจรถใหม่แล้ว',
+      errorCode: 'validation_failed',
+      errorStatus: 422,
+      item,
+      ...extra,
+    });
+    const send = (body: object, token = s.token) => api(app, token).post(URL_).send(body);
+    const code = async (body: object, token?: string) => {
+      const r = await send(body, token);
+      return [r.status, r.body.errors?.[0]?.code ?? r.body.code];
+    };
+    const notes = () =>
+      db.notification.findMany({
+        where: { tenantId, templateCode: 'driver.dvir_discarded', recipientId: dispatcherId },
+      });
+    const reserve = (token: string, cid: string, kind = 'DVIR_PHOTO') =>
+      api(app, token).post('/v1/documents').send({
+        clientDocumentId: randomUUID(),
+        kind,
+        mime: 'image/jpeg',
+        bytes: JPEG.length,
+        clientEventId: cid,
+      });
+
+    // ไม่รับ: ชนิดอื่น · ไม่มีเหตุผล · สถานะที่ยังส่งได้ · NUL · รูปแบบผิด · token ผู้ใช้
+    const bad = report();
+    for (const kind of ['event', 'files', 'expense', 'issue', 'odometerReading', 'tripResponse'])
+      expect((await send(of(bad, { kind }))).status, kind).toBe(422);
+    for (const x of [
+      { reason: '  ' },
+      { errorStatus: 403 },
+      { errorStatus: 409 },
+      { reason: 'abc\0def' },
+      { item: { ...bad, clientEventId: randomUUID() } },
+    ])
+      expect((await send(of(bad, x))).status, JSON.stringify(x)).toBe(422);
+    expect((await send(of(bad), admin)).status).toBe(403);
+    // ยังส่งได้ / รับเข้าระบบแล้ว
+    const good = report(s, false);
+    expect(await code(of(good))).toEqual([409, 'not_refused']);
+    await sync(s.token, { dvirReports: [good] }).expect(207);
+    expect(await code(of({ ...bad, clientEventId: good.clientEventId }))).toEqual([
+      409,
+      'already_accepted',
+    ]);
+    expect(await notes()).toHaveLength(0);
+    await reserve(s.token, bad.clientEventId).expect(404);
+
+    const ov = {
+      clientEventId: randomUUID(),
+      dvirClientEventId: bad.clientEventId,
+      reason: 'จำเป็นต้องออกรถส่งของด่วน',
+      occurredAt: at(-2),
+    };
+    const ovBody = of(ov, { kind: 'dvirOverride', errorStatus: 404, errorCode: 'not_found' });
+    expect(await code(ovBody)).toEqual([409, 'dvir_not_discarded']);
+
+    await send(of(bad)).expect(200);
+    await send(of(bad)).expect(200);
+    const [n, ...more] = await notes();
+    expect(more).toHaveLength(0);
+    for (const x of [s.vehicle.plate, s.driver.name, c1.label, 'เบรกรั่ว', 'ตรวจรถใหม่แล้ว'])
+      expect(n!.body).toContain(x);
+    expect(n!.link).toBe(`/fleet/drivers?tab=drv&driver=${s.driver.id}`);
+
+    // ประวัติคนขับ (เว็บ)
+    const h = await api(app, admin).get(`/v1/drivers/${s.driver.id}/history`).expect(200);
+    const rows = (h.body.data as { action: string; after: unknown; reason: string }[]).filter(
+      (x) => x.action === 'driver.dvir_discarded',
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      reason: 'ตรวจรถใหม่แล้ว',
+      after: {
+        clientEventId: bad.clientEventId,
+        plate: s.vehicle.plate,
+        items: expect.arrayContaining([
+          expect.objectContaining({
+            label: c1.label,
+            status: 'FAIL',
+            note: 'เบรกรั่ว',
+            critical: true,
+          }),
+          expect.objectContaining({ label: c2.label, status: 'NA' }),
+        ]),
+      },
+    });
+    const kept = await db.auditLog.findMany({ where: { entityId: bad.clientEventId } });
+    expect(kept.map((x) => (x.after as { item: unknown }).item)).toEqual([bad]);
+
+    // คนขับคนอื่น: ทิ้งใบนี้ / แนบรูป / อ้างใบนี้ ไม่ได้ · บริษัทอื่นไม่เห็น
+    expect(await code(of({ ...bad, vehicleId: o.vehicle.id } as typeof bad), o.token)).toEqual([
+      409,
+      'client_event_id_conflict',
+    ]);
+    expect(
+      await code(of({ ...ov, clientEventId: randomUUID() }, { kind: 'dvirOverride' }), o.token),
+    ).toEqual([409, 'dvir_not_discarded']);
+    await reserve(o.token, bad.clientEventId).expect(404);
+    await reserve(s.token, bad.clientEventId, 'RECEIPT').expect(404);
+    const doc = await upload(s.token, 'DVIR_PHOTO', photo, bad.clientEventId);
+    const att = async (id: string) =>
+      (await api(app, admin).get(`/v1/drivers/${id}/attachments`).expect(200)).body.data;
+    expect(await att(s.driver.id)).toMatchObject([{ id: doc.id, attachType: 'DVIR_DISCARDED' }]);
+    expect(await att(o.driver.id)).toEqual([]);
+    // รูปหลักฐานเอาออกไม่ได้
+    const rm = await api(app, admin)
+      .post(`/v1/drivers/${s.driver.id}/attachments/remove`)
+      .send({ documentId: doc.id, reason: 'ลองเอารูปหลักฐานออก' });
+    expect([rm.status, rm.body.errors?.[0]?.code]).toEqual([422, 'not_found']);
+    expect(await att(s.driver.id)).toHaveLength(1);
+
+    await send(ovBody).expect(200);
+    expect(await notes()).toHaveLength(1);
+    // ใบเก่าที่รถไม่ใช่ของคนขับแล้ว (404) ยังทิ้งได้ · เพดานต่อวัน
+    const old = { ...report(), vehicleId: o.vehicle.id };
+    expect(
+      (await sync(s.token, { dvirReports: [old] }).expect(207)).body.results[0].error.status,
+    ).toBe(404);
+    await send(of(old, { errorStatus: 404, errorCode: 'not_found' })).expect(200);
+    for (let i = 3; i < DISCARD_PER_DAY; i++) await send(of(report())).expect(200);
+    const over = await send(of(report()));
+    expect([over.status, over.body.code]).toEqual([429, 'rate_limited']);
+    await send(of(bad)).expect(200); // ส่งซ้ำของเดิมไม่นับ
+  });
+
+  it('ใบตรวจรถที่ไม่รับด้วยเหตุอื่น: รถของเที่ยวเปลี่ยน / รถไม่ใช่ของตน / รถปลดระวาง / รูปเกิน → ทิ้งได้ + แจ้งข้อที่ไม่ผ่าน · เวลาล้ำหน้า / ยังรับได้ / error ผิดคาด → ทิ้งไม่ได้ และไม่มีอะไรหลุด', async () => {
+    const crit = DVIR_DEFAULT_TEMPLATE.find((x) => x.critical)!;
+    const make = (
+      vehicleId: string,
+      o: { photos?: number; extra?: object; na?: boolean } = {},
+    ) => ({
+      clientEventId: randomUUID(),
+      vehicleId,
+      inspectedAt: at(-3),
+      odometerKm: 5000,
+      items: DVIR_DEFAULT_TEMPLATE.map((x) =>
+        x.code === crit.code
+          ? {
+              itemCode: x.code,
+              status: 'FAIL',
+              note: 'เบรกรั่วมาก',
+              photoDocumentIds: Array.from({ length: o.photos ?? 1 }, () => randomUUID()),
+            }
+          : { itemCode: x.code, status: o.na && x.critical ? 'NA' : 'PASS' },
+      ),
+      ...o.extra,
+    });
+    const discard = async (token: string, item: { clientEventId: string }, errorStatus = 422) => {
+      const r = await api(app, token)
+        .post('/v1/driver/discarded-items')
+        .send({
+          kind: 'dvirReport',
+          clientEventId: item.clientEventId,
+          occurredAt: at(-3),
+          discardedAt: at(0),
+          reason: 'ตรวจรถใหม่แล้ว',
+          errorCode: 'validation_failed',
+          errorStatus,
+          item,
+        });
+      return [r.status, r.body.errors?.[0]?.code ?? null];
+    };
+    const note = (driver: { name: string }) =>
+      db.notification.findMany({
+        where: {
+          tenantId,
+          templateCode: 'driver.dvir_discarded',
+          recipientId: dispatcherId,
+          body: { contains: driver.name },
+        },
+      });
+    const syncErr = async (token: string, item: object) =>
+      (await sync(token, { dvirReports: [item] }).expect(207)).body.results[0].error;
+
+    // รถของเที่ยวเปลี่ยนหลังตรวจออฟไลน์
+    const a = await setup();
+    const other = await newVehicle();
+    const swapped = make(a.vehicle.id, { extra: { tripId: a.tripId } });
+    await db.trip.update({
+      where: { id: uuid('trip', a.tripId) },
+      data: { vehicleId: uuid('vehicle', other.id) },
+    });
+    expect((await syncErr(a.token, swapped)).errors[0].code).toBe('vehicle_mismatch');
+    expect(await discard(a.token, swapped)).toEqual([200, null]);
+    // ข้อตรวจครบถูกต้อง แต่รถไม่ใช่ของคนขับแล้ว
+    const b = await setup();
+    const gone = make(other.id);
+    expect((await syncErr(b.token, gone)).status).toBe(404);
+    expect(await discard(b.token, gone, 404)).toEqual([200, null]);
+    // รถปลดระวาง
+    const c = await setup();
+    await db.vehicle.update({
+      where: { id: uuid('vehicle', c.vehicle.id) },
+      data: { status: 'RETIRED', retiredAt: new Date(), statusReason: 'ขายออก' },
+    });
+    const retired = make(c.vehicle.id);
+    expect((await syncErr(c.token, retired)).errors[0].code).toBe('vehicle_retired');
+    expect(await discard(c.token, retired)).toEqual([200, null]);
+    // รูปเกิน → ไม่ผ่านรูปแบบ (DTO) · ช่องแปลกเก็บไว้แต่ปิดค่าลับ
+    const e = await setup();
+    const six = make(e.vehicle.id, { photos: 6, na: true, extra: { pin: '1234' } });
+    const fmt = await syncErr(e.token, six);
+    expect(fmt.errors.map((x: { code: string }) => x.code)).toContain('arrayMaxSize');
+    expect(await discard(e.token, six)).toEqual([200, null]);
+    const kept = await db.auditLog.findFirstOrThrow({
+      where: { entityType: 'driver_queue_item', entityId: six.clientEventId },
+    });
+    expect((kept.after as { item: unknown }).item).toEqual({ ...six, pin: '***' });
+    for (const x of [a, b, c, e]) {
+      const ns = await note(x.driver);
+      expect(ns).toHaveLength(1);
+      expect(ns[0]!.body).toContain(`${crit.label} (เบรกรั่วมาก)`);
+    }
+
+    // ยังรับได้ (ข้อวิกฤตไม่ผ่านจริง → ตอนลองสร้างใบสั่งซ่อม/เลข/แจ้งเตือน) → ไม่ให้ทิ้ง และไม่เหลืออะไร
+    const f = await setup();
+    const counts = async () => [
+      await db.dvirReport.count({ where: { tenantId } }),
+      await db.workOrder.count({ where: { tenantId } }),
+      await db.notification.count({ where: { tenantId } }),
+      await db.domainEvent.count({ where: { tenantId } }),
+      await db.auditLog.count({ where: { tenantId, NOT: { action: 'driver.events_synced' } } }),
+      await db.vehicleOdometerReading.count({ where: { tenantId } }),
+      await db.storedDocument.count({ where: { tenantId, entityId: { not: null } } }),
+      (await db.vehicle.findUniqueOrThrow({ where: { id: uuid('vehicle', f.vehicle.id) } }))
+        .odometerKm,
+      JSON.stringify(
+        await db.documentSequence.findMany({ where: { tenantId }, orderBy: { id: 'asc' } }),
+        (_k, v: unknown) => (typeof v === 'bigint' ? String(v) : v),
+      ),
+    ];
+    const before = await counts();
+    const valid = make(f.vehicle.id);
+    expect(await discard(f.token, valid)).toEqual([409, 'not_refused']);
+    // เวลาในอนาคต = นาฬิกาเครื่อง หายเองเมื่อถึงเวลา
+    const future = make(f.vehicle.id, { extra: { inspectedAt: at(60) } });
+    expect((await syncErr(f.token, future)).errors[0].code).toBe('future');
+    expect(await discard(f.token, future)).toEqual([409, 'not_refused']);
+    // error ผิดคาด = ไม่นับว่าปฏิเสธ
+    const spy = vi
+      .spyOn(app.get(DriverOpsService), 'applyDvir')
+      .mockRejectedValue(new Error('boom'));
+    expect((await discard(f.token, make(f.vehicle.id, { na: true })))[0]).toBe(500);
+    spy.mockRestore();
+    expect(await counts()).toEqual(before);
+    // ปฏิเสธหลังเขียนไปแล้วครบทุกอย่าง (ใบ/ใบสั่งซ่อม/แจ้งเตือน/งานหลัง commit): คำขอทิ้ง commit แต่ของที่ลองเขียนต้องไม่เหลือ
+    const ops = app.get(DriverOpsService);
+    const real = ops.applyDvir.bind(ops);
+    let wrote = 0;
+    const after = vi.fn(async () => undefined);
+    const late = vi.spyOn(ops, 'applyDvir').mockImplementation(async (d) => {
+      await real(d);
+      wrote = await app.get(DbService).tx.workOrder.count({ where: { tenantId } });
+      (requestContext.require().afterCommit ??= []).push(after);
+      throw new ProblemException('validation_failed');
+    });
+    expect(await discard(f.token, make(f.vehicle.id))).toEqual([200, null]);
+    late.mockRestore();
+    const now = await counts();
+    expect(wrote).toBe((before[1] as number) + 1);
+    expect(after).not.toHaveBeenCalled();
+    for (const i of [0, 1, 3, 5, 6, 7, 8]) expect(now[i]).toEqual(before[i]);
+    expect(now[4]).toBe((before[4] as number) + 2); // หลักฐาน 2 แถวของการทิ้งเท่านั้น
+    expect(
+      await db.notification.count({
+        where: {
+          tenantId,
+          templateCode: 'work_order.reported',
+          body: { contains: f.vehicle.plate },
+        },
+      }),
+    ).toBe(0);
+    expect(
+      (await sync(f.token, { dvirReports: [valid] }).expect(207)).body.results[0],
+    ).toMatchObject({
+      status: 'applied',
+      dvir: { result: 'FAIL', workOrderNo: expect.stringMatching(/^WO-/) },
+    });
+  });
+
   it('DVIR: template + doneToday ใน /today · ส่งผ่าน batch (รูปตามมา) · ข้อวิกฤตไม่ผ่าน → ใบสั่งซ่อม + ออกรถด้วยเหตุผล (override) · ตรวจแล้วเที่ยวถัดไปไม่ต้องตรวจซ้ำ', async () => {
     await settings({ 'dvir.required': true });
     const s = await setup();
@@ -604,6 +911,39 @@ describe('lane mops: แจ้งปัญหา / ค่าใช้จ่า�
           : { itemCode: x.code, status: 'PASS' },
       ),
     };
+    // แอป 0.0.2: ข้อวิกฤตที่ยังไม่ตรวจส่งเป็น NA → ไม่รับถาวร → คนขับยืนยันไม่ส่ง (เก็บรายการเดิม ไม่มีใบตรวจรถ) แล้วตรวจใหม่ได้
+    const stuckId = randomUUID();
+    const stuck = {
+      ...report,
+      clientEventId: stuckId,
+      items: report.items.map((x) =>
+        x.itemCode === crit.code ? { itemCode: x.itemCode, status: 'NA' } : x,
+      ),
+    };
+    for (let i = 0; i < 2; i++)
+      expect(
+        (await sync(s.token, { dvirReports: [stuck] }).expect(207)).body.results[0],
+      ).toMatchObject({
+        status: 'rejected',
+        error: { code: 'validation_failed', status: 422, errors: [{ code: 'critical_na' }] },
+      });
+    await api(app, s.token)
+      .post('/v1/driver/discarded-items')
+      .send({
+        kind: 'dvirReport',
+        clientEventId: stuckId,
+        occurredAt: stuck.inspectedAt,
+        discardedAt: at(0),
+        reason: 'ตรวจรถใหม่',
+        errorCode: 'validation_failed',
+        errorStatus: 422,
+        item: stuck,
+      })
+      .expect(200);
+    expect(await db.dvirReport.count({ where: { clientEventId: stuckId } })).toBe(0);
+    expect((await api(app, s.token).get('/v1/driver/today').expect(200)).body.dvir.doneToday).toBe(
+      false,
+    );
     const r = await sync(s.token, { dvirReports: [report] }).expect(207);
     expect(r.body.results[0]).toMatchObject({
       kind: 'dvirReport',

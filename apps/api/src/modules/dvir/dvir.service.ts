@@ -9,6 +9,7 @@ import {
   type Vehicle,
 } from '@prisma/client';
 import {
+  DVIR_DEFAULT_TEMPLATE,
   DVIR_NOTE_MIN,
   DVIR_OVERRIDE_REASON_MIN,
   DVIR_EVENT_OMIT,
@@ -521,6 +522,33 @@ export class DvirService {
     if (docs.some((d) => !this.fileOk(d, PHOTO_KINDS, PHOTO_MIME, via)))
       throw field422(field, 'invalid_file', 'photos must be uploaded image documents');
     return docs.filter((d) => d.status !== 'READY').length;
+  }
+
+  /**
+   * สรุปใบตรวจที่**ไม่เข้าระบบ**ให้คนอ่าน (ทะเบียน + ชื่อข้อ + ผล) — ข้อมูลดิบจากแอปที่อาจผิดรูป จึงอ่านเท่าที่อ่านได้ ไม่ throw
+   * ไม่ตรวจว่ารถเป็นของคนขับไหม (ใบเก่า รถอาจเปลี่ยนแล้ว) — ใช้แจ้งบริษัทเท่านั้น ไม่คืนให้แอป
+   */
+  async describeRaw(vehicleId: string | null, raw: unknown) {
+    const v = vehicleId ? await this.db.tx.vehicle.findFirst({ where: { id: vehicleId } }) : null;
+    const tpl: readonly DvirTemplateItem[] = v
+      ? (await this.templateOf(v)).items
+      : DVIR_DEFAULT_TEMPLATE;
+    const byCode = new Map(tpl.map((x) => [x.code, x]));
+    const items = (Array.isArray(raw) ? raw : []).slice(0, 100).flatMap((x: unknown) => {
+      const i = x as Record<string, unknown> | null;
+      if (!i || typeof i.itemCode !== 'string') return [];
+      const t = byCode.get(i.itemCode);
+      return [
+        {
+          label: t?.label ?? i.itemCode.slice(0, 100),
+          critical: t?.critical ?? false,
+          status: i.status === 'PASS' || i.status === 'FAIL' ? i.status : 'NA',
+          note: typeof i.note === 'string' ? i.note.trim().slice(0, 500) || null : null,
+          photos: Array.isArray(i.photoDocumentIds) ? i.photoDocumentIds.length : 0,
+        },
+      ];
+    });
+    return { plate: v?.plate ?? null, items };
   }
 
   /**

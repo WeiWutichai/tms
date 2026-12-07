@@ -974,35 +974,35 @@ enum DriverStatus {
 
 /// คนขับ (ST2-T08; docs/01 §3.2, docs/04 B คนขับ, spec/06 FLT-P) — ไม่ใช่ผู้ใช้/seat (แอปคนขับ = เฟส 2)
 model Driver {
-  id                 String                 @id @default(uuid()) @db.Uuid
-  tenantId           String                 @map("tenant_id") @db.Uuid
+  id                 String                         @id @default(uuid()) @db.Uuid
+  tenantId           String                         @map("tenant_id") @db.Uuid
   code               String /// DRV-0001 (MD-002) — เก็บตัวใหญ่, unique ต่อ tenant
   name               String
   phone              String /// เบอร์ตามที่กรอก (ใช้ login แอปคนขับภายหลัง — M1)
-  phoneNorm          String                 @map("phone_norm") /// 0XXXXXXXXX (ตัด +66/ขีด/ช่องว่าง) — ห้ามซ้ำในคนขับที่ยังไม่ปิดใช้งาน
-  nationalIdEnc      String?                @map("national_id_enc") /// เลขบัตรประชาชน → FieldCipher (docs/04 B "บัตรประชาชน (เข้ารหัส)")
-  nationalIdLast4    String?                @map("national_id_last4") @db.Char(4)
-  nationalIdHash     String?                @map("national_id_hash") /// blind index (HMAC — BLIND_INDEX_KEY) กันคนขับซ้ำ
-  licenceNo          String?                @map("licence_no")
-  licenceClass       String?                @map("licence_class") /// PERSONAL / T1–T4 (ท.1–ท.4) — ชุดเดียวกับ vehicle_type.min_licence_class
-  licenceExpiresAt   DateTime?              @map("licence_expires_at") @db.Date
-  employmentType     EmploymentType         @map("employment_type")
-  carrierId          String?                @map("carrier_id") @db.Uuid /// บังคับเมื่อ CARRIER_DRIVER (CHECK ทั้งสองทาง)
-  carrier            Carrier?               @relation(fields: [carrierId], references: [id], onDelete: Restrict)
-  defaultVehicleId   String?                @map("default_vehicle_id") @db.Uuid /// รถประจำ = ค่าเริ่มต้นตอนจัดรถเท่านั้น (เที่ยวเก็บ snapshot เอง — FLT-305)
-  defaultVehicle     Vehicle?               @relation("DriverDefaultVehicle", fields: [defaultVehicleId], references: [id], onDelete: Restrict)
-  status             DriverStatus           @default(ACTIVE)
-  statusReason       String?                @map("status_reason")
-  externalId         String?                @map("external_id")
-  deletedExternalId  String?                @map("deleted_external_id")
-  deletedAt          DateTime?              @map("deleted_at") @db.Timestamptz(6) /// soft delete เฉพาะที่ไม่เคยถูกอ้างอิง (MD-004)
-  version            Int                    @default(1)
-  createdAt          DateTime               @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt          DateTime               @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  phoneNorm          String                         @map("phone_norm") /// 0XXXXXXXXX (ตัด +66/ขีด/ช่องว่าง) — ห้ามซ้ำในคนขับที่ยังไม่ปิดใช้งาน
+  nationalIdEnc      String?                        @map("national_id_enc") /// เลขบัตรประชาชน → FieldCipher (docs/04 B "บัตรประชาชน (เข้ารหัส)")
+  nationalIdLast4    String?                        @map("national_id_last4") @db.Char(4)
+  nationalIdHash     String?                        @map("national_id_hash") /// blind index (HMAC — BLIND_INDEX_KEY) กันคนขับซ้ำ
+  licenceNo          String?                        @map("licence_no")
+  licenceClass       String?                        @map("licence_class") /// PERSONAL / T1–T4 (ท.1–ท.4) — ชุดเดียวกับ vehicle_type.min_licence_class
+  licenceExpiresAt   DateTime?                      @map("licence_expires_at") @db.Date
+  employmentType     EmploymentType                 @map("employment_type")
+  carrierId          String?                        @map("carrier_id") @db.Uuid /// บังคับเมื่อ CARRIER_DRIVER (CHECK ทั้งสองทาง)
+  carrier            Carrier?                       @relation(fields: [carrierId], references: [id], onDelete: Restrict)
+  defaultVehicleId   String?                        @map("default_vehicle_id") @db.Uuid /// รถประจำ = ค่าเริ่มต้นตอนจัดรถเท่านั้น (เที่ยวเก็บ snapshot เอง — FLT-305)
+  defaultVehicle     Vehicle?                       @relation("DriverDefaultVehicle", fields: [defaultVehicleId], references: [id], onDelete: Restrict)
+  status             DriverStatus                   @default(ACTIVE)
+  statusReason       String?                        @map("status_reason")
+  externalId         String?                        @map("external_id")
+  deletedExternalId  String?                        @map("deleted_external_id")
+  deletedAt          DateTime?                      @map("deleted_at") @db.Timestamptz(6) /// soft delete เฉพาะที่ไม่เคยถูกอ้างอิง (MD-004)
+  version            Int                            @default(1)
+  createdAt          DateTime                       @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt          DateTime                       @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
   docSubmissions     CarrierDocSubmission[]
-  trips              Trip[]                 @relation("TripDriver")
-  reliefTrips        Trip[]                 @relation("TripReliefDriver")
-  acceptedOffers     SubconOffer[]          @relation("SubconOfferDriver")
+  trips              Trip[]                         @relation("TripDriver")
+  reliefTrips        Trip[]                         @relation("TripReliefDriver")
+  acceptedOffers     SubconOffer[]                  @relation("SubconOfferDriver")
   scheduleEntries    ScheduleEntry[]
   drivingScores      DrivingScoreMonthly[]
   reportedWorkOrders WorkOrder[]
@@ -1016,6 +1016,7 @@ model Driver {
   tankDispenses      FuelTankMovement[]
   devices            DriverDevice[]
   loginCodes         DriverLoginCode[]
+  privacyAcks        DriverPrivacyAcknowledgement[]
   stopEvents         StopEvent[]
   notifications      DriverNotification[]
 
@@ -5933,8 +5934,9 @@ model DriverDevice {
   createdAt               DateTime             @default(now()) @map("created_at") @db.Timestamptz(6)
   updatedAt               DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
-  stopEvents StopEvent[]
-  loginCodes DriverLoginCode[]
+  stopEvents  StopEvent[]
+  loginCodes  DriverLoginCode[]
+  privacyAcks DriverPrivacyAcknowledgement[]
 
   @@index([tenantId, driverId, createdAt])
   @@map("driver_device")
@@ -5971,6 +5973,39 @@ model DriverLoginCode {
 
   @@index([tenantId, driverId, createdAt])
   @@map("driver_login_code")
+}
+
+/// spec/04 §21 M10 (DRV-241) หลักฐานการรับทราบประกาศความเป็นส่วนตัวของคนขับ — append-only (trigger ใน migration 0243) · ไม่ใช่ความยินยอม
+model DriverPrivacyAcknowledgement {
+  id              String       @id @default(uuid()) @db.Uuid
+  tenantId        String       @map("tenant_id") @db.Uuid
+  driverId        String       @map("driver_id") @db.Uuid
+  driver          Driver       @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  /// เครื่องที่ส่ง (จาก token)
+  driverDeviceId  String       @map("driver_device_id") @db.Uuid
+  device          DriverDevice @relation(fields: [driverDeviceId], references: [id], onDelete: Restrict)
+  /// UUID จากแอป (กันซ้ำ)
+  clientAckId     String       @map("client_ack_id") @db.Uuid
+  /// เวอร์ชันประกาศของบริษัทที่แสดง (`<แม่แบบ>.<hash ของข้อความ>`) — null = แสดงเฉพาะแม่แบบในแอป (ออฟไลน์)
+  noticeVersion   String?      @map("notice_version") @db.VarChar(32)
+  /// เวอร์ชันข้อความแม่แบบในแอป
+  templateVersion String       @map("template_version") @db.VarChar(40)
+  /// ข้อความของบริษัทที่แสดง (hash ตรงกับ notice_version เสมอ) — null = ไม่มีสำเนา (เครื่องเก็บแค่เวอร์ชัน และประกาศเปลี่ยนไปแล้ว)
+  noticeSnapshot  Json?        @map("notice_snapshot")
+  /// เวอร์ชันปัจจุบันของบริษัทตอน server รับ
+  currentVersion  String       @map("current_version") @db.VarChar(32)
+  /// LIVE = ส่งจากการกดในแอปรุ่นที่ส่งได้ · STORED = ค่าที่แอปรุ่น 0.0.3–0.0.4 เก็บไว้ในเครื่อง ส่งย้อนหลัง
+  source          String       @db.VarChar(10)
+  locale          String?      @db.VarChar(5)
+  /// รุ่นแอปที่ส่ง
+  appVersion      String?      @map("app_version") @db.VarChar(40)
+  /// เวลาเครื่องที่กด (null = เครื่องไม่รู้)
+  acknowledgedAt  DateTime?    @map("acknowledged_at") @db.Timestamptz(3)
+  receivedAt      DateTime     @map("received_at") @db.Timestamptz(3)
+
+  @@unique([tenantId, driverId, clientAckId])
+  @@index([tenantId, driverId, receivedAt])
+  @@map("driver_privacy_acknowledgement")
 }
 
 /// P2-ALERTS (DRV-243) สถานะตำแหน่งของเครื่องคนขับ: ON = อนุญาต + เปิดระบบตำแหน่ง · PERMISSION_DENIED = ไม่ให้สิทธิ์ · SERVICE_OFF = ปิดระบบตำแหน่งของเครื่อง

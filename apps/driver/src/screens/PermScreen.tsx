@@ -46,7 +46,7 @@ export function permBlocker(a: Answers, pdpa: boolean): MessageKey | null {
  * กลับจากหน้าตั้งค่าเครื่อง → อ่านสถานะใหม่ · ประกาศความเป็นส่วนตัว = ร่าง รอทนาย (DR-27 / X-17)
  */
 export function PermScreen() {
-  const { t } = useT();
+  const { t, lang } = useT();
   const { app, snap } = useApp();
   const g = app.permissions;
   const [a, setA] = useState<Answers>({
@@ -107,7 +107,7 @@ export function PermScreen() {
     const answers: Partial<Record<PermKind, PermAnswer>> = {};
     for (const [k] of ROWS)
       if (answered(a[k])) answers[k] = a[k] === 'granted' ? 'granted' : 'denied';
-    void app.completePerm(answers, notice).then((ok) => {
+    void app.completePerm(answers, notice, lang).then((ok) => {
       if (!ok) say(t('perm.needPdpa'));
     });
   };

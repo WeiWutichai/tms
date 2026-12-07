@@ -100,9 +100,17 @@ export function HistoryTab({
   /** ค่าภาษาไทยของฟิลด์ที่เป็นรหัส (เช่น ชั้นรถ/ป้าย) — คืน undefined = แสดงค่าดิบ */
   fieldValue?: (k: string, v: unknown) => string | undefined;
   /** หัวรายการเฉพาะของ action บางชนิด (เช่น ประวัติเอกสารของรถ) — คืน undefined = ใช้ค่ามาตรฐาน */
-  describe?: (
-    r: AuditEntry,
-  ) => { title: string; tone: 'ok' | 'info' | 'warn' | 'off' | 'err'; icon: string } | undefined;
+  describe?: (r: AuditEntry) =>
+    | {
+        title: string;
+        tone: 'ok' | 'info' | 'warn' | 'off' | 'err';
+        icon: string;
+        /** ข้อความป้าย — ไม่ส่ง = "สำเร็จ" */
+        badge?: string;
+        /** รายละเอียดที่คนอ่านได้ (แสดงก่อนเหตุผล) */
+        lines?: string[];
+      }
+    | undefined;
 }) {
   const { t, lang } = useI18n();
   const q = useInfiniteQuery({
@@ -137,7 +145,7 @@ export function HistoryTab({
     const custom = describe?.(r);
     const before = (r.before ?? {}) as Record<string, unknown>;
     const after = (r.after ?? {}) as Record<string, unknown>;
-    const lines: string[] = [];
+    const lines: string[] = [...(custom?.lines ?? [])];
     if (!custom && DIFF_ACTIONS.includes(act))
       for (const k of Object.keys(after))
         lines.push(
@@ -157,7 +165,7 @@ export function HistoryTab({
             : (r.actor?.name ?? r.actor?.id ?? t('hist.system'))
       }`,
       badge: {
-        label: t('hist.ok'),
+        label: custom?.badge ?? t('hist.ok'),
         tone: custom?.tone ?? verb.tone,
         icon: custom?.icon ?? verb.icon,
       },

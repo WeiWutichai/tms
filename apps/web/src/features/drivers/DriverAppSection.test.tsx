@@ -23,19 +23,27 @@ const dev = (id: string, status: 'active' | 'expired' | 'revoked', extra = {}) =
 });
 
 const ok = (data: unknown) => Promise.resolve({ data, response: { ok: true, status: 200 } });
+const privacy = {
+  data: { status: 'none', currentVersion: '1.bbbbbbbbbbbb', latest: null } as Record<
+    string,
+    unknown
+  >,
+};
 const qrState = { latest: null as null | Record<string, unknown> };
 const GET = vi.fn((path: string) =>
   ok(
     path === '/v1/drivers/{id}/app-login-code'
       ? qrState
-      : path === '/v1/messages/channels'
-        ? {
-            data: [
-              { channel: 'line', available: true, reason: null },
-              { channel: 'sms', available: true, reason: null },
-            ],
-          }
-        : { data: [dev('ddv_1', 'active'), dev('ddv_2', 'revoked', { model: 'OPPO A78' })] },
+      : path === '/v1/drivers/{id}/privacy-acknowledgement'
+        ? privacy.data
+        : path === '/v1/messages/channels'
+          ? {
+              data: [
+                { channel: 'line', available: true, reason: null },
+                { channel: 'sms', available: true, reason: null },
+              ],
+            }
+          : { data: [dev('ddv_1', 'active'), dev('ddv_2', 'revoked', { model: 'OPPO A78' })] },
   ),
 );
 const DELETE = vi.fn((_p: string, _o: unknown) =>
@@ -98,6 +106,46 @@ describe('drawer คนขับ → แอปคนขับ', () => {
     expect(within(list).getByText('เพิกถอนแล้ว')).toBeInTheDocument();
     expect(within(list).getByText(/คนขับแจ้งเครื่องหาย/)).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: /^เพิกถอนเครื่อง / })).toHaveLength(1);
+  });
+
+  it.each([
+    ['none', null, 'ยังไม่รับทราบ', /ยังไม่มีบันทึกจากแอป/],
+    [
+      'acknowledged',
+      { noticeVersion: '1.bbbbbbbbbbbb', acknowledgedAt: '2026-12-01T03:14:00.000Z' },
+      'รับทราบแล้ว',
+      /ฉบับ 1\.bbbbbbbbbbbb · รับทราบ 1 ธ\.ค\. 2569/,
+    ],
+    [
+      'acknowledged',
+      { noticeVersion: '1.bbbbbbbbbbbb', acknowledgedAt: '2027-05-01T03:14:00.000Z' },
+      'รับทราบแล้ว',
+      /รับทราบ 1 พ\.ค\. 2570.* \(เวลาในเครื่อง\) · ระบบได้รับ 2 ธ\.ค\. 2569/,
+    ],
+    [
+      'outdated',
+      { noticeVersion: '1.aaaaaaaaaaaa', acknowledgedAt: null },
+      'รอรับทราบฉบับใหม่',
+      /ฉบับ 1\.aaaaaaaaaaaa · ไม่ทราบเวลาที่รับทราบ · ระบบได้รับ 2 ธ\.ค\. 2569/,
+    ],
+    [
+      'outdated',
+      { noticeVersion: null, acknowledgedAt: '2026-12-01T03:14:00.000Z' },
+      'รอรับทราบฉบับใหม่',
+      /ข้อความแม่แบบในแอป/,
+    ],
+  ])('ประกาศความเป็นส่วนตัว: %s (อ่านอย่างเดียว)', async (status, latest, pill, sub) => {
+    privacy.data = {
+      status,
+      currentVersion: '1.bbbbbbbbbbbb',
+      latest: latest && { receivedAt: '2026-12-02T03:14:00.000Z', ...latest },
+    };
+    show({ canWrite: false });
+    const row = await screen.findByTestId('driver-privacy-ack');
+    expect(within(row).getByText('ประกาศความเป็นส่วนตัว')).toBeInTheDocument();
+    expect(within(row).getByText(pill)).toBeInTheDocument();
+    expect(within(row).getByText(sub)).toBeInTheDocument();
+    expect(within(row).queryByRole('button')).toBeNull();
   });
 
   it('เพิกถอน: เหตุผลน้อยกว่า 10 ตัวกดไม่ได้ → ครบแล้วส่ง DELETE พร้อมเหตุผล', async () => {

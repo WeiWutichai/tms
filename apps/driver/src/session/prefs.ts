@@ -1,5 +1,5 @@
 import type { SecureKv } from '../api/session';
-import type { DriverPrivacyNotice } from '../api/types';
+import type { DriverPrivacyAck, DriverPrivacyNotice } from '../api/types';
 import { safeId } from '../offline/keys';
 
 /**
@@ -9,7 +9,7 @@ import { safeId } from '../offline/keys';
  * (เจ้าของคิวเก็บในฐานของ tenant เอง — `meta.ownerDriverId` + `outbox.driver_id` ดู src/offline/sync.ts)
  */
 
-/** เวอร์ชันข้อความประกาศ (แม่แบบในแอป — ร่าง รอทนาย X-17) · เปลี่ยนข้อความ = เปลี่ยนเวอร์ชัน → คนขับต้องผ่าน M10 ใหม่ */
+/** เวอร์ชันข้อความประกาศ (แม่แบบในแอป — ร่าง รอทนาย X-17) · เปลี่ยนข้อความ = เปลี่ยนเวอร์ชัน (test prefs.test.ts บังคับ — เวอร์ชันนี้เป็นหลักฐานว่าแสดงอะไร) → คนขับต้องผ่าน M10 ใหม่ */
 export const PRIVACY_NOTICE_VERSION = 'draft-2026-12-01';
 
 export type PermKind = 'loc' | 'cam' | 'noti';
@@ -28,6 +28,10 @@ export interface PermRecord {
   /** ISO เวลาที่กด "เริ่มใช้งาน" */
   ackAt: string;
   answers: Partial<Record<PermKind, PermAnswer>>;
+  /** id ของการรับทราบนี้ที่ส่ง server (แอป ≥ 0.0.5) — ไม่มี = รุ่นก่อน ยังไม่เคยส่ง */
+  ackId?: string;
+  /** การรับทราบที่ยังไม่ถึง server (เก็บในค่าเดียวกัน — เขียนครั้งเดียวไม่หลุดครึ่งทาง) */
+  pending?: DriverPrivacyAck[];
 }
 
 export interface Prefs {

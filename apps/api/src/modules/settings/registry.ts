@@ -47,6 +47,8 @@ export const DRIVER_DEVICE_TRUST_DAYS_DEFAULT = 30;
 export const DRIVER_OFFLINE_MAX_HOURS_DEFAULT = 72;
 /** เวอร์ชันแม่แบบประกาศความเป็นส่วนตัว (ข้อความหลักอยู่ในแอป — "ร่าง รอทนาย" X-17) · แม่แบบเปลี่ยน = เพิ่มเลขนี้ */
 export const DRIVER_PRIVACY_TEMPLATE_VERSION = 1;
+/** `PRIVACY_NOTICE_VERSION` ของแอปคนขับรุ่นล่าสุด (test ตรวจว่าตรงกับ apps/driver) — รับทราบแม่แบบอื่น = ต้องรับทราบใหม่ */
+export const DRIVER_PRIVACY_APP_TEMPLATE = 'draft-2026-12-01';
 /** ค่าตั้งที่ประกอบเป็นประกาศความเป็นส่วนตัว (DRV-241) — แก้ key ใด = เวอร์ชันประกาศเปลี่ยน (แอปขอรับทราบใหม่ — M10) */
 export const DRIVER_PRIVACY_KEYS = [
   'driverApp.privacyControllerName',
@@ -400,7 +402,7 @@ export const SETTINGS = {
     type: { kind: 'string', max: 200, nullable: true },
     default: null,
     description:
-      'DRV-241: ระยะเวลาเก็บข้อมูลที่แจ้งคนขับ (ข้อความ เช่น "ตลอดสัญญาจ้างและ 2 ปีหลังสิ้นสุด") · null = ใช้ข้อความแม่แบบ',
+      'DRV-241: ระยะเวลาเก็บข้อมูลที่แจ้งคนขับ (ข้อความ เช่น "ตลอดสัญญาจ้างและ 2 ปีหลังสิ้นสุด") · null = ไม่แสดงในแอป',
   },
   'security.require2faAll': {
     group: 'sec',
