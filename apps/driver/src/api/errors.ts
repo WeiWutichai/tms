@@ -50,12 +50,12 @@ export class UpgradeRequiredError extends ApiProblemError {
   }
 }
 
-/** refresh ไม่ผ่าน (invalid_grant / driver_reauth_required) — S5 เซสชันหมดอายุ ต้อง OTP ใหม่ (คิวในเครื่องยังอยู่) */
 /** session ในเครื่องไม่ใช่ของเจ้าของข้อมูลที่จะส่งแล้ว (เปลี่ยนคนขับ/บริษัท) — ไม่ส่ง */
 export class SessionOwnerError extends Error {
   override name = 'SessionOwnerError';
 }
 
+/** refresh ไม่ผ่าน (invalid_grant / driver_reauth_required) — S5 เซสชันหมดอายุ ต้อง OTP ใหม่ (คิวในเครื่องยังอยู่) */
 export class SessionExpiredError extends ApiProblemError {
   override name = 'SessionExpiredError';
 }

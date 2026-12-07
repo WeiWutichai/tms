@@ -1,7 +1,7 @@
 import { Badge, Drawer, DrawerFooterButtons, EmptyState, Icon, TextInput } from '@tms/ui';
 import { useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { ApiError } from '../../api';
-import { formatDate, useI18n, type T } from '../../i18n';
+import { formatDate, formatDateTime, useI18n, type T } from '../../i18n';
 import type { MessageKey } from '../../i18n/th';
 import { useMe } from '../../shell/AppShell';
 import { searchCarriers } from '../carriers/useCarriers';
@@ -11,6 +11,7 @@ import { fieldErrors, isStale, problemText } from '../master/problems';
 import { RefPicker, type RefOption } from '../master/RefPicker';
 import { vehPlate } from '../vehicles/useVehicles';
 import { DriverScoreTab } from '../driving-score/DriverScoreTab';
+import { describeDriverEvent } from './driverHistory';
 import { DriverAppSection } from './DriverAppSection';
 import {
   EMPLOYMENT_TYPES,
@@ -188,7 +189,9 @@ export function DriverDrawer({
   onStatusChange,
   onDelete,
   onClose,
+  initialTab = 'sum',
 }: {
+  initialTab?: Tab;
   /** null = เพิ่มคนขับใหม่ */
   driver: Driver | null;
   canWrite: boolean;
@@ -201,7 +204,7 @@ export function DriverDrawer({
   const { t, lang } = useI18n();
   const me = useMe();
   const isNew = !d;
-  const [tab, setTab] = useState<Tab>('sum');
+  const [tab, setTab] = useState<Tab>(initialTab);
   const [base, setBase] = useState<Form>(() => (d ? toForm(d, t) : EMPTY));
   const [baseVersion, setBaseVersion] = useState(d?.version ?? 0);
   const [f, setF] = useState<Form>(base);
@@ -625,6 +628,7 @@ export function DriverDrawer({
             id={d.id}
             fieldLabel={(k) => fieldLabel(t, k)}
             fieldValue={(k, v) => fieldValue(t, k, v)}
+            describe={(r) => describeDriverEvent(t, (iso) => formatDateTime(iso, lang), r)}
           />
         ) : (
           <EmptyState icon="history" title={t('car.act.empty')} description="" />

@@ -84,6 +84,7 @@ import {
   DRIVER_ACTOR_PREFIX,
   driverActor,
   DRIVER_QUEUE_ITEM,
+  DVIR_DISCARDED_PHOTO,
   lockDriverFiles,
 } from '../driver-app/driver-files';
 import {
@@ -424,16 +425,23 @@ export class DocumentsController {
             })) +
             (await tx.dvirReport.count({
               where: { clientEventId: body.clientEventId, driverId: me.id },
-            })) +
-            // รายการที่ server ไม่รับและคนขับยืนยันไม่ส่งแล้ว — รูปยังเก็บเป็นหลักฐาน
-            (await tx.auditLog.count({
-              where: {
-                entityType: DRIVER_QUEUE_ITEM,
-                entityId: body.clientEventId,
-                actorId: driverActor(me.id),
-              },
             }));
-          if (!own) throw new ProblemException('not_found');
+          if (!own) {
+            // ใบตรวจรถที่ server ไม่รับและคนขับ**คนนี้**ยืนยันไม่ส่งแล้ว — รูปยังเก็บเป็นหลักฐาน
+            const discarded =
+              body.kind === 'DVIR_PHOTO' &&
+              (await tx.auditLog.count({
+                where: {
+                  tenantId: requestContext.require().tenantId!,
+                  entityType: DRIVER_QUEUE_ITEM,
+                  entityId: body.clientEventId.toLowerCase(),
+                  actorId: driverActor(me.id),
+                  after: { path: ['kind'], equals: 'dvirReport' },
+                },
+              }));
+            if (!discarded) throw new ProblemException('not_found');
+            meta.attachType = DVIR_DISCARDED_PHOTO;
+          }
         }
       }
       meta.clientEventId = body.clientEventId;

@@ -8,6 +8,7 @@ import { encodeId, tryDecodeId } from '../../common/ids';
 import { ProblemException } from '../../common/problem';
 import { ApiProblems } from '../../common/problem.dto';
 import { requestContext } from '../../common/request-context';
+import { DVIR_DISCARDED_PHOTO, driverActor } from '../driver-app/driver-files';
 import { DbService } from '../../db/db.service';
 import { CleanText } from '../master/master-kit';
 import { T403, T404, T422 } from '../trips/trip-problems';
@@ -117,7 +118,22 @@ export class AttachmentsService {
   async list(kind: Owner, id: string): Promise<AttachmentListDto> {
     const entityId = await this.owner(kind, id);
     const rows = await this.db.tx.storedDocument.findMany({
-      where: { entityType: ENTITY[kind], entityId, status: 'READY' },
+      where: {
+        status: 'READY',
+        OR: [
+          { entityType: ENTITY[kind], entityId },
+          // รูปของใบตรวจรถที่ระบบไม่รับและคนขับยืนยันไม่ส่ง (หลักฐาน — ไม่ได้ผูกกับใบใด)
+          ...(kind === 'driver'
+            ? [
+                {
+                  createdBy: driverActor(entityId),
+                  kind: 'DVIR_PHOTO',
+                  metadata: { path: ['attachType'], equals: DVIR_DISCARDED_PHOTO },
+                },
+              ]
+            : []),
+        ],
+      },
       orderBy: [{ createdAt: 'desc' }, { id: 'asc' }],
     });
     return {

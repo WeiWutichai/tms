@@ -23,6 +23,8 @@ import { encodeId } from '../../common/ids';
 import { ProblemException } from '../../common/problem';
 import { requestContext } from '../../common/request-context';
 import { DbService } from '../../db/db.service';
+import { hasNul, isDateTimeWithOffset } from '../../common/validation';
+import { DRIVER_PRIVACY_APP_TEMPLATE } from '../settings/registry';
 import { DriversService } from '../drivers/drivers.service';
 import { driverAppConfig, privacyContentHash } from './driver-app-settings';
 import {
@@ -34,6 +36,14 @@ import { DriverScope } from './driver-scope';
 
 const bad = (field: string, code: string, message: string) =>
   new ProblemException('validation_failed', undefined, [{ field, code, message }]);
+
+/** เวลาเครื่องที่เชื่อว่าเป็นเวลาจริงได้ (วันที่มีจริง ปี 2020–2100) — ไม่ได้ = null ไม่แต่งเวลา และไม่ทิ้งการรับทราบ */
+export function deviceTime(v: string | null | undefined): Date | null {
+  if (!isDateTimeWithOffset(v)) return null;
+  const [y, m, d] = v!.slice(0, 10).split('-').map(Number) as [number, number, number];
+  if (y < 2020 || y > 2100 || d > new Date(Date.UTC(y, m, 0)).getUTCDate()) return null;
+  return new Date(v!);
+}
 
 const result = (r: DriverPrivacyAcknowledgement): DriverPrivacyAckResultDto => ({
   id: encodeId('driverPrivacyAck', r.id),
@@ -60,7 +70,9 @@ export class DriverPrivacyService {
     const tx = this.db.tx;
     const me = this.scope.who();
     const tenantId = requestContext.require().tenantId!;
+    if (hasNul(dto)) throw bad('notice', 'invalid', 'NUL characters are not allowed');
     const noticeVersion = dto.noticeVersion ?? null;
+    const acknowledgedAt = deviceTime(dto.acknowledgedAt);
     const shown = dto.notice
       ? {
           controllerName: dto.notice.controllerName,
@@ -92,7 +104,7 @@ export class DriverPrivacyService {
           source: dto.source === 'stored' ? 'STORED' : 'LIVE',
           locale: dto.locale ?? null,
           appVersion: (appHeader?.trim() || device?.appVersion || '').slice(0, 40) || null,
-          acknowledgedAt: dto.acknowledgedAt ? new Date(dto.acknowledgedAt) : null,
+          acknowledgedAt,
           receivedAt: this.clock.now(),
         },
       ],
@@ -102,11 +114,10 @@ export class DriverPrivacyService {
       where: { tenantId_driverId_clientAckId: key },
     });
     if (count === 0) {
-      const at = dto.acknowledgedAt ? Date.parse(dto.acknowledgedAt) : null;
       if (
         row.noticeVersion !== noticeVersion ||
         row.templateVersion !== dto.templateVersion ||
-        (row.acknowledgedAt?.getTime() ?? null) !== at
+        row.acknowledgedAt?.getTime() !== acknowledgedAt?.getTime()
       )
         throw new ProblemException('conflict', undefined, [
           {
@@ -138,7 +149,10 @@ export class DriverPrivacyService {
       .version;
     const last = (noticeVersion?: string) =>
       tx.driverPrivacyAcknowledgement.findFirst({
-        where: { driverId, ...(noticeVersion ? { noticeVersion } : {}) },
+        where: {
+          driverId,
+          ...(noticeVersion ? { noticeVersion, templateVersion: DRIVER_PRIVACY_APP_TEMPLATE } : {}),
+        },
         orderBy: [{ receivedAt: 'desc' }, { id: 'desc' }],
         include: { device: { select: { deviceModel: true } } },
       });

@@ -11,23 +11,15 @@ import {
 } from 'class-validator';
 import { IsDateTimeWithOffset } from '../../common/validation';
 
-export const DISCARD_KINDS = [
-  'event',
-  'odometerReading',
-  'issue',
-  'expense',
-  'dvirReport',
-  'dvirOverride',
-  'tripResponse',
-  'files',
-] as const;
-/** server ไม่รับตัวข้อมูลเอง — ไม่รวม 401/403/408/429/5xx (ยังส่งได้ภายหลัง) */
-export const DISCARD_STATUSES = [400, 404, 409, 413, 415, 422];
+/** ข้อยกเว้นแคบของ DRV-220: เฉพาะใบตรวจรถที่ข้อตรวจผิดกติกา และคำขอออกรถที่อ้างใบนั้น — ชนิดอื่นไม่รับ */
+export const DISCARD_KINDS = ['dvirReport', 'dvirOverride'] as const;
+/** 422 = ข้อตรวจผิดกติกา · 404 = ใบเก่าที่รถ/เที่ยวไม่ใช่ของคนขับแล้ว (server ตรวจข้อตรวจเองอีกครั้ง) */
+export const DISCARD_STATUSES = [404, 422];
 
 export class DriverDiscardItemDto {
   @ApiProperty({
     enum: DISCARD_KINDS,
-    description: 'ชนิดรายการในคิว · files = ไฟล์ของรายการที่ส่งแล้ว',
+    description: 'dvirReport = ใบตรวจรถ · dvirOverride = ขอออกรถที่อ้างใบตรวจนั้น',
   })
   @IsIn(DISCARD_KINDS)
   kind!: (typeof DISCARD_KINDS)[number];
@@ -67,7 +59,7 @@ export class DriverDiscardItemDto {
   @ApiProperty({
     type: Object,
     description:
-      'รายการเดิมทั้งก้อนตามที่ส่ง (เก็บเป็นหลักฐานใน audit log ไม่นำไปใช้งาน) · ≤ 64 KB',
+      'รายการเดิมทั้งก้อนตาม `dvirReports[]` / `dvirOverrides[]` (เก็บเป็นหลักฐาน ไม่นำไปใช้งาน) · ≤ 64 KB',
   })
   @IsObject()
   item!: Record<string, unknown>;

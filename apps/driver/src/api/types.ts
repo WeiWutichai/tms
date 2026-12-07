@@ -309,9 +309,9 @@ export interface DriverSyncBatch {
   tripResponses?: DriverTripResponseItem[];
 }
 
-/** `POST /v1/driver/discarded-items` — รายการที่ server ไม่รับ และคนขับยืนยันไม่ส่ง */
+/** `POST /v1/driver/discarded-items` — ใบตรวจรถที่ server ไม่รับ (และคำขอออกรถที่อ้างใบนั้น) ซึ่งคนขับยืนยันไม่ส่ง */
 export interface DriverDiscardItem {
-  kind: OutboxKind | 'files';
+  kind: 'dvirReport' | 'dvirOverride';
   clientEventId: string;
   occurredAt: string;
   discardedAt: string;

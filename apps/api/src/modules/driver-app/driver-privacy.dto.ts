@@ -10,7 +10,6 @@ import {
   MaxLength,
   ValidateNested,
 } from 'class-validator';
-import { IsDateTimeWithOffset } from '../../common/validation';
 import { IsNullable } from '../master/master-kit';
 
 /** ข้อความของบริษัทในประกาศที่แสดงบนเครื่อง (`privacyNotice` ของ /driver/today โดยไม่มี version) */
@@ -60,10 +59,12 @@ export class DriverPrivacyAckDto {
     type: String,
     format: 'date-time',
     nullable: true,
-    description: 'เวลาเครื่องที่คนขับกด · null = เครื่องไม่รู้เวลา (ห้ามแต่งเวลา)',
+    description:
+      'เวลาเครื่องที่คนขับกด (เก็บตามเครื่อง แม้ต่างจากเวลา server) · null = เครื่องไม่รู้เวลา · วันที่ไม่มีจริง / ปีผิดปกติ = เก็บเป็น null ไม่ปฏิเสธ',
   })
   @IsNullable()
-  @IsDateTimeWithOffset()
+  @IsString()
+  @MaxLength(64)
   acknowledgedAt!: string | null;
 
   @ApiPropertyOptional({

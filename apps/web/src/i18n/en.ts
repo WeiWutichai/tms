@@ -936,6 +936,7 @@ export const en: Partial<Record<MessageKey, string>> = {
   'hist.deactivated': 'Inactive',
   'hist.deleted': 'Delete',
   'hist.ok': 'Success',
+  'drv.hist.critical': 'Critical item',
   'hist.empty': 'No history yet',
   'hist.system': 'System',
   'loc.kind': 'Place',

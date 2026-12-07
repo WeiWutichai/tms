@@ -523,6 +523,117 @@ export class DvirService {
     return docs.filter((d) => d.status !== 'READY').length;
   }
 
+  /** ข้อตรวจครบและถูกต้องตาม checklist (ไม่ขึ้นกับรูป/เที่ยว/สิทธิ์) — ไม่ผ่าน = 422 ที่ส่งซ้ำก็ไม่ผ่าน */
+  private checkItems(
+    template: DvirTemplateItem[],
+    items: SubmitDvirInput['items'],
+    via: DvirRecordedVia,
+  ) {
+    const byCode = new Map(template.map((x, i) => [x.code, { ...x, sequence: i + 1 }]));
+    const seen = new Set<string>();
+    const allPhotos: string[] = [];
+    const allPending: string[] = [];
+    items.forEach((it, i) => {
+      const f = `items[${i}]`;
+      if (!byCode.has(it.itemCode))
+        throw field422(
+          `${f}.itemCode`,
+          'unknown_item',
+          `${it.itemCode} is not in the checklist of this vehicle`,
+        );
+      if (seen.has(it.itemCode)) throw field422(`${f}.itemCode`, 'duplicate', 'item is duplicated');
+      seen.add(it.itemCode);
+      const ph = [...new Set(it.photoDocumentIds ?? [])];
+      const pend = [...new Set(it.pendingClientDocumentIds ?? [])];
+      if (pend.length && via !== 'APP')
+        throw field422(
+          `${f}.photoDocumentIds`,
+          'invalid_file',
+          'photos must be uploaded documents',
+        );
+      if (pend.some((c) => !CLIENT_DOC_RE.test(c)))
+        throw field422(`${f}.photoDocumentIds`, 'invalid_file', 'clientDocumentId must be a UUID');
+      // ข้อวิกฤตต้องตรวจจริง — NA ไม่ได้ (docs/04 M7 มีแค่ ผ่าน/ไม่ผ่าน; docs/01 มี NA แต่ไม่ระบุข้อวิกฤต → ระวังไว้ก่อน [OPEN — PO])
+      if (it.status === 'NA' && byCode.get(it.itemCode)!.critical)
+        throw field422(`${f}.status`, 'critical_na', 'a critical item cannot be NA');
+      if (it.status === 'FAIL') {
+        if (!it.note || it.note.trim().length < DVIR_NOTE_MIN)
+          throw field422(
+            `${f}.note`,
+            'required',
+            `note is required for a failed item (≥ ${DVIR_NOTE_MIN} chars)`,
+          );
+        if (!ph.length && !pend.length)
+          throw field422(
+            `${f}.photoDocumentIds`,
+            'required',
+            'at least 1 photo is required for a failed item',
+          );
+      }
+      allPhotos.push(...ph);
+      allPending.push(...pend);
+    });
+    const missing = template.filter((x) => !seen.has(x.code)).map((x) => x.code);
+    if (missing.length)
+      throw field422(
+        'items',
+        'incomplete',
+        `every checklist item is required (missing ${missing.join(', ')})`,
+      );
+    if (
+      new Set(allPhotos).size !== allPhotos.length ||
+      new Set(allPending).size !== allPending.length
+    )
+      throw field422('items', 'duplicate_photo', 'a photo can be attached to one item only');
+    return { byCode, allPhotos, allPending };
+  }
+
+  /**
+   * ใบที่แอปบอกว่าส่งไม่ได้: ข้อตรวจผิดกติกาจริงไหม (เช่น ข้อวิกฤต NA จากแอป 0.0.2) + ชื่อข้อ/ทะเบียนให้คนอ่าน
+   * ไม่ตรวจว่ายังเป็นรถของคนขับไหม — ใบเก่าค้างมานาน รถอาจเปลี่ยนไปแล้ว
+   */
+  async inspectRefused(
+    vehicleId: string,
+    items: {
+      itemCode: string;
+      status: 'PASS' | 'FAIL' | 'NA';
+      note?: string | null;
+      photoDocumentIds?: string[];
+    }[],
+  ) {
+    const v = await this.db.tx.vehicle.findFirst({ where: { id: vehicleId } });
+    if (!v) throw new ProblemException('not_found');
+    const tpl = await this.templateOf(v);
+    const byCode = new Map(tpl.items.map((x) => [x.code, x]));
+    let refused = false;
+    try {
+      this.checkItems(
+        tpl.items,
+        items.map((x) => ({
+          ...x,
+          note: x.note ?? null,
+          photoDocumentIds: (x.photoDocumentIds ?? []).filter((r) => !CLIENT_DOC_RE.test(r)),
+          pendingClientDocumentIds: (x.photoDocumentIds ?? []).filter((r) => CLIENT_DOC_RE.test(r)),
+        })),
+        'APP',
+      );
+    } catch (e) {
+      if (!(e instanceof ProblemException)) throw e;
+      refused = true;
+    }
+    return {
+      refused,
+      plate: v.plate,
+      items: items.map((x) => ({
+        label: byCode.get(x.itemCode)?.label ?? x.itemCode,
+        critical: byCode.get(x.itemCode)?.critical ?? false,
+        status: x.status,
+        note: x.note?.trim() || null,
+        photos: x.photoDocumentIds?.length ?? 0,
+      })),
+    };
+  }
+
   /**
    * บันทึกผลตรวจ — `clientEventId` ซ้ำ = คืนใบเดิม (`created: false`)
    * ข้อวิกฤตไม่ผ่าน → ใบสั่งซ่อมอัตโนมัติ 1 ใบ (แจ้งผู้จ่ายงาน) · ไม่บล็อกการเริ่มงาน
@@ -569,62 +680,7 @@ export class DvirService {
 
     // ---- ข้อตรวจ: ครบทุกข้อของ checklist ไม่มีข้อแปลก/ซ้ำ · ไม่ผ่าน = หมายเหตุ + รูป ≥ 1 (docs/01 §3.9) ----
     const tpl = await this.templateOf(v);
-    const byCode = new Map(tpl.items.map((x, i) => [x.code, { ...x, sequence: i + 1 }]));
-    const seen = new Set<string>();
-    const allPhotos: string[] = [];
-    const allPending: string[] = [];
-    input.items.forEach((it, i) => {
-      const f = `items[${i}]`;
-      if (!byCode.has(it.itemCode))
-        throw field422(
-          `${f}.itemCode`,
-          'unknown_item',
-          `${it.itemCode} is not in the checklist of this vehicle`,
-        );
-      if (seen.has(it.itemCode)) throw field422(`${f}.itemCode`, 'duplicate', 'item is duplicated');
-      seen.add(it.itemCode);
-      const ph = [...new Set(it.photoDocumentIds ?? [])];
-      const pend = [...new Set(it.pendingClientDocumentIds ?? [])];
-      if (pend.length && input.via !== 'APP')
-        throw field422(
-          `${f}.photoDocumentIds`,
-          'invalid_file',
-          'photos must be uploaded documents',
-        );
-      if (pend.some((c) => !CLIENT_DOC_RE.test(c)))
-        throw field422(`${f}.photoDocumentIds`, 'invalid_file', 'clientDocumentId must be a UUID');
-      // ข้อวิกฤตต้องตรวจจริง — NA ไม่ได้ (docs/04 M7 มีแค่ ผ่าน/ไม่ผ่าน; docs/01 มี NA แต่ไม่ระบุข้อวิกฤต → ระวังไว้ก่อน [OPEN — PO])
-      if (it.status === 'NA' && byCode.get(it.itemCode)!.critical)
-        throw field422(`${f}.status`, 'critical_na', 'a critical item cannot be NA');
-      if (it.status === 'FAIL') {
-        if (!it.note || it.note.trim().length < DVIR_NOTE_MIN)
-          throw field422(
-            `${f}.note`,
-            'required',
-            `note is required for a failed item (≥ ${DVIR_NOTE_MIN} chars)`,
-          );
-        if (!ph.length && !pend.length)
-          throw field422(
-            `${f}.photoDocumentIds`,
-            'required',
-            'at least 1 photo is required for a failed item',
-          );
-      }
-      allPhotos.push(...ph);
-      allPending.push(...pend);
-    });
-    const missing = tpl.items.filter((x) => !seen.has(x.code)).map((x) => x.code);
-    if (missing.length)
-      throw field422(
-        'items',
-        'incomplete',
-        `every checklist item is required (missing ${missing.join(', ')})`,
-      );
-    if (
-      new Set(allPhotos).size !== allPhotos.length ||
-      new Set(allPending).size !== allPending.length
-    )
-      throw field422('items', 'duplicate_photo', 'a photo can be attached to one item only');
+    const { byCode, allPhotos, allPending } = this.checkItems(tpl.items, input.items, input.via);
     const notReady = await this.photos(allPhotos, 'items', input.via);
     let sigPending = 0;
     if (input.signatureDocumentId && input.signatureClientDocumentId)

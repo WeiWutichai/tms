@@ -10,8 +10,10 @@ import {
   Toast,
   type Column,
 } from '@tms/ui';
+import { useQuery } from '@tanstack/react-query';
 import { useState } from 'react';
-import { ApiError } from '../../api';
+import { useSearchParams } from 'react-router-dom';
+import { api, ApiError, unwrap } from '../../api';
 import { useI18n } from '../../i18n';
 import type { MessageKey } from '../../i18n/th';
 import { can } from '../../nav';
@@ -86,21 +88,43 @@ export function DriversTab({
   const summary = useDriverSummary();
   const action = useDriverAction();
   const [openId, setOpenId] = useState<string | null>(null);
+  // ลิงก์จากแจ้งเตือน (?driver=) → เปิดแท็บกิจกรรมของคนขับ
+  const [params, setParams] = useSearchParams();
+  const linkId = params.get('driver');
+  const linked = useQuery({
+    queryKey: ['driver', linkId],
+    enabled: !!linkId,
+    queryFn: () => unwrap(api.GET('/v1/drivers/{id}', { params: { path: { id: linkId! } } })),
+  });
+  const dropLink = () => {
+    if (linkId)
+      setParams(
+        (p) => {
+          p.delete('driver');
+          return p;
+        },
+        { replace: true },
+      );
+  };
   const [selected, setSelected] = useState<Driver | null>(null);
   const [dialog, setDialog] = useState<Dialog | null>(null);
   const [toast, setToast] = useState<string | null>(null);
-  const current = openId ? (list.rows.find((r) => r.id === openId) ?? selected) : null;
+  const current = openId
+    ? (list.rows.find((r) => r.id === openId) ?? selected)
+    : (linkId && linked.data) || null;
   const s = summary.data;
 
   const setF = (k: keyof DriverFilters, v: string) => setFilters((f) => ({ ...f, [k]: v }));
   const open = (d: Driver) => {
     onCloseCreate();
+    dropLink();
     setOpenId(d.id);
     setSelected(d);
   };
   const closeDrawer = () => {
     setOpenId(null);
     setSelected(null);
+    dropLink();
     onCloseCreate();
   };
   const affiliation = (r: Driver) => (r.carrier ? r.carrier.legalName : tenantName);
@@ -389,12 +413,16 @@ export function DriversTab({
         <DriverDrawer
           key={current?.id ?? 'new'}
           driver={creating ? null : current}
+          initialTab={linkId && !openId ? 'act' : 'sum'}
           canWrite={canWrite}
           tenantName={tenantName}
           onSaved={(d, created) => {
             setToast(t(created ? 'car.toast.created' : 'car.toast.saved', { n: d.name }));
             if (created) open(d);
-            else setSelected(d);
+            else {
+              setSelected(d);
+              setOpenId(d.id);
+            }
           }}
           onStatusChange={(d, to) => setDialog({ kind: 'status', d, to })}
           onDelete={() => current && setDialog({ kind: 'delete', d: current })}

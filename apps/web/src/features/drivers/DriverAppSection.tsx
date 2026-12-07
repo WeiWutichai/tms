@@ -25,6 +25,8 @@ const SOFT = {
   err: { c: '#B3322A', bg: '#FBE9E7' },
 } as const;
 const TONE = { active: 'ok', expired: 'off', revoked: 'err' } as const;
+/** เวลาเครื่องต่างจากเวลาที่ระบบได้รับเกิน 24 ชม. (ส่งช้า หรือนาฬิกาเครื่องผิด) → แสดงทั้งสองเวลา */
+const farApart = (a: string, b: string) => Math.abs(Date.parse(a) - Date.parse(b)) > 24 * 3600_000;
 const ACK_TONE = { acknowledged: 'ok', outdated: 'warn', none: 'off' } as const;
 
 /**
@@ -88,9 +90,11 @@ export function DriverAppSection({
   const ackSub = ack
     ? [
         ack.noticeVersion ? t('dapp.ack.ver', { v: ack.noticeVersion }) : t('dapp.ack.template'),
-        ack.acknowledgedAt
-          ? t('dapp.ack.at', { d: dt(ack.acknowledgedAt) })
-          : t('dapp.ack.noTime', { d: dt(ack.receivedAt) }),
+        ack.acknowledgedAt && farApart(ack.acknowledgedAt, ack.receivedAt)
+          ? t('dapp.ack.both', { d: dt(ack.acknowledgedAt), r: dt(ack.receivedAt) })
+          : ack.acknowledgedAt
+            ? t('dapp.ack.at', { d: dt(ack.acknowledgedAt) })
+            : t('dapp.ack.noTime', { d: dt(ack.receivedAt) }),
       ].join(' · ')
     : t('dapp.ack.noneSub');
 

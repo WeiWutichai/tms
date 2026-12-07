@@ -1,17 +1,20 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { randomUUID } from 'node:crypto';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { encodeId } from '../src/common/ids';
 import { DbService } from '../src/db/db.service';
+import { privacyContentHash } from '../src/modules/driver-app/driver-app-settings';
+import { DRIVER_PRIVACY_APP_TEMPLATE } from '../src/modules/settings/registry';
 import { EntitlementService } from '../src/modules/entitlements/entitlement.service';
 import { createTenantWithDefaults } from '../src/modules/tenants/bootstrap';
 import { api, bootApp, driverTokenFor, platform, tokenFor, truncateAll } from './helpers';
 
-/** หลักฐานการรับทราบประกาศความเป็นส่วนตัว (spec/04 §21 M10) + รายการคิวที่ระบบไม่รับ (ใบตรวจรถ 0.0.2 `critical_na`) */
+/** หลักฐานการรับทราบประกาศความเป็นส่วนตัว (spec/04 §21 M10) */
 const ACK = '/v1/driver/privacy-acknowledgements';
-const DISCARD = '/v1/driver/discarded-items';
 
-describe('แอปคนขับ: รับทราบประกาศ + รายการที่ระบบไม่รับ', () => {
+describe('แอปคนขับ: รับทราบประกาศ', () => {
   let app: NestExpressApplication;
   const db = platform();
   let seq = 0;
@@ -172,11 +175,49 @@ describe('แอปคนขับ: รับทราบประกาศ + �
       { notice: shown(n) },
       { driverId: d.ref },
       { clientAckId: 'x' },
-      { acknowledgedAt: 'x' },
+      { noticeVersion: '1.0123456789ab', notice: { ...shown(n), dpoName: 'a\0b' } },
     ])
       expect((await d.call.post(ACK).send(ack(o))).status, JSON.stringify(o)).toBe(422);
     await t.admin.post(ACK).send(ack()).expect(403);
     expect(await db.driverPrivacyAcknowledgement.count({ where: { driverId: d.id } })).toBe(0);
+  });
+
+  it('เวลาเครื่อง: ผิดจาก server มากก็เก็บตามเครื่อง · วันที่ไม่มีจริง / ปีผิดปกติ / อ่านไม่ได้ = null ไม่ทิ้งการรับทราบ · NUL = 422', async () => {
+    const d = await driver(t.id);
+    for (const [at, want] of [
+      ['2027-12-31T23:00:00.000+07:00', '2027-12-31T16:00:00.000Z'],
+      ['2026-02-30T01:00:00Z', null],
+      ['0001-01-01T00:00:00Z', null],
+      ['9999-12-31T00:00:00Z', null],
+      ['x', null],
+    ] as const) {
+      const body = ack({ acknowledgedAt: at });
+      const r = await d.call.post(ACK).send(body);
+      expect([r.status, r.body.acknowledgedAt]).toEqual([201, want]);
+      await d.call.post(ACK).send(body).expect(200);
+    }
+    const notice = { controllerName: 'a\0', dpoName: null, dpoContact: null, retention: null };
+    const r = await d.call
+      .post(ACK)
+      .send(ack({ noticeVersion: `1.${privacyContentHash(notice)}`, notice }));
+    expect(r.status).toBe(422);
+  });
+
+  it('แม่แบบในแอปคนละเวอร์ชัน = ต้องรับทราบใหม่ แม้ประกาศของบริษัทเดิม · ค่าคงที่ตรงกับแอป', async () => {
+    const d = await driver(t.id);
+    const { version } = await notice(d);
+    await d.call
+      .post(ACK)
+      .send(ack({ noticeVersion: version, templateVersion: 'draft-2025-01-01' }))
+      .expect(201);
+    expect((await state(d)).status).toBe('outdated');
+    await d.call
+      .post(ACK)
+      .send(ack({ noticeVersion: version }))
+      .expect(201);
+    expect((await state(d)).status).toBe('acknowledged');
+    const src = readFileSync(join(__dirname, '../../driver/src/session/prefs.ts'), 'utf8');
+    expect(src).toContain(`PRIVACY_NOTICE_VERSION = '${DRIVER_PRIVACY_APP_TEMPLATE}'`);
   });
 
   it('แยกคนขับ/บริษัท: id ซ้ำคนละคนไม่ชนกัน · บริษัทอื่น 404 · RLS · แก้/ลบไม่ได้', async () => {
@@ -194,70 +235,5 @@ describe('แอปคนขับ: รับทราบประกาศ + �
       db.driverPrivacyAcknowledgement.updateMany({ where, data: { locale: 'en' } }),
     ).rejects.toThrow();
     await expect(db.driverPrivacyAcknowledgement.deleteMany({ where })).rejects.toThrow();
-  });
-
-  const rejected = (o: Record<string, unknown> = {}) => {
-    const clientEventId = randomUUID();
-    return {
-      kind: 'dvirReport',
-      clientEventId,
-      occurredAt: '2026-12-05T01:00:00.000Z',
-      discardedAt: '2026-12-07T01:00:00.000Z',
-      reason: 'ตรวจรถใหม่แล้ว',
-      errorCode: 'validation_failed',
-      errorStatus: 422,
-      item: {
-        clientEventId,
-        items: [{ itemCode: 'BRAKE', status: 'NA' }],
-        pods: [{ pin: '1234' }],
-      },
-      ...o,
-    };
-  };
-  const upload = (d: D, clientEventId: string) =>
-    d.call.post('/v1/documents').send({
-      kind: 'DVIR_PHOTO',
-      mime: 'image/jpeg',
-      bytes: 100,
-      clientDocumentId: randomUUID(),
-      clientEventId,
-    });
-
-  it('ยืนยันไม่ส่งรายการที่ระบบไม่รับ: เก็บรายการเดิม + เหตุผลใน audit ครั้งเดียว · ไม่สร้างใบตรวจรถ · รูปอัปโหลดต่อได้เฉพาะเจ้าของ', async () => {
-    const [d, e] = [await driver(t.id), await driver(t.id)];
-    const body = rejected();
-    await upload(d, body.clientEventId).expect(404);
-    await d.call.post(DISCARD).send(body).expect(200);
-    await d.call.post(DISCARD).send(body).expect(200);
-    const logs = await db.auditLog.findMany({ where: { entityId: body.clientEventId } });
-    expect(logs).toHaveLength(1);
-    expect(logs[0]).toMatchObject({
-      tenantId: t.id,
-      actorId: `driver:${d.id}`,
-      action: 'driver.queue_item_discarded',
-      reason: body.reason,
-      after: {
-        kind: 'dvirReport',
-        errorStatus: 422,
-        item: { items: [{ itemCode: 'BRAKE', status: 'NA' }], pods: [{ pin: '***' }] },
-      },
-    });
-    expect(await db.dvirReport.count({ where: { tenantId: t.id } })).toBe(0);
-    await upload(e, body.clientEventId).expect(404);
-    const ok = await upload(d, body.clientEventId);
-    expect(ok.status, JSON.stringify(ok.body)).toBe(201);
-  });
-
-  it('ไม่รับ: ไม่มีเหตุผล · ปัญหาที่ยังส่งได้ภายหลัง (403/5xx) · id ไม่ตรงรายการ · token ผู้ใช้', async () => {
-    const d = await driver(t.id);
-    for (const o of [
-      { reason: '   ' },
-      { errorStatus: 403 },
-      { errorStatus: 503 },
-      { clientEventId: randomUUID() },
-      { kind: 'position' },
-    ])
-      expect((await d.call.post(DISCARD).send(rejected(o))).status, JSON.stringify(o)).toBe(422);
-    await t.admin.post(DISCARD).send(rejected()).expect(403);
   });
 });

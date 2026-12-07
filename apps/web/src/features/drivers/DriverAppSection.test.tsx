@@ -117,6 +117,12 @@ describe('drawer คนขับ → แอปคนขับ', () => {
       /ฉบับ 1\.bbbbbbbbbbbb · รับทราบ 1 ธ\.ค\. 2569/,
     ],
     [
+      'acknowledged',
+      { noticeVersion: '1.bbbbbbbbbbbb', acknowledgedAt: '2027-05-01T03:14:00.000Z' },
+      'รับทราบแล้ว',
+      /รับทราบ 1 พ\.ค\. 2570.* \(เวลาในเครื่อง\) · ระบบได้รับ 2 ธ\.ค\. 2569/,
+    ],
+    [
       'outdated',
       { noticeVersion: '1.aaaaaaaaaaaa', acknowledgedAt: null },
       'รอรับทราบฉบับใหม่',

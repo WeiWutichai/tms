@@ -149,6 +149,8 @@ export interface NotificationVars {
     reasonCode: string;
     note: string | null;
   };
+  /** คนขับไม่ส่งผลตรวจรถที่ระบบไม่รับ (ใบเดิมอาจมีข้อผิดปกติจริง) · fails = ข้อที่ไม่ผ่าน */
+  'driver.dvir_discarded': { driver: string; plate: string; fails: string[]; reason: string };
   /** ST6-T06 ใบสำคัญจ่ายรถร่วมมีรายการโต้แย้ง (docs/04 I "dispute") · ref = เลขใบ/งวด · count = รายการโต้แย้งค้าง — ไม่ใส่ยอดเงิน */
   /** P2D-ST6-T03 คนขับไม่ตอบรับงานภายในเวลา (respondBy = ปล่อยงาน + 30 นาที) — ข้อยกเว้นให้ผู้จ่ายงาน */
   'driver.trip_no_response': { tripNo: string; driver: string; minutes: number };
@@ -992,6 +994,16 @@ const TEMPLATES: {
     en: (v) => ({
       title: 'Driver rejected a trip',
       body: `${safeName(v.tripNo, 40)} · ${safeName(v.driver, 60)} — ${REJECT_EN[v.reasonCode] ?? v.reasonCode}${v.note ? ` (${safeName(v.note, 120)})` : ''} · reassign it on the planning board`,
+    }),
+  },
+  'driver.dvir_discarded': {
+    th: (v) => ({
+      title: 'ผลตรวจรถไม่เข้าระบบ',
+      body: `${safeName(v.plate, 40)} · ${safeName(v.driver, 60)} — ${v.fails.length ? `ข้อที่ไม่ผ่าน: ${safeName(v.fails.join(', '), 300)}` : 'ไม่มีข้อที่ไม่ผ่าน'} · เหตุผลที่ไม่ส่ง: ${safeName(v.reason, 120)} · ตรวจสอบรถและดูรายละเอียดที่แท็บกิจกรรมของคนขับ`,
+    }),
+    en: (v) => ({
+      title: 'Vehicle inspection not recorded',
+      body: `${safeName(v.plate, 40)} · ${safeName(v.driver, 60)} — ${v.fails.length ? `failed items: ${safeName(v.fails.join(', '), 300)}` : 'no failed items'} · reason not sent: ${safeName(v.reason, 120)} · check the vehicle; details are in the driver activity tab`,
     }),
   },
   'driver.trip_no_response': {

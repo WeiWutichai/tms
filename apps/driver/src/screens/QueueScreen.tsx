@@ -108,14 +108,13 @@ export function QueueScreen() {
     }
   };
 
-  /** ระบบไม่รับถาวร → คนขับยืนยันไม่ส่ง + เหตุผล (server เก็บรายการเดิมก่อน จึงเอาออกจากคิว) */
+  /** ใบตรวจรถที่ระบบไม่รับถาวร → คนขับยืนยันไม่ส่ง + เหตุผล (server เก็บรายการเดิมก่อน จึงเอาออกจากคิว) */
   const discard = async (r: QueueRow, reason: string) => {
     if (!engine || busy) return;
     setBusy(true);
     try {
       const out = await engine.discardFailed({
         clientEventId: r.clientEventId,
-        files: r.kind === 'files',
         reason,
       });
       if (out === 'discarded') say(t('queue.discarded'), t('queue.discardedSub'));
@@ -292,14 +291,9 @@ export function QueueScreen() {
       <ReasonSheet
         visible={discarding !== null}
         title={t('queue.discardTitle')}
-        sub={t(
-          discarding?.kind === 'dvirReport'
-            ? 'queue.discardDvirSub'
-            : discarding?.kind === 'files'
-              ? 'queue.discardFilesSub'
-              : 'queue.discardSub',
-          { label: discarding ? queueLabel(t, discarding, jobs.data) : '' },
-        )}
+        sub={t(discarding?.kind === 'dvirReport' ? 'queue.discardDvirSub' : 'queue.discardSub', {
+          label: discarding ? queueLabel(t, discarding, jobs.data) : '',
+        })}
         reasons={[]}
         okLabel={t('queue.discardOk')}
         onConfirm={({ note }) => discarding && void discard(discarding, note)}

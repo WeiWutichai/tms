@@ -154,6 +154,7 @@ describe('M17 รายการที่ระบบไม่รับถาว
         ? { status: 422, code: 'validation_failed' }
         : o.reply) as Reply,
       discard: 200,
+      docsDown: false,
     };
     const handler = (r: Seen) => {
       const reports = (r.body as { dvirReports?: { clientEventId: string }[] } | null)?.dvirReports;
@@ -165,6 +166,22 @@ describe('M17 รายการที่ระบบไม่รับถาว
             status: st.reply ? 'rejected' : 'applied',
             serverId: st.reply ? null : 'dvir-1',
             ...(st.reply ? { error: st.reply } : {}),
+          })),
+          serverTime: '2026-12-01T01:00:00.000Z',
+        });
+      if (st.docsDown && r.path === '/v1/documents') return problem(503, 'x');
+      const ovs = (r.body as { dvirOverrides?: { clientEventId: string }[] } | null)?.dvirOverrides;
+      if (r.path === '/v1/driver/events' && ovs)
+        return json(207, {
+          results: [
+            ...(reports ?? []).map((x) => ({ ...x, kind: 'dvirReport' })),
+            ...ovs.map((x) => ({ ...x, kind: 'dvirOverride' })),
+          ].map((x) => ({
+            kind: x.kind,
+            clientEventId: x.clientEventId,
+            status: 'rejected',
+            serverId: null,
+            error: { status: 404, code: 'not_found' },
           })),
           serverTime: '2026-12-01T01:00:00.000Z',
         });
@@ -278,9 +295,9 @@ describe('M17 รายการที่ระบบไม่รับถาว
     });
     await screen.findByTestId(`queue-retry-${id}`);
     expect(screen.queryByTestId(`queue-discard-${id}`)).toBeNull();
-    expect(
-      await run(() => engine.discardFailed({ clientEventId: id, files: false, reason: 'abc' })),
-    ).toBe('pending');
+    expect(await run(() => engine.discardFailed({ clientEventId: id, reason: 'abc' }))).toBe(
+      'pending',
+    );
     expect(srv.state.discarded).toHaveLength(0);
     expect((await engine.status()).failed).toBe(1);
   });
@@ -294,41 +311,88 @@ describe('M17 รายการที่ระบบไม่รับถาว
     );
     await screen.findByTestId(`queue-row-${ev}`);
     expect(screen.queryByTestId(`queue-discard-${ev}`)).toBeNull();
-    expect(
-      await run(() => engine.discardFailed({ clientEventId: ev, files: false, reason: 'abc' })),
-    ).toBe('pending');
+    expect(await run(() => engine.discardFailed({ clientEventId: ev, reason: 'abc' }))).toBe(
+      'pending',
+    );
     expect((await engine.status()).pending).toBe(1);
   });
 
-  it('รูปที่ server ไม่รับ (รายการส่งแล้ว) → ยืนยันไม่ส่งรูปได้ · บันทึกรายชื่อไฟล์', async () => {
-    let refuse = true;
+  it('ขอออกรถที่อ้างใบนั้น: ทิ้งได้หลังใบถูกทิ้งแล้วเท่านั้น', async () => {
+    const { t, srv, engine, id } = await stuck();
+    const ov = await run(() =>
+      engine.recordItem({
+        kind: 'dvirOverride',
+        body: (x) => ({
+          clientEventId: x.clientEventId,
+          dvirClientEventId: id,
+          reason: 'จำเป็นต้องออกรถ',
+          occurredAt: x.occurredAt,
+        }),
+      }),
+    );
+    await waitFor(async () => expect((await engine.status()).failed).toBe(2));
+    const at = async () =>
+      (await queueRows(t.app.workspace()!.db!, 0)).pending.find((r) => r.clientEventId === ov)!
+        .canDiscard;
+    expect(await at()).toBe(false);
+    expect(await run(() => engine.discardFailed({ clientEventId: ov, reason: 'abc' }))).toBe(
+      'pending',
+    );
+    expect(await run(() => engine.discardFailed({ clientEventId: id, reason: 'abc' }))).toBe(
+      'discarded',
+    );
+    expect(await at()).toBe(true);
+    expect(await run(() => engine.discardFailed({ clientEventId: ov, reason: 'abc' }))).toBe(
+      'discarded',
+    );
+    expect(srv.state.discarded.map((x) => x.kind)).toEqual(['dvirReport', 'dvirOverride']);
+  });
+
+  it('DRV-220: รายการชนิดอื่น / ไฟล์ ที่ server ไม่รับ → ไม่มีปุ่ม ทิ้งไม่ได้ ยังขวางออกจากระบบ', async () => {
+    let refuse = 'events';
     const srv = driverServer(today());
     const t = testApp(
       (r) =>
-        refuse && r.path === '/v1/documents' ? problem(422, 'validation_failed') : srv.handler(r),
+        r.path.endsWith(refuse) && r.method === 'POST'
+          ? problem(422, 'validation_failed')
+          : srv.handler(r),
       { session: session(), permDone: true, withEngine: true },
     );
     await t.app.boot();
     const engine = t.app.engine()!;
-    const id = await engine.recordStopEvent({
-      tripId: 't1',
-      tripStopId: 't1-d',
-      type: 'COMPLETE',
-      files: [PHOTOS[0]!],
-    });
+    const ev = () =>
+      engine.recordStopEvent({
+        tripId: 't1',
+        tripStopId: 't1-d',
+        type: 'COMPLETE',
+        files: [PHOTOS[0]!],
+      });
+    const ids = [await ev()];
     await engine.syncNow();
-    expect(await engine.status()).toMatchObject({ pending: 0, failedFiles: 1 });
+    refuse = 'documents';
+    ids.push(await ev());
+    await engine.syncNow();
     const { pending } = await queueRows(t.app.workspace()!.db!, 0);
-    expect(pending).toMatchObject([{ kind: 'files', canDiscard: true }]);
-    expect(await engine.discardFailed({ clientEventId: id, files: true, reason: 'รูปเสีย' })).toBe(
+    expect(pending.length).toBeGreaterThanOrEqual(3);
+    expect(pending.some((r) => r.canDiscard)).toBe(false);
+    for (const id of ids)
+      expect(await engine.discardFailed({ clientEventId: id, reason: 'abc' })).toBe('pending');
+    expect(srv.state.discarded).toHaveLength(0);
+    expect((await engine.signOutCheck()).safe).toBe(false);
+  });
+
+  it('ใบถูกทิ้งแล้วแต่รูปยังไม่ขึ้น → ยังออกจากระบบไม่ได้ จนรูปขึ้น', async () => {
+    const { t, st, engine, id } = await stuck();
+    st.docsDown = true;
+    expect(await run(() => engine.discardFailed({ clientEventId: id, reason: 'abc' }))).toBe(
       'discarded',
     );
-    expect(srv.state.discarded).toMatchObject([
-      { kind: 'files', item: { files: [{ kind: 'POD_PHOTO', bytes: 200_000 }] } },
-    ]);
-    refuse = false;
-    await engine.retryFailed();
-    expect(srv.state.documents.size).toBe(0);
-    expect((await engine.signOutCheck()).safe).toBe(true);
+    expect(await t.app.signOut()).toMatchObject({
+      ok: false,
+      check: { failed: 0, pendingFiles: 1 },
+    });
+    st.docsDown = false;
+    await run(() => engine.retryFailed());
+    expect(await run(() => t.app.signOut())).toEqual({ ok: true });
   });
 });

@@ -85003,7 +85003,7 @@
     },
     "/v1/driver/discarded-items": {
       "post": {
-        "description": "เก็บรายการเดิมและเหตุผลใน audit log `driver.queue_item_discarded` — ไม่นำรายการไปใช้งาน · ส่งซ้ำ (kind + clientEventId เดิม) = 200 ไม่บันทึกซ้ำ · รูปของรายการอัปโหลดต่อได้ที่ `POST /v1/documents` ด้วย clientEventId เดิม",
+        "description": "เฉพาะใบตรวจรถที่ข้อตรวจผิดกติกา (เช่น ข้อวิกฤตเป็น NA) และคำขอออกรถที่อ้างใบนั้น · เก็บใบเดิมและเหตุผลเป็นหลักฐาน แจ้งผู้จ่ายงาน ไม่นับว่าตรวจรถแล้ว · ส่งซ้ำ (clientEventId เดิม) = 200 ไม่บันทึก/แจ้งซ้ำ · รูปของใบอัปโหลดต่อได้ที่ `POST /v1/documents` ด้วย clientEventId เดิม",
         "operationId": "DriverQueue_discard",
         "parameters": [
           {
@@ -85051,11 +85051,35 @@
           "403": {
             "$ref": "#/components/responses/Forbidden_driver"
           },
+          "409": {
+            "description": "`conflict` — ใบนี้รับเข้าระบบแล้ว / ยังส่งได้ / เป็นของคนขับคนอื่น"
+          },
           "422": {
             "$ref": "#/components/responses/ValidationFailed"
           },
           "429": {
-            "$ref": "#/components/responses/RateLimited"
+            "description": "เกิน 20 รายการใน 24 ชม.",
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "Retry-After": {
+                "$ref": "#/components/headers/Retry-After"
+              }
+            },
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                }
+              }
+            }
           }
         },
         "security": [
@@ -85063,7 +85087,7 @@
             "bearer": []
           }
         ],
-        "summary": "คนขับยืนยันไม่ส่งรายการที่ระบบไม่รับ (+ เหตุผล)",
+        "summary": "คนขับยืนยันไม่ส่งผลตรวจรถที่ระบบไม่รับ (+ เหตุผล)",
         "tags": [
           "driver"
         ],
@@ -144584,7 +144608,7 @@
             "type": "string",
             "format": "date-time",
             "nullable": true,
-            "description": "เวลาเครื่องที่คนขับกด · null = เครื่องไม่รู้เวลา (ห้ามแต่งเวลา)"
+            "description": "เวลาเครื่องที่คนขับกด (เก็บตามเครื่อง แม้ต่างจากเวลา server) · null = เครื่องไม่รู้เวลา · วันที่ไม่มีจริง / ปีผิดปกติ = เก็บเป็น null ไม่ปฏิเสธ"
           },
           "notice": {
             "nullable": true,
@@ -144743,16 +144767,10 @@
           "kind": {
             "type": "string",
             "enum": [
-              "event",
-              "odometerReading",
-              "issue",
-              "expense",
               "dvirReport",
-              "dvirOverride",
-              "tripResponse",
-              "files"
+              "dvirOverride"
             ],
-            "description": "ชนิดรายการในคิว · files = ไฟล์ของรายการที่ส่งแล้ว"
+            "description": "dvirReport = ใบตรวจรถ · dvirOverride = ขอออกรถที่อ้างใบตรวจนั้น"
           },
           "clientEventId": {
             "type": "string",
@@ -144781,18 +144799,14 @@
           "errorStatus": {
             "type": "number",
             "enum": [
-              400,
               404,
-              409,
-              413,
-              415,
               422
             ],
             "example": 422
           },
           "item": {
             "type": "object",
-            "description": "รายการเดิมทั้งก้อนตามที่ส่ง (เก็บเป็นหลักฐานใน audit log ไม่นำไปใช้งาน) · ≤ 64 KB"
+            "description": "รายการเดิมทั้งก้อนตาม `dvirReports[]` / `dvirOverrides[]` (เก็บเป็นหลักฐาน ไม่นำไปใช้งาน) · ≤ 64 KB"
           }
         },
         "required": [

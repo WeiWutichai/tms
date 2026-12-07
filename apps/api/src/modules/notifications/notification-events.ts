@@ -334,6 +334,37 @@ export class NotificationEvents implements OnModuleInit {
     );
   }
 
+  /** คนขับยืนยันไม่ส่งผลตรวจรถที่ระบบไม่รับ → ผู้จ่ายงาน · ในระบบ · ลิงก์แท็บกิจกรรมของคนขับ */
+  async driverDvirDiscarded(
+    tx: Tx,
+    input: {
+      tenantId: string;
+      driverId: string;
+      driver: string;
+      plate: string;
+      fails: string[];
+      reason: string;
+    },
+  ): Promise<void> {
+    const id = encodeId('driver', input.driverId);
+    await this.safely(tx, 'driver.dvir_discarded', () =>
+      this.notifications.notify(tx, {
+        tenantId: input.tenantId,
+        to: { permissions: ['trips:dispatch'] },
+        channels: ['in_app'],
+        template: 'driver.dvir_discarded',
+        vars: {
+          driver: input.driver,
+          plate: input.plate,
+          fails: input.fails,
+          reason: input.reason,
+        },
+        link: `/fleet/drivers?tab=drv&driver=${id}`,
+        entity: { type: 'driver', id },
+      }),
+    );
+  }
+
   /** P2D-ST6-T03 คนขับไม่ตอบรับงานภายในเวลา → ผู้จ่ายงาน (`trips:dispatch`) · ในระบบเท่านั้น (เหมือน driverTripRejected) */
   async driverTripNoResponse(
     tx: Tx,

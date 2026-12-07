@@ -7,7 +7,7 @@ import { canDiscard, type SyncError } from './sync';
  * - แถวละ 1 การกระทำ (event / เลขไมล์) + แถวรูปของการกระทำนั้นแยก (ต้นแบบ "รูปหลักฐาน 3 รูป")
  * - เวลา = เวลาที่บันทึก (`occurredAt`) ไม่ใช่เวลาที่ส่ง (DRV-221)
  * - ส่งแล้ว: เฉพาะที่ส่งสำเร็จตั้งแต่ `sentSince` (ต้นแบบ "ส่งแล้ววันนี้")
- * ไม่มีการลบจากจอนี้ (DRV-220) — รายการที่ server ไม่รับถาวรเท่านั้นที่คนขับยืนยันไม่ส่งได้ (server เก็บรายการเดิม + เหตุผล)
+ * ไม่มีการลบจากจอนี้ (DRV-220) — ยกเว้นใบตรวจรถที่ server ไม่รับถาวร คนขับยืนยันไม่ส่งได้ (server เก็บรายการเดิม + เหตุผล)
  */
 export type QueueState = 'pending' | 'sending' | 'failed' | 'synced';
 
@@ -22,7 +22,7 @@ export interface QueueRow {
   state: QueueState;
   attempts: number;
   error: SyncError | null;
-  /** ส่งไม่ได้เพราะ server ไม่รับข้อมูลเอง — คนขับยืนยันไม่ส่งได้ (รูปของรายการที่ถูกปฏิเสธ = จัดการที่ตัวรายการ) */
+  /** ใบตรวจรถที่ server ไม่รับ / คำขอออกรถที่อ้างใบซึ่งไม่ส่งแล้ว — คนขับยืนยันไม่ส่งได้ */
   canDiscard: boolean;
   /** event: ชนิด/ผล · เลขไมล์: กม. · รูป: จำนวน */
   event?: Pick<DriverBatchEvent, 'type' | 'outcome' | 'payload'>;
@@ -53,8 +53,6 @@ interface FileAgg {
   attempts: number;
   created_ms: number;
   last_ms: number | null;
-  err: string | null;
-  parent: string | null;
 }
 
 const parse = <T>(s: string | null): T | null => {
@@ -83,11 +81,18 @@ export async function queueRows(
             SUM(CASE WHEN state = 'uploaded' THEN 1 ELSE 0 END) AS uploaded,
             SUM(CASE WHEN state = 'failed' THEN 1 ELSE 0 END) AS failed,
             SUM(CASE WHEN state = 'uploading' THEN 1 ELSE 0 END) AS uploading,
-            MAX(attempts) AS attempts, MIN(created_ms) AS created_ms, MAX(uploaded_ms) AS last_ms,
-            MAX(CASE WHEN state = 'failed' THEN last_error END) AS err,
-            (SELECT CASE WHEN o.discarded_ms IS NOT NULL THEN 'synced' ELSE o.state END FROM outbox o WHERE o.client_event_id = files.client_event_id) AS parent
-       FROM files WHERE discarded_ms IS NULL GROUP BY client_event_id`,
+            MAX(attempts) AS attempts, MIN(created_ms) AS created_ms, MAX(uploaded_ms) AS last_ms
+       FROM files GROUP BY client_event_id`,
     [],
+  );
+  // ใบตรวจรถทุกใบในเครื่องที่ยังไม่ถูกยืนยันไม่ส่ง (รวมที่ส่งแล้ว)
+  const dvirs = new Set(
+    (
+      await db.getAllAsync<{ id: string }>(
+        `SELECT client_event_id AS id FROM outbox WHERE kind = 'dvirReport' AND discarded_ms IS NULL`,
+        [],
+      )
+    ).map((x) => x.id),
   );
   const occurred = new Map(out.map((r) => [r.client_event_id, r.occurred_ms]));
   const rows: QueueRow[] = [];
@@ -103,7 +108,10 @@ export async function queueRows(
       state: r.state,
       attempts: r.attempts,
       error: parse<SyncError>(r.last_error),
-      canDiscard: r.state === 'failed' && canDiscard(parse<SyncError>(r.last_error)),
+      canDiscard: canDiscard(
+        { kind: r.kind, state: r.state, error: parse<SyncError>(r.last_error) },
+        !dvirs.has(parse<{ dvirClientEventId?: string }>(r.body)?.dvirClientEventId ?? ''),
+      ),
       ...(r.kind === 'event' && body
         ? {
             event: {
@@ -129,7 +137,7 @@ export async function queueRows(
       state: done ? 'synced' : f.failed > 0 ? 'failed' : f.uploading > 0 ? 'sending' : 'pending',
       attempts: f.attempts,
       error: null,
-      canDiscard: f.failed > 0 && f.parent === 'synced' && canDiscard(parse<SyncError>(f.err)),
+      canDiscard: false,
       files: { total: f.total, uploaded: f.uploaded },
     });
   }

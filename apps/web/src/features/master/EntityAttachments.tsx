@@ -196,7 +196,7 @@ export function EntityAttachments({
                 <Icon n="lock" s={16} />
               </span>
             )}
-            {canWrite && (
+            {canWrite && r.attachType !== 'DVIR_DISCARDED' && (
               <button
                 type="button"
                 className="tms-vdoc__dl"

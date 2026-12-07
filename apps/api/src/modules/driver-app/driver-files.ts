@@ -18,8 +18,10 @@ export const DRIVER_ACTOR_PREFIX = 'driver:';
 export const DRIVER_OPS = 'DRIVER_OPS';
 export const driverActor = (driverId: string) => `${DRIVER_ACTOR_PREFIX}${driverId}`;
 
-/** entityType ของ audit รายการคิวที่ server ไม่รับและคนขับยืนยันไม่ส่ง (entityId = clientEventId) */
+/** entityType ของ audit ที่เก็บใบตรวจรถเดิมทั้งก้อนซึ่ง server ไม่รับและคนขับยืนยันไม่ส่ง (entityId = clientEventId · มี index) */
 export const DRIVER_QUEUE_ITEM = 'driver_queue_item';
+/** `metadata.attachType` ของรูปใบตรวจรถที่ไม่ส่ง — แสดงในเอกสารแนบของคนขับ (เอาออกไม่ได้) */
+export const DVIR_DISCARDED_PHOTO = 'DVIR_DISCARDED';
 
 /** clientDocumentId ที่ใช้อ้างใน `pods[]` ได้ = UUID (แอปสร้างด้วย UUIDv4) */
 export const CLIENT_DOC_REF = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

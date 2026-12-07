@@ -926,6 +926,7 @@ export const zh: Partial<Record<MessageKey, string>> = {
   'hist.deactivated': '停用',
   'hist.deleted': '删除',
   'hist.ok': '成功',
+  'drv.hist.critical': '关键项',
   'hist.empty': '暂无记录',
   'hist.system': '系统',
   'loc.kind': '地点',

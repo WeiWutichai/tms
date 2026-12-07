@@ -67,6 +67,16 @@ export function isDateTimeWithOffset(v: unknown): boolean {
   return typeof v === 'string' && DATE_TIME_OFFSET.test(v) && !Number.isNaN(new Date(v).getTime());
 }
 
+/** มีอักขระ NUL ในข้อความ/ชื่อช่องใดของ JSON (PostgreSQL เก็บไม่ได้ → 500) */
+export function hasNul(v: unknown): boolean {
+  let found = false;
+  JSON.stringify(v, (k, x: unknown) => {
+    if (k.includes('\0') || (typeof x === 'string' && x.includes('\0'))) found = true;
+    return x;
+  });
+  return found;
+}
+
 /** เวลา (timestamptz) ที่ต้องมี offset — ST4-T01 `occurredAt` (review) */
 export function IsDateTimeWithOffset(options?: ValidationOptions): PropertyDecorator {
   return ValidateBy(
