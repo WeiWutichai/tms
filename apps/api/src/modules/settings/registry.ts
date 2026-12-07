@@ -400,7 +400,7 @@ export const SETTINGS = {
     type: { kind: 'string', max: 200, nullable: true },
     default: null,
     description:
-      'DRV-241: ระยะเวลาเก็บข้อมูลที่แจ้งคนขับ (ข้อความ เช่น "ตลอดสัญญาจ้างและ 2 ปีหลังสิ้นสุด") · null = ใช้ข้อความแม่แบบ',
+      'DRV-241: ระยะเวลาเก็บข้อมูลที่แจ้งคนขับ (ข้อความ เช่น "ตลอดสัญญาจ้างและ 2 ปีหลังสิ้นสุด") · null = ไม่แสดงในแอป',
   },
   'security.require2faAll': {
     group: 'sec',

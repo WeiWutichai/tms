@@ -1,7 +1,7 @@
 import type { DriverApi, LoginResult, SignedIn } from '../api/client';
-import { NetworkError, SessionExpiredError } from '../api/errors';
+import { ApiProblemError, NetworkError, SessionExpiredError } from '../api/errors';
 import type { DriverSession } from '../api/session';
-import type { DriverOtpRequestResult, DriverPrivacyNotice } from '../api/types';
+import type { DriverOtpRequestResult, DriverPrivacyAck, DriverPrivacyNotice } from '../api/types';
 import type { SqlDb } from '../offline/db';
 import type { SignOutCheck, SyncEngine } from '../offline/sync';
 import type { TodayCache } from '../offline/todayCache';
@@ -15,6 +15,17 @@ import { PRIVACY_NOTICE_VERSION, ackCurrent, type PermRecord, type Prefs } from 
 
 /** M10 กด "เริ่มใช้งาน" ก่อนประกาศโหลดเสร็จ: รอไม่เกินนี้ แล้วใช้แม่แบบ */
 export const NOTICE_WAIT_MS = 3_000;
+/** ส่งการรับทราบประกาศไม่สำเร็จ: ลองใหม่เมื่อมีจังหวะหลังจากนี้ (คิวขยับ / เน็ตกลับ / ดึงงานใหม่) */
+export const ACK_RETRY_MS = 60_000;
+/** ออกจากระบบ: รอส่งการรับทราบไม่เกินนี้ (ส่งไม่ทัน = คงไว้ในเครื่อง ส่งเมื่อคนเดิม login) */
+export const ACK_SIGNOUT_WAIT_MS = 3_000;
+
+const contentOf = (n: DriverPrivacyNotice) => ({
+  controllerName: n.controllerName,
+  dpoName: n.dpoName,
+  dpoContact: n.dpoContact,
+  retention: n.retention,
+});
 
 /**
  * สถานะการเข้าใช้แอปคนขับ (P2D-ST3-T02 — M1 / M10 / S5 / บังคับอัปเดต) แยกจาก React เพื่อ test flow ได้โดยไม่ต้อง render
@@ -171,12 +182,92 @@ export function createAppController(deps: AppDeps) {
     driverId: s.driverId ?? '-',
   });
 
+  // ---------- ส่งการรับทราบประกาศให้ server (หลักฐาน) — เบื้องหลัง ไม่ขวาง login / งาน / ออกจากระบบ ----------
+  let ackFlush: Promise<void> | null = null;
+  let ackRetryAt = 0;
+  let ackWrites: Promise<void> = Promise.resolve();
+
+  /** เขียนตามลำดับ (ค่าหลังสุดชนะ) · เก็บไม่ได้ = log */
+  function saveAck(owner: ReturnType<typeof ownerOf>, r: PermRecord): Promise<void> {
+    ackWrites = ackWrites
+      .then(() => deps.prefs.setPerm(owner, r))
+      .catch((e: unknown) => deps.onError?.(e));
+    return ackWrites;
+  }
+
+  async function sendAcks(s: DriverSession, owner: ReturnType<typeof ownerOf>): Promise<void> {
+    for (;;) {
+      const item = snap.session === s ? ack?.pending?.[0] : undefined;
+      if (!item) return;
+      const known = snap.notice?.version === item.noticeVersion ? snap.notice : null;
+      try {
+        await deps.api.privacyAck(
+          { ...item, notice: item.notice ?? (known ? contentOf(known) : null) },
+          owner,
+        );
+      } catch (e) {
+        const refused =
+          e instanceof ApiProblemError && e.permanent && e.status !== 401 && e.status !== 403;
+        if (snap.session === s) ackRetryAt = refused ? Infinity : now() + ACK_RETRY_MS; // ถูกปฏิเสธ = ลองใหม่เมื่อเปิดแอปครั้งหน้า
+        if (!(e instanceof NetworkError)) deps.onError?.(e);
+        return; // ไม่ทิ้ง — ยังอยู่ในเครื่อง
+      }
+      if (snap.session !== s || !ack) return; // ส่งแล้วแต่ session เปลี่ยน: ครั้งหน้าส่งซ้ำได้ (server กันซ้ำ)
+      ack = { ...ack, pending: ack.pending?.filter((x) => x.clientAckId !== item.clientAckId) };
+      await saveAck(owner, ack);
+    }
+  }
+
+  function flushAcks(force = false): Promise<void> {
+    const s = snap.session;
+    if (ackFlush) return ackFlush;
+    if (!s?.tenantId || !s.driverId || !ack?.pending?.length) return Promise.resolve();
+    if (!force && now() < ackRetryAt) return Promise.resolve();
+    const p = sendAcks(s, ownerOf(s)).finally(() => {
+      ackFlush = null;
+      if (snap.session !== s) void flushAcks(); // คนขับใหม่ login ระหว่างรอ
+    });
+    ackFlush = p;
+    return p;
+  }
+
+  /** รายการที่จะส่ง — session ไม่รู้บริษัท/คนขับ = ไม่ส่ง */
+  function ackItem(
+    s: DriverSession | null,
+    r: PermRecord,
+    o: Pick<DriverPrivacyAck, 'source' | 'notice' | 'locale'>,
+  ): DriverPrivacyAck | null {
+    if (!s?.tenantId || !s.driverId || !deps.newId) return null;
+    const at = Date.parse(r.ackAt);
+    return {
+      clientAckId: deps.newId(),
+      noticeVersion: r.noticeVersion,
+      templateVersion: r.templateVersion,
+      acknowledgedAt: Number.isFinite(at) ? new Date(at).toISOString() : null,
+      ...o,
+    };
+  }
+
+  /**
+   * แอป 0.0.3–0.0.4 เก็บไว้ในเครื่องอย่างเดียว → เข้าคิวส่งครั้งเดียว
+   * เฉพาะที่มีเวอร์ชันประกาศของบริษัท: ค่าที่ไม่มีอาจย้ายมาจาก 0.0.2 ซึ่งเก็บต่อเครื่อง (ไม่รู้ว่าคนขับคนไหนกด)
+   */
+  function queueStoredAck(s: DriverSession): void {
+    if (!ack || ack.ackId || !ack.noticeVersion) return;
+    const item = ackItem(s, ack, { source: 'stored' });
+    if (!item) return;
+    ack = { ...ack, ackId: item.clientAckId, pending: [...(ack.pending ?? []), item] };
+    void saveAck(ownerOf(s), ack);
+  }
+
   /**
    * ยังไม่เคยรับทราบ (บริษัท + คนขับนี้) = M10 · เคยแล้ว = ใช้งานต่อ (ประกาศเปลี่ยน → `noticeDue`)
    * `boot`: แอป ≤ 0.0.2 เก็บต่อเครื่อง → นับเป็นของ session ที่ค้างอยู่ (ไม่ล็อกคนขับที่อัปเดตแอปกลางเที่ยว/ออฟไลน์)
    */
   async function phaseAfterLogin(s: DriverSession, boot: boolean): Promise<Phase> {
     ack = null;
+    ackRetryAt = 0;
+    await ackWrites;
     const log = (e: unknown) => {
       deps.onError?.(e);
       return null;
@@ -198,10 +289,12 @@ export function createAppController(deps: AppDeps) {
       }
     }
     if (migrated) await deps.prefs.clearLegacyPerm().catch(log);
+    queueStoredAck(s);
     return ack ? 'ready' : 'perm';
   }
 
   function noteNotice(n: DriverPrivacyNotice | null | undefined): void {
+    void flushAcks();
     if (!n || typeof n.version !== 'string' || n.version === snap.notice?.version) return;
     set({ notice: n });
   }
@@ -262,6 +355,7 @@ export function createAppController(deps: AppDeps) {
           return;
         }
         cur.usable = true;
+        h.engine.onChange(() => void flushAcks()); // เน็ตกลับ / คิวขยับ
         await h.gps?.start();
       } catch (e) {
         deps.onError?.(e);
@@ -284,6 +378,7 @@ export function createAppController(deps: AppDeps) {
     }
     set({ phase });
     if (phase === 'perm') startNotice(r.session);
+    void flushAcks();
   }
 
   const ctl = {
@@ -333,6 +428,7 @@ export function createAppController(deps: AppDeps) {
         noteNotice(cached?.data.privacyNotice);
         set({ phase });
         if (phase === 'perm') startNotice(s);
+        void flushAcks();
         // token หมดอายุ/ถูกเพิกถอนระหว่างเปิดแอป (outbox ส่งตอน start แล้ว refresh ถูกปฏิเสธ) → S5
         if (expiredDuringBoot || deps.api.state().kind === 'sessionExpired') showExpired();
       } catch (e) {
@@ -414,6 +510,7 @@ export function createAppController(deps: AppDeps) {
     async completePerm(
       answers: PermRecord['answers'],
       shown: DriverPrivacyNotice | null,
+      locale?: DriverPrivacyAck['locale'],
     ): Promise<boolean> {
       const at = snap.session;
       if (!shown && noticeLoad) {
@@ -434,10 +531,19 @@ export function createAppController(deps: AppDeps) {
         ackAt: new Date(now()).toISOString(),
         answers,
       };
-      ack = r; // เก็บลงเครื่องไม่ได้ก็ไม่ถามวนใน session นี้
-      if (snap.session)
-        await deps.prefs.setPerm(ownerOf(snap.session), r).catch((e: unknown) => deps.onError?.(e));
+      const item = ackItem(snap.session, r, {
+        source: 'live',
+        notice: shown ? contentOf(shown) : null,
+        locale: locale ?? null,
+      });
+      // เก็บลงเครื่องไม่ได้ก็ไม่ถามวนใน session นี้
+      const kept = ack?.pending ?? [];
+      ack = item
+        ? { ...r, ackId: item.clientAckId, pending: [...kept, item] }
+        : { ...r, pending: kept };
+      if (snap.session) await saveAck(ownerOf(snap.session), ack);
       set({ phase: 'ready' });
+      void flushAcks(true);
       return true;
     },
 
@@ -467,6 +573,16 @@ export function createAppController(deps: AppDeps) {
         if (!check.safe) return { ok: false, check };
         // ตำแหน่งที่ค้าง: ส่งชุดเดียว (≤ 100 จุด) ไม่ขวางการออก (ไม่ใช่หลักฐานงาน — ลบไปพร้อมฐาน)
         await c.h.gps?.flush({ all: true, once: true });
+      }
+      if (ack?.pending?.length) {
+        let h: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+          flushAcks(true),
+          new Promise<void>((resolve) => {
+            h = setTimeout(resolve, ACK_SIGNOUT_WAIT_MS);
+          }),
+        ]);
+        clearTimeout(h);
       }
       // ตั้งแต่นี้ UI ไม่ได้ engine แล้ว (กันบันทึกเพิ่มระหว่างรอ server) และหยุดส่ง
       if (c) {

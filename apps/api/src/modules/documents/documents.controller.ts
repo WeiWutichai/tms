@@ -83,6 +83,7 @@ import {
   CLIENT_DOC_REF,
   DRIVER_ACTOR_PREFIX,
   driverActor,
+  DRIVER_QUEUE_ITEM,
   lockDriverFiles,
 } from '../driver-app/driver-files';
 import {
@@ -423,6 +424,14 @@ export class DocumentsController {
             })) +
             (await tx.dvirReport.count({
               where: { clientEventId: body.clientEventId, driverId: me.id },
+            })) +
+            // รายการที่ server ไม่รับและคนขับยืนยันไม่ส่งแล้ว — รูปยังเก็บเป็นหลักฐาน
+            (await tx.auditLog.count({
+              where: {
+                entityType: DRIVER_QUEUE_ITEM,
+                entityId: body.clientEventId,
+                actorId: driverActor(me.id),
+              },
             }));
           if (!own) throw new ProblemException('not_found');
         }

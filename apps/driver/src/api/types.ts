@@ -309,6 +309,30 @@ export interface DriverSyncBatch {
   tripResponses?: DriverTripResponseItem[];
 }
 
+/** `POST /v1/driver/discarded-items` — รายการที่ server ไม่รับ และคนขับยืนยันไม่ส่ง */
+export interface DriverDiscardItem {
+  kind: OutboxKind | 'files';
+  clientEventId: string;
+  occurredAt: string;
+  discardedAt: string;
+  reason: string;
+  errorCode: string;
+  errorStatus: number;
+  item: object;
+}
+
+/** `POST /v1/driver/privacy-acknowledgements` (M10) */
+export interface DriverPrivacyAck {
+  clientAckId: string;
+  noticeVersion: string | null;
+  templateVersion: string;
+  /** null = เครื่องไม่รู้เวลาที่กด */
+  acknowledgedAt: string | null;
+  notice?: Omit<DriverPrivacyNotice, 'version'> | null;
+  source: 'live' | 'stored';
+  locale?: 'th' | 'en' | 'zh' | null;
+}
+
 export type SyncItemStatus = 'applied' | 'duplicate' | 'conflict' | 'rejected';
 
 export interface DriverSyncResult {

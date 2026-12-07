@@ -63,7 +63,7 @@ describe('M10 สิทธิ์และ PDPA', () => {
     expect(screen.getByTestId('perm-start')).toBeEnabled();
     await fireEvent.press(screen.getByTestId('perm-start'));
     expect(await screen.findByTestId('screen-home')).toBeOnTheScreen();
-    expect(JSON.parse(t.kv.data.get(ackKey({ tenantId: 't1', driverId: 'd1' }))!)).toEqual({
+    expect(JSON.parse(t.kv.data.get(ackKey({ tenantId: 't1', driverId: 'd1' }))!)).toMatchObject({
       templateVersion: PRIVACY_NOTICE_VERSION,
       noticeVersion: null,
       ackAt: new Date(T0).toISOString(),

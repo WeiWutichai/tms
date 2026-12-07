@@ -6,6 +6,8 @@ import type { DriverMe, DriverNotification } from '../api/me';
 import { json, type Seen } from '../api/testing';
 import type {
   DriverCreateDocument,
+  DriverDiscardItem,
+  DriverPrivacyAck,
   DriverPositionBatch,
   DriverSyncBatch,
   DriverToday,
@@ -182,6 +184,10 @@ export function driverServer(data: DriverToday) {
     offline: false,
     events: [] as NonNullable<DriverSyncBatch['events']>,
     vehicleBodies: [] as unknown[],
+    /** M10 รับทราบประกาศที่ส่งมา + token ที่ใช้ */
+    acks: [] as { auth: string | null; body: DriverPrivacyAck }[],
+    /** M17 รายการที่คนขับยืนยันไม่ส่ง */
+    discarded: [] as DriverDiscardItem[],
     /** จุดที่ส่งมา `POST /v1/driver/positions` (P2D-ST6-T04) — ตอบ 207 applied ทุกจุด */
     positions: [] as DriverPositionBatch['positions'][],
     /** P2D-ST4-T01 ไฟล์ที่จอง (`POST /v1/documents`) ตาม clientDocumentId + อัปโหลดเสร็จ (PUT) */
@@ -201,6 +207,17 @@ export function driverServer(data: DriverToday) {
       if (r.headers.get('If-None-Match') === state.etag)
         return json(304, undefined, { ETag: state.etag });
       return json(200, state.data, { ETag: state.etag });
+    }
+    if (r.path === '/v1/driver/privacy-acknowledgements') {
+      state.acks.push({
+        auth: r.headers.get('Authorization'),
+        body: r.body as DriverPrivacyAck,
+      });
+      return json(201, {});
+    }
+    if (r.path === '/v1/driver/discarded-items') {
+      state.discarded.push(r.body as DriverDiscardItem);
+      return json(200, { recordedAt: '2026-12-01T01:00:00.000Z' });
     }
     if (r.path === '/v1/driver/events') {
       const events = (r.body as DriverSyncBatch).events ?? [];

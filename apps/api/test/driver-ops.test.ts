@@ -604,6 +604,39 @@ describe('lane mops: แจ้งปัญหา / ค่าใช้จ่า�
           : { itemCode: x.code, status: 'PASS' },
       ),
     };
+    // แอป 0.0.2: ข้อวิกฤตที่ยังไม่ตรวจส่งเป็น NA → ไม่รับถาวร → คนขับยืนยันไม่ส่ง (เก็บรายการเดิม ไม่มีใบตรวจรถ) แล้วตรวจใหม่ได้
+    const stuckId = randomUUID();
+    const stuck = {
+      ...report,
+      clientEventId: stuckId,
+      items: report.items.map((x) =>
+        x.itemCode === crit.code ? { itemCode: x.itemCode, status: 'NA' } : x,
+      ),
+    };
+    for (let i = 0; i < 2; i++)
+      expect(
+        (await sync(s.token, { dvirReports: [stuck] }).expect(207)).body.results[0],
+      ).toMatchObject({
+        status: 'rejected',
+        error: { code: 'validation_failed', status: 422, errors: [{ code: 'critical_na' }] },
+      });
+    await api(app, s.token)
+      .post('/v1/driver/discarded-items')
+      .send({
+        kind: 'dvirReport',
+        clientEventId: stuckId,
+        occurredAt: stuck.inspectedAt,
+        discardedAt: at(0),
+        reason: 'ตรวจรถใหม่',
+        errorCode: 'validation_failed',
+        errorStatus: 422,
+        item: stuck,
+      })
+      .expect(200);
+    expect(await db.dvirReport.count({ where: { clientEventId: stuckId } })).toBe(0);
+    expect((await api(app, s.token).get('/v1/driver/today').expect(200)).body.dvir.doneToday).toBe(
+      false,
+    );
     const r = await sync(s.token, { dvirReports: [report] }).expect(207);
     expect(r.body.results[0]).toMatchObject({
       kind: 'dvirReport',

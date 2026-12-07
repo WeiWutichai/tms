@@ -84834,6 +84834,244 @@
         ]
       }
     },
+    "/v1/driver/privacy-acknowledgements": {
+      "post": {
+        "description": "คนขับและเครื่องมาจาก token · บันทึก \"รับทราบ\" ไม่ใช่ความยินยอม · แก้/ลบไม่ได้ · ส่งซ้ำด้วย `clientAckId` เดิม = 200 + ผลเดิม · รับเวอร์ชันที่ไม่ใช่ปัจจุบันด้วย (กดตอนออฟไลน์ก่อนบริษัทแก้ประกาศ) · audit `driver.privacy_acknowledged`",
+        "operationId": "DriverPrivacy_create",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DriverPrivacyAckDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "ส่งซ้ำ (clientAckId เดิม)",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverPrivacyAckResultDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverPrivacyAckResultDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_driver"
+          },
+          "409": {
+            "description": "`conflict` — clientAckId ถูกใช้กับการรับทราบอื่นแล้ว"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "บันทึกว่าคนขับรับทราบประกาศความเป็นส่วนตัว (M10)",
+        "tags": [
+          "driver"
+        ],
+        "x-required-scopes": [
+          "driver"
+        ]
+      }
+    },
+    "/v1/drivers/{id}/privacy-acknowledgement": {
+      "get": {
+        "operationId": "DriverPrivacyState_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "description": "id ของ resource หรือ `ext:{externalId}` (เลขของระบบต้นทาง — ASCII ที่พิมพ์ได้ 1–100 ตัว; ไม่พบ/ผิดรูปแบบ = 404)"
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverPrivacyStateDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_master.read"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "การรับทราบประกาศความเป็นส่วนตัวของคนขับ (ล่าสุด)",
+        "tags": [
+          "drivers"
+        ],
+        "x-required-scopes": [
+          "master:read"
+        ]
+      }
+    },
+    "/v1/driver/discarded-items": {
+      "post": {
+        "description": "เก็บรายการเดิมและเหตุผลใน audit log `driver.queue_item_discarded` — ไม่นำรายการไปใช้งาน · ส่งซ้ำ (kind + clientEventId เดิม) = 200 ไม่บันทึกซ้ำ · รูปของรายการอัปโหลดต่อได้ที่ `POST /v1/documents` ด้วย clientEventId เดิม",
+        "operationId": "DriverQueue_discard",
+        "parameters": [
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DriverDiscardItemDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverDiscardResultDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_driver"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "คนขับยืนยันไม่ส่งรายการที่ระบบไม่รับ (+ เหตุผล)",
+        "tags": [
+          "driver"
+        ],
+        "x-required-scopes": [
+          "driver"
+        ]
+      }
+    },
     "/v1/oauth/otp": {
       "post": {
         "description": "ตอบ 202 เหมือนกันทุกเบอร์ (ไม่บอกว่าเบอร์ลงทะเบียนหรือไม่ — SMS ส่งเฉพาะคนขับที่เข้าแอปได้) · ขอใหม่ได้หลัง 60 วินาที (429 `otp_resend_too_soon`) · ล็อกอยู่ = 429 `otp_locked` · เพดาน 3 ครั้ง/10 นาที และ 5 ครั้ง/ชม. ต่อเบอร์ + ต่อ IP (429 `rate_limited`) — มี Retry-After · ขั้นต่อไป `POST /v1/oauth/token` `grant_type=otp`",
@@ -144297,6 +144535,289 @@
           "latest"
         ]
       },
+      "DriverPrivacyContentDto": {
+        "type": "object",
+        "properties": {
+          "controllerName": {
+            "type": "string"
+          },
+          "dpoName": {
+            "type": "string",
+            "nullable": true
+          },
+          "dpoContact": {
+            "type": "string",
+            "nullable": true
+          },
+          "retention": {
+            "type": "string",
+            "nullable": true
+          }
+        },
+        "required": [
+          "controllerName",
+          "dpoName",
+          "dpoContact",
+          "retention"
+        ]
+      },
+      "DriverPrivacyAckDto": {
+        "type": "object",
+        "properties": {
+          "clientAckId": {
+            "type": "string",
+            "format": "uuid",
+            "description": "UUID ที่แอปสร้างต่อการรับทราบ 1 ครั้ง — กันซ้ำ"
+          },
+          "noticeVersion": {
+            "type": "string",
+            "nullable": true,
+            "example": "1.0123456789ab",
+            "description": "`privacyNotice.version` ที่แสดงตอนกด · null = เครื่องยังไม่ได้ประกาศของบริษัท (แสดงเฉพาะแม่แบบในแอป)"
+          },
+          "templateVersion": {
+            "type": "string",
+            "example": "draft-2026-12-01",
+            "description": "เวอร์ชันข้อความแม่แบบในแอป"
+          },
+          "acknowledgedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true,
+            "description": "เวลาเครื่องที่คนขับกด · null = เครื่องไม่รู้เวลา (ห้ามแต่งเวลา)"
+          },
+          "notice": {
+            "nullable": true,
+            "description": "ข้อความที่แสดงจริง — hash ต้องตรงกับ `noticeVersion` (ไม่ตรง = 422)",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DriverPrivacyContentDto"
+              }
+            ]
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "live",
+              "stored"
+            ],
+            "description": "live = กดในแอปรุ่นที่ส่งได้ · stored = ค่าที่แอปรุ่นก่อนเก็บไว้ในเครื่อง ส่งย้อนหลัง"
+          },
+          "locale": {
+            "type": "string",
+            "enum": [
+              "th",
+              "en",
+              "zh"
+            ],
+            "nullable": true,
+            "description": "ภาษาของแอปตอนกด"
+          }
+        },
+        "required": [
+          "clientAckId",
+          "noticeVersion",
+          "templateVersion",
+          "acknowledgedAt",
+          "source"
+        ]
+      },
+      "DriverPrivacyAckResultDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "dpa_0123456789abcdef0123456789abcdef"
+          },
+          "noticeVersion": {
+            "type": "string",
+            "nullable": true
+          },
+          "acknowledgedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "id",
+          "noticeVersion",
+          "acknowledgedAt",
+          "receivedAt"
+        ]
+      },
+      "DriverPrivacyAckRecordDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "dpa_0123456789abcdef0123456789abcdef"
+          },
+          "noticeVersion": {
+            "type": "string",
+            "nullable": true
+          },
+          "acknowledgedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "live",
+              "stored"
+            ]
+          },
+          "hasContent": {
+            "type": "boolean",
+            "description": "มีสำเนาข้อความที่แสดงตอนรับทราบ (false = มีเฉพาะเลขเวอร์ชัน)"
+          },
+          "deviceModel": {
+            "type": "string",
+            "nullable": true,
+            "example": "Samsung SM-A155F"
+          },
+          "appVersion": {
+            "type": "string",
+            "nullable": true,
+            "description": "รุ่นแอปที่ส่ง"
+          }
+        },
+        "required": [
+          "id",
+          "noticeVersion",
+          "acknowledgedAt",
+          "receivedAt",
+          "source",
+          "hasContent",
+          "deviceModel",
+          "appVersion"
+        ]
+      },
+      "DriverPrivacyStateDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "acknowledged",
+              "outdated",
+              "none"
+            ],
+            "description": "acknowledged = รับทราบประกาศปัจจุบันแล้ว · outdated = เคยรับทราบ แต่ไม่ใช่ประกาศปัจจุบัน · none = ระบบยังไม่ได้รับ"
+          },
+          "currentVersion": {
+            "type": "string",
+            "description": "เวอร์ชันประกาศปัจจุบันของบริษัท"
+          },
+          "latest": {
+            "nullable": true,
+            "description": "รายการล่าสุดของประกาศปัจจุบัน — ไม่มี = รายการล่าสุดของประกาศก่อนหน้า",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DriverPrivacyAckRecordDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "currentVersion",
+          "latest"
+        ]
+      },
+      "DriverDiscardItemDto": {
+        "type": "object",
+        "properties": {
+          "kind": {
+            "type": "string",
+            "enum": [
+              "event",
+              "odometerReading",
+              "issue",
+              "expense",
+              "dvirReport",
+              "dvirOverride",
+              "tripResponse",
+              "files"
+            ],
+            "description": "ชนิดรายการในคิว · files = ไฟล์ของรายการที่ส่งแล้ว"
+          },
+          "clientEventId": {
+            "type": "string",
+            "format": "uuid"
+          },
+          "occurredAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "เวลาที่บันทึกรายการเดิม"
+          },
+          "discardedAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "เวลาเครื่องที่คนขับยืนยันไม่ส่ง"
+          },
+          "reason": {
+            "type": "string",
+            "minLength": 3,
+            "maxLength": 500
+          },
+          "errorCode": {
+            "type": "string",
+            "example": "validation_failed",
+            "description": "รหัสที่ server ปฏิเสธ"
+          },
+          "errorStatus": {
+            "type": "number",
+            "enum": [
+              400,
+              404,
+              409,
+              413,
+              415,
+              422
+            ],
+            "example": 422
+          },
+          "item": {
+            "type": "object",
+            "description": "รายการเดิมทั้งก้อนตามที่ส่ง (เก็บเป็นหลักฐานใน audit log ไม่นำไปใช้งาน) · ≤ 64 KB"
+          }
+        },
+        "required": [
+          "kind",
+          "clientEventId",
+          "occurredAt",
+          "discardedAt",
+          "reason",
+          "errorCode",
+          "errorStatus",
+          "item"
+        ]
+      },
+      "DriverDiscardResultDto": {
+        "type": "object",
+        "properties": {
+          "recordedAt": {
+            "type": "string",
+            "format": "date-time"
+          }
+        },
+        "required": [
+          "recordedAt"
+        ]
+      },
       "DriverOtpRequestDto": {
         "type": "object",
         "properties": {
@@ -158387,7 +158908,7 @@
                   "title": "ไม่มีสิทธิ์ทำรายการนี้",
                   "status": 403,
                   "code": "permission_denied",
-                  "instance": "/v1/driver/me",
+                  "instance": "/v1/driver/privacy-acknowledgements",
                   "requestId": "b6a1c2d3-…",
                   "module": "driver",
                   "required": [

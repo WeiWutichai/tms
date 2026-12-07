@@ -18,6 +18,9 @@ export const DRIVER_ACTOR_PREFIX = 'driver:';
 export const DRIVER_OPS = 'DRIVER_OPS';
 export const driverActor = (driverId: string) => `${DRIVER_ACTOR_PREFIX}${driverId}`;
 
+/** entityType ของ audit รายการคิวที่ server ไม่รับและคนขับยืนยันไม่ส่ง (entityId = clientEventId) */
+export const DRIVER_QUEUE_ITEM = 'driver_queue_item';
+
 /** clientDocumentId ที่ใช้อ้างใน `pods[]` ได้ = UUID (แอปสร้างด้วย UUIDv4) */
 export const CLIENT_DOC_REF = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 /** ช่องอ้างไฟล์ใน `pods[]` ของแอป: id ของ server (`doc_…`) หรือ clientDocumentId (UUID) */

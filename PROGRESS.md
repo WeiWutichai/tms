@@ -539,6 +539,13 @@
 
 ## บันทึกรายวัน
 
+### 7 ธ.ค. 2569 (lane mack: หลักฐานรับทราบประกาศความเป็นส่วนตัว · คิวค้างที่ระบบไม่รับ — `p2/driver-privacy-ack` · P2D-ST3-T06 · migration **0243_driver_privacy_ack** · แอป 0.0.5) **[รอ review/CI]**
+
+- **รับทราบประกาศ:** `POST /v1/driver/privacy-acknowledgements` + `GET /v1/drivers/{id}/privacy-acknowledgement` (`driver-privacy.*`) · append-only · audit `driver.privacy_acknowledged` · แอปส่งเบื้องหลัง/ลองใหม่ ไม่ขวาง login และไม่ส่งในนามคนอื่น (`session/controller.ts`, `api/client.ts` `owner`) · ค่าที่ 0.0.3–0.0.4 เก็บในเครื่องส่งย้อนหลัง · เว็บ drawer คนขับแถว "ประกาศความเป็นส่วนตัว"
+- **คิวค้าง (`critical_na` จาก 0.0.2 และรายการอื่นที่ระบบไม่รับถาวร):** M17 "ไม่ส่งรายการนี้" + เหตุผล → `POST /v1/driver/discarded-items` เก็บรายการเดิมใน audit แล้วจึงออกจากระบบได้ · ผลตรวจรถเดิมไม่ถูกแก้และไม่นับว่าตรวจแล้ว · รายการที่แค่รอส่งยังทิ้งไม่ได้
+- **เว็บ:** แก้ข้อความช่วยใน ตั้งค่า → แอปคนขับ (เว้นว่าง = ไม่แสดงในแอป · รุ่นแอปต่ำสุดยังไม่บังคับ)
+- **ค้าง:** ลองบนเครื่องจริง/APK 0.0.5 · server ต้องขึ้นก่อนแจกแอป 0.0.5 · M10 ยังเขียน "ยินยอม" (DR-27 รอทนาย)
+
 ### 7 ธ.ค. 2569 (lane mqr: คนขับเข้าแอปด้วย QR ที่บริษัทออกให้ D-85 — `p2/driver-qr-login` · migration **0242_driver_login_code**) **[รอ review/CI]**
 
 - **API:** `POST/GET /v1/drivers/{id}/app-login-code` (สร้าง: master:write หรือ trips:dispatch ของผู้ใช้ — ผู้จ่ายงานสร้างได้ · ดู: master:read · ต้องมี add-on · ไม่รับ Idempotency-Key) · `POST /v1/oauth/token` `grant_type=driver_qr` (`qrToken` / `loginCode`) · เก็บเฉพาะ hash · ใช้ครั้งเดียว 10 นาที · เดารหัสจำกัดต่อ IP + ทั้งระบบ (สแกน QR ไม่กระทบ) · `driver_device.login_method` QR = เลื่อน 90 วันตอนต่ออายุ, OTP เดิม · test `apps/api/test/driver-login-qr.test.ts`
@@ -552,7 +559,7 @@
 - **M10 (DRV-241):** ใช้ `privacyNotice` ของบริษัทจาก `/driver/today` · รับทราบต่อบริษัท + คนขับ · เวอร์ชันเปลี่ยน = รับทราบใหม่ที่ M2 เมื่อไม่มีเที่ยวที่กำลังทำ · ออฟไลน์ไม่ล็อก · ค่าเดิมของแอป 0.0.2 ย้ายให้
 - **ออฟไลน์:** `offlineMaxHours` = แถบเตือน M2/M17 · `offlineEnabled` ปิด = ไม่มีเน็ตแล้วรับ/เริ่มงานใหม่ไม่ได้ งานที่เริ่มแล้วและแจ้งปัญหา/ค่าใช้จ่าย/ตรวจรถบันทึกได้ตามปกติ (มีผลเมื่อเปิดแอปครั้งถัดไป — spec/12 §3)
 - **M1:** ป้าย "จำเครื่องนี้" ไม่ระบุวัน · แอป 0.0.3 / versionCode 3 · ไม่มี migration · API เปลี่ยนเฉพาะคำอธิบาย `offlineEnabled` · บทความ help 40/41 + ข้อความหน้าตั้งค่าเว็บตรงกับแอป 0.0.3 · test ใหม่ `apps/driver/src/screens/company-settings.flow.test.tsx`
-- **OPEN:** บันทึกการรับทราบประกาศฝั่ง server (ต้อง migration) · server ติด LATE ที่ 72 ชม. คงที่ · ใบตรวจรถที่ค้างจาก 0.0.2 (`critical_na`) ยังค้างในคิวและขวางการออกจากระบบ
+- **OPEN:** server ติด LATE ที่ 72 ชม. คงที่ · (บันทึกการรับทราบฝั่ง server และใบตรวจรถ `critical_na` ที่ค้างจาก 0.0.2 → ทำแล้วใน lane mack)
 
 ### 7 ธ.ค. 2569 (lane mhelp: P2D-ST8-T04 บทความ help center แอปคนขับ — `p2/driver-help-articles` · ไม่มี migration · ไม่แตะ API) **[เสร็จ 7 ธ.ค. 2569 — รอ review/merge]**
 - **บทความ (`packages/help-center/articles/`):** `40-driver-app.md` "แอปคนขับ (สำหรับคนขับ)" (ติดตั้ง APK จากลิงก์ SMS · เข้าสู่ระบบเบอร์ + OTP · M10 สิทธิ์ · งานวันนี้ · ตรวจรถ · ทำงานทีละจุด · POD/ส่งไม่สำเร็จ · จบเที่ยว · แจ้งปัญหา · ค่าใช้จ่าย · ข้อความ · ออฟไลน์ · คิวส่งข้อมูล · ของฉัน/ออกจากระบบ/เปลี่ยนเครื่อง) + `41-driver-app-admin.md` "แอปคนขับ (สำหรับผู้ดูแล)" (เปิด add-on ผ่าน Innovera + คนขับ active · ค่าตั้ง ตั้งค่า → แอปคนขับ · เพิ่มคนขับ/ส่งลิงก์ติดตั้ง · เพิกถอนเครื่อง · ตรวจค่าใช้จ่าย/เคลียร์เงินเบิก · ปัญหาและผลตรวจรถจากแอป) · หมวดใหม่ `แอปคนขับ` ใน `GROUPS` (`src/site.ts`) · ทุกป้าย UI ตรงกับ `apps/driver/src/i18n/th.ts` และ `apps/web/src/i18n/th.ts` · `docs:build` + commit `site/`

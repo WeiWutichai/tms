@@ -65221,6 +65221,75 @@
         ]
       }
     },
+    "/v1/drivers/{id}/privacy-acknowledgement": {
+      "get": {
+        "operationId": "DriverPrivacyState_get",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "description": "id ของ resource หรือ `ext:{externalId}` (เลขของระบบต้นทาง — ASCII ที่พิมพ์ได้ 1–100 ตัว; ไม่พบ/ผิดรูปแบบ = 404)"
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverPrivacyStateDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_master.read"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "การรับทราบประกาศความเป็นส่วนตัวของคนขับ (ล่าสุด)",
+        "tags": [
+          "drivers"
+        ],
+        "x-required-scopes": [
+          "master:read"
+        ]
+      }
+    },
     "/v1/trips/{id}/driver-messages": {
       "get": {
         "operationId": "TripDriverMessages_list",
@@ -85867,6 +85936,92 @@
           "data",
           "nextCursor",
           "hasMore"
+        ]
+      },
+      "DriverPrivacyAckRecordDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "dpa_0123456789abcdef0123456789abcdef"
+          },
+          "noticeVersion": {
+            "type": "string",
+            "nullable": true
+          },
+          "acknowledgedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "receivedAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "source": {
+            "type": "string",
+            "enum": [
+              "live",
+              "stored"
+            ]
+          },
+          "hasContent": {
+            "type": "boolean",
+            "description": "มีสำเนาข้อความที่แสดงตอนรับทราบ (false = มีเฉพาะเลขเวอร์ชัน)"
+          },
+          "deviceModel": {
+            "type": "string",
+            "nullable": true,
+            "example": "Samsung SM-A155F"
+          },
+          "appVersion": {
+            "type": "string",
+            "nullable": true,
+            "description": "รุ่นแอปที่ส่ง"
+          }
+        },
+        "required": [
+          "id",
+          "noticeVersion",
+          "acknowledgedAt",
+          "receivedAt",
+          "source",
+          "hasContent",
+          "deviceModel",
+          "appVersion"
+        ]
+      },
+      "DriverPrivacyStateDto": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "enum": [
+              "acknowledged",
+              "outdated",
+              "none"
+            ],
+            "description": "acknowledged = รับทราบประกาศปัจจุบันแล้ว · outdated = เคยรับทราบ แต่ไม่ใช่ประกาศปัจจุบัน · none = ระบบยังไม่ได้รับ"
+          },
+          "currentVersion": {
+            "type": "string",
+            "description": "เวอร์ชันประกาศปัจจุบันของบริษัท"
+          },
+          "latest": {
+            "nullable": true,
+            "description": "รายการล่าสุดของประกาศปัจจุบัน — ไม่มี = รายการล่าสุดของประกาศก่อนหน้า",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DriverPrivacyAckRecordDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "status",
+          "currentVersion",
+          "latest"
         ]
       },
       "DriverProfileDto": {
@@ -118749,7 +118904,7 @@
                   "title": "ไม่มีสิทธิ์ทำรายการนี้",
                   "status": 403,
                   "code": "permission_denied",
-                  "instance": "/v1/driver/me",
+                  "instance": "/v1/driver/privacy-acknowledgements",
                   "requestId": "b6a1c2d3-…",
                   "module": "driver",
                   "required": [

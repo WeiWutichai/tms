@@ -344,6 +344,12 @@ import {
 import { DriverAuthService } from './modules/driver-app/driver-auth.service';
 import { ActiveDriverMeter } from './modules/driver-app/active-driver-meter';
 import { DriverLoginCodeService } from './modules/driver-app/driver-login-code.service';
+import {
+  DriverPrivacyController,
+  DriverPrivacyService,
+  DriverPrivacyStateController,
+} from './modules/driver-app/driver-privacy.controller';
+import { DriverQueueController } from './modules/driver-app/driver-queue.controller';
 import { DriverDevicesController } from './modules/driver-app/driver-devices.controller';
 import {
   DriverNotificationsController,
@@ -532,6 +538,9 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     BillingAccountController,
     DriversController,
     DriverDevicesController,
+    DriverPrivacyController,
+    DriverPrivacyStateController,
+    DriverQueueController,
     DriverOtpController,
     DriverMeController,
     DriverTodayController,
@@ -689,6 +698,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     DriversService,
     DriverAuthService,
     DriverLoginCodeService,
+    DriverPrivacyService,
     ActiveDriverMeter,
     DriverScope,
     DriverNotificationsService,

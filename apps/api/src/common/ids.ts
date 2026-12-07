@@ -133,6 +133,8 @@ export const ID_PREFIX = {
   driverDevice: 'dev',
   /** D-85 QR เข้าแอปคนขับ (driver_login_code) */
   driverLoginCode: 'dlc',
+  /** การรับทราบประกาศความเป็นส่วนตัวของคนขับ (driver_privacy_acknowledgement) */
+  driverPrivacyAck: 'dpa',
   /** ผู้ขาย / อู่ซ่อม (vendor — PLAN §11.1 · docs ไม่ได้ระบุ prefix) */
   vendor: 'ven',
   /** แผน PM ต่อประเภทรถ (maintenance_plan — docs/01 §3.8 `mpl_`) */

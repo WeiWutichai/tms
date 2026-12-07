@@ -175,6 +175,7 @@ export function testApp(
               db,
               transport: {
                 syncBatch: (b, k) => api.syncBatch(b, k),
+                discardItem: (b) => api.discardItem(b, { tenantId, driverId }),
                 uploadFile: createUploader({ api, putFile }),
               },
               clock,

@@ -43,7 +43,7 @@ const unsent = (c: SignOutCheck) => c.pending + c.failed + c.pendingFiles + c.fa
 type Dialog =
   | { kind: 'logout' }
   | { kind: 'switch' }
-  | { kind: 'blocked'; n: number; switching: boolean }
+  | { kind: 'blocked'; n: number; failed: number; switching: boolean }
   | null;
 
 /**
@@ -113,7 +113,13 @@ export function MeScreen() {
     setBusy(true);
     try {
       const r = switching ? await app.switchCompany() : await app.signOut();
-      if (!r.ok) setDialog({ kind: 'blocked', n: unsent(r.check), switching });
+      if (!r.ok)
+        setDialog({
+          kind: 'blocked',
+          n: unsent(r.check),
+          failed: r.check.failed + r.check.failedFiles,
+          switching,
+        });
     } catch (e) {
       app.noteError(e);
       say(t('apiErr.generic'));
@@ -128,7 +134,13 @@ export function MeScreen() {
       .engine()
       ?.signOutCheck()
       .catch(() => null);
-    if (c && !c.safe) setDialog({ kind: 'blocked', n: unsent(c), switching: kind === 'switch' });
+    if (c && !c.safe)
+      setDialog({
+        kind: 'blocked',
+        n: unsent(c),
+        failed: c.failed + c.failedFiles,
+        switching: kind === 'switch',
+      });
     else setDialog({ kind });
   };
 
@@ -292,7 +304,12 @@ export function MeScreen() {
         title={t(dialog?.kind === 'blocked' && dialog.switching ? 'switch.title' : 'logout.title')}
         body={
           dialog?.kind === 'blocked'
-            ? t(dialog.switching ? 'switch.blockedBody' : 'logout.blockedBody', { n: dialog.n })
+            ? [
+                t(dialog.switching ? 'switch.blockedBody' : 'logout.blockedBody', { n: dialog.n }),
+                dialog.failed ? t('logout.refused') : '',
+              ]
+                .filter(Boolean)
+                .join('\n')
             : ''
         }
         onDismiss={() => setDialog(null)}

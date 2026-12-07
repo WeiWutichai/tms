@@ -48,6 +48,17 @@ export interface DriverAppConfig {
   privacyNotice: DriverPrivacyNotice;
 }
 
+export type DriverPrivacyContent = Omit<DriverPrivacyNotice, 'version'>;
+
+/** hash 12 ตัวของข้อความประกาศ (ส่วนหลังของ `version`) — ลำดับ key คงที่ */
+export function privacyContentHash(n: DriverPrivacyContent): string {
+  const { controllerName, dpoName, dpoContact, retention } = n;
+  return createHash('sha256')
+    .update(JSON.stringify({ controllerName, dpoName, dpoContact, retention }))
+    .digest('hex')
+    .slice(0, 12);
+}
+
 const str = (v: unknown): string | null => (typeof v === 'string' && v.trim() ? v : null);
 
 /**
@@ -72,7 +83,6 @@ export async function driverAppConfig(db: Db, tenantId: string): Promise<DriverA
     dpoContact: str(s['driverApp.privacyDpoContact']),
     retention: str(s['driverApp.privacyRetention']),
   };
-  const hash = createHash('sha256').update(JSON.stringify(notice)).digest('hex').slice(0, 12);
   return {
     dispatcherPhone: str(s['driverApp.dispatcherPhone']) ?? str(s['tracking.contactPhone']),
     appSettings: {
@@ -86,6 +96,9 @@ export async function driverAppConfig(db: Db, tenantId: string): Promise<DriverA
       allowGalleryPhotos: s['driverApp.allowGalleryPhotos'] === true,
       minAppVersion: str(s['driverApp.minAppVersion']),
     },
-    privacyNotice: { version: `${DRIVER_PRIVACY_TEMPLATE_VERSION}.${hash}`, ...notice },
+    privacyNotice: {
+      version: `${DRIVER_PRIVACY_TEMPLATE_VERSION}.${privacyContentHash(notice)}`,
+      ...notice,
+    },
   };
 }

@@ -128,6 +128,12 @@ export const MIGRATIONS: string[] = [
   CREATE INDEX outbox_state_order ON outbox (state, occurred_ms, seq);
   CREATE INDEX outbox_trip ON outbox (trip_id);
   `,
+  // 6: รายการ/ไฟล์ที่ server ไม่รับถาวร และคนขับยืนยันไม่ส่ง (server เก็บรายการเดิม + เหตุผลแล้ว) — ไม่นับเป็นค้าง
+  //    แถวยังเป็น 'failed' (ไม่มีผลกับงาน) · รูปของรายการยังส่งต่อ
+  `
+  ALTER TABLE outbox ADD COLUMN discarded_ms INTEGER;
+  ALTER TABLE files ADD COLUMN discarded_ms INTEGER;
+  `,
 ];
 
 export async function migrate(db: SqlDb): Promise<void> {

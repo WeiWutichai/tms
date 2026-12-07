@@ -4,6 +4,7 @@ import {
   ApiProblemError,
   NetworkError,
   SessionExpiredError,
+  SessionOwnerError,
   UpgradeRequiredError,
   toProblem,
 } from './errors';
@@ -11,6 +12,7 @@ import type { DriverSession, TokenStore } from './session';
 import type {
   DriverBatchEvent,
   DriverChangeVehicle,
+  DriverDiscardItem,
   DriverDvirTemplate,
   DriverExpenses,
   DriverCreateDocument,
@@ -19,6 +21,7 @@ import type {
   DriverLocationStateResult,
   DriverOtpRequestResult,
   DriverPositionBatch,
+  DriverPrivacyAck,
   DriverPositionBatchResult,
   DriverSyncBatch,
   DriverSyncBatchResult,
@@ -74,6 +77,13 @@ export interface CallOptions {
   auth?: boolean;
   /** ค่าเดิมเมื่อส่งซ้ำ — ไม่ส่ง = สร้างใหม่ทุกครั้ง (เฉพาะคำขอเขียนที่ต้อง login) */
   idempotencyKey?: string;
+  /** ส่งเฉพาะเมื่อ token ที่จะใช้จริงเป็นของคนขับ + บริษัทนี้ (ไม่ใช่ = SessionOwnerError ไม่ส่ง) */
+  owner?: SessionOwner;
+}
+
+export interface SessionOwner {
+  tenantId: string;
+  driverId: string;
 }
 
 export interface CallResult<T> {
@@ -332,6 +342,10 @@ export function createDriverApi(opts: DriverApiOptions) {
         toProblem(426, { code: 'upgrade_required', storeUrl: state.storeUrl }),
       );
     }
+    const assertOwner = (s: DriverSession) => {
+      if (o.owner && (s.tenantId !== o.owner.tenantId || s.driverId !== o.owner.driverId))
+        throw new SessionOwnerError('session belongs to another driver');
+    };
     const auth = o.auth !== false;
     const idemKey = auth && method !== 'GET' ? (o.idempotencyKey ?? opts.newId()) : undefined;
     if (!auth) return rawSend<T>(method, path, o, null, undefined);
@@ -344,12 +358,14 @@ export function createDriverApi(opts: DriverApiOptions) {
     if (session.refreshToken && session.accessExpiresAt - REFRESH_SKEW_MS <= now()) {
       session = await refresh();
     }
+    assertOwner(session);
     try {
       return await rawSend<T>(method, path, o, session, idemKey);
     } catch (e) {
       if (!(e instanceof ApiProblemError) || e.status !== 401) throw e;
       // 401 → refresh ครั้งเดียวแล้วส่งซ้ำด้วย Idempotency-Key เดิม · ยัง 401 = token ถูกเพิกถอน → S5
       session = await refresh(session.accessToken);
+      assertOwner(session);
       try {
         return await rawSend<T>(method, path, o, session, idemKey);
       } catch (e2) {
@@ -551,6 +567,14 @@ export function createDriverApi(opts: DriverApiOptions) {
         // การกันซ้ำใช้ `clientDocumentId` (server คืนแถวเดิม + URL ใหม่)
         (await call<DriverDocument>('POST', '/v1/documents', { body })).data
       );
+    },
+    /** M10 รับทราบประกาศ — ส่งในนามคนขับที่กดเท่านั้น · server กันซ้ำด้วย clientAckId */
+    async privacyAck(body: DriverPrivacyAck, owner: SessionOwner): Promise<void> {
+      await call('POST', '/v1/driver/privacy-acknowledgements', { body, owner });
+    },
+    /** M17 คนขับยืนยันไม่ส่งรายการที่ server ไม่รับ — server เก็บรายการเดิม + เหตุผล (ส่งซ้ำได้) */
+    async discardItem(body: DriverDiscardItem, owner: SessionOwner): Promise<void> {
+      await call('POST', '/v1/driver/discarded-items', { body, owner });
     },
     /** `POST /v1/driver/stops/{id}/events` — event เดียวทันทีเมื่อออนไลน์ (body/ผลเหมือน batch 1 รายการ) */
     async stopEvent(
