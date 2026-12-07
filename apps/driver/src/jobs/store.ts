@@ -45,6 +45,8 @@ export interface JobsSnapshot {
   data: DriverToday | null;
   /** อ่าน cache / ดึงครั้งแรกเสร็จแล้ว (ก่อนนี้ = ยังไม่รู้ว่ามีงานไหม — ไม่แสดง S1) */
   loaded: boolean;
+  /** อ่านคิวในเครื่องครบแล้ว (ก่อนนี้ยังไม่รู้ว่ามีงานที่เริ่มแล้วแต่ยังไม่ส่งหรือไม่) */
+  queueLoaded: boolean;
   refreshing: boolean;
   /** ดึงไม่สำเร็จรอบล่าสุด (ใช้ของเดิม) */
   error: MessageKey | null;
@@ -54,6 +56,8 @@ export interface JobsSnapshot {
   /** รายการค้างส่ง (ไอคอน sync) */
   pending: number;
   online: boolean;
+  /** DRV-074: ส่งข้อมูลไม่ได้เกิน `offlineMaxHours` — ค้างมากี่ชั่วโมง (null = ไม่เตือน) */
+  staleHours: number | null;
   gps: GpsStatus;
   ackedCancelled: ReadonlySet<string>;
   changed: ReadonlySet<string>;
@@ -77,12 +81,14 @@ export function createJobsStore(deps: JobsDeps) {
   let snap: JobsSnapshot = {
     data: null,
     loaded: false,
+    queueLoaded: false,
     refreshing: false,
     error: null,
     events: [],
     odometers: [],
     pending: 0,
     online: true,
+    staleHours: null,
     gps: 'on',
     ackedCancelled: new Set(),
     changed: new Set(),
@@ -131,6 +137,7 @@ export function createJobsStore(deps: JobsDeps) {
         odometers: localOdometers(items),
         pending: st.pending + st.failed,
         online: st.online,
+        staleHours: st.offlineWarning ? st.unsentHours : null,
       });
       if (wasOffline && st.online && foreground) void refresh(); // เน็ตกลับมา (ตอนอยู่หน้าจอ) → ดึงงานใหม่ด้วย
     } catch (e) {
@@ -198,6 +205,7 @@ export function createJobsStore(deps: JobsDeps) {
       set({ error: errKey(e) });
     } finally {
       set({ refreshing: false, loaded: true });
+      if (!stopped) void reloadQueue(); // อายุรายการค้างเปลี่ยนตามเวลา (แถบเตือน DRV-074)
     }
   }
 
@@ -264,7 +272,7 @@ export function createJobsStore(deps: JobsDeps) {
         changed,
         ...(cached && isToday(cached.data) ? { data: cached.data, loaded: true } : {}),
       });
-      await Promise.all([reloadQueue(), checkGps()]);
+      await Promise.all([reloadQueue().then(() => set({ queueLoaded: true })), checkGps()]);
       await refresh();
     },
     stop(): void {

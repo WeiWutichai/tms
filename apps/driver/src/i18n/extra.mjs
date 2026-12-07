@@ -5,6 +5,21 @@ export const EXTRA = {
   // ค่าที่ไม่ขึ้นกับภาษา
   'login.phoneCc': { en: '+66', zh: '+66' },
   'login.phonePh': { en: '81 234 5678', zh: '81 234 5678' },
+  'login.remember': { en: 'Remember this device', zh: '记住此设备' },
+  'sync.staleTitle': { en: 'No data sent for {h} hours', zh: '已 {h} 小时未发送数据' },
+  'sync.staleDesc': { en: 'Please find a signal', zh: '请寻找信号' },
+  'sync.offlineDisabled': {
+    en: 'No internet. Your company requires a connection to accept or start jobs',
+    zh: '无网络，公司要求联网后才能接受或开始任务',
+  },
+  'sync.offlineDisabledSub': {
+    en: 'Reconnect and try again',
+    zh: '请联网后重试',
+  },
+  'dvir.needCrit': {
+    en: 'Check all critical items ({left} left)',
+    zh: '请检查所有关键项（剩余 {left}）',
+  },
   'lang.th': { en: 'TH', zh: 'TH' },
   'lang.en': { en: 'EN', zh: 'EN' },
   'lang.zh': { en: '中文', zh: '中文' },

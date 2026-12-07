@@ -2,6 +2,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import { AppRoot as App } from '../../App';
 import { problem, json, type Seen } from '../api/testing';
 import { color } from '../theme';
+import { today } from '../jobs/testing';
 import { PERM_KEY, PRIVACY_NOTICE_VERSION } from '../session/prefs';
 import { otpAccepted, session, testApp, token, INSTALLATION } from '../session/testing';
 import { nationalDisplay, resendWaitMs, toE164 } from './LoginScreen';
@@ -240,8 +241,10 @@ describe('M1 เข้าสู่ระบบ (flow)', () => {
     expect(t.seen.every((r) => r.method === 'GET' && bg.has(r.path))).toBe(true);
   });
 
-  it('ประกาศความเป็นส่วนตัวเวอร์ชันใหม่ → ต้องผ่าน M10 อีกครั้ง', async () => {
-    const t = testApp(() => json(200, {}), { session: session() });
+  it('แม่แบบประกาศในแอปเวอร์ชันใหม่ → ต้องผ่าน M10 อีกครั้ง', async () => {
+    const t = testApp((r) => json(200, r.path === '/v1/driver/today' ? today({ trips: [] }) : {}), {
+      session: session(),
+    });
     t.kv.data.set(PERM_KEY, JSON.stringify({ noticeVersion: 'old', ackAt: 'x', answers: {} }));
     await render(<App app={t.app} />);
     expect(await screen.findByTestId('screen-perm')).toBeOnTheScreen();

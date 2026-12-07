@@ -38,7 +38,10 @@ export const DRIVER_WRITABLE_TRIP_STATUSES = [
   'IN_PROGRESS',
 ] as const satisfies readonly TripStatus[];
 
-/** DR-22 ระยะทำงานออฟไลน์ (`driverApp.offlineMaxHours` ค่าเริ่ม 72 — ค่าตั้งต่อบริษัทใน P2D-ST2-T05) */
+/**
+ * อายุคิวที่ server นับทันที (เกิน = LATE `QUEUE_EXPIRED` — spec/12 §3 P2D-ST2-T03) — ค่าคงที่ ไม่ตาม `driverApp.offlineMaxHours`
+ * ซึ่ง DR-22 ให้เป็นแถบเตือนในแอปเท่านั้น [OPEN — lead/PO: ให้ตามค่าตั้งหรือไม่]
+ */
 export const DRIVER_OFFLINE_MAX_HOURS = 72;
 
 export interface DriverScopeOpts {

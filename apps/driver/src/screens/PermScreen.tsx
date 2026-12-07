@@ -57,7 +57,11 @@ export function PermScreen() {
   // P2D-ST6-T01 เปิดจาก M9 "สิทธิ์ของแอป" (ต้นแบบ permFrom 'me'): หัว "สิทธิ์ของแอป" + ย้อนกลับ · ไม่มีปุ่มเริ่มใช้งาน · รับทราบ PDPA แล้ว
   const fromMe = useRoute<RouteProp<RootStackParamList, 'Perm'>>().params?.fromMe === true;
   const nav = useNavigation();
-  const [pdpa, setPdpa] = useState(fromMe);
+  // ติ๊กผูกกับเวอร์ชันที่แสดง: ประกาศเปลี่ยนระหว่างอยู่จอนี้ = ต้องติ๊กใหม่
+  const notice = snap.notice;
+  const shown = notice?.version ?? '-';
+  const [ticked, setTicked] = useState<string | null>(fromMe && !snap.noticeDue ? shown : null);
+  const pdpa = ticked === shown;
   const [policy, setPolicy] = useState(false);
   const [toast, say, toastSub] = useToast();
   const inset = useSafeAreaInsets().bottom;
@@ -85,13 +89,27 @@ export function PermScreen() {
     setA((p) => ({ ...p, [k]: v }));
   };
 
+  // DRV-241: แม่แบบ + ช่องที่บริษัทกรอก (ไม่กรอก = ไม่แสดงแถว)
+  const company = notice?.controllerName || snap.session?.tenantName || t('policy.company');
+  const fields = notice
+    ? [
+        t('policy.controller', { v: company }),
+        notice.dpoName ? t('policy.dpo', { v: notice.dpoName }) : '',
+        notice.dpoContact ? t('policy.dpoContact', { v: notice.dpoContact }) : '',
+        notice.retention ? t('policy.retention', { v: notice.retention }) : '',
+      ].filter(Boolean)
+    : [];
+  const body = t('policy.body', { company });
+  const policyBody = fields.length ? `${body}\n\n${fields.join('\n')}` : body;
   const closePolicy = useCallback(() => setPolicy(false), []);
   const blocker = permBlocker(a, pdpa);
   const start = () => {
     const answers: Partial<Record<PermKind, PermAnswer>> = {};
     for (const [k] of ROWS)
       if (answered(a[k])) answers[k] = a[k] === 'granted' ? 'granted' : 'denied';
-    void app.completePerm(answers);
+    void app.completePerm(answers, notice).then((ok) => {
+      if (!ok) say(t('perm.needPdpa'));
+    });
   };
 
   return (
@@ -149,7 +167,7 @@ export function PermScreen() {
             testID="perm-pdpa"
             label={t('perm.pdpaAck')}
             checked={pdpa}
-            onToggle={() => setPdpa((v) => !v)}
+            onToggle={() => setTicked(pdpa ? null : shown)}
           />
           <Pressable
             accessibilityRole="button"
@@ -184,7 +202,7 @@ export function PermScreen() {
         visible={policy}
         testID="policy-dialog"
         title={t('policy.title')}
-        body={t('policy.body', { company: snap.session?.tenantName ?? t('policy.company') })}
+        body={policyBody}
         buttons={[{ label: t('policy.close'), bold: true, onPress: () => setPolicy(false) }]}
         onDismiss={closePolicy}
         scroll

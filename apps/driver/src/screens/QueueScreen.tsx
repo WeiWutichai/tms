@@ -116,8 +116,16 @@ export function QueueScreen() {
           .filter(Boolean)
           .join(' · ');
 
+  const blocked = st?.paused === 'blocked' && !!st.pauseError;
   const callout =
-    !online && pend.length ? (
+    st?.offlineWarning && !(online && blocked) ? (
+      <Callout
+        tone="warn"
+        icon="cloud-off"
+        title={t('sync.staleTitle', { h: st.unsentHours })}
+        desc={t('sync.staleDesc')}
+      />
+    ) : !online && pend.length ? (
       <Callout
         tone="warn"
         icon="cloud-off"

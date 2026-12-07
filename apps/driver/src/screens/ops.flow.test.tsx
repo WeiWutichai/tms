@@ -376,6 +376,10 @@ describe('M7 ตรวจรถก่อนออก (P2D-ST7-T02)', () => {
     await fireEvent.changeText(screen.getByTestId('dvir-odo'), '245180');
     expect(screen.getByTestId('dvir-primary')).toHaveTextContent('แจ้งฝ่ายจัดรถ');
     await fireEvent.press(screen.getByTestId('dvir-primary'));
+    // ข้อวิกฤตอื่นยังไม่ตรวจ → ส่งไม่ได้ (server ไม่รับ NA ของข้อวิกฤต — critical_na ทำให้ใบค้างในคิว)
+    expect(await screen.findByText('ตรวจข้อวิกฤตให้ครบ (เหลือ 1)')).toBeOnTheScreen();
+    await fireEvent.press(screen.getByTestId('dvir-seg-LIGHTS-PASS'));
+    await fireEvent.press(screen.getByTestId('dvir-primary'));
     expect(await screen.findByText('ถ่ายรูปและเขียนหมายเหตุข้อที่ผิดปกติ')).toBeOnTheScreen();
     await shoot('dvir-photos-TIRES-add');
     await fireEvent.changeText(screen.getByTestId('dvir-note-TIRES'), 'ยางแบน');
@@ -390,7 +394,7 @@ describe('M7 ตรวจรถก่อนออก (P2D-ST7-T02)', () => {
     const d = dvirs(x.srv)[0]!;
     expect(d.items.map((i) => [i.itemCode, i.status])).toEqual([
       ['TIRES', 'FAIL'],
-      ['LIGHTS', 'NA'],
+      ['LIGHTS', 'PASS'],
       ['HORN', 'NA'],
     ]);
     expect(d.items[0]).toMatchObject({ note: 'ยางแบน' });
@@ -412,6 +416,24 @@ describe('M7 ตรวจรถก่อนออก (P2D-ST7-T02)', () => {
       ]),
     );
     await waitFor(() => expect(x.srv.state.events.map((e) => e.type)).toEqual(['DEPART']));
+  });
+
+  it('บริษัทปิดทำงานออฟไลน์: ตรวจรถออฟไลน์บันทึกได้ แต่เริ่มงานไม่ได้ → M3 บอกเหตุผลชัด ยังไม่เริ่มงาน', async () => {
+    const x = await boot(required({ appSettings: { offlineEnabled: false } }));
+    await screen.findByTestId('job-card-t1');
+    await fireEvent.press(screen.getByTestId('home-primary'));
+    await screen.findByTestId('dvir-item-TIRES');
+    offline(x);
+    await fireEvent.press(screen.getByTestId('dvir-all-ok'));
+    await fireEvent.changeText(screen.getByTestId('dvir-odo'), '245180');
+    await fireEvent.press(screen.getByTestId('dvir-primary'));
+    expect(await screen.findByTestId('screen-job')).toBeOnTheScreen();
+    expect(
+      await screen.findByText('ไม่มีอินเทอร์เน็ต บริษัทให้รับหรือเริ่มงานเมื่อออนไลน์เท่านั้น'),
+    ).toBeOnTheScreen();
+    expect(screen.getByTestId('bottom-bar-primary')).toHaveTextContent('เริ่มงาน');
+    const kinds = (await x.t.app.engine()!.items()).map((i) => i.kind);
+    expect(kinds).toEqual(['dvirReport']);
   });
 
   it('ออฟไลน์และไม่เคยโหลดรายการตรวจ → แจ้ง "โหลดรายการตรวจไม่ได้" · เคยโหลดแล้ว → ตรวจออฟไลน์ได้ด้วยชุดในเครื่อง', async () => {

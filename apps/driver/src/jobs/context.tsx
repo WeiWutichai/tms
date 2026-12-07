@@ -63,6 +63,12 @@ export function JobsProvider({ children }: { children: ReactNode }) {
       store.stop();
     };
   }, [store]);
+  // ประกาศความเป็นส่วนตัวของบริษัท (DRV-241) → controller ตัดสินว่าต้องรับทราบใหม่ไหม
+  useEffect(() => {
+    const push = () => app.noteNotice(store.get().data?.privacyNotice);
+    push();
+    return store.subscribe(push);
+  }, [app, store]);
   useGpsTracking(store);
   return <Ctx.Provider value={store}>{children}</Ctx.Provider>;
 }

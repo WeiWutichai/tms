@@ -94,6 +94,8 @@ export function DvirScreen() {
     (x) => !(shots[x.code]?.length ?? 0) || (notes[x.code] ?? '').trim().length < DVIR_NOTE_MIN,
   );
   const crits = bads.filter((x) => x.critical);
+  // ข้อวิกฤตที่ยังไม่ตรวจ: ส่งเป็น NA ไม่ได้ (server 422 `critical_na` → ใบค้างในคิวถาวร) — ต้องตรวจครบก่อนแจ้งฝ่ายจัดรถ
+  const critLeft = list.filter((x) => x.critical && !marks[x.code]).length;
   const km = parseKm(odo);
   // ส่งแล้วและข้อวิกฤตไม่ผ่าน ยังไม่ระบุเหตุผลออกรถ = สถานะ "แจ้งฝ่ายจัดรถแล้ว" (ต้นแบบ dvSent)
   const sent = state.done && state.critical && !state.overridden;
@@ -114,6 +116,7 @@ export function DvirScreen() {
     if (trip) {
       const v = deriveTrip(trip, store.get().events);
       if (v.phase === 'waitStart') {
+        // ผลตรวจบันทึกแล้วแต่เริ่มงานไม่ได้ (`offlineEnabled` ปิด) → M3 แสดงเหตุผลที่เริ่มไม่ได้ ไม่ใช่ข้อความสำเร็จ
         const n2 = await actions.depart(v, true, true);
         nav.replace('Job', { tripId: trip.id, notice: n2 ?? { msg, ...(sub ? { sub } : {}) } });
         return;
@@ -141,7 +144,7 @@ export function DvirScreen() {
           odometerKm: km,
           lat: x.gps?.lat ?? null,
           lng: x.gps?.lng ?? null,
-          // ข้อที่ยังไม่ได้ตรวจ (แจ้งฝ่ายจัดรถเมื่อพบข้อวิกฤต — ต้นแบบไม่บังคับครบ) = NA
+          // ข้อไม่วิกฤตที่ยังไม่ได้ตรวจ (แจ้งฝ่ายจัดรถเมื่อพบข้อวิกฤต — ต้นแบบไม่บังคับครบ) = NA
           items: list.map((it) => {
             const m = marks[it.code];
             const status: DvirItemStatus = m === 'PASS' ? 'PASS' : m === 'FAIL' ? 'FAIL' : 'NA';
@@ -219,8 +222,12 @@ export function DvirScreen() {
       testID: 'dvir-primary',
       label: t('dvir.notify'),
       icon: 'send',
-      ok: !miss.length && km !== null && !busy,
-      why: miss.length ? t('dvir.needBadInfo') : t('dvir.needOdo'),
+      ok: !critLeft && !miss.length && km !== null && !busy,
+      why: critLeft
+        ? t('dvir.needCrit', { left: critLeft })
+        : miss.length
+          ? t('dvir.needBadInfo')
+          : t('dvir.needOdo'),
       onPress: () => void submit(),
     };
   else if (tpl)

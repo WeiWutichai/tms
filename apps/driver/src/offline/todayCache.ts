@@ -1,6 +1,6 @@
 import { ApiProblemError, NetworkError } from '../api/errors';
 import type { TodayResult } from '../api/client';
-import type { DriverToday } from '../api/types';
+import type { DriverAppSettings, DriverToday } from '../api/types';
 import { setMeta, type SqlDb } from './db';
 import type { Clock } from './sync';
 
@@ -26,6 +26,8 @@ export function createTodayCache(deps: {
   clock: Clock;
   /** เรียกทุกครั้งที่ได้ข้อมูลใหม่ (ให้ outbox รู้สถานะเที่ยว — purge) */
   onTrips?: (trips: { id: string; status: string }[]) => Promise<void>;
+  /** ค่าตั้งแอปของบริษัท — ทุกครั้งที่ต่อ server ได้ (รวม 304) */
+  onSettings?: (s: DriverAppSettings) => Promise<void>;
 }) {
   const { db, api, clock } = deps;
   const keyOf = (date?: string) => date ?? 'all';
@@ -61,6 +63,7 @@ export function createTodayCache(deps: {
       if (r.notModified) {
         if (!cached) return null; // 304 โดยไม่มี cache ไม่ควรเกิด (ไม่ได้ส่ง ETag)
         await db.runAsync('UPDATE today_cache SET fetched_ms = ? WHERE k = ?', [now, keyOf(date)]);
+        if (cached.data.appSettings) await deps.onSettings?.(cached.data.appSettings);
         return { ...cached, fetchedAt: now, source: 'notModified' };
       }
       await db.runAsync(
@@ -73,6 +76,7 @@ export function createTodayCache(deps: {
       if (Number.isFinite(server)) {
         await setMeta(db, 'clockOffsetMs', String(Math.round((t0 + now) / 2 - server)));
       }
+      if (r.data.appSettings) await deps.onSettings?.(r.data.appSettings);
       await deps.onTrips?.(r.data.trips.map((t) => ({ id: t.id, status: t.status })));
       return { data: r.data, etag: r.etag, fetchedAt: now, source: 'network' };
     },

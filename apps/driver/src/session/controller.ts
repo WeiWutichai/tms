@@ -1,7 +1,7 @@
 import type { DriverApi, LoginResult } from '../api/client';
-import { SessionExpiredError } from '../api/errors';
+import { NetworkError, SessionExpiredError } from '../api/errors';
 import type { DriverSession } from '../api/session';
-import type { DriverOtpRequestResult } from '../api/types';
+import type { DriverOtpRequestResult, DriverPrivacyNotice } from '../api/types';
 import type { SqlDb } from '../offline/db';
 import type { SignOutCheck, SyncEngine } from '../offline/sync';
 import type { TodayCache } from '../offline/todayCache';
@@ -11,12 +11,16 @@ import type { GpsTracker } from '../gps/tracker';
 import type { MediaGateway } from '../media/gateway';
 import type { PushGateway } from '../push/push';
 import type { PermissionGateway } from './permissions';
-import { PRIVACY_NOTICE_VERSION, permDone, type PermRecord, type Prefs } from './prefs';
+import { PRIVACY_NOTICE_VERSION, ackCurrent, type PermRecord, type Prefs } from './prefs';
+
+/** M10 กด "เริ่มใช้งาน" ก่อนประกาศโหลดเสร็จ: รอไม่เกินนี้ แล้วใช้แม่แบบ */
+export const NOTICE_WAIT_MS = 3_000;
 
 /**
  * สถานะการเข้าใช้แอปคนขับ (P2D-ST3-T02 — M1 / M10 / S5 / บังคับอัปเดต) แยกจาก React เพื่อ test flow ได้โดยไม่ต้อง render
  *
- * signedOut → (M1 OTP → เลือกบริษัท) → perm (M10 ครั้งแรกของเครื่อง) → ready (M2)
+ * signedOut → (M1 OTP → เลือกบริษัท) → perm (M10 ครั้งแรกของบริษัท+คนขับ) → ready (M2)
+ * ประกาศความเป็นส่วนตัวของบริษัทเปลี่ยน (DRV-241): `noticeDue` → M2 เรียก `reviewNotice()` เมื่อไม่มีเที่ยวที่กำลังทำ (ไม่ขัดงาน)
  * outbox: เปิด engine ใหม่ทุกครั้งที่ได้ session (ต่อ tenant + คนขับ) · ปิดทันทีเมื่อ S5 / ออกจากระบบ
  *   engine ตรวจเจ้าของคิวในฐานเอง (DRV-254): คิวค้างของคนขับคนอื่น → `foreignOwner` ไม่ส่ง ไม่รับบันทึก
  *   → controller ไม่คืน engine ตัวนั้นให้ UI (`engine()` = null) และบอกจำนวนใน `foreignQueue`
@@ -36,6 +40,10 @@ export interface AppSnapshot {
   knownDevice: boolean;
   /** DRV-254: ฐานของ tenant นี้มีคิวค้างของคนขับคนอื่น — ไม่ส่ง และไม่มีคิวให้คนขับปัจจุบันใช้ (จำนวนรายการ) */
   foreignQueue: number;
+  /** ประกาศความเป็นส่วนตัวของบริษัทใน session (จาก /driver/today หรือ cache) — null = ยังไม่รู้ */
+  notice: DriverPrivacyNotice | null;
+  /** ประกาศเปลี่ยนจากที่รับทราบไว้ — ต้องผ่าน M10 ใหม่เมื่อไม่ขัดงาน */
+  noticeDue: boolean;
 }
 
 /** engine ของ tenant + คนขับหนึ่งคน พร้อมปิด/ลบฐาน */
@@ -102,7 +110,11 @@ export function createAppController(deps: AppDeps) {
     session: null,
     knownDevice: false,
     foreignQueue: 0,
+    notice: null,
+    noticeDue: false,
   };
+  /** ที่รับทราบไว้ของ session ปัจจุบัน */
+  let ack: PermRecord | null = null;
   const listeners = new Set<() => void>();
   let cur: { tenantId: string; driverId: string; h: EngineHandle; usable: boolean } | null = null;
   /** งานเปิด/ปิด engine ทำทีละงาน (S5 ระหว่างกำลังเปิด ฯลฯ) */
@@ -115,6 +127,8 @@ export function createAppController(deps: AppDeps) {
 
   function set(p: Partial<AppSnapshot>) {
     snap = { ...snap, ...p };
+    const noticeDue = snap.phase === 'ready' && !!ack && !ackCurrent(ack, snap.notice);
+    if (noticeDue !== snap.noticeDue) snap = { ...snap, noticeDue };
     for (const l of listeners) l();
   }
 
@@ -152,8 +166,71 @@ export function createAppController(deps: AppDeps) {
     else if (s.kind === 'sessionExpired') showExpired();
   });
 
-  async function phaseAfterLogin(): Promise<Phase> {
-    return permDone(await deps.prefs.perm()) ? 'ready' : 'perm';
+  const ownerOf = (s: DriverSession) => ({
+    tenantId: s.tenantId ?? '-',
+    driverId: s.driverId ?? '-',
+  });
+
+  /**
+   * ยังไม่เคยรับทราบ (บริษัท + คนขับนี้) = M10 · เคยแล้ว = ใช้งานต่อ (ประกาศเปลี่ยน → `noticeDue`)
+   * `boot`: แอป ≤ 0.0.2 เก็บต่อเครื่อง → นับเป็นของ session ที่ค้างอยู่ (ไม่ล็อกคนขับที่อัปเดตแอปกลางเที่ยว/ออฟไลน์)
+   */
+  async function phaseAfterLogin(s: DriverSession, boot: boolean): Promise<Phase> {
+    ack = null;
+    const log = (e: unknown) => {
+      deps.onError?.(e);
+      return null;
+    };
+    // อ่าน/เขียน/ลบไม่ได้ = ไม่ทำให้หลุดจากระบบ (อย่างมากผ่าน M10 ใหม่)
+    ack = await deps.prefs.perm(ownerOf(s)).catch(log);
+    let migrated = true;
+    if (!ack && boot) {
+      const legacy = await deps.prefs.legacyPerm().catch((e: unknown) => {
+        migrated = false;
+        return log(e);
+      });
+      if (legacy) {
+        ack = legacy;
+        await deps.prefs.setPerm(ownerOf(s), legacy).catch((e: unknown) => {
+          migrated = false; // ยังไม่ได้เก็บแบบใหม่ → เก็บของเดิมไว้ให้รอบหน้า
+          log(e);
+        });
+      }
+    }
+    if (migrated) await deps.prefs.clearLegacyPerm().catch(log);
+    return ack ? 'ready' : 'perm';
+  }
+
+  function noteNotice(n: DriverPrivacyNotice | null | undefined): void {
+    if (!n || typeof n.version !== 'string' || n.version === snap.notice?.version) return;
+    set({ notice: n });
+  }
+
+  /** กำลังดึงประกาศ (M10 เพิ่งเปิด) */
+  let noticeLoad: Promise<void> | null = null;
+  function startNotice(s: DriverSession): void {
+    const p = fetchNotice(s).finally(() => {
+      if (noticeLoad === p) noticeLoad = null;
+    });
+    noticeLoad = p;
+  }
+
+  /** M10: ดึงประกาศของบริษัทเบื้องหลัง — ต่อเน็ตไม่ได้ = ใช้แม่แบบในแอป (ไม่ล็อกคนขับ) */
+  async function fetchNotice(s: DriverSession): Promise<void> {
+    try {
+      const cache = cur?.usable ? cur.h.today : undefined;
+      let n: DriverPrivacyNotice | undefined;
+      if (cache) n = (await cache.refresh())?.data.privacyNotice;
+      else {
+        const r = await deps.api.today({});
+        if (!r.notModified) n = r.data.privacyNotice;
+      }
+      if (snap.session === s) noteNotice(n);
+    } catch (e) {
+      if (e instanceof SessionExpiredError) {
+        if (snap.session === s) showExpired();
+      } else if (!(e instanceof NetworkError)) deps.onError?.(e);
+    }
   }
 
   /**
@@ -232,10 +309,14 @@ export function createAppController(deps: AppDeps) {
           set({ phase: 'signedOut', session: null, relogin: null });
           return;
         }
-        set({ session: s });
+        set({ session: s, notice: null });
         expiredDuringBoot = false;
         await attachEngine(s);
-        set({ phase: await phaseAfterLogin() });
+        const phase = await phaseAfterLogin(s, true);
+        const cached = cur?.usable ? await cur.h.today?.get().catch(() => null) : null;
+        noteNotice(cached?.data.privacyNotice);
+        set({ phase });
+        if (phase === 'perm') startNotice(s);
         // token หมดอายุ/ถูกเพิกถอนระหว่างเปิดแอป (outbox ส่งตอน start แล้ว refresh ถูกปฏิเสธ) → S5
         if (expiredDuringBoot || deps.api.state().kind === 'sessionExpired') showExpired();
       } catch (e) {
@@ -277,15 +358,16 @@ export function createAppController(deps: AppDeps) {
         await deps.prefs.setLastPhone(input.phone).catch((e: unknown) => deps.onError?.(e));
         await deps.prefs.setKnownDevice().catch((e: unknown) => deps.onError?.(e));
         set({ knownDevice: true });
-        set({ session: r.session, overlay: null, relogin: null });
+        set({ session: r.session, overlay: null, relogin: null, notice: null });
         await attachEngine(r.session); // ล้มภายใน = ไม่มีคิว แต่ยังเข้าแอป (ได้ token แล้ว)
         let phase: Phase = 'perm';
         try {
-          phase = await phaseAfterLogin();
+          phase = await phaseAfterLogin(r.session, false);
         } catch (e) {
           deps.onError?.(e);
         }
         set({ phase });
+        if (phase === 'perm') startNotice(r.session);
       }
       return r;
     },
@@ -301,14 +383,46 @@ export function createAppController(deps: AppDeps) {
       });
     },
 
-    /** M10 "เริ่มใช้งาน" — บันทึกเวอร์ชันประกาศที่รับทราบ + คำตอบสิทธิ์ (ต่อเครื่อง) */
-    async completePerm(answers: PermRecord['answers']): Promise<void> {
-      await deps.prefs.setPerm({
-        noticeVersion: PRIVACY_NOTICE_VERSION,
+    /** ประกาศความเป็นส่วนตัวของบริษัทจาก /driver/today */
+    noteNotice,
+
+    /** M2 ไม่มีเที่ยวที่กำลังทำ → M10 รับทราบประกาศใหม่ (ระหว่างเที่ยวไม่เรียก — spec/04 §21 ข้อ 8) */
+    reviewNotice(): void {
+      if (snap.noticeDue) set({ phase: 'perm' });
+    },
+
+    /**
+     * M10 "เริ่มใช้งาน" — บันทึกเวอร์ชันประกาศที่แสดงบนจอ (`shown`) + คำตอบสิทธิ์ (ต่อบริษัท + คนขับ)
+     * ประกาศกำลังโหลด → รอสั้น ๆ (กันถาม M10 ซ้ำ) · มาถึงและไม่ใช่ที่แสดง = `false` (จอแสดงของใหม่ให้ติ๊กอีกครั้ง)
+     */
+    async completePerm(
+      answers: PermRecord['answers'],
+      shown: DriverPrivacyNotice | null,
+    ): Promise<boolean> {
+      const at = snap.session;
+      if (!shown && noticeLoad) {
+        let h: ReturnType<typeof setTimeout> | undefined;
+        await Promise.race([
+          noticeLoad,
+          new Promise<void>((resolve) => {
+            h = setTimeout(resolve, NOTICE_WAIT_MS);
+          }),
+        ]);
+        clearTimeout(h);
+        if (snap.session !== at || snap.phase !== 'perm') return true;
+        if (snap.notice) return false;
+      }
+      const r: PermRecord = {
+        templateVersion: PRIVACY_NOTICE_VERSION,
+        noticeVersion: shown?.version ?? null,
         ackAt: new Date(now()).toISOString(),
         answers,
-      });
+      };
+      ack = r; // เก็บลงเครื่องไม่ได้ก็ไม่ถามวนใน session นี้
+      if (snap.session)
+        await deps.prefs.setPerm(ownerOf(snap.session), r).catch((e: unknown) => deps.onError?.(e));
       set({ phase: 'ready' });
+      return true;
     },
 
     /** P2D-ST6-T01 จำนวนบริษัทของเบอร์นี้ (M9) */

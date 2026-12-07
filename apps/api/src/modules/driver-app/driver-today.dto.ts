@@ -266,7 +266,7 @@ export class DriverTodayStopReasonDto {
 export class DriverAppSettingsDto {
   @ApiProperty({
     description:
-      'docs/04 E1 ทำงานออฟไลน์ได้ (`offline_enabled`) — แอปใช้ค่าใหม่เมื่อเริ่ม session ถัดไป (เปิดแอปครั้งถัดไป)',
+      'docs/04 E1 รับและเริ่มงานใหม่ขณะออฟไลน์ได้ (`offline_enabled`) — งานที่เริ่มแล้วบันทึกออฟไลน์ได้เสมอ · false มีผลเมื่อเปิดแอปใหม่หลังได้ค่า',
   })
   offlineEnabled!: boolean;
   @ApiProperty({

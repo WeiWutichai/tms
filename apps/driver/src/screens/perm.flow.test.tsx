@@ -1,7 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import { AppRoot as App } from '../../App';
 import { json } from '../api/testing';
-import { PERM_KEY, PRIVACY_NOTICE_VERSION } from '../session/prefs';
+import { ackKey, PRIVACY_NOTICE_VERSION } from '../session/prefs';
 import { permBlocker } from './PermScreen';
 import { session, testApp, T0 } from '../session/testing';
 
@@ -63,8 +63,9 @@ describe('M10 สิทธิ์และ PDPA', () => {
     expect(screen.getByTestId('perm-start')).toBeEnabled();
     await fireEvent.press(screen.getByTestId('perm-start'));
     expect(await screen.findByTestId('screen-home')).toBeOnTheScreen();
-    expect(JSON.parse(t.kv.data.get(PERM_KEY)!)).toEqual({
-      noticeVersion: PRIVACY_NOTICE_VERSION,
+    expect(JSON.parse(t.kv.data.get(ackKey({ tenantId: 't1', driverId: 'd1' }))!)).toEqual({
+      templateVersion: PRIVACY_NOTICE_VERSION,
+      noticeVersion: null,
       ackAt: new Date(T0).toISOString(),
       answers: { loc: 'granted', cam: 'denied' },
     });
