@@ -14,6 +14,8 @@ export interface CameraSurfaceProps {
   onReady?: (h: CameraHandle | null) => void;
   /** โหมด scan: อ่านได้ (เรียกซ้ำได้ — จอกรองรหัสซ้ำเอง DRV-151) */
   onBarcode?: (code: string) => void;
+  /** โหมด scan: อ่านเฉพาะ QR (D-85 — บาร์โค้ดอื่นในภาพไม่รบกวน) */
+  qrOnly?: boolean;
   style?: StyleProp<ViewStyle>;
 }
 

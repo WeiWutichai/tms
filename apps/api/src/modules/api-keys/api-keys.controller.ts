@@ -50,7 +50,7 @@ import { ApiKeysService } from './api-keys.service';
  * ผลสร้าง/หมุนมี secret ที่แสดงครั้งเดียว — ห้ามเก็บลงตาราง idempotency (เก็บ response 24 ชม. เป็นข้อความธรรมดา)
  * จึงไม่รับ Idempotency-Key (ส่งซ้ำ = ชื่อ key ซ้ำ → 409 ไม่เกิด key ซ้ำ)
  */
-function noIdempotencyKey(req: Request) {
+export function noIdempotencyKey(req: Request) {
   if (req.header('idempotency-key'))
     throw new ProblemException(
       'bad_request',

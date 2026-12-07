@@ -40,6 +40,25 @@ export async function deviceTrustDays(db: Db, tenantId: string): Promise<number>
   return typeof n === 'number' && Number.isInteger(n) && n > 0 ? n : 30;
 }
 
+/**
+ * D-85 ยกเลิก QR เข้าแอปที่ยังค้างของคนขับ (ออกใบใหม่ / ปิดใช้คนขับ / ลบ / เพิกถอนเครื่อง / เปลี่ยนเบอร์)
+ * เรียก**ก่อน**แก้ driver_device ใน transaction เดียวกัน (ลำดับล็อกเดียวกับตอนใช้ QR: ใบ → เครื่อง)
+ */
+export async function cancelDriverLoginCodes(
+  tx: Prisma.TransactionClient,
+  driverId: string,
+  now: Date,
+): Promise<number> {
+  const r = await tx.driverLoginCode.updateMany({
+    where: { driverId, usedAt: null, cancelledAt: null },
+    data: { cancelledAt: now },
+  });
+  return r.count;
+}
+
+/** D-85 เข้าด้วย QR: ใช้ได้ 90 วันนับจากใช้งานล่าสุด (เลื่อนทุกครั้งที่ต่ออายุ token) */
+export const DRIVER_QR_TRUST_MS = 90 * 86_400_000;
+
 /** สถานะที่ไม่ให้เข้าแอป (ไม่ใช่ INACTIVE) */
 export const DRIVER_USABLE = { deletedAt: null, status: { not: 'INACTIVE' as const } };
 
@@ -115,7 +134,9 @@ export async function revokeDevicesOnPhoneChange(
   driverId: string,
   meta: { requestId?: string; ip?: string },
 ): Promise<number> {
-  const reason = 'เบอร์โทรคนขับเปลี่ยน — เพิกถอนเครื่องที่จำไว้อัตโนมัติ (ต้อง OTP ด้วยเบอร์ใหม่)';
+  const reason =
+    'เบอร์โทรคนขับเปลี่ยน — เพิกถอนเครื่องที่จำไว้อัตโนมัติ (ต้องเข้าสู่ระบบใหม่ด้วย QR หรือ OTP เบอร์ใหม่)';
+  await cancelDriverLoginCodes(tx, driverId, new Date());
   const active = await tx.driverDevice.findMany({
     where: { driverId, revokedAt: null },
     select: { id: true },

@@ -153,16 +153,16 @@
             "description": "invalid_grant — code/refresh ไม่ถูกต้อง · แอปคนขับ: refresh token เพิ่งถูกหมุนโดยคำขอที่มาพร้อมกัน (ลองใหม่ด้วยตัวล่าสุด)"
           },
           "401": {
-            "description": "แอปคนขับ: driver_reauth_required — เครื่องถูกเพิกถอน / ครบวันที่จำไว้ / deviceId ไม่ตรง / คนขับถูกปิด (ต้อง OTP ใหม่)"
+            "description": "แอปคนขับ: driver_reauth_required — เครื่องถูกเพิกถอน / ครบวันที่จำไว้ / deviceId ไม่ตรง / คนขับถูกปิด (ต้องเข้าสู่ระบบใหม่)"
           },
           "403": {
             "description": "แอปคนขับ: driver_not_registered (หลังรหัสถูก) / driver_carrier_use_link / driver_app_not_enabled / driver_tenant_unavailable"
           },
           "422": {
-            "description": "grant otp: otp_invalid (มี `attemptsLeft`) / otp_expired / validation_failed (`tenantId` not_a_choice)"
+            "description": "grant otp: otp_invalid (มี `attemptsLeft`) / otp_expired / validation_failed (`tenantId` not_a_choice) · grant driver_qr: driver_login_code_invalid (ไม่รู้จัก/หมดอายุ/ใช้แล้ว ตอบเหมือนกัน)"
           },
           "429": {
-            "description": "rate_limited — เกิน 120 ครั้ง/นาที ต่อ IP หรือ 30 ครั้ง/นาที ต่อ client id (client_credentials) มี header Retry-After · grant otp: otp_locked (ผิด 5 ครั้ง ล็อก 15 นาที)",
+            "description": "rate_limited — เกิน 120 ครั้ง/นาที ต่อ IP หรือ 30 ครั้ง/นาที ต่อ client id (client_credentials) มี header Retry-After · grant otp: otp_locked (ผิด 5 ครั้ง ล็อก 15 นาที) · grant driver_qr ด้วย loginCode: ผิดเกินเพดานต่อ IP / ทั้งระบบ (สแกน QR ไม่กระทบ)",
             "headers": {
               "RateLimit-Limit": {
                 "$ref": "#/components/headers/RateLimit-Limit"
@@ -84692,6 +84692,148 @@
         ]
       }
     },
+    "/v1/drivers/{id}/app-login-code": {
+      "post": {
+        "description": "คนขับสแกน QR (หรือพิมพ์รหัส 8 หลัก) ในแอปแล้วเข้าสู่ระบบโดยไม่ใช้เบอร์/OTP · สร้างใหม่ = ใบเดิมของคนขับนี้ใช้ไม่ได้ทันที · ค่า `qrPayload`/`loginCode` แสดงครั้งเดียว จึงไม่รับ Idempotency-Key (400) · คนขับปิดใช้งาน → 409 `invalid_state_transition` · ผู้ใช้: `master:write` หรือ `trips:dispatch` (ฝ่ายจัดรถ) · API key / OAuth client ใช้ไม่ได้ไม่ว่ามี scope ใด (403 `permission_denied`)",
+        "operationId": "DriverDevices_createLoginCode",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "description": "id ของ resource หรือ `ext:{externalId}` (เลขของระบบต้นทาง — ASCII ที่พิมพ์ได้ 1–100 ตัว; ไม่พบ/ผิดรูปแบบ = 404)"
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "201": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverLoginCodeDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "`feature_not_in_plan` — ไม่มี add-on Driver app · `driver_carrier_use_link` — คนขับรถร่วมและบริษัทไม่เปิดให้เข้าแอป · `permission_denied` — API key / OAuth client หรือไม่มีสิทธิ์ · `sandbox_unsupported`"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "409": {
+            "description": "`invalid_state_transition` — คนขับปิดใช้งาน"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "สร้าง QR เข้าแอปคนขับ (D-85) — ใช้ครั้งเดียว 10 นาที",
+        "tags": [
+          "drivers"
+        ],
+        "x-required-scopes": [
+          "master:write",
+          "trips:dispatch"
+        ]
+      },
+      "get": {
+        "description": "ใช้ดูว่าคนขับสแกนแล้วหรือยัง — ไม่คืนค่า QR/รหัส",
+        "operationId": "DriverDevices_loginCodeState",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            },
+            "description": "id ของ resource หรือ `ext:{externalId}` (เลขของระบบต้นทาง — ASCII ที่พิมพ์ได้ 1–100 ตัว; ไม่พบ/ผิดรูปแบบ = 404)"
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DriverLoginCodeStateDto"
+                }
+              }
+            },
+            "headers": {
+              "RateLimit-Limit": {
+                "$ref": "#/components/headers/RateLimit-Limit"
+              },
+              "RateLimit-Remaining": {
+                "$ref": "#/components/headers/RateLimit-Remaining"
+              },
+              "RateLimit-Reset": {
+                "$ref": "#/components/headers/RateLimit-Reset"
+              },
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "$ref": "#/components/responses/Forbidden_master.read"
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "429": {
+            "$ref": "#/components/responses/RateLimited"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "summary": "สถานะ QR เข้าแอปคนขับใบล่าสุด (D-85)",
+        "tags": [
+          "drivers"
+        ],
+        "x-required-scopes": [
+          "master:read"
+        ]
+      }
+    },
     "/v1/oauth/otp": {
       "post": {
         "description": "ตอบ 202 เหมือนกันทุกเบอร์ (ไม่บอกว่าเบอร์ลงทะเบียนหรือไม่ — SMS ส่งเฉพาะคนขับที่เข้าแอปได้) · ขอใหม่ได้หลัง 60 วินาที (429 `otp_resend_too_soon`) · ล็อกอยู่ = 429 `otp_locked` · เพดาน 3 ครั้ง/10 นาที และ 5 ครั้ง/ชม. ต่อเบอร์ + ต่อ IP (429 `rate_limited`) — มี Retry-After · ขั้นต่อไป `POST /v1/oauth/token` `grant_type=otp`",
@@ -97080,6 +97222,23 @@
             "example": "123456",
             "description": "grant otp — รหัส 6 หลักจาก SMS"
           },
+          "qrToken": {
+            "type": "string",
+            "description": "grant driver_qr (D-85) — token ใน QR หลัง `TMSDRV1:` (ส่ง qrToken หรือ loginCode อย่างใดอย่างหนึ่ง)"
+          },
+          "qr_token": {
+            "type": "string",
+            "description": "เหมือน qrToken"
+          },
+          "loginCode": {
+            "type": "string",
+            "example": "40718265",
+            "description": "grant driver_qr (D-85) — รหัส 8 หลักใต้ QR"
+          },
+          "login_code": {
+            "type": "string",
+            "description": "เหมือน loginCode"
+          },
           "deviceId": {
             "type": "string",
             "example": "3f1c2a9e-5b7d-4e1a-9c2f-0a1b2c3d4e5f",
@@ -97151,9 +97310,10 @@
               "authorization_code",
               "refresh_token",
               "client_credentials",
-              "otp"
+              "otp",
+              "driver_qr"
             ],
-            "description": "client_credentials (ST7-T01) = client ภายนอกด้วย API key: clientId `key_…` + clientSecret `tk_live_…` (หรือ HTTP Basic) → JWT RS256 1 ชม. · otp (P2-ST2-T01) = แอปคนขับ: phone + otp + deviceId + platform + appVersion → JWT scope `driver` 15 นาที + refreshToken ผูกเครื่อง (หลายบริษัท = 300 `{tenants}` ส่งซ้ำพร้อม tenantId) · refresh_token + refreshToken + deviceId = ต่ออายุของแอปคนขับ (ไม่ใช้ cookie) · ต้องส่ง grantType หรือ grant_type"
+            "description": "client_credentials (ST7-T01) = client ภายนอกด้วย API key: clientId `key_…` + clientSecret `tk_live_…` (หรือ HTTP Basic) → JWT RS256 1 ชม. · otp (P2-ST2-T01) = แอปคนขับ: phone + otp + deviceId + platform + appVersion → JWT scope `driver` 15 นาที + refreshToken ผูกเครื่อง (หลายบริษัท = 300 `{tenants}` ส่งซ้ำพร้อม tenantId) · driver_qr (D-85) = แอปคนขับด้วย QR ที่บริษัทออกให้: qrToken หรือ loginCode + deviceId + platform + appVersion → token เหมือน otp (90 วันนับจากต่ออายุล่าสุด) · refresh_token + refreshToken + deviceId = ต่ออายุของแอปคนขับ (ไม่ใช้ cookie) · ต้องส่ง grantType หรือ grant_type"
           },
           "grant_type": {
             "type": "string",
@@ -97161,7 +97321,8 @@
               "authorization_code",
               "refresh_token",
               "client_credentials",
-              "otp"
+              "otp",
+              "driver_qr"
             ],
             "description": "RFC 6749 — เหมือน grantType"
           },
@@ -97217,7 +97378,7 @@
           "trustedUntil": {
             "type": "string",
             "format": "date-time",
-            "description": "จำเครื่องถึงเวลานี้ — หลังจากนั้นต้อง OTP ใหม่ (ต่ออายุ token ไม่ยืดวัน)"
+            "description": "จำเครื่องถึงเวลานี้ — หลังจากนั้นต้องเข้าสู่ระบบใหม่ · เข้าด้วย OTP: ต่ออายุ token ไม่ยืดวัน · เข้าด้วย QR (D-85): 90 วันนับจากต่ออายุล่าสุด"
           }
         },
         "required": [
@@ -97352,7 +97513,7 @@
           "refreshExpiresAt": {
             "type": "string",
             "format": "date-time",
-            "description": "แอปคนขับ: จำเครื่องถึงเวลานี้ — หลังจากนั้นต้อง OTP ใหม่ (ต่ออายุไม่ยืดวัน)"
+            "description": "แอปคนขับ: จำเครื่องถึงเวลานี้ — หลังจากนั้นต้องเข้าสู่ระบบใหม่ (grant otp: ต่ออายุไม่ยืดวัน · driver_qr: 90 วันนับจากต่ออายุล่าสุด)"
           },
           "device": {
             "$ref": "#/components/schemas/DriverSessionDeviceDto"
@@ -143817,11 +143978,19 @@
               "expired",
               "revoked"
             ],
-            "description": "active = ใช้ได้ · expired = ครบวันที่จำไว้ (ต้อง OTP ใหม่) · revoked = ถูกเพิกถอน/ออกจากระบบ"
+            "description": "active = ใช้ได้ · expired = ครบวันที่จำไว้ (ต้องเข้าสู่ระบบใหม่) · revoked = ถูกเพิกถอน/ออกจากระบบ"
           },
           "remembered": {
             "type": "boolean",
             "description": "เลือก \"จำเครื่องนี้ 30 วัน\""
+          },
+          "loginMethod": {
+            "type": "string",
+            "enum": [
+              "otp",
+              "qr"
+            ],
+            "description": "D-85 วิธีเข้าสู่ระบบล่าสุด: otp = วันจำคงที่ · qr = 90 วันนับจากใช้งานล่าสุด"
           },
           "trustedUntil": {
             "type": "string",
@@ -143835,7 +144004,7 @@
           "createdAt": {
             "type": "string",
             "format": "date-time",
-            "description": "เข้าสู่ระบบด้วย OTP เมื่อ"
+            "description": "เข้าสู่ระบบครั้งแรกเมื่อ"
           },
           "revokedAt": {
             "type": "string",
@@ -143865,6 +144034,7 @@
           "appVersion",
           "status",
           "remembered",
+          "loginMethod",
           "trustedUntil",
           "lastSeenAt",
           "createdAt",
@@ -144025,6 +144195,106 @@
           "sentAt",
           "failedAt",
           "nextAttemptAt"
+        ]
+      },
+      "DriverLoginCodeDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "dlc_0123456789abcdef0123456789abcdef"
+          },
+          "qrPayload": {
+            "type": "string",
+            "example": "TMSDRV1:9f3kQ0b2m1yV8xR4tZ7wP6nL5cJ2hG1dS0aE3uI8oKk",
+            "description": "ข้อความที่ใส่ใน QR (แสดงครั้งเดียว) — แอปคนขับอ่านได้เท่านั้น ไม่ใช่ URL"
+          },
+          "loginCode": {
+            "type": "string",
+            "example": "40718265",
+            "description": "รหัส 8 หลัก (แสดงครั้งเดียว) — คนขับพิมพ์ในแอปแทนการสแกนได้"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time",
+            "description": "หมดอายุ (10 นาทีหลังสร้าง)"
+          },
+          "expiresInSeconds": {
+            "type": "number",
+            "example": 600,
+            "description": "วินาทีที่เหลือตอนสร้าง — นับถอยหลังโดยไม่ขึ้นกับนาฬิกาเครื่อง"
+          }
+        },
+        "required": [
+          "id",
+          "qrPayload",
+          "loginCode",
+          "expiresAt",
+          "expiresInSeconds"
+        ]
+      },
+      "DriverLoginCodeStatusDto": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "example": "dlc_0123456789abcdef0123456789abcdef"
+          },
+          "status": {
+            "type": "string",
+            "enum": [
+              "pending",
+              "used",
+              "expired",
+              "cancelled"
+            ],
+            "description": "pending = รอคนขับใช้ · used = คนขับเข้าแอปแล้ว · expired = เกิน 10 นาที · cancelled = ออกใบใหม่แทน / ปิดใช้คนขับ / เพิกถอนเครื่อง / เปลี่ยนเบอร์"
+          },
+          "expiresAt": {
+            "type": "string",
+            "format": "date-time"
+          },
+          "usedAt": {
+            "type": "string",
+            "format": "date-time",
+            "nullable": true
+          },
+          "deviceId": {
+            "type": "string",
+            "nullable": true,
+            "example": "dev_0123456789abcdef0123456789abcdef"
+          },
+          "deviceModel": {
+            "type": "string",
+            "nullable": true,
+            "example": "Samsung SM-A155F"
+          }
+        },
+        "required": [
+          "id",
+          "status",
+          "expiresAt",
+          "usedAt",
+          "deviceId",
+          "deviceModel"
+        ]
+      },
+      "DriverLoginCodeStateDto": {
+        "type": "object",
+        "properties": {
+          "latest": {
+            "nullable": true,
+            "description": "ใบล่าสุดของคนขับ (null = ยังไม่เคยสร้าง) — ไม่มีค่า QR/รหัส",
+            "type": "object",
+            "allOf": [
+              {
+                "$ref": "#/components/schemas/DriverLoginCodeStatusDto"
+              }
+            ]
+          }
+        },
+        "required": [
+          "latest"
         ]
       },
       "DriverOtpRequestDto": {
@@ -158820,6 +159090,11 @@
       "title": "คนขับรถร่วมใช้ลิงก์งานที่ฝ่ายจัดรถส่งให้ ติดต่อฝ่ายจัดรถของบริษัท",
       "titleEn": "Subcontractor drivers use the job link sent by the dispatcher — contact your dispatcher"
     },
+    "driver_login_code_invalid": {
+      "status": 422,
+      "title": "QR หรือรหัสนี้ใช้ไม่ได้ อาจหมดอายุหรือใช้ไปแล้ว ขอใหม่จากฝ่ายจัดรถ",
+      "titleEn": "This QR or code cannot be used — it may have expired or been used. Ask your dispatcher for a new one"
+    },
     "driver_not_registered": {
       "status": 403,
       "title": "เบอร์นี้ยังไม่ได้ลงทะเบียน ติดต่อฝ่ายจัดรถของบริษัท",
@@ -158827,8 +159102,8 @@
     },
     "driver_reauth_required": {
       "status": 401,
-      "title": "ต้องยืนยันเบอร์โทรด้วย OTP อีกครั้ง",
-      "titleEn": "Please verify your phone number with a new code"
+      "title": "ต้องเข้าสู่ระบบอีกครั้ง",
+      "titleEn": "Please sign in again"
     },
     "driver_tenant_unavailable": {
       "status": 403,

@@ -539,6 +539,13 @@
 
 ## บันทึกรายวัน
 
+### 7 ธ.ค. 2569 (lane mqr: คนขับเข้าแอปด้วย QR ที่บริษัทออกให้ D-85 — `p2/driver-qr-login` · migration **0242_driver_login_code**) **[รอ review/CI]**
+
+- **API:** `POST/GET /v1/drivers/{id}/app-login-code` (สร้าง: master:write หรือ trips:dispatch ของผู้ใช้ — ผู้จ่ายงานสร้างได้ · ดู: master:read · ต้องมี add-on · ไม่รับ Idempotency-Key) · `POST /v1/oauth/token` `grant_type=driver_qr` (`qrToken` / `loginCode`) · เก็บเฉพาะ hash · ใช้ครั้งเดียว 10 นาที · เดารหัสจำกัดต่อ IP + ทั้งระบบ (สแกน QR ไม่กระทบ) · `driver_device.login_method` QR = เลื่อน 90 วันตอนต่ออายุ, OTP เดิม · test `apps/api/test/driver-login-qr.test.ts`
+- **เว็บ:** drawer คนขับ → "สร้าง QR เข้าแอป" (`DriverQrDialog.tsx`) · E2E `driver-qr.spec.ts` · ภาพ `design/compare/p2-driver-qr-*.png`
+- **แอป 0.0.4 / versionCode 4:** M1 "สแกน QR" + กรอกรหัส 8 หลัก (`LoginQr.tsx`) · S5 ของคนที่เข้าด้วย QR ไม่ส่ง SMS เอง · test `login-qr.flow.test.tsx`
+- **ค้าง:** ลองสแกนด้วยกล้องเครื่องจริง + build APK
+
 ### 7 ธ.ค. 2569 (แก้แอปคนขับ 4 จุด: ตรวจรถ · ประกาศความเป็นส่วนตัว · ค่าตั้งออฟไลน์ · จำเครื่อง — `p2/driver-app-fixes`, รอ review/CI)
 
 - **M7:** ข้อวิกฤตผิดปกติ ต้องตรวจข้อวิกฤตครบก่อน "แจ้งฝ่ายจัดรถ" (เดิมส่ง NA → 422 `critical_na` ใบค้างในคิว)

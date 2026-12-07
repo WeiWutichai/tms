@@ -44,7 +44,9 @@ export const PROBLEM_TH = {
     'ตอนนี้ใช้แอปคนขับกับบริษัทนี้ไม่ได้ ติดต่อฝ่ายจัดรถของบริษัท',
   'problem.driver_carrier_use_link':
     'คนขับรถร่วมใช้ลิงก์งานที่ฝ่ายจัดรถส่งให้ ติดต่อฝ่ายจัดรถของบริษัท',
-  'problem.driver_reauth_required': 'ต้องยืนยันเบอร์โทรด้วย OTP อีกครั้ง',
+  'problem.driver_reauth_required': 'ต้องเข้าสู่ระบบอีกครั้ง',
+  'problem.driver_login_code_invalid':
+    'QR หรือรหัสนี้ใช้ไม่ได้ อาจหมดอายุหรือใช้ไปแล้ว ขอใหม่จากฝ่ายจัดรถ',
   'problem.driver_vehicle_change_unavailable':
     'ไม่มีงานวันนี้ที่เปลี่ยนรถได้ งานที่ปล่อยรถแล้วให้ฝ่ายจัดรถเปลี่ยนให้',
   'problem.company_exists': 'บริษัทนี้ใช้ TMS อยู่แล้ว ส่งคำขอเข้าร่วมบริษัทหรือติดต่อเรา',

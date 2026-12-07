@@ -96,7 +96,7 @@ describe('M9 ของฉัน', () => {
     const d = await screen.findByTestId('dialog-logout');
     expect(within(d).getByText('ออกจากระบบหรือไม่')).toBeOnTheScreen();
     expect(
-      within(d).getByText('ต้องยืนยันเบอร์โทรด้วย OTP เมื่อเข้าใช้ครั้งถัดไป'),
+      within(d).getByText('ต้องสแกน QR หรือยืนยันเบอร์โทรด้วย OTP เมื่อเข้าใช้ครั้งถัดไป'),
     ).toBeOnTheScreen();
     await fireEvent.press(within(d).getByTestId('dialog-logout-ok'));
     expect(await screen.findByTestId('screen-login')).toBeOnTheScreen();

@@ -343,6 +343,7 @@ import {
 } from './modules/driver-app/driver-auth.controller';
 import { DriverAuthService } from './modules/driver-app/driver-auth.service';
 import { ActiveDriverMeter } from './modules/driver-app/active-driver-meter';
+import { DriverLoginCodeService } from './modules/driver-app/driver-login-code.service';
 import { DriverDevicesController } from './modules/driver-app/driver-devices.controller';
 import {
   DriverNotificationsController,
@@ -687,6 +688,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     VehiclesService,
     DriversService,
     DriverAuthService,
+    DriverLoginCodeService,
     ActiveDriverMeter,
     DriverScope,
     DriverNotificationsService,

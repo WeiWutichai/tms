@@ -2,7 +2,7 @@
  * session ของคนขับ (P2D-ST1-T04) — token เก็บใน secure storage ของเครื่องเท่านั้น
  * (Android Keystore / iOS Keychain ผ่าน expo-secure-store — ไม่เก็บใน AsyncStorage/SQLite/ไฟล์ธรรมดา)
  *
- * access JWT 15 นาที + refresh token 30 วันผูก `driver_device` (docs/01 §5.5) · refresh หมุนทุกครั้ง (DRV-102)
+ * access JWT 15 นาที + refresh token ผูก `driver_device` (docs/01 §5.5 — OTP: วันตามบริษัทตั้ง · QR: 90 วันนับจากใช้ล่าสุด D-85) · refresh หมุนทุกครั้ง (DRV-102)
  */
 
 export interface DriverSession {

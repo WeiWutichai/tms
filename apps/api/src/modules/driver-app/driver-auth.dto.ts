@@ -140,7 +140,8 @@ export class DriverSessionDeviceDto {
   @ApiProperty({
     type: String,
     format: 'date-time',
-    description: 'จำเครื่องถึงเวลานี้ — หลังจากนั้นต้อง OTP ใหม่ (ต่ออายุ token ไม่ยืดวัน)',
+    description:
+      'จำเครื่องถึงเวลานี้ — หลังจากนั้นต้องเข้าสู่ระบบใหม่ · เข้าด้วย OTP: ต่ออายุ token ไม่ยืดวัน · เข้าด้วย QR (D-85): 90 วันนับจากต่ออายุล่าสุด',
   })
   trustedUntil!: string;
 }
@@ -195,16 +196,21 @@ export class DriverDeviceDto {
   @ApiProperty({
     enum: ['active', 'expired', 'revoked'],
     description:
-      'active = ใช้ได้ · expired = ครบวันที่จำไว้ (ต้อง OTP ใหม่) · revoked = ถูกเพิกถอน/ออกจากระบบ',
+      'active = ใช้ได้ · expired = ครบวันที่จำไว้ (ต้องเข้าสู่ระบบใหม่) · revoked = ถูกเพิกถอน/ออกจากระบบ',
   })
   status!: 'active' | 'expired' | 'revoked';
   @ApiProperty({ description: 'เลือก "จำเครื่องนี้ 30 วัน"' })
   remembered!: boolean;
+  @ApiProperty({
+    enum: ['otp', 'qr'],
+    description: 'D-85 วิธีเข้าสู่ระบบล่าสุด: otp = วันจำคงที่ · qr = 90 วันนับจากใช้งานล่าสุด',
+  })
+  loginMethod!: 'otp' | 'qr';
   @ApiProperty({ type: String, format: 'date-time' })
   trustedUntil!: string;
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   lastSeenAt!: string | null;
-  @ApiProperty({ type: String, format: 'date-time', description: 'เข้าสู่ระบบด้วย OTP เมื่อ' })
+  @ApiProperty({ type: String, format: 'date-time', description: 'เข้าสู่ระบบครั้งแรกเมื่อ' })
   createdAt!: string;
   @ApiProperty({ type: String, format: 'date-time', nullable: true })
   revokedAt!: string | null;

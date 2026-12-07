@@ -1015,6 +1015,7 @@ model Driver {
   fuelLogs           FuelLog[]
   tankDispenses      FuelTankMovement[]
   devices            DriverDevice[]
+  loginCodes         DriverLoginCode[]
   stopEvents         StopEvent[]
   notifications      DriverNotification[]
 
@@ -5914,6 +5915,8 @@ model DriverDevice {
   /// true = ผู้ใช้เลือก "จำเครื่องนี้ 30 วัน" · false = จำถึงสิ้นกะ (12 ชม.)
   remembered              Boolean              @default(true)
   trustedUntil            DateTime             @map("trusted_until") @db.Timestamptz(6)
+  /// D-85 วิธีเข้าสู่ระบบล่าสุดของเครื่อง: OTP = trusted_until คงที่ · QR = เลื่อนเป็น 90 วันนับจากต่ออายุ token ล่าสุด
+  loginMethod             DriverLoginMethod    @default(OTP) @map("login_method")
   lastSeenAt              DateTime?            @map("last_seen_at") @db.Timestamptz(6)
   lastIp                  String?              @map("last_ip") @db.VarChar(64)
   locale                  String               @default("th") @db.VarChar(5)
@@ -5931,9 +5934,43 @@ model DriverDevice {
   updatedAt               DateTime             @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   stopEvents StopEvent[]
+  loginCodes DriverLoginCode[]
 
   @@index([tenantId, driverId, createdAt])
   @@map("driver_device")
+}
+
+/// D-85 วิธีเข้าสู่ระบบของเครื่องคนขับ
+enum DriverLoginMethod {
+  OTP
+  QR
+
+  @@map("driver_login_method")
+}
+
+/// D-85 QR/รหัส 8 หลักเข้าแอปคนขับ (ออกจากเว็บต่อคนขับ · ใช้ครั้งเดียว · 10 นาที) — เก็บเฉพาะ hash
+/// ค้างได้ใบเดียวต่อคนขับ (unique บางส่วนใน migration 0242)
+model DriverLoginCode {
+  id          String        @id @default(uuid()) @db.Uuid
+  tenantId    String        @map("tenant_id") @db.Uuid
+  driverId    String        @map("driver_id") @db.Uuid
+  driver      Driver        @relation(fields: [driverId], references: [id], onDelete: Restrict)
+  /// sha256 ของ token สุ่ม 256 บิตใน QR
+  tokenHash   String        @unique @map("token_hash")
+  /// HMAC (OTP_HASH_KEY) ของรหัส 8 หลัก — ไม่ซ้ำในใบที่ยังไม่ใช้/ไม่ยกเลิก
+  codeHash    String        @map("code_hash")
+  expiresAt   DateTime      @map("expires_at") @db.Timestamptz(6)
+  usedAt      DateTime?     @map("used_at") @db.Timestamptz(6)
+  /// เครื่องที่ใช้ใบนี้เข้าสู่ระบบ
+  deviceId    String?       @map("device_id") @db.Uuid
+  device      DriverDevice? @relation(fields: [deviceId], references: [id], onDelete: Restrict)
+  cancelledAt DateTime?     @map("cancelled_at") @db.Timestamptz(6)
+  /// ผู้ออก (app_user / API key) — ข้อความ (ไม่ใช่ FK)
+  issuedBy    String        @map("issued_by")
+  createdAt   DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+
+  @@index([tenantId, driverId, createdAt])
+  @@map("driver_login_code")
 }
 
 /// P2-ALERTS (DRV-243) สถานะตำแหน่งของเครื่องคนขับ: ON = อนุญาต + เปิดระบบตำแหน่ง · PERMISSION_DENIED = ไม่ให้สิทธิ์ · SERVICE_OFF = ปิดระบบตำแหน่งของเครื่อง

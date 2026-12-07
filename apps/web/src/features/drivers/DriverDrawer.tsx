@@ -588,6 +588,7 @@ export function DriverDrawer({
             // P2D-ST2-T05 เครื่องที่จำไว้ + ส่งลิงก์ติดตั้งแอป (DR-20 — ประกอบจากโครงสร้างต้นแบบ)
             <DriverAppSection
               driverId={d.id}
+              name={d.name}
               phone={d.phone}
               inactive={d.status === 'inactive'}
               canWrite={canWrite}

@@ -56,6 +56,8 @@ export interface DriverApiOptions {
   /** ทับ fetch (test ใช้ transport ปลอม) */
   fetch?: (req: Request) => Promise<Response>;
   now?: () => number;
+  /** รุ่นเครื่อง/OS — แนบตอนเข้าด้วย QR */
+  device?: { model?: string; osVersion?: string };
   /** สร้าง Idempotency-Key (UUIDv4) */
   newId: () => string;
   /** timeout ต่อคำขอ (ms) — เกิน = NetworkError (เน็ตมือถือค้างไม่ตอบ) · ค่าเริ่ม 30 วิ */
@@ -80,9 +82,8 @@ export interface CallResult<T> {
   data: T;
 }
 
-export type LoginResult =
-  | { kind: 'chooseTenant'; tenants: DriverTenantChoice[] }
-  | { kind: 'signedIn'; session: DriverSession; token: DriverToken };
+export type SignedIn = { kind: 'signedIn'; session: DriverSession; token: DriverToken };
+export type LoginResult = { kind: 'chooseTenant'; tenants: DriverTenantChoice[] } | SignedIn;
 
 export type TodayResult =
   | { notModified: true; etag: string | null }
@@ -225,6 +226,16 @@ export function createDriverApi(opts: DriverApiOptions) {
       driverId: t.driver?.id ?? prev?.driverId ?? null,
       serverDeviceId: t.device?.id ?? prev?.serverDeviceId ?? null,
     };
+  }
+
+  /** ได้ token จากการเข้าสู่ระบบ (OTP / QR) → เก็บ + active */
+  async function startSession(token: DriverToken): Promise<SignedIn> {
+    const session = sessionFromToken(token, null);
+    epoch += 1; // refresh ที่ค้างของ session ก่อนหน้าห้ามเขียนทับ
+    refreshing = null;
+    await opts.tokens.save(session);
+    setState({ kind: 'active' });
+    return { kind: 'signedIn', session, token };
   }
 
   async function doRefresh(): Promise<DriverSession> {
@@ -407,13 +418,22 @@ export function createDriverApi(opts: DriverApiOptions) {
           tenants: (r.data as { tenants: DriverTenantChoice[] }).tenants,
         };
       }
-      const token = r.data as DriverToken;
-      const session = sessionFromToken(token, null);
-      epoch += 1; // refresh ที่ค้างของ session ก่อนหน้าห้ามเขียนทับ
-      refreshing = null;
-      await opts.tokens.save(session);
-      setState({ kind: 'active' });
-      return { kind: 'signedIn', session, token };
+      return startSession(r.data as DriverToken);
+    },
+    /** D-85 `grant_type=driver_qr` — QR หรือรหัส 8 หลักที่บริษัทออกให้ (QR ระบุบริษัทและคนขับเอง) */
+    async loginQr(input: { qrToken: string } | { loginCode: string }): Promise<SignedIn> {
+      const r = await call<DriverToken>('POST', '/v1/oauth/token', {
+        auth: false,
+        body: {
+          grant_type: 'driver_qr',
+          ...input,
+          ...opts.device,
+          deviceId: await opts.tokens.installationId(),
+          platform: opts.platform,
+          appVersion: opts.appVersion,
+        },
+      });
+      return startSession(r.data);
     },
     /** ออกจากระบบ: เพิกถอน refresh token (ถ้าต่อเน็ตได้) แล้วลบ token ในเครื่องเสมอ */
     async logout(): Promise<void> {
@@ -427,7 +447,7 @@ export function createDriverApi(opts: DriverApiOptions) {
           });
         }
       } catch {
-        // ออฟไลน์ / server ปฏิเสธ — ลบในเครื่องต่อ (server หมดอายุเองใน 30 วัน หรือ admin เพิกถอน)
+        // ออฟไลน์ / server ปฏิเสธ — ลบในเครื่องต่อ (server หมดอายุเอง หรือ admin เพิกถอน)
       } finally {
         epoch += 1;
         refreshing = null;

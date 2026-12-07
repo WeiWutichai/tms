@@ -1,6 +1,6 @@
 # TMS API v1
 
-เอกสาร Open API ของ TMS — endpoint ชุดเดียวกับที่เว็บของ TMS ใช้ (API-first) · เวอร์ชันพฤติกรรมล่าสุด `2026-11-28` · 521 endpoint
+เอกสาร Open API ของ TMS — endpoint ชุดเดียวกับที่เว็บของ TMS ใช้ (API-first) · เวอร์ชันพฤติกรรมล่าสุด `2026-11-28` · 523 endpoint
 
 เริ่มที่ [Quickstart](quickstart.md) (สร้าง order แรกใน Sandbox ภายใน 15 นาที) · ดาวน์โหลด [Postman collection](tms-api.postman_collection.json) · [OpenAPI](openapi.json) · สำหรับ AI/LLM: [llms.txt](llms.txt), [llms-full.txt](llms-full.txt) · ทุกหน้ามีฉบับ Markdown (`<หน้า>.md`)
 
@@ -43,7 +43,7 @@
 - [ตารางราคา (rate-cards)](ref-rate-cards.md) — 13 endpoint: GET /v1/rate-cards, POST /v1/rate-cards, GET /v1/rate-cards/summary, GET /v1/rate-cards/export, PUT /v1/rate-cards/external/{externalId}, PATCH /v1/rate-cards/external/{externalId}, …
 - [รถร่วม (carriers)](ref-carriers.md) — 19 endpoint: GET /v1/carriers/{id}/erp-codes, GET /v1/carriers/{id}/attachments, POST /v1/carriers/{id}/attachments, POST /v1/carriers/{id}/attachments/remove, GET /v1/carriers/{id}/recent-prices, GET /v1/carriers, …
 - [รถ (vehicles)](ref-vehicles.md) — 14 endpoint: GET /v1/vehicles, POST /v1/vehicles, GET /v1/vehicles/summary, GET /v1/vehicles/export, PUT /v1/vehicles/external/{externalId}, PATCH /v1/vehicles/external/{externalId}, …
-- [คนขับ (drivers)](ref-drivers.md) — 18 endpoint: GET /v1/drivers/{id}/attachments, POST /v1/drivers/{id}/attachments, POST /v1/drivers/{id}/attachments/remove, GET /v1/drivers, POST /v1/drivers, GET /v1/drivers/summary, …
+- [คนขับ (drivers)](ref-drivers.md) — 20 endpoint: GET /v1/drivers/{id}/attachments, POST /v1/drivers/{id}/attachments, POST /v1/drivers/{id}/attachments/remove, GET /v1/drivers, POST /v1/drivers, GET /v1/drivers/summary, …
 - [เอกสารรถ (vehicle-documents)](ref-vehicle-documents.md) — 8 endpoint: GET /v1/vehicles/{id}/documents, POST /v1/vehicles/{id}/documents, GET /v1/vehicle-documents/summary, GET /v1/vehicle-documents/export, GET /v1/vehicle-documents, GET /v1/vehicle-documents/{id}, …
 - [เอกสารรถร่วม (carrier-docs)](ref-carrier-docs.md) — 6 endpoint: GET /v1/carriers/{id}/upload-links, POST /v1/carriers/{id}/upload-links, POST /v1/carrier-upload-links/{id}/revoke, GET /v1/carrier-doc-submissions, POST /v1/carrier-doc-submissions/{id}/approve, POST /v1/carrier-doc-submissions/{id}/reject
 - [แม่แบบใบสั่ง (order-templates)](ref-order-templates.md) — 5 endpoint: GET /v1/order-templates, POST /v1/order-templates, GET /v1/order-templates/{id}, PATCH /v1/order-templates/{id}, POST /v1/order-templates/{id}/delete
@@ -78,5 +78,5 @@
 ## อ้างอิง
 
 - [Webhook events](webhook-events.md) — 33 event: connector.health_changed, credit_note.finalized, debit_note.finalized, delivery_order.status_changed, dvir.submitted, invoice.adjusted, invoice.finalized, invoice.paid, …
-- [รหัส error](errors.md) — 177 code ของ problem+json
+- [รหัส error](errors.md) — 178 code ของ problem+json
 - [Changelog](changelog.md) — ประวัติเวอร์ชันของ API (added/changed/deprecated)

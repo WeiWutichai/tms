@@ -15876,6 +15876,74 @@
               }
             }
           }
+        },
+        {
+          "name": "สถานะ QR เข้าแอปคนขับใบล่าสุด",
+          "request": {
+            "method": "GET",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/drivers/:id/app-login-code",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "drivers",
+                ":id",
+                "app-login-code"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": "id ของ resource หรือ `ext:{externalId}` (เลขของระบบต้นทาง — ASCII ที่พิมพ์ได้ 1–100 ตัว; ไม่พบ/ผิดรูปแบบ = 404)"
+                }
+              ]
+            },
+            "description": "scope: master:read\n\nใช้ดูว่าคนขับสแกนแล้วหรือยัง — ไม่คืนค่า QR/รหัส"
+          }
+        },
+        {
+          "name": "สร้าง QR เข้าแอปคนขับ — ใช้ครั้งเดียว 10 นาที",
+          "request": {
+            "method": "POST",
+            "header": [
+              {
+                "key": "X-Api-Version",
+                "value": "{{apiVersion}}"
+              },
+              {
+                "key": "Idempotency-Key",
+                "value": "{{$guid}}"
+              }
+            ],
+            "url": {
+              "raw": "{{baseUrl}}/v1/drivers/:id/app-login-code",
+              "host": [
+                "{{baseUrl}}"
+              ],
+              "path": [
+                "v1",
+                "drivers",
+                ":id",
+                "app-login-code"
+              ],
+              "variable": [
+                {
+                  "key": "id",
+                  "value": "",
+                  "description": "id ของ resource หรือ `ext:{externalId}` (เลขของระบบต้นทาง — ASCII ที่พิมพ์ได้ 1–100 ตัว; ไม่พบ/ผิดรูปแบบ = 404)"
+                }
+              ]
+            },
+            "description": "scope: master:write | trips:dispatch\n\nคนขับสแกน QR (หรือพิมพ์รหัส 8 หลัก) ในแอปแล้วเข้าสู่ระบบโดยไม่ใช้เบอร์/OTP · สร้างใหม่ = ใบเดิมของคนขับนี้ใช้ไม่ได้ทันที · ค่า `qrPayload`/`loginCode` แสดงครั้งเดียว จึงไม่รับ Idempotency-Key (400) · คนขับปิดใช้งาน → 409 `invalid_state_transition` · ผู้ใช้: `master:write` หรือ `trips:dispatch` (ฝ่ายจัดรถ) · API key / OAuth client ใช้ไม่ได้ไม่ว่ามี scope ใด (403 `permission_denied`)"
+          }
         }
       ]
     },
@@ -19309,7 +19377,7 @@
             "description": "",
             "body": {
               "mode": "raw",
-              "raw": "{\n  \"phone\": \"0812345678\",\n  \"otp\": \"123456\",\n  \"deviceId\": \"3f1c2a9e-5b7d-4e1a-9c2f-0a1b2c3d4e5f\",\n  \"appVersion\": \"1.0.0\",\n  \"osVersion\": \"14\",\n  \"model\": \"Samsung SM-A155F\",\n  \"tenantId\": \"ten_0123456789abcdef0123456789abcdef\",\n  \"clientId\": \"tk_live_8f3a\",\n  \"scope\": \"orders:read orders:write\"\n}",
+              "raw": "{\n  \"phone\": \"0812345678\",\n  \"otp\": \"123456\",\n  \"loginCode\": \"40718265\",\n  \"deviceId\": \"3f1c2a9e-5b7d-4e1a-9c2f-0a1b2c3d4e5f\",\n  \"appVersion\": \"1.0.0\",\n  \"osVersion\": \"14\",\n  \"model\": \"Samsung SM-A155F\",\n  \"tenantId\": \"ten_0123456789abcdef0123456789abcdef\",\n  \"clientId\": \"tk_live_8f3a\",\n  \"scope\": \"orders:read orders:write\"\n}",
               "options": {
                 "raw": {
                   "language": "json"

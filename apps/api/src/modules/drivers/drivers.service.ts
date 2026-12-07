@@ -9,7 +9,7 @@ import {
 } from '@prisma/client';
 import { scopeAllows, transition, type TransitionTable } from '@tms/domain';
 import { AuditService } from '../../audit/audit.service';
-import { revokeDevicesOnPhoneChange } from '../driver-app/driver-session';
+import { cancelDriverLoginCodes, revokeDevicesOnPhoneChange } from '../driver-app/driver-session';
 import { BlindIndex } from '../../common/blind-index';
 import { FieldCipher } from '../../common/crypto';
 import { encodeId, tryDecodeId } from '../../common/ids';
@@ -677,7 +677,7 @@ export class DriversService {
     if (input.externalId) await this.assertUniqueExternal(input.externalId, current.id);
     if (rotate) data.nationalIdEnc = rotate;
     const d = await this.bumpVersion(current, data);
-    // P2-ST2-T01: เบอร์เปลี่ยน → เครื่องที่จำไว้ของแอปคนขับ (ผูกกับเบอร์เดิม) ถูกเพิกถอน — ต้อง OTP ด้วยเบอร์ใหม่
+    // P2-ST2-T01: เบอร์เปลี่ยน → เครื่องที่จำไว้ของแอปคนขับ ถูกเพิกถอน — ต้องเข้าสู่ระบบใหม่ (QR หรือ OTP เบอร์ใหม่)
     if (d.phoneNorm !== current.phoneNorm) {
       const ctx = requestContext.require();
       await revokeDevicesOnPhoneChange(this.db.tx, d.tenantId, d.id, {
@@ -754,6 +754,7 @@ export class DriversService {
           statusReason: reason,
           ...(to === 'INACTIVE' ? { defaultVehicleId: null } : {}),
         });
+        if (to === 'INACTIVE') await cancelDriverLoginCodes(tx, id, new Date()); // D-85
         await this.audit.changed(
           event,
           'driver',
@@ -784,6 +785,7 @@ export class DriversService {
       externalId: null,
       deletedExternalId: current.externalId,
     });
+    await cancelDriverLoginCodes(tx, id, new Date()); // D-85
     await this.audit.record({
       action: 'driver.deleted',
       entityType: 'driver',
