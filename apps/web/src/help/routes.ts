@@ -31,22 +31,22 @@ export const HELP_ROUTES: Record<string, HelpTarget> = {
   bill: { slug: 'billing' },
   pay: { slug: 'payments' },
   settle: { slug: 'carrier-settlement' },
-  // P2D-ST5-T04 เงินเบิกคนขับ — ยังไม่มีบทความ (ผู้สมัครเพิ่มใน PROGRESS)
-  adv: { slug: 'index' },
+  // P2D-ST5-T04 เงินเบิกคนขับ — คู่มือผู้ดูแลแอปคนขับหัวข้อค่าใช้จ่าย/เคลียร์เงินเบิก (P2D-ST8-T04)
+  adv: { slug: 'driver-app-admin', anchor: 'expenses' },
   erp: { slug: 'connector-errors' },
   // รถ
   fveh: { slug: 'import-data' },
-  // P2D-ST5-T06 น้ำมันและค่าใช้จ่าย — ยังไม่มีบทความ (ผู้สมัครเพิ่มใน PROGRESS)
-  fuel: { slug: 'index' },
+  // P2D-ST5-T06 น้ำมันและค่าใช้จ่าย — คู่มือผู้ดูแลแอปคนขับหัวข้อตรวจค่าใช้จ่าย (P2D-ST8-T04)
+  fuel: { slug: 'driver-app-admin', anchor: 'expenses' },
   fprof: { slug: 'import-data' },
-  // P2D-ST5-T01 ใบสั่งซ่อม — ยังไม่มีบทความ (คู่มือผู้ดูแลแอปคนขับ = P2D-ST8-T04)
-  wo: { slug: 'index' },
+  // P2D-ST5-T01 ใบสั่งซ่อม — ยังไม่มีบทความเฉพาะ → คู่มือผู้ดูแลแอปคนขับหัวข้อปัญหาจากแอป (P2D-ST8-T04)
+  wo: { slug: 'driver-app-admin', anchor: 'issues' },
   // PLAN §11.1 ปฏิทินซ่อมบำรุง (P2-FLEET-T02)
   fcal: { slug: 'maintenance-calendar' },
-  // P2D-ST5-T02 อุบัติเหตุและเคลม — ยังไม่มีบทความ (คู่มือผู้ดูแลแอปคนขับ = P2D-ST8-T04)
-  acc: { slug: 'index' },
-  // P2D-ST7-T01 ผลตรวจรถก่อนออก — ยังไม่มีบทความ (คู่มือผู้ดูแลแอปคนขับ = P2D-ST8-T04)
-  dvr: { slug: 'index' },
+  // P2D-ST5-T02 อุบัติเหตุและเคลม — ยังไม่มีบทความเฉพาะ → คู่มือผู้ดูแลแอปคนขับหัวข้อปัญหาจากแอป (P2D-ST8-T04)
+  acc: { slug: 'driver-app-admin', anchor: 'issues' },
+  // P2D-ST7-T01 ผลตรวจรถก่อนออก — คู่มือผู้ดูแลแอปคนขับหัวข้อปัญหาและผลตรวจรถ (P2D-ST8-T04)
+  dvr: { slug: 'driver-app-admin', anchor: 'issues' },
   // P2-FLEET-T03 ถังน้ำมันบริษัท
   tank: { slug: 'fuel-tank' },
   // P2-FLEET-DSCORE คะแนนการขับขี่
@@ -80,6 +80,10 @@ const join = (base: string, t: HelpTarget) =>
 export function helpUrlFor(page: string | undefined, base = helpConfig.helpCenterUrl): string {
   return join(base, (page && HELP_ROUTES[page]) || { slug: 'index' });
 }
+
+/** คู่มือผู้ดูแลแอปคนขับ (P2D-ST8-T04) — ลิงก์ "คู่มือ" ของหัวข้อ ตั้งค่า → แอปคนขับ */
+export const driverAppGuideUrl = (base = helpConfig.helpCenterUrl) =>
+  join(base, { slug: 'driver-app-admin', anchor: 'settings' });
 
 /** หัวข้อของรหัส error (problem+json `code`) ใน catalog ของ help center */
 export const problemHelpUrl = (code: string, base = helpConfig.helpCenterUrl) =>
