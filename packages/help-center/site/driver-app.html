@@ -1,0 +1,118 @@
+<!doctype html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>แอปคนขับ (สำหรับคนขับ) · ศูนย์ช่วยเหลือ TMS</title>
+<link rel="alternate" type="text/markdown" href="driver-app.md">
+<style>:root{--ink:#101418;--muted:#59606B;--line:#E4E6E0;--desk:#f5f5f4;--sheet:#FFFFFF;--side:#F4F5F2;--accent:#2257C4;--code:#EEF0EC;--soon-bg:#FFF4D6;--soon-ink:#7A5200}
+*{box-sizing:border-box}
+body{margin:0;font-family:'IBM Plex Sans Thai Looped','IBM Plex Sans',system-ui,sans-serif;color:var(--ink);background:var(--desk);font-size:15px;line-height:1.7}
+a{color:var(--accent)}
+.top{position:sticky;top:0;z-index:5;display:flex;align-items:center;gap:16px;padding:10px 24px;background:var(--sheet);border-bottom:1px solid var(--line)}
+.top .brand{font-weight:600;font-size:16px;color:var(--ink);text-decoration:none;white-space:nowrap}
+.top .contact{font-size:14px;font-weight:600;text-decoration:none;white-space:nowrap;margin-left:auto}
+.search{position:relative;flex:1;max-width:520px}
+.search input{width:100%;font:inherit;font-size:14px;padding:7px 12px;border:1px solid var(--line);border-radius:8px;background:var(--side)}
+.search input:focus{outline:2px solid var(--accent);outline-offset:0;background:#fff}
+.results{position:absolute;left:0;right:0;top:calc(100% + 4px);background:#fff;border:1px solid var(--line);border-radius:8px;box-shadow:0 2px 10px rgba(20,20,19,.12);max-height:60vh;overflow:auto;display:none}
+.results.on{display:block}
+.results a{display:block;padding:8px 12px;text-decoration:none;color:var(--ink);border-bottom:1px solid var(--line)}
+.results a:last-child{border-bottom:0}
+.results a:hover,.results a.sel{background:var(--side)}
+.results small{display:block;color:var(--muted);font-size:12px}
+.results .none{padding:8px 12px;color:var(--muted);font-size:13px}
+.desk{display:flex;gap:24px;align-items:flex-start;justify-content:center;padding:48px 24px}
+nav.side{width:232px;flex:none;position:sticky;top:72px;font-size:13.5px}
+nav.side h4{font-size:12px;color:var(--muted);margin:16px 0 4px;font-weight:600}
+nav.side h4:first-child{margin-top:0}
+nav.side a{display:block;padding:3px 8px;border-radius:6px;text-decoration:none;color:var(--ink)}
+nav.side a.on{background:var(--sheet);color:var(--accent);font-weight:600}
+.sheet{width:8.5in;max-width:100%;min-width:0;background:var(--sheet);box-shadow:0 2px 10px rgba(20,20,19,.12);border-radius:7px;padding:.75in}
+.sheet h1{font-size:26px;line-height:1.3;margin:0 0 12px;text-wrap:balance}
+.sheet h2{font-size:19px;margin:32px 0 8px;padding-top:12px;border-top:1px solid var(--line);text-wrap:balance}
+.sheet h3{font-size:16px;margin:22px 0 6px}
+.sheet p,.sheet li{text-wrap:pretty}
+.sheet img{display:block;max-width:100%;height:auto;margin:12px 0;border:1px solid var(--line);border-radius:7px}
+code{font-family:'IBM Plex Mono',monospace;font-size:13px;background:var(--code);padding:1px 4px;border-radius:4px}
+pre{background:var(--code);border:1px solid var(--line);border-radius:8px;padding:12px;overflow:auto}pre code{background:none;padding:0}
+.table{overflow-x:auto}table{border-collapse:collapse;width:100%;margin:8px 0;font-size:14px}th,td{border:1px solid var(--line);padding:6px 8px;text-align:left;vertical-align:top}th{background:var(--side);font-weight:600}
+td[id]{scroll-margin-top:72px}
+blockquote{margin:12px 0;padding:8px 14px;border-left:3px solid var(--accent);background:var(--side);border-radius:0 6px 6px 0}
+.soon{display:inline-block;font-size:12px;font-weight:600;color:var(--soon-ink);background:var(--soon-bg);border-radius:999px;padding:1px 10px;margin-left:6px;vertical-align:middle}
+.md-link{float:right;font-size:12px}
+.cards{display:grid;grid-template-columns:repeat(auto-fill,minmax(220px,1fr));gap:12px;margin:12px 0 24px}
+.card{display:block;border:1px solid var(--line);border-radius:7px;padding:12px 14px;text-decoration:none;color:var(--ink)}
+.card:hover{border-color:var(--accent)}
+.card b{display:block;margin-bottom:2px}
+.card span{color:var(--muted);font-size:13px}
+@media (max-width:1100px){nav.side{display:none}}
+@media (max-width:800px){.top{flex-wrap:wrap;padding:10px 16px}.top .contact{order:1}.search{order:2;flex-basis:100%;max-width:none}.desk{display:block;padding:16px}.sheet{width:auto;padding:20px}}
+@media print{.top,nav.side,.md-link{display:none}body{background:none}.desk{padding:0}.sheet{box-shadow:none;border-radius:0;width:auto;padding:0}}</style>
+</head>
+<body>
+<header class="top">
+<a class="brand" href="index.html">ศูนย์ช่วยเหลือ TMS</a>
+<div class="search" role="search"><input id="q" type="search" placeholder="ค้นหาวิธีใช้งานหรือข้อความ error" aria-label="ค้นหา" autocomplete="off"><div id="results" class="results"></div></div>
+<a class="contact" href="contact.html">ติดต่อทีมงาน</a>
+</header>
+<div class="desk">
+<nav class="side" aria-label="หมวดบทความ"><h4>เริ่มต้นใช้งาน</h4><a href="signup-trial.html">สมัครใช้งานและทดลองใช้ <span class="soon">เร็ว ๆ นี้</span></a><a href="company-setup.html">ตั้งค่าองค์กร</a><a href="import-data.html">นำเข้าข้อมูล</a><h4>งานขนส่ง</h4><a href="orders.html">รับงาน (ใบสั่งขนส่ง)</a><a href="dispatch.html">จัดรถและปล่อยเที่ยว</a><a href="subcontractor-link.html">ส่งงานให้รถร่วมผ่านลิงก์</a><a href="pod.html">หลักฐานการส่ง (POD)</a><a href="tracking.html">ติดตามรถบนแผนที่</a><h4>รถ</h4><a href="vendors.html">ผู้ขาย / อู่ซ่อม</a><a href="maintenance-calendar.html">ปฏิทินซ่อมบำรุง (PM)</a><a href="fuel-tank.html">ถังน้ำมันบริษัท</a><a href="driving-score.html">คะแนนการขับขี่</a><h4>แอปคนขับ</h4><a href="driver-app.html" class="on">แอปคนขับ (สำหรับคนขับ)</a><a href="driver-app-admin.html">แอปคนขับ (สำหรับผู้ดูแล)</a><h4>การเงิน</h4><a href="billing.html">วางบิลและออกใบแจ้งหนี้</a><a href="payments.html">รับชำระจากลูกค้า</a><a href="carrier-settlement.html">จ่ายรถร่วม (ใบสำคัญจ่าย)</a><a href="accountant-export.html">ส่งออกไฟล์ให้นักบัญชี</a><h4>เชื่อมระบบบัญชี</h4><a href="connect-flowaccount-peak.html">เชื่อม FlowAccount / PEAK <span class="soon">เร็ว ๆ นี้</span></a><h4>บัญชีและแพ็กเกจ</h4><a href="plans-billing.html">แพ็กเกจและการชำระค่าบริการ</a><a href="service-until.html">ใช้งานได้ถึงและการหมดอายุ</a><h4>อ้างอิง</h4><a href="contact.html">ติดต่อทีมงาน</a><a href="errors.html">รหัส error ของระบบ</a><a href="connector-errors.html">error การเชื่อมระบบบัญชี</a></nav>
+<main class="sheet">
+<a class="md-link" href="driver-app.md">Markdown</a>
+<h1 id="แอปคนขับ-สำหรับคนขับ">แอปคนขับ (สำหรับคนขับ)</h1>
+<p>แอปคนขับใช้รับงานวันนี้ บันทึกเวลาถึงจุด ถ่ายรูปหลักฐานการส่ง แจ้งปัญหา และบันทึกค่าใช้จ่าย · ใช้ได้เมื่อบริษัทเปิดใช้แอปคนขับแล้ว (ผู้ดูแลของบริษัทดูวิธีตั้งค่าที่ <a href="driver-app-admin.html">แอปคนขับ (สำหรับผู้ดูแล)</a>)</p>
+<p>ตอนนี้แอปมีเฉพาะ Android 8.0 ขึ้นไป</p>
+<h2 id="install">ติดตั้งแอป</h2>
+<ol><li>บริษัทส่งลิงก์ติดตั้งแอปให้ (เช่น ทาง SMS) — ไม่ได้รับ ให้ติดต่อฝ่ายจัดรถ</li><li>เปิดลิงก์บนมือถือแล้วดาวน์โหลดไฟล์ติดตั้ง — ระหว่างที่แอปยังไม่อยู่บน Google Play ลิงก์จะเป็นไฟล์ติดตั้ง (APK)</li><li>ถ้ามือถือถาม ให้อนุญาต <strong>ติดตั้งแอปที่ไม่รู้จัก</strong> ให้แอปที่ใช้เปิดไฟล์ แล้วกดติดตั้ง</li></ol>
+<h2 id="login">เข้าสู่ระบบ</h2>
+<ol><li>เปิดแอป กรอก <strong>เบอร์โทรศัพท์มือถือ</strong> ที่ลงทะเบียนกับบริษัท (ไม่ต้องใส่ 0 นำหน้า) แล้วกด <strong>ขอรหัส OTP</strong></li><li>กรอกรหัส 6 หลักที่ได้ทาง SMS — ครบ 6 หลักแอปยืนยันให้เอง · ไม่ได้รับภายใน 60 วินาที กด <strong>ส่งรหัสอีกครั้ง</strong> · ใส่รหัสผิดหลายครั้งต้องรอสักพักจึงลองใหม่ได้</li><li>ถ้าเบอร์ผูกกับหลายบริษัท จะขึ้นจอ <strong>เลือกบริษัท</strong> — เลือกบริษัทที่จะทำงานวันนี้ ติ๊ก <strong>จำเครื่องนี้ 30 วัน</strong> ถ้าเป็นมือถือของคุณเอง (จำนวนวันจริงตามที่บริษัทตั้ง) แล้วกด <strong>เข้าสู่ระบบ</strong></li></ol>
+<ul><li>เข้าสู่ระบบต้องต่ออินเทอร์เน็ต</li><li><strong>ไม่ได้รับรหัส OTP:</strong> แอปขึ้นว่าส่งรหัสแล้วเสมอ แม้เบอร์นั้นเข้าแอปไม่ได้ — ตรวจว่ากรอกเบอร์ถูก แล้วติดต่อฝ่ายจัดรถให้ตรวจเบอร์และสถานะของคุณในข้อมูลคนขับ และว่าบริษัทเปิดใช้แอปคนขับแล้ว</li><li>คนขับรถร่วมเข้าแอปได้เมื่อบริษัทอนุญาต — ถ้าไม่อนุญาตจะไม่ได้รับรหัส ให้ใช้ลิงก์งานที่ฝ่ายจัดรถส่งให้ (ดู <a href="subcontractor-link.html">ลิงก์รถร่วม</a>)</li></ul>
+<h2 id="permissions">ตั้งค่าก่อนเริ่มงาน</h2>
+<p>ครั้งแรกบนเครื่องจะขึ้นจอ <strong>ตั้งค่าก่อนเริ่มงาน</strong></p>
+<ol><li>กด <strong>อนุญาต</strong> ที่ <strong>ตำแหน่ง</strong> และ <strong>กล้อง</strong> (ใช้บันทึกเวลาถึงจุดและถ่ายรูปหลักฐาน) — <strong>การแจ้งเตือน</strong> ไม่บังคับ</li><li>อ่าน <strong>อ่านนโยบายความเป็นส่วนตัว</strong> แล้วติ๊กยินยอมการเก็บข้อมูล</li><li>กด <strong>เริ่มใช้งาน</strong></li></ol>
+<p>ไม่ให้สิทธิ์ตำแหน่งก็ยังใช้แอปได้ แต่ระบบจะไม่รู้ว่าคุณถึงจุดหรือยัง · เปลี่ยนสิทธิ์ภายหลังได้ที่ <strong>ของฉัน → สิทธิ์ของแอป</strong></p>
+<h2 id="today">งานวันนี้</h2>
+<p>แท็บ <strong>งาน</strong> แสดงรถวันนี้และรายการ <strong>งานวันนี้</strong> (เวลานัด จำนวนจุดส่ง น้ำหนัก และป้ายสถานะ)</p>
+<ul><li>เปลี่ยนรถ: กด <strong>เปลี่ยน</strong> ที่แถวรถ เลือกจากรถที่ฝ่ายจัดรถมอบหมายให้ แล้วระบุเหตุผล (ต้องต่ออินเทอร์เน็ต)</li><li>ถ้าบริษัทกำหนดให้ตรวจรถ (ค่าเริ่มต้นปิด) จะขึ้น <strong>ยังไม่ได้ตรวจรถวันนี้</strong> — กด <strong>ตรวจรถ</strong> ก่อนเริ่มงานแรก (ดู <a href="#dvir">ตรวจรถก่อนออก</a>)</li><li>ถ้าบริษัทให้คนขับตอบรับงาน งานใหม่จะอยู่ที่ <strong>งานใหม่รอตอบรับ</strong> — เปิดแล้วกด <strong>รับงาน</strong> หรือ <strong>ปฏิเสธ</strong> (เลือกเหตุผล)</li><li>ไม่มีงาน จะขึ้น <strong>ไม่มีงานวันนี้</strong></li><li>งานที่ฝ่ายจัดรถยกเลิกขึ้นป้าย <strong>ยกเลิกโดยฝ่ายจัดรถ</strong> — ไม่ต้องทำต่อ</li></ul>
+<h2 id="dvir">ตรวจรถก่อนออก</h2>
+<ol><li>กด <strong>ปกติ</strong> หรือ <strong>ผิดปกติ</strong> ทีละข้อ (หรือ <strong>ปกติทั้งหมด</strong>) — ข้อที่ผิดปกติต้องถ่ายรูปและเขียนหมายเหตุ</li><li>กรอก <strong>เลขไมล์เริ่มต้น</strong> แล้วกด <strong>พร้อมออกรถ</strong></li><li>ถ้า <strong>ข้อวิกฤต</strong> ผิดปกติ ตรวจให้ครบทุกข้อแล้วกด <strong>แจ้งฝ่ายจัดรถ</strong> ก่อน (ระบบสร้างใบสั่งซ่อมให้) จากนั้นเลือก <strong>เปลี่ยนรถ</strong> หรือ <strong>ออกรถโดยระบุเหตุผล</strong> (อย่างน้อย 10 ตัวอักษร ฝ่ายจัดรถจะเห็นเหตุผล)</li></ol>
+<h2 id="run">ทำงานทีละจุด</h2>
+<p>กดงานเพื่อเปิดรายละเอียด — มีลำดับจุด ปุ่ม <strong>นำทาง</strong> (เปิดแผนที่) และ <strong>โทร</strong> หาผู้ติดต่อของจุด ปุ่มล่างจอจะเปลี่ยนตามขั้นของงาน</p>
+<ol><li>กด <strong>เริ่มงาน</strong> — ถ้าขึ้น &quot;รอฝ่ายจัดรถปล่อยรถ&quot; ให้รอฝ่ายจัดรถก่อน</li><li>กด <strong>ออกเดินทางไปต้นทาง</strong> แล้วเมื่อถึงกด <strong>ถึงต้นทางแล้ว</strong></li><li>กด <strong>ขึ้นของ</strong> นับสินค้าที่ขึ้นรถ (กด + / − หรือ <strong>สแกน</strong>) ถ่ายรูปตอนขึ้นของ แล้วกด <strong>ขึ้นของเสร็จ · ออกเดินทาง</strong> — จำนวนไม่ตรงใบสั่งต้องเลือกเหตุผล</li><li>ถึงจุดส่งกด <strong>ถึงจุดส่งแล้ว</strong> แล้วกด <strong>ลงของ</strong> → <strong>เริ่มลงของ</strong> → <strong>ลงของเสร็จ</strong> → <strong>ยืนยันการส่ง (POD)</strong></li><li>บันทึกหลักฐานตาม <a href="#pod">ปิดงานที่จุดส่ง</a> แล้วไปจุดถัดไป</li><li>ส่งครบทุกจุดแล้วกด <strong>จบเที่ยว</strong> (<a href="#end">จบเที่ยว</a>)</li></ol>
+<p>ถ้ากด &quot;ถึงจุด&quot; ขณะอยู่นอกพื้นที่จุดหมาย แอปจะถาม <strong>ยืนยันหรือไม่</strong> — เลือกเหตุผลแล้วกด <strong>ยืนยันถึงจุด</strong> (ระบบบันทึกพิกัดจริงให้ฝ่ายจัดรถตรวจ) · ถ้าบริษัทไม่อนุญาต ต้องเข้าไปในพื้นที่ก่อน</p>
+<p>ขึ้นข้อความ <strong>ฝ่ายจัดรถแก้ไขงานนี้</strong> ให้ตรวจเวลา ที่อยู่ และรายการสินค้าอีกครั้ง</p>
+<h2 id="pod">ปิดงานที่จุดส่ง (POD)</h2>
+<p>จอ <strong>ยืนยันการส่ง</strong> มีรายการต่อไปนี้เสมอ — ลูกค้าเป็นผู้กำหนดว่าข้อใดบังคับ และอาจมีข้อมูลเพิ่ม (หัวจอบอกว่าครบกี่ขั้น)</p>
+<ul><li><strong>รูปสินค้าที่ส่ง</strong> — กด <strong>ถ่ายรูป</strong> (รูปมีเวลาและพิกัดติดที่มุม)</li><li><strong>หลักฐานผู้รับ</strong> — เลือกอย่างใดอย่างหนึ่ง: <strong>ลายเซ็นดิจิทัล</strong> (ให้ผู้รับเซ็นในกรอบ กด <strong>ล้าง</strong> เพื่อเซ็นใหม่) หรือ <strong>รูปใบส่งของ</strong> (ถ่ายใบที่เซ็นและประทับตราแล้วให้เห็นทั้งแผ่น) · ถ้าลูกค้าบังคับลายเซ็น ใช้รูปใบส่งของแทนไม่ได้</li><li><strong>ชื่อผู้รับ</strong> · <strong>จำนวนที่ส่งจริง</strong> · <strong>สแกน QR / บาร์โค้ด</strong> · <strong>น้ำหนักชั่ง (กก.)</strong></li></ul>
+<p>กรอกครบแล้วกด <strong>ยืนยันส่งแล้ว</strong> — ถ้ายังขาด ปุ่มจะบอกว่าขาดอะไร · ยืนยันแล้วแก้จากแอปไม่ได้ (ติดต่อฝ่ายจัดรถ)</p>
+<p>ส่งได้ไม่ครบหรือส่งไม่ได้:</p>
+<ol><li>ส่งได้บางส่วน: ลด <strong>จำนวนที่ส่งจริง</strong> ก่อน ปุ่มจะเปลี่ยนเป็น <strong>บันทึกส่งบางส่วน</strong> แล้วกด · ส่งไม่ได้เลย: กด <strong>ส่งไม่สำเร็จ</strong></li><li>เลือก <strong>เหตุผล</strong> ใส่จำนวนที่ส่งได้ (กรณีบางส่วน) และถ่าย <strong>รูปหลักฐาน</strong> ถ้าเหตุผลนั้นบังคับ</li><li>เลือกว่า <strong>สินค้าที่ไม่ได้ส่ง</strong> จะ <strong>นัดส่งใหม่</strong> (ของยังอยู่บนรถ) · <strong>คืนคลังต้นทาง</strong> · หรือ <strong>รอฝ่ายจัดรถตัดสินใจ</strong></li><li>กด <strong>บันทึกส่งไม่สำเร็จ</strong> หรือ <strong>บันทึกส่งบางส่วน</strong></li></ol>
+<p>จอ <strong>สรุปการส่ง</strong> จะขึ้นหลังบันทึก — กด <strong>ไปจุดถัดไป</strong> หรือ <strong>กลับหน้างานวันนี้</strong></p>
+<h2 id="end">จบเที่ยว</h2>
+<ol><li>กด <strong>จบเที่ยว</strong> ดูสรุปเที่ยว</li><li>กรอก <strong>เลขไมล์ปิด (กม.)</strong> — ถ่ายหน้าปัดได้ที่ <strong>อ่านจากหน้าปัด</strong></li><li>กด <strong>ปิดใบคุมรถ</strong></li></ol>
+<p>ถ้ายังมีข้อมูลรอส่ง แอปจะเตือน — <strong>อย่าลบแอปหรือออกจากระบบจนกว่าจะส่งครบ</strong></p>
+<h2 id="issue">แจ้งปัญหา</h2>
+<ol><li>แท็บ <strong>แจ้งปัญหา</strong> เลือกประเภท: <strong>รถเสีย</strong> · <strong>อุบัติเหตุ</strong> · <strong>ล่าช้า</strong> · <strong>ปัญหาที่ลูกค้า</strong> · <strong>อื่นๆ</strong></li><li>ถ่ายรูปประกอบ (รถเสียและอุบัติเหตุบังคับอย่างน้อย 1 รูป) เขียนรายละเอียด — แอปแนบตำแหน่งให้อัตโนมัติถ้าเปิด GPS</li><li>กด <strong>ส่งแจ้งปัญหา</strong> — แอปแสดงเลขอ้างอิง (เช่น เลขใบสั่งซ่อมเมื่อรถเสีย)</li></ol>
+<p>เรื่องด่วนกด <strong>โทรหาฝ่ายจัดรถ</strong> (ใช้ได้เมื่อบริษัทตั้งเบอร์ฝ่ายจัดรถไว้)</p>
+<h2 id="expense">เบิกเงินและค่าใช้จ่าย</h2>
+<p>แท็บ <strong>เบิกเงิน</strong> แสดง <strong>เงินเบิกคงเหลือ</strong> (ได้รับ / ใช้ไป) และ <strong>ค่าใช้จ่ายที่บันทึก</strong> พร้อมสถานะ <strong>รอตรวจ</strong> / <strong>อนุมัติ</strong> / <strong>ปฏิเสธ</strong></p>
+<ol><li>กด <strong>บันทึกค่าใช้จ่าย</strong> เลือกประเภท: <strong>น้ำมัน</strong> · <strong>ทางด่วน</strong> · <strong>ค่าจอด</strong> · <strong>ค่าปรับ</strong> · <strong>อื่นๆ</strong></li><li>กด <strong>ถ่ายใบเสร็จ</strong> (บังคับ) แล้วกรอกรายละเอียดตามใบเสร็จ — น้ำมันต้องกรอกลิตรและเลขไมล์ด้วย</li><li>กด <strong>ส่งให้ฝ่ายบัญชีตรวจ</strong></li></ol>
+<p>การรับเงินเบิกล่วงหน้าทำกับฝ่ายบัญชีของบริษัท — แอปแสดงยอดที่บันทึกไว้ในระบบ</p>
+<h2 id="messages">ข้อความจากฝ่ายจัดรถ</h2>
+<p>กดไอคอนกระดิ่ง (<strong>ข้อความ</strong>) ที่หัวจองานวันนี้ — มีงานใหม่ เปลี่ยนเวลานัด งานถูกแก้ไข/ยกเลิก ผลเคลียร์เงินเบิก และเตือนใบขับขี่ใกล้หมดอายุ · แตะรายการเพื่อเปิดงาน · <strong>อ่านทั้งหมด</strong> เพื่อล้างจุดยังไม่อ่าน</p>
+<p>แอปดึงงานและข้อความใหม่เมื่อเปิดแอปและเป็นระยะขณะเปิดอยู่ · การแจ้งเตือนแบบเด้งขณะปิดแอปยังไม่เปิดใช้ ให้เปิดแอปตรวจงานเป็นระยะ</p>
+<h2 id="offline">ใช้งานตอนไม่มีสัญญาณ</h2>
+<ul><li>ทุกปุ่มบันทึกลงเครื่องก่อน — ไม่มีสัญญาณก็ทำงานต่อได้ แอปขึ้น <strong>บันทึกแล้ว จะส่งเมื่อมีสัญญาณ</strong> และส่งเองเมื่อกลับมาออนไลน์ <strong>ไม่ต้องทำซ้ำ</strong></li><li>เวลาที่บันทึกคือเวลาที่คุณกดจริง ไม่ใช่เวลาที่ส่งถึงระบบ</li><li>งานวันนี้ที่เคยโหลดไว้เปิดดูได้ตอนออฟไลน์</li><li>ที่ต้องต่ออินเทอร์เน็ต: เข้าสู่ระบบ · เปลี่ยนรถ · โหลดรายการตรวจรถครั้งแรก</li><li>ต่ออินเทอร์เน็ตให้ส่งข้อมูลได้เป็นระยะ — เวลาและผลงานที่จุด หรือเลขไมล์ปิดเที่ยว ที่ค้างในเครื่องเกิน 72 ชั่วโมง ยังส่งได้ แต่ยังไม่มีผลจนกว่าฝ่ายจัดรถตรวจ ให้แจ้งฝ่ายจัดรถ</li></ul>
+<h2 id="queue">คิวส่งข้อมูล</h2>
+<p>เปิดจากไอคอน <strong>คิวส่งข้อมูล</strong> ที่หัวจอ หรือ <strong>ของฉัน → คิวส่งข้อมูล</strong></p>
+<ul><li>หัวจอบอกสถานะ <strong>ออนไลน์</strong> / <strong>ออฟไลน์</strong> และเวลาส่งล่าสุด</li><li>แต่ละรายการมีเวลาที่บันทึกและป้าย <strong>รอส่ง</strong> · <strong>กำลังส่ง</strong> · <strong>ส่งไม่ได้</strong> (พร้อมเหตุผล)</li><li>รายการ <strong>ส่งไม่ได้</strong>: กด <strong>ส่งซ้ำ</strong> ทีละรายการ หรือ <strong>ส่งซ้ำทั้งหมด</strong> ที่ล่างจอ — ถ้ายังไม่ได้ ให้แจ้งฝ่ายจัดรถ</li><li>ส่งครบแล้วจะขึ้น <strong>ส่งข้อมูลครบแล้ว</strong> และรายการย้ายไป <strong>ส่งแล้ววันนี้</strong></li><li>ลบรายการในคิวไม่ได้</li></ul>
+<h2 id="me">ของฉัน ออกจากระบบ และเปลี่ยนเครื่อง</h2>
+<p>แท็บ <strong>ของฉัน</strong> แสดงสรุปเดือนนี้ รถประจำ ใบขับขี่ ภาษา สิทธิ์ของแอป การส่งตำแหน่ง และเวอร์ชันแอป</p>
+<ul><li><strong>การส่งตำแหน่ง</strong>: แอปส่งตำแหน่งเฉพาะระหว่างมีเที่ยวที่กำลังวิ่ง (มีการแจ้งเตือนค้าง &quot;กำลังส่งตำแหน่งระหว่างปฏิบัติงาน&quot;) และหยุดเองเมื่อจบเที่ยวหรือออกจากระบบ</li><li><strong>สลับบริษัท</strong> (เบอร์ผูกหลายบริษัท) และ <strong>ออกจากระบบ</strong> ทำได้เมื่อส่งข้อมูลครบแล้ว — ถ้ายังค้าง กด <strong>ส่งตอนนี้</strong> ก่อน</li><li>เปลี่ยนมือถือหรือมือถือหาย: แจ้งฝ่ายจัดรถให้เพิกถอนเครื่องเดิม แล้วเข้าสู่ระบบในเครื่องใหม่ด้วยรหัส OTP</li><li>ขึ้น <strong>เซสชันหมดอายุ</strong>: กด <strong>เข้าสู่ระบบ</strong> อีกครั้ง — ข้อมูลที่บันทึกไว้ยังอยู่ในเครื่อง</li></ul>
+</main>
+</div>
+<script src="search-index.js"></script>
+<script src="search.js"></script>
+</body>
+</html>
