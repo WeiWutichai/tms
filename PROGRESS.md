@@ -539,6 +539,13 @@
 
 ## บันทึกรายวัน
 
+### 7 ธ.ค. 2569 (ลอง APK บน emulator ก่อนส่ง PO — แก้สคริปต์ build APK · `p2/driver-apk-build-deps`)
+
+- **พบ:** APK v2 (build 6 ธ.ค.) ขอ OTP ไม่ได้ — 400 `invalid_api_version` เพราะ `packages/contracts/dist` ใน checkout ที่ build เป็นของเก่า (ไม่มี `API_VERSION`) → แอปส่ง `X-Api-Version: undefined` (curl ด้วยค่าที่ถูกผ่าน)
+- **แก้:** `apps/driver/scripts/build-apk.sh` build package ที่แอปใช้ (`pnpm --filter "@tms/driver^..." build`) ก่อน prebuild + ตรวจว่า `@tms/contracts` มี `API_VERSION` ไม่งั้นหยุด · `app.json` เวอร์ชัน 0.0.2 / versionCode 2 (ลงทับ APK เดิมได้)
+- **staging (ทำแทน PO เพื่อทดสอบ — มี audit):** เปิด add-on Driver app ให้ "บริษัท อินโนวิร่า จำกัด" + คนขับทดสอบ `DRV-0001` เบอร์ 089-999-9001 (OTP อ่านจาก log — `DRIVER_OTP_LOG=1`)
+- ค้าง: เบอร์ฝ่ายจัดรถ (`driverApp.dispatcherPhone`) ให้ PO ตั้งเองในหน้าตั้งค่า · ทดสอบ flow เที่ยวจริงต้องสร้างเที่ยววันนี้ในเว็บ
+
 ### 6 ธ.ค. 2569 (เฟส 2 lane mops: จอปฏิบัติการแอปคนขับ — P2D-ST5-T03 M6 แจ้งปัญหา · P2D-ST5-T05 M8/M15 เบิกเงิน/ค่าใช้จ่าย · P2D-ST7-T02 M7 ตรวจรถ · P2D-ST6-T03 M11 รับ/ปฏิเสธงาน — `p2/driver-app-ops-screens` · migration **0241_driver_app_ops**) **[เสร็จ 6 ธ.ค. 2569 — รอ review/merge]**
 - **แอป (`apps/driver`):** จอ `src/screens/ops/` (Issue/Adv/Exp/Dvir/NewJob) ตามต้นแบบ Driver App · แท็บ แจ้งปัญหา/เบิกเงิน ใช้จอจริงแทน SoonScreen (`goTab`) · M2: callout "ยังไม่ได้ตรวจรถวันนี้" + เริ่มงาน → M7 (ตรวจเสร็จเริ่มงานต่อ) + สถานะตรวจรถในแถวรถ + "งานใหม่รอตอบรับ" (เมื่อ `requireAcceptance`) · M3: "ตรวจรถก่อนเริ่มงาน" · outbox รับชนิดใหม่ `issue/expense/dvirReport/dvirOverride/tripResponse` (`recordItem`, ฐานในเครื่อง migration 5 สร้างตาราง outbox ใหม่ไม่มี CHECK ของ kind + `result_extra`) · ไฟล์อ้างด้วย clientDocumentId ที่กำหนดล่วงหน้า · เงิน/ลิตรเป็น string (`src/ops/money.ts`) · กล้อง `src/ops/photo.tsx` (interface + expo-camera แบบเรียบ — รวมกับโมดูลกลางของ lane mexec ภายหลัง) · API client `expenses()` / `dvirTemplate()` · ไอคอนเพิ่ม 7 · token เพิ่ม text.balance/route/thumb + size.thumb/progress
 - **API:** `driver-ops.{controller,service,dto}.ts` — batch `POST /v1/driver/events` + `issues[]` `expenses[]` `dvirReports[]` `dvirOverrides[]` `tripResponses[]` · `POST /driver/issues` · `GET/POST /driver/expenses` · `GET /driver/dvir/template` · `POST /driver/dvir` · `/driver/today` + `dvir`, trip `acceptance`, รถ `tankCapacityL` · ไฟล์ READY ผูกรูปแจ้งปัญหา/ใบเสร็จ/DVIR · migration 0241 (`driver_issue`, `driver_trip_response`, `fuel_log.receipt_client_document_id`, doc_type ISS) + RLS · OpenAPI + api-docs build

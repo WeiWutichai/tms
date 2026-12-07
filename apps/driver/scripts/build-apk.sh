@@ -46,6 +46,10 @@ OUT_DIR="${OUT_DIR:-$APP_DIR/dist-apk}"
 mkdir -p "$OUT_DIR"
 
 cd "$APP_DIR"
+# build package ใน workspace ที่แอปใช้ (@tms/contracts ฯลฯ) ก่อน bundle — Metro อ่าน dist/ ของ package
+# dist เก่า = ค่าคงที่หาย (เช่น API_VERSION → header `X-Api-Version: undefined` → 400 invalid_api_version ตอนขอ OTP)
+pnpm --filter "@tms/driver^..." build
+node -e "const c=require('@tms/contracts'); if(!/^\d{4}-\d{2}-\d{2}$/.test(c.API_VERSION||'')){console.error('@tms/contracts ไม่มี API_VERSION — build ไม่ครบ');process.exit(1)}"
 # prebuild แก้ scripts.android ใน package.json — คืนค่าเดิมหลังสร้าง android/
 cp package.json "$OUT_DIR/.package.json.bak"
 npx expo prebuild --platform android --clean --no-install
