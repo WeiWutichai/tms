@@ -1,4 +1,5 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { ROLE_CODES, SYSTEM_ROLES } from '@tms/domain';
 import pino from 'pino';
 import request from 'supertest';
 import { afterAll, afterEach, beforeAll, beforeEach, describe, expect, it } from 'vitest';
@@ -342,6 +343,65 @@ describe('D-85 QR เข้าแอปคนขับ', () => {
     const n = await setup({ addon: false });
     const r = await n.admin.post(n.url);
     expect([r.status, r.body.code]).toEqual([403, 'feature_not_in_plan']);
+  });
+
+  it('สิทธิ์ตาม role: owner/admin/manager/planner/dispatcher ออก QR ได้ ที่เหลือ 403 · dispatcher แก้/เพิกถอน/ส่งลิงก์ไม่ได้', async () => {
+    const s = await setup();
+    const did = encodeId('driver', s.d.id);
+    const as = async (perms: readonly string[]) =>
+      api(app, await tokenFor(s.t.id, perms.join(' '), 'role-user'));
+    const allowed: string[] = [];
+    for (const role of ROLE_CODES) {
+      const r = await (await as(SYSTEM_ROLES[role].permissions)).post(s.url);
+      expect([role, [201, 403].includes(r.status)]).toEqual([role, true]);
+      if (r.status === 201) allowed.push(role);
+    }
+    expect(allowed).toEqual(['owner', 'admin', 'manager', 'planner', 'dispatcher']);
+    const drv = await driverTokenFor(db, s.t.id, s.d.id);
+    expect((await api(app, drv.token).post(s.url)).status).toBe(403); // token แอปคนขับ
+
+    const disp = await as(SYSTEM_ROLES.dispatcher.permissions);
+    for (const u of [`/v1/drivers/${did}`, `/v1/drivers/${did}/devices`, s.url])
+      expect([u, (await disp.get(u)).status]).toEqual([u, 200]);
+    const o = await setup();
+    expect((await disp.post(o.url)).status).toBe(404);
+    const denied = [
+      await disp.patch(`/v1/drivers/${did}`).send({ name: 'แก้ชื่อ' }),
+      await disp
+        .post(`/v1/drivers/${did}/status`)
+        .send({ status: 'inactive', reason: 'ทดสอบเปลี่ยนสถานะ' }),
+      await disp.post(`/v1/drivers/${did}/app-install-link`).send({ channel: 'sms' }),
+      await disp
+        .delete(`/v1/drivers/${did}/devices/${encodeId('driverDevice', drv.deviceId)}`)
+        .send({ reason: 'คนขับแจ้งเครื่องหาย' }),
+    ];
+    expect(denied.map((r) => [r.status, r.body.code])).toEqual(
+      denied.map(() => [403, 'permission_denied']),
+    );
+  });
+
+  it('API key / OAuth client ที่มี trips:dispatch แต่ไม่มี master:write ออก QR ไม่ได้ · มี master:write ได้ (เดิม)', async () => {
+    const s = await setup();
+    const owner = api(app, await tokenFor(s.t.id));
+    const key = async (name: string, scopes: string[]) => {
+      const r = await owner.post('/v1/api-keys').send({ name, scopes });
+      expect(r.status, JSON.stringify(r.body)).toBe(201);
+      return r.body as { clientId: string; secret: string };
+    };
+    const k = await key('dispatch', ['master:read', 'trips:read', 'trips:dispatch']);
+    const oauth = await request(app.getHttpServer()).post('/v1/oauth/token').send({
+      grant_type: 'client_credentials',
+      client_id: k.clientId,
+      client_secret: k.secret,
+    });
+    expect(oauth.status, JSON.stringify(oauth.body)).toBe(200);
+    for (const tok of [k.secret, oauth.body.accessToken as string]) {
+      const r = await api(app, tok).post(s.url);
+      expect([r.status, r.body.code]).toEqual([403, 'permission_denied']);
+    }
+    expect(await db.driverLoginCode.count({ where: { driverId: s.d.id } })).toBe(0);
+    const w = await key('master', ['master:read', 'master:write']);
+    expect((await api(app, w.secret).post(s.url)).status).toBe(201);
   });
 
   it('validation: ต้องส่ง qrToken หรือ loginCode อย่างเดียว · ข้อมูลเครื่องบังคับ', async () => {

@@ -65149,7 +65149,7 @@
         ]
       },
       "post": {
-        "description": "คนขับสแกน QR (หรือพิมพ์รหัส 8 หลัก) ในแอปแล้วเข้าสู่ระบบโดยไม่ใช้เบอร์/OTP · สร้างใหม่ = ใบเดิมของคนขับนี้ใช้ไม่ได้ทันที · ค่า `qrPayload`/`loginCode` แสดงครั้งเดียว จึงไม่รับ Idempotency-Key (400) · คนขับปิดใช้งาน → 409 `invalid_state_transition`",
+        "description": "คนขับสแกน QR (หรือพิมพ์รหัส 8 หลัก) ในแอปแล้วเข้าสู่ระบบโดยไม่ใช้เบอร์/OTP · สร้างใหม่ = ใบเดิมของคนขับนี้ใช้ไม่ได้ทันที · ค่า `qrPayload`/`loginCode` แสดงครั้งเดียว จึงไม่รับ Idempotency-Key (400) · คนขับปิดใช้งาน → 409 `invalid_state_transition` · ผู้ใช้: `master:write` หรือ `trips:dispatch` (ฝ่ายจัดรถ) · API key / OAuth client ต้องมี `master:write` (`trips:dispatch` อย่างเดียว = 403 `permission_denied`)",
         "operationId": "DriverDevices_createLoginCode",
         "parameters": [
           {
@@ -65216,7 +65216,8 @@
           "drivers"
         ],
         "x-required-scopes": [
-          "master:write"
+          "master:write",
+          "trips:dispatch"
         ]
       }
     },

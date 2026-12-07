@@ -12,6 +12,7 @@ import {
   ApiTooManyRequestsResponse,
 } from '@nestjs/swagger';
 import type { DriverDevice } from '@prisma/client';
+import { scopeAllows } from '@tms/domain';
 import type { Request, Response } from 'express';
 import { AuditService } from '../../audit/audit.service';
 import {
@@ -188,12 +189,13 @@ export class DriverDevicesController {
   @LiveOnly() // sandbox ไม่มีแอปคนขับ
   @RequireFeature(DRIVER_APP_FEATURE)
   @TenantResource('driver')
-  @RequireScope('master:write')
+  @RequireScope('master:write', 'trips:dispatch') // D-85 "ฝ่ายจัดรถหรือแอดมิน" — ผู้จ่ายงานถือ trips:dispatch
   @ApiOperation({
     summary: 'สร้าง QR เข้าแอปคนขับ (D-85) — ใช้ครั้งเดียว 10 นาที',
     description:
       'คนขับสแกน QR (หรือพิมพ์รหัส 8 หลัก) ในแอปแล้วเข้าสู่ระบบโดยไม่ใช้เบอร์/OTP · สร้างใหม่ = ใบเดิมของคนขับนี้ใช้ไม่ได้ทันที · ' +
-      'ค่า `qrPayload`/`loginCode` แสดงครั้งเดียว จึงไม่รับ Idempotency-Key (400) · คนขับปิดใช้งาน → 409 `invalid_state_transition`',
+      'ค่า `qrPayload`/`loginCode` แสดงครั้งเดียว จึงไม่รับ Idempotency-Key (400) · คนขับปิดใช้งาน → 409 `invalid_state_transition` · ' +
+      'ผู้ใช้: `master:write` หรือ `trips:dispatch` (ฝ่ายจัดรถ) · API key / OAuth client ต้องมี `master:write` (`trips:dispatch` อย่างเดียว = 403 `permission_denied`)',
   })
   @ApiCreatedResponse({ type: DriverLoginCodeDto })
   @ApiConflictResponse({ description: '`invalid_state_transition` — คนขับปิดใช้งาน' })
@@ -206,6 +208,14 @@ export class DriverDevicesController {
     @Req() req: Request,
     @Res({ passthrough: true }) res: Response,
   ): Promise<DriverLoginCodeDto> {
+    // สิทธิ์จ่ายงานเปิดให้เฉพาะคนที่ login — API client ที่มีแค่ trips:dispatch ออก credential ของคนขับไม่ได้
+    const ctx = requestContext.require();
+    if (ctx.principalType === 'client' && !scopeAllows(ctx.scopes ?? [], 'master:write'))
+      throw new ProblemException('permission_denied', undefined, undefined, {
+        module: 'master',
+        action: 'write',
+        required: ['master:write'],
+      });
     noIdempotencyKey(req);
     res.setHeader('Cache-Control', 'no-store');
     return this.loginCodes.issue((await this.driver(id)).id);

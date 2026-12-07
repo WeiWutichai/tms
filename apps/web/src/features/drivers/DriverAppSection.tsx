@@ -2,6 +2,7 @@ import { Icon, ReasonDialog, Toast } from '@tms/ui';
 import { useState } from 'react';
 import { ApiError } from '../../api';
 import { formatDateTime, useI18n } from '../../i18n';
+import { can } from '../../nav';
 import { useMe } from '../../shell/AppShell';
 import { isSmsMobile, useMessageChannels } from '../carriers/useLinkMessages';
 import { problemText } from '../master/problems';
@@ -27,7 +28,7 @@ const TONE = { active: 'ok', expired: 'off', revoked: 'err' } as const;
  * P2D-ST2-T05 drawer คนขับ → ส่วน "แอปคนขับ" (docs/04 E2.3 A "เพิกถอนเครื่องได้จาก admin" · DR-20)
  * ต้นแบบ TMS v4 ไม่มีส่วนนี้ — ประกอบจากโครงสร้างต้นแบบตาม D-83: หัวข้อแบบ `tms-kv__title` ของ drawer + แถวรายการ/ป้าย/ปุ่ม
  * แบบแท็บเอกสารรถร่วม (`tms-vdoc__*`) + ReasonDialog (เหตุผล ≥ 10 ตัว) [DECISION — lead 1 ธ.ค. 2569, ย้อนได้]
- * ปุ่ม "สร้าง QR เข้าแอป" (D-85 — DriverQrDialog) แสดงเมื่อมี add-on + แก้ได้ + คนขับไม่ปิดใช้งาน
+ * ปุ่ม "สร้าง QR เข้าแอป" (D-85 — DriverQrDialog) แสดงเมื่อมี add-on + แก้ได้หรือเป็นฝ่ายจัดรถ + คนขับไม่ปิดใช้งาน
  * ปุ่ม "ส่งลิงก์ติดตั้งแอป" (SMS — คนขับยังไม่มี LINE userId) แสดงเมื่อบริษัทมี add-on Driver app + ช่อง SMS ส่งได้ + เบอร์มือถือ
  */
 export function DriverAppSection({
@@ -57,8 +58,10 @@ export function DriverAppSection({
   const [qrOpen, setQrOpen] = useState(false);
   const [toast, setToast] = useState<string | null>(null);
   const hasApp = !!me.data?.features?.includes('driver_app');
-  const canQr = canWrite && hasApp && !inactive;
-  const canSend = canQr && !!channels.data?.has('sms') && isSmsMobile(phone);
+  // ฝ่ายจัดรถ (trips:dispatch) สร้าง QR ได้ แต่ไม่ได้สิทธิ์อื่นของส่วนนี้
+  const canQr = (canWrite || can(me.data?.scopes ?? [], 'trips:dispatch')) && hasApp && !inactive;
+  const canSend =
+    canWrite && hasApp && !inactive && !!channels.data?.has('sms') && isSmsMobile(phone);
 
   const name = (d: DriverDevice) =>
     [d.model ?? t('dapp.dev.unknown'), d.platform === 'ios' ? 'iOS' : 'Android', d.osVersion]

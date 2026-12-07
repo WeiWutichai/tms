@@ -40,6 +40,8 @@ test.afterAll(async () => {
   await db.$disconnect();
 });
 
+test.describe.configure({ mode: 'serial' });
+
 test('สร้าง QR เข้าแอป → คนขับใช้ → dialog ขึ้นว่าเข้าแอปแล้ว', async ({ page, request }) => {
   test.setTimeout(150_000);
   const btn = page.getByRole('button', { name: 'สร้าง QR เข้าแอป' });
@@ -84,4 +86,18 @@ test('สร้าง QR เข้าแอป → คนขับใช้ → 
     await page.screenshot({ path: `${process.env.D85_SHOTS}/d85-qr-used-1440.png` });
   await d.getByRole('button', { name: 'ปิด', exact: true }).last().click();
   await expect(page.getByTestId('driver-app-devices')).toContainText('เข้าด้วย QR');
+});
+
+test.describe('ผู้จ่ายงาน', () => {
+  test.use({ loginEmail: 'dispatcher@demo-a.test' });
+  test('เปิด drawer คนขับ → สร้าง QR ได้ แต่แก้คนขับ/เพิกถอนเครื่องไม่ได้', async ({ page }) => {
+    await page.goto('/fleet/drivers');
+    await page.getByRole('row', { name: new RegExp(NAME) }).click();
+    const devices = page.getByTestId('driver-app-devices');
+    await expect(devices).toContainText('เข้าด้วย QR'); // เครื่องจาก test ก่อนหน้า
+    await expect(page.getByRole('button', { name: /^เพิกถอนเครื่อง/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: 'บันทึก' })).toHaveCount(0);
+    await page.getByRole('button', { name: 'สร้าง QR เข้าแอป' }).click();
+    await expect(page.getByTestId('driver-qr-code')).toBeVisible();
+  });
 });

@@ -52,9 +52,11 @@ vi.mock('../../api', async (orig) => ({
     POST: (p: string, o: unknown) => POST(p, o),
   },
 }));
-const me = { features: ['driver_app'] as string[] };
+const me = { features: ['driver_app'] as string[], scopes: [] as string[] };
 vi.mock('../../shell/AppShell', () => ({
-  useMe: () => ({ data: { tenant: { yearStyle: 'BE' }, features: me.features } }),
+  useMe: () => ({
+    data: { tenant: { yearStyle: 'BE' }, features: me.features, scopes: me.scopes },
+  }),
 }));
 
 const { DriverAppSection } = await import('./DriverAppSection');
@@ -82,6 +84,7 @@ beforeEach(() => {
   POST.mockClear();
   me.features = ['driver_app'];
   qrState.latest = null;
+  me.scopes = [];
 });
 afterEach(() => vi.useRealTimers());
 
@@ -248,6 +251,16 @@ describe('drawer คนขับ → สร้าง QR เข้าแอป', 
     show(props);
     await screen.findByText('Samsung SM-A155F · Android · 14');
     expect(screen.queryByRole('button', { name: 'สร้าง QR เข้าแอป' })).toBeNull();
+  });
+
+  it('ฝ่ายจัดรถ (trips:dispatch ไม่มีสิทธิ์แก้) → มีปุ่ม QR เท่านั้น ไม่มีเพิกถอน/ส่งลิงก์', async () => {
+    me.scopes = ['master:read', 'trips:dispatch'];
+    show({ canWrite: false });
+    expect(await screen.findByRole('button', { name: 'สร้าง QR เข้าแอป' })).toBeInTheDocument();
+    await screen.findByText('Samsung SM-A155F · Android · 14');
+    await act(() => vi.advanceTimersByTimeAsync(100));
+    expect(screen.queryByRole('button', { name: /เพิกถอนเครื่อง/ })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'ส่งลิงก์ติดตั้งแอป' })).toBeNull();
   });
 
   it('เบอร์บ้าน → ยังสร้าง QR ได้ (ไม่ใช้เบอร์)', async () => {
