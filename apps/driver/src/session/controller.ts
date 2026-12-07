@@ -1,4 +1,4 @@
-import type { DriverApi, LoginResult } from '../api/client';
+import type { DriverApi, LoginResult, SignedIn } from '../api/client';
 import { NetworkError, SessionExpiredError } from '../api/errors';
 import type { DriverSession } from '../api/session';
 import type { DriverOtpRequestResult, DriverPrivacyNotice } from '../api/types';
@@ -270,6 +270,22 @@ export function createAppController(deps: AppDeps) {
     });
   }
 
+  /** เข้าสู่ระบบสำเร็จ (OTP / QR) → เปิดคิวของคนขับ แล้วไป M10 / M2 */
+  async function enter(r: SignedIn): Promise<void> {
+    await deps.prefs.setKnownDevice().catch((e: unknown) => deps.onError?.(e));
+    set({ knownDevice: true });
+    set({ session: r.session, overlay: null, relogin: null, notice: null });
+    await attachEngine(r.session); // ล้มภายใน = ไม่มีคิว แต่ยังเข้าแอป (ได้ token แล้ว)
+    let phase: Phase = 'perm';
+    try {
+      phase = await phaseAfterLogin(r.session, false);
+    } catch (e) {
+      deps.onError?.(e);
+    }
+    set({ phase });
+    if (phase === 'perm') startNotice(r.session);
+  }
+
   const ctl = {
     get: (): AppSnapshot => snap,
     subscribe(cb: () => void): () => void {
@@ -356,20 +372,20 @@ export function createAppController(deps: AppDeps) {
         await deps.prefs.setTenantCount?.(1).catch((e: unknown) => deps.onError?.(e));
       if (r.kind === 'signedIn') {
         await deps.prefs.setLastPhone(input.phone).catch((e: unknown) => deps.onError?.(e));
-        await deps.prefs.setKnownDevice().catch((e: unknown) => deps.onError?.(e));
-        set({ knownDevice: true });
-        set({ session: r.session, overlay: null, relogin: null, notice: null });
-        await attachEngine(r.session); // ล้มภายใน = ไม่มีคิว แต่ยังเข้าแอป (ได้ token แล้ว)
-        let phase: Phase = 'perm';
-        try {
-          phase = await phaseAfterLogin(r.session, false);
-        } catch (e) {
-          deps.onError?.(e);
-        }
-        set({ phase });
-        if (phase === 'perm') startNotice(r.session);
+        await enter(r);
       }
       return r;
+    },
+
+    /**
+     * D-85 เข้าด้วย QR / รหัส 8 หลัก — หลังได้ token ทำเหมือน OTP ทุกอย่าง (คิวค้างของคนขับอื่นไม่ถูกส่ง — DRV-254)
+     * ไม่จำเบอร์: S5 ครั้งหน้ากลับ M1 ที่มีปุ่มสแกน QR และไม่ส่ง SMS เอง (เบอร์ที่จำไว้อาจเป็นของคนก่อน)
+     */
+    async loginQr(input: { qrToken: string } | { loginCode: string }): Promise<void> {
+      const r = await deps.api.loginQr(input);
+      await deps.prefs.clearLastPhone().catch((e: unknown) => deps.onError?.(e));
+      await deps.prefs.setTenantCount?.(1).catch((e: unknown) => deps.onError?.(e));
+      await enter(r);
     },
 
     /** S5 ปุ่ม "เข้าสู่ระบบ" → M1 ขั้น OTP ด้วยเบอร์เดิม (ต้นแบบ lstep: 'otp') */

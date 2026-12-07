@@ -47,6 +47,7 @@ import {
 /** P2-ST2-T01 installationId ของแอปคนขับ / semver ของแอป */
 const DEVICE_ID = /^[A-Za-z0-9._:-]{8,100}$/;
 const SEMVER = /^\d{1,4}\.\d{1,4}\.\d{1,6}([-+][0-9A-Za-z.-]{1,30})?$/;
+const QR_TOKEN = /^[A-Za-z0-9_-]{43}$/;
 const OPAQUE = /^[A-Za-z0-9_-]{20,200}$/;
 
 /** code_verifier/challenge ตาม RFC 7636 (43–128 ตัว unreserved) */
@@ -82,7 +83,13 @@ export class LoginResultDto {
   @ApiProperty({ example: 60 }) expiresIn!: number;
 }
 
-const GRANT_TYPES = ['authorization_code', 'refresh_token', 'client_credentials', 'otp'] as const;
+const GRANT_TYPES = [
+  'authorization_code',
+  'refresh_token',
+  'client_credentials',
+  'otp',
+  'driver_qr',
+] as const;
 type GrantType = (typeof GRANT_TYPES)[number];
 
 // ── P2-ST2-T01 แอปคนขับ (grant_type=otp / refresh_token + deviceId) — docs/01 §5.5 ──
@@ -97,6 +104,32 @@ export class DriverTokenFields {
   @IsOptional()
   @Matches(/^\d{6}$/)
   otp?: string;
+
+  @ApiPropertyOptional({
+    description:
+      'grant driver_qr (D-85) — token ใน QR หลัง `TMSDRV1:` (ส่ง qrToken หรือ loginCode อย่างใดอย่างหนึ่ง)',
+  })
+  @IsOptional()
+  @Matches(QR_TOKEN)
+  qrToken?: string;
+
+  @ApiPropertyOptional({ description: 'เหมือน qrToken' })
+  @IsOptional()
+  @Matches(QR_TOKEN)
+  qr_token?: string;
+
+  @ApiPropertyOptional({
+    example: '40718265',
+    description: 'grant driver_qr (D-85) — รหัส 8 หลักใต้ QR',
+  })
+  @IsOptional()
+  @Matches(/^\d{8}$/)
+  loginCode?: string;
+
+  @ApiPropertyOptional({ description: 'เหมือน loginCode' })
+  @IsOptional()
+  @Matches(/^\d{8}$/)
+  login_code?: string;
 
   @ApiPropertyOptional({
     example: '3f1c2a9e-5b7d-4e1a-9c2f-0a1b2c3d4e5f',
@@ -200,6 +233,7 @@ export class TokenRequestDto extends DriverTokenFields {
     description:
       'client_credentials (ST7-T01) = client ภายนอกด้วย API key: clientId `key_…` + clientSecret `tk_live_…` (หรือ HTTP Basic) → JWT RS256 1 ชม. · ' +
       'otp (P2-ST2-T01) = แอปคนขับ: phone + otp + deviceId + platform + appVersion → JWT scope `driver` 15 นาที + refreshToken ผูกเครื่อง (หลายบริษัท = 300 `{tenants}` ส่งซ้ำพร้อม tenantId) · ' +
+      'driver_qr (D-85) = แอปคนขับด้วย QR ที่บริษัทออกให้: qrToken หรือ loginCode + deviceId + platform + appVersion → token เหมือน otp (90 วันนับจากต่ออายุล่าสุด) · ' +
       'refresh_token + refreshToken + deviceId = ต่ออายุของแอปคนขับ (ไม่ใช้ cookie) · ต้องส่ง grantType หรือ grant_type',
   })
   @IsOptional()
@@ -289,6 +323,8 @@ export function normalizeTokenRequest(b: TokenRequestDto): {
     tenantId?: string;
     remember?: boolean;
     refreshToken?: string;
+    qrToken?: string;
+    loginCode?: string;
   };
 } {
   const errors: { field: string; code: string; message: string }[] = [];
@@ -319,10 +355,22 @@ export function normalizeTokenRequest(b: TokenRequestDto): {
     tenantId: pick<string>('tenantId', 'tenant_id'),
     remember: b.remember,
     refreshToken: pick<string>('refreshToken', 'refresh_token'),
+    qrToken: pick<string>('qrToken', 'qr_token'),
+    loginCode: pick<string>('loginCode', 'login_code'),
   };
   if (grantType === 'otp')
     for (const f of ['phone', 'otp', 'deviceId', 'platform', 'appVersion'] as const)
       if (!driver[f]) errors.push({ field: f, code: 'required', message: `${f} is required` });
+  if (grantType === 'driver_qr') {
+    for (const f of ['deviceId', 'platform', 'appVersion'] as const)
+      if (!driver[f]) errors.push({ field: f, code: 'required', message: `${f} is required` });
+    if (!driver.qrToken === !driver.loginCode)
+      errors.push({
+        field: 'qrToken',
+        code: 'required',
+        message: 'send exactly one of qrToken or loginCode',
+      });
+  }
   if (!grantType)
     errors.push({
       field: 'grantType',
@@ -366,7 +414,8 @@ export class TokenDto {
   @ApiPropertyOptional({
     type: String,
     format: 'date-time',
-    description: 'แอปคนขับ: จำเครื่องถึงเวลานี้ — หลังจากนั้นต้อง OTP ใหม่ (ต่ออายุไม่ยืดวัน)',
+    description:
+      'แอปคนขับ: จำเครื่องถึงเวลานี้ — หลังจากนั้นต้องเข้าสู่ระบบใหม่ (grant otp: ต่ออายุไม่ยืดวัน · driver_qr: 90 วันนับจากต่ออายุล่าสุด)',
   })
   refreshExpiresAt?: string;
   @ApiPropertyOptional({ type: DriverSessionDeviceDto }) device?: DriverSessionDeviceDto;
@@ -555,7 +604,7 @@ export class AuthController {
   })
   @ApiUnauthorizedResponse({
     description:
-      'แอปคนขับ: driver_reauth_required — เครื่องถูกเพิกถอน / ครบวันที่จำไว้ / deviceId ไม่ตรง / คนขับถูกปิด (ต้อง OTP ใหม่)',
+      'แอปคนขับ: driver_reauth_required — เครื่องถูกเพิกถอน / ครบวันที่จำไว้ / deviceId ไม่ตรง / คนขับถูกปิด (ต้องเข้าสู่ระบบใหม่)',
   })
   @ApiForbiddenResponse({
     description:
@@ -563,10 +612,10 @@ export class AuthController {
   })
   @ApiUnprocessableEntityResponse({
     description:
-      'grant otp: otp_invalid (มี `attemptsLeft`) / otp_expired / validation_failed (`tenantId` not_a_choice)',
+      'grant otp: otp_invalid (มี `attemptsLeft`) / otp_expired / validation_failed (`tenantId` not_a_choice) · grant driver_qr: driver_login_code_invalid (ไม่รู้จัก/หมดอายุ/ใช้แล้ว ตอบเหมือนกัน)',
   })
   @ApiTooManyRequestsResponse({
-    description: `rate_limited — เกิน ${TOKEN_PER_IP_PER_MIN} ครั้ง/นาที ต่อ IP หรือ ${TOKEN_PER_CLIENT_PER_MIN} ครั้ง/นาที ต่อ client id (client_credentials) มี header Retry-After · grant otp: otp_locked (ผิด 5 ครั้ง ล็อก 15 นาที)`,
+    description: `rate_limited — เกิน ${TOKEN_PER_IP_PER_MIN} ครั้ง/นาที ต่อ IP หรือ ${TOKEN_PER_CLIENT_PER_MIN} ครั้ง/นาที ต่อ client id (client_credentials) มี header Retry-After · grant otp: otp_locked (ผิด 5 ครั้ง ล็อก 15 นาที) · grant driver_qr ด้วย loginCode: ผิดเกินเพดานต่อ IP / ทั้งระบบ (สแกน QR ไม่กระทบ)`,
   })
   async token(
     @Body() raw: TokenRequestDto,
@@ -633,6 +682,27 @@ export class AuthController {
         return { tenants: r.tenants };
       }
       return withRfcFields(req, driverTokenDto(r.tokens));
+    }
+    // D-85 แอปคนขับเข้าด้วย QR / รหัส 8 หลักที่บริษัทออกให้
+    if (body.grantType === 'driver_qr') {
+      const d = body.driver;
+      const t = await this.drivers.qrGrant(
+        {
+          qrToken: d.qrToken,
+          loginCode: d.loginCode,
+          device: {
+            installationId: d.deviceId!,
+            platform: d.platform!,
+            appVersion: d.appVersion!,
+            osVersion: d.osVersion,
+            model: d.model,
+            pushToken: d.pushToken,
+          },
+        },
+        { ip: req.ip },
+      );
+      res.setHeader('Cache-Control', 'no-store');
+      return withRfcFields(req, driverTokenDto(t));
     }
     if (body.grantType === 'refresh_token' && body.driver.deviceId) {
       if (!body.driver.refreshToken) throw new ProblemException('invalid_grant');

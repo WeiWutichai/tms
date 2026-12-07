@@ -22,11 +22,20 @@ export const secureKv: SecureKv = {
 /** token store ตัวเดียวทั้งแอป (cache เดียว — กัน 2 instance ถือ refresh token คนละตัวแล้วส่งตัวเก่าเกินช่วงผ่อนผัน) */
 export const deviceTokenStore = createTokenStore(secureKv, randomUUID);
 
+/** รุ่นเครื่อง/OS ที่แนบตอนเข้าด้วย QR (D-85 — บริษัทเห็นว่าเครื่องไหนใช้ QR) */
+function deviceInfo(): { model?: string; osVersion?: string } {
+  const c = Platform.constants as { Manufacturer?: string; Model?: string; Release?: string };
+  const model = [c.Manufacturer, c.Model].filter(Boolean).join(' ').slice(0, 100);
+  const osVersion = String(c.Release ?? Platform.Version ?? '').slice(0, 40);
+  return { ...(model ? { model } : {}), ...(osVersion ? { osVersion } : {}) };
+}
+
 export function createDeviceDriverApi(): DriverApi {
   return createDriverApi({
     tokens: deviceTokenStore,
     appVersion: resolveAppVersion(),
     platform: Platform.OS === 'ios' ? 'ios' : 'android',
     newId: randomUUID,
+    device: deviceInfo(),
   });
 }

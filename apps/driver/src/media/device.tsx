@@ -35,7 +35,7 @@ const BARCODES = [
   'pdf417',
 ] as const;
 
-function DeviceCamera({ mode, onReady, onBarcode, style }: CameraSurfaceProps) {
+function DeviceCamera({ mode, onReady, onBarcode, qrOnly, style }: CameraSurfaceProps) {
   const ref = useRef<CameraView | null>(null);
   useEffect(() => {
     onReady?.({
@@ -54,7 +54,7 @@ function DeviceCamera({ mode, onReady, onBarcode, style }: CameraSurfaceProps) {
       mode="picture"
       {...(mode === 'scan'
         ? {
-            barcodeScannerSettings: { barcodeTypes: [...BARCODES] },
+            barcodeScannerSettings: { barcodeTypes: qrOnly ? ['qr' as const] : [...BARCODES] },
             onBarcodeScanned: (r: { data: string }) => onBarcode?.(r.data),
           }
         : {})}

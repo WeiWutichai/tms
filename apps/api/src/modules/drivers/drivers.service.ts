@@ -9,7 +9,7 @@ import {
 } from '@prisma/client';
 import { scopeAllows, transition, type TransitionTable } from '@tms/domain';
 import { AuditService } from '../../audit/audit.service';
-import { revokeDevicesOnPhoneChange } from '../driver-app/driver-session';
+import { cancelDriverLoginCodes, revokeDevicesOnPhoneChange } from '../driver-app/driver-session';
 import { BlindIndex } from '../../common/blind-index';
 import { FieldCipher } from '../../common/crypto';
 import { encodeId, tryDecodeId } from '../../common/ids';
@@ -754,6 +754,7 @@ export class DriversService {
           statusReason: reason,
           ...(to === 'INACTIVE' ? { defaultVehicleId: null } : {}),
         });
+        if (to === 'INACTIVE') await cancelDriverLoginCodes(tx, id, new Date()); // D-85
         await this.audit.changed(
           event,
           'driver',
@@ -784,6 +785,7 @@ export class DriversService {
       externalId: null,
       deletedExternalId: current.externalId,
     });
+    await cancelDriverLoginCodes(tx, id, new Date()); // D-85
     await this.audit.record({
       action: 'driver.deleted',
       entityType: 'driver',

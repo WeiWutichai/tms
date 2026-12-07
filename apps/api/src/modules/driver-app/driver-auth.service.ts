@@ -37,9 +37,11 @@ import {
   carrierDriversAllowed,
   deviceTrustDays,
   DRIVER_APP_FEATURE,
+  DRIVER_QR_TRUST_MS,
   DRIVER_USABLE,
   driverTenantProblem,
 } from './driver-session';
+import { hashDriverLoginCode } from './driver-login-code.service';
 import type {
   DriverDeviceInputDto,
   DriverOtpRequestResultDto,
@@ -65,6 +67,7 @@ import type {
  *   = log เท่านั้น) และส่งเฉพาะเบอร์ของคนขับที่เข้าแอปได้จริง (ไม่ใช่รถร่วม — DR-19, บริษัทใช้งานได้ + มีฟีเจอร์ `driver_app`)
  * - token: access JWT 15 นาที (`pt=driver`, scope `driver`, `dev` = driver_device) + refresh token ผูกเครื่อง เก็บ sha256 เท่านั้น ·
  *   หมุนทุกครั้ง (DRV-102) · ใช้ตัวเก่าซ้ำหลัง 30 วิ = เพิกถอนเครื่อง · จำเครื่อง 30 วันนับจาก OTP (ต่ออายุไม่ยืดวัน)
+ *   · เข้าด้วย QR (`grant_type=driver_qr` — D-85) 90 วันนับจากต่ออายุล่าสุด
  * - audit `driver.login` (ออก token จาก OTP) · `driver.otp_failed` (รหัสผิด — ลงเฉพาะบริษัทที่เบอร์นี้เป็นคนขับ;
  *   เบอร์ที่ไม่อยู่ในบริษัทใดไม่มี audit เพราะไม่รู้บริษัท [DECISION — lead 30 พ.ย. 2569, ย้อนได้])
  * - ทุกขั้นก่อนรู้บริษัท → client platform (BYPASSRLS) เหมือน AuthService
@@ -103,6 +106,13 @@ const env = (k: string, d: number) => {
 export const driverOtpPerPhonePer10Min = () => env('DRIVER_OTP_RATE_LIMIT_PER_PHONE_10MIN', 3);
 export const driverOtpPerPhonePerHour = () => env('DRIVER_OTP_RATE_LIMIT_PER_PHONE_HOUR', 5);
 export const driverOtpPerIpPerHour = () => env('DRIVER_OTP_RATE_LIMIT_PER_IP_HOUR', 30);
+/**
+ * D-85 รหัส 8 หลัก: นับเฉพาะครั้งที่ผิด — ต่อ IP 10 ครั้ง/ชม. (กันไล่เดา) + ทั้งระบบ 300 ครั้ง/ชม. (กันไล่เดาจากหลาย IP)
+ * เต็มแล้วกระทบเฉพาะการพิมพ์รหัส — สแกน QR (token 256 บิต) ไม่ผ่านตัวนับนี้
+ */
+export const driverLoginCodeFailsPerIpPerHour = () =>
+  env('DRIVER_LOGIN_CODE_FAILS_PER_IP_HOUR', 10);
+export const driverLoginCodeFailsPerHour = () => env('DRIVER_LOGIN_CODE_FAILS_PER_HOUR', 300);
 export const driverVerifyPerIpPerHour = () => env('DRIVER_OTP_VERIFY_RATE_LIMIT_PER_IP_HOUR', 60);
 
 /**
@@ -468,6 +478,100 @@ export class DriverAuthService {
     return { kind: 'choose', tenants: await this.choices(usable) };
   }
 
+  // ───────────────────────── grant_type=driver_qr (D-85) ─────────────────────────
+
+  /**
+   * เข้าด้วย QR / รหัส 8 หลักที่บริษัทออกให้ — ตรวจทุกอย่างเหมือน OTP ณ ตอนใช้ (ไม่ใช่ตอนออก) · ตรวจไม่ผ่าน = ไม่ใช้ใบ
+   * ใบใช้ครั้งเดียว: ตัดใน transaction เดียวกับการจำเครื่อง (`issue`)
+   */
+  async qrGrant(
+    input: { qrToken?: string; loginCode?: string; device: DriverDeviceInputDto },
+    client: DriverClient,
+  ): Promise<DriverTokens> {
+    const invalid = () => new ProblemException('driver_login_code_invalid');
+    let refund = async () => {};
+    if (input.loginCode !== undefined) {
+      // จองโควตาก่อนตรวจ (ยิงพร้อมกันก็ไม่เกิน) แล้วคืนเมื่อรหัสถูก · IP เต็ม = ไม่กินโควตารวม
+      const buckets = [
+        slidingWindow(
+          `drv:lc:ip:${ipKey(client.ip)}`,
+          driverLoginCodeFailsPerIpPerHour(),
+          HOUR_MS,
+          'ip',
+        ),
+        slidingWindow('drv:lc:all', driverLoginCodeFailsPerHour(), HOUR_MS, 'login_code'),
+      ];
+      const taken = await this.limiter.take(buckets, { failOpen: false });
+      if (taken && !taken.allowed) {
+        if (taken.scope === 'login_code' && Date.now() - this.loginCodeWarnedAt > MIN_MS) {
+          this.loginCodeWarnedAt = Date.now(); // นาทีละครั้ง (ถูกยิงรัวไม่ท่วม log)
+          this.log.warn('รหัสเข้าแอปคนขับ 8 หลักผิดเกินเพดานรวมของระบบ — พักการพิมพ์รหัส');
+        }
+        throw new ProblemException('rate_limited', undefined, undefined, {
+          retryAfter: taken.retryAfterS,
+          scope: taken.scope,
+        });
+      }
+      refund = () =>
+        this.limiter.refund(
+          buckets.map((b) => b.key),
+          taken?.atMs ?? null,
+        );
+    }
+    const now = this.clock.now();
+    const row = await this.db.driverLoginCode.findFirst({
+      where: {
+        ...(input.qrToken !== undefined
+          ? { tokenHash: sha256(input.qrToken) }
+          : { codeHash: hashDriverLoginCode(input.loginCode ?? '', this.key) }),
+        usedAt: null,
+        cancelledAt: null,
+        expiresAt: { gt: now },
+      },
+      select: {
+        id: true,
+        tenantId: true,
+        driverId: true,
+        issuedBy: true,
+      },
+    });
+    const [driver, tenant] = row
+      ? await Promise.all([
+          this.db.driver.findFirst({
+            where: { id: row.driverId, tenantId: row.tenantId, ...DRIVER_USABLE },
+            select: { employmentType: true },
+          }),
+          this.db.tenant.findFirst({
+            where: { id: row.tenantId, mode: 'live' },
+            select: { id: true },
+          }),
+        ])
+      : [null, null];
+    if (!row || !driver || !tenant) throw invalid();
+    await refund();
+    const c: Candidate = {
+      tenantId: row.tenantId,
+      driverId: row.driverId,
+      employmentType: driver.employmentType,
+    };
+    const p = await this.blocked(c);
+    if (p) throw p;
+    return this.issue(
+      c,
+      input.device,
+      {
+        qr: {
+          codeId: row.id,
+          issuedBy: row.issuedBy,
+          via: input.qrToken !== undefined ? 'qr' : 'code',
+        },
+      },
+      client,
+    );
+  }
+
+  private loginCodeWarnedAt = 0;
+
   private async auditOtpFailed(
     e164: string,
     f: { attemptsLeft: number; locked: boolean },
@@ -522,15 +626,21 @@ export class DriverAuthService {
   private async issue(
     c: Candidate,
     device: DriverDeviceInputDto,
-    opts: { remember?: boolean },
+    opts: {
+      remember?: boolean;
+      qr?: { codeId: string; issuedBy: string; via: 'qr' | 'code' };
+    },
     client: DriverClient,
   ): Promise<DriverTokens> {
+    const qr = opts.qr;
     const remember = opts.remember !== false;
     const now = this.clock.now();
     const { token, hash } = newOpaqueToken();
-    const trustMs = remember
-      ? (await deviceTrustDays(this.db, c.tenantId)) * 86_400_000
-      : DRIVER_SHIFT_TRUST_MS;
+    const trustMs = qr
+      ? DRIVER_QR_TRUST_MS
+      : remember
+        ? (await deviceTrustDays(this.db, c.tenantId)) * 86_400_000
+        : DRIVER_SHIFT_TRUST_MS;
     const trustedUntil = new Date(now.getTime() + trustMs);
     const fields = {
       platform: PLATFORM[device.platform],
@@ -542,6 +652,7 @@ export class DriverAuthService {
       prevRefreshTokenHash: null,
       refreshRotatedAt: now,
       remembered: remember,
+      loginMethod: qr ? ('QR' as const) : ('OTP' as const),
       trustedUntil,
       lastSeenAt: now,
       lastIp: client.ip?.slice(0, 64) ?? null,
@@ -554,6 +665,14 @@ export class DriverAuthService {
     };
     const save = () =>
       this.db.$transaction(async (tx) => {
+        // D-85 ตัดใบก่อน (ล็อกแถว) — สแกนซ้อนกันผ่านคำขอเดียว
+        if (qr) {
+          const n = await tx.driverLoginCode.updateMany({
+            where: { id: qr.codeId, usedAt: null, cancelledAt: null, expiresAt: { gt: now } },
+            data: { usedAt: now },
+          });
+          if (n.count !== 1) throw new ProblemException('driver_login_code_invalid');
+        }
         // เครื่องเดิม (installationId เดิม ยังไม่เพิกถอน) → OTP ใหม่ = เริ่มจำใหม่ (token เดิมของเครื่องใช้ไม่ได้)
         const cur = await tx.driverDevice.findFirst({ where, select: { id: true } });
         const saved = cur
@@ -566,6 +685,11 @@ export class DriverAuthService {
                 ...fields,
               },
             });
+        if (qr)
+          await tx.driverLoginCode.update({
+            where: { id: qr.codeId },
+            data: { deviceId: saved.id },
+          });
         await tx.auditLog.create({
           data: {
             tenantId: c.tenantId,
@@ -580,6 +704,10 @@ export class DriverAuthService {
               appVersion: device.appVersion,
               remembered: remember,
               trustedUntil: trustedUntil.toISOString(),
+              method: qr?.via ?? 'otp',
+              ...(qr
+                ? { loginCodeId: encodeId('driverLoginCode', qr.codeId), issuedBy: qr.issuedBy }
+                : {}),
             },
             ip: client.ip ?? null,
           },
@@ -682,6 +810,11 @@ export class DriverAuthService {
       (await inDriverQueueGrace(this.db, { tenantId: dev.tenantId, deviceRowId: dev.id }, now));
     if (p && !grace) throw p;
 
+    // D-85 เข้าด้วย QR = เลื่อนวันหมดอายุทุกครั้งที่ต่ออายุ · OTP = วันเดิม (ช่วงผ่อนผันหลังถอด add-on ไม่เลื่อน)
+    const trustedUntil =
+      dev.loginMethod === 'QR' && !grace
+        ? new Date(now.getTime() + DRIVER_QR_TRUST_MS)
+        : dev.trustedUntil;
     const { token, hash: next } = newOpaqueToken();
     const rotated = await this.db.driverDevice.updateMany({
       where: { id: dev.id, refreshTokenHash: dev.refreshTokenHash, revokedAt: null },
@@ -689,6 +822,7 @@ export class DriverAuthService {
         refreshTokenHash: next,
         prevRefreshTokenHash: dev.refreshTokenHash,
         refreshRotatedAt: now,
+        trustedUntil,
         lastSeenAt: now,
         lastIp: client.ip?.slice(0, 64) ?? null,
         ...(input.appVersion ? { appVersion: input.appVersion } : {}),
@@ -702,7 +836,11 @@ export class DriverAuthService {
         { tenantId: dev.tenantId, driverId: dev.driverId, deviceRowId: dev.id },
         'app_login',
       );
-    return this.tokens({ tenantId: dev.tenantId, driverId: dev.driverId }, dev, token);
+    return this.tokens(
+      { tenantId: dev.tenantId, driverId: dev.driverId },
+      { ...dev, trustedUntil },
+      token,
+    );
   }
 
   /** คนขับออกจากระบบ (M9) — เพิกถอนเครื่องนี้ · token/เครื่องผิด = ไม่บอก (ตอบ 204 เหมือนกัน) */

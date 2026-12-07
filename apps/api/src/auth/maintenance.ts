@@ -1,5 +1,6 @@
 import type { PrismaClient } from '@prisma/client';
 import { purgeDriverOtp } from '../modules/driver-app/driver-auth.service';
+import { purgeDriverLoginCodes } from '../modules/driver-app/driver-login-code.service';
 
 /** อีเมลขาออก (เนื้อหาลบตั้งแต่ส่งแล้ว เหลือแค่ผู้รับ/หัวเรื่อง/สถานะ) เก็บ 90 วัน */
 export const EMAIL_RETENTION_MS = 90 * 24 * 60 * 60 * 1000;
@@ -13,8 +14,8 @@ export const NOTIFICATION_RETENTION_MS = 365 * 24 * 60 * 60 * 1000;
  */
 export async function purgeAuthData(db: PrismaClient, now = Date.now()) {
   const day = 24 * 60 * 60 * 1000;
-  const [authCodes, challenges, resetTokens, emails, notifications, driverOtps] = await Promise.all(
-    [
+  const [authCodes, challenges, resetTokens, emails, notifications, driverOtps, driverLoginCodes] =
+    await Promise.all([
       db.authCode.deleteMany({ where: { expiresAt: { lt: new Date(now - day) } } }),
       db.mfaChallenge.deleteMany({ where: { expiresAt: { lt: new Date(now - day) } } }),
       // ST1-T03: token ลืมรหัสผ่านหมดอายุเกิน 1 วัน (เก็บแค่พอใช้นับเพดานคำขอ)
@@ -31,8 +32,8 @@ export async function purgeAuthData(db: PrismaClient, now = Date.now()) {
       }),
       // P2-ST2-T01 สถานะ OTP แอปคนขับที่ไม่เคลื่อนไหว 24 ชม. (ไม่ล็อกอยู่) — ตัวนับรหัสผิดเริ่มใหม่
       purgeDriverOtp(db, now),
-    ],
-  );
+      purgeDriverLoginCodes(db, now),
+    ]);
   return {
     authCodes: authCodes.count,
     challenges: challenges.count,
@@ -40,5 +41,6 @@ export async function purgeAuthData(db: PrismaClient, now = Date.now()) {
     emails: emails.count,
     notifications: notifications.count,
     driverOtps,
+    driverLoginCodes,
   };
 }

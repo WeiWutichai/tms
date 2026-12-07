@@ -9,18 +9,23 @@ import {
   Pressable,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import { ApiProblemError, NetworkError, UpgradeRequiredError } from '../api/errors';
+import { ApiProblemError } from '../api/errors';
 import type { DriverOtpRequestResult, DriverTenantChoice } from '../api/types';
 import { BottomBar, toastBottom } from '../components/BottomBar';
 import { SheetOption } from '../components/BottomSheet';
 import { Callout } from '../components/Callout';
 import { CheckRow } from '../components/CheckRow';
 import { Icon } from '../components/Icon';
+import { OutlineButton } from '../components/OutlineButton';
 import { TextField } from '../components/TextField';
 import { Toast, useToast } from '../components/Toast';
-import { useT, type T } from '../i18n';
+import { useT } from '../i18n';
 import { useApp } from '../session/context';
 import { color, iconSize, radius, size, space, text } from '../theme';
+import { LoginQr } from './LoginQr';
+import { loginError, type LoginErr } from './loginError';
+
+export { loginError };
 
 /**
  * ครบ 9 หลักพอดีหลังตัด 0 นำหน้า = ปุ่มขอรหัสกดได้ (ต้นแบบ d.length >= 9 · spec/04 §8 +66 คงที่ + 9 หลัก ตัด 0 อัตโนมัติ)
@@ -74,30 +79,6 @@ export function resendWaitMs(r: DriverOtpRequestResult): number {
 }
 
 type Step = 'phone' | 'otp' | 'tenant';
-type Err = { title: string; desc?: string } | null;
-
-/** error ของ M1 → ข้อความ (problem.* ของเว็บ / err.* ของแอป) */
-export function loginError(e: unknown, t: T, o: { firstLogin?: boolean } = {}): Err {
-  if (e instanceof UpgradeRequiredError) return null; // dialog บังคับอัปเดตแสดงแทน
-  // "ครั้งแรก" (spec/04 §8) เฉพาะเครื่องที่ยังไม่เคยเข้าสู่ระบบ — เคยแล้วใช้ข้อความทั่วไป
-  if (e instanceof NetworkError)
-    return { title: t(o.firstLogin === false ? 'login.offlineAgain' : 'login.offline') };
-  if (e instanceof ApiProblemError && e.code === 'otp_resend_too_soon' && e.retryAfterSec)
-    return { title: t('login.resendIn', { s: e.retryAfterSec }) };
-  if (e instanceof ApiProblemError) {
-    const left = e.problem.attemptsLeft;
-    let desc: string | undefined;
-    if (e.code === 'otp_invalid' && typeof left === 'number')
-      desc = t('login.attemptsLeft', { n: left });
-    else if (e.retryAfterSec && e.code !== 'otp_resend_too_soon')
-      desc =
-        e.retryAfterSec >= 60
-          ? t('login.retryInMin', { n: Math.ceil(e.retryAfterSec / 60) })
-          : t('login.retryInSec', { n: e.retryAfterSec });
-    return { title: t(e.messageKey), ...(desc ? { desc } : {}) };
-  }
-  return { title: t('apiErr.generic') };
-}
 
 /**
  * M1 เข้าสู่ระบบ (TMS Driver App.dc.html `is.login`) — 3 ขั้นตามต้นแบบ: เบอร์ (`lg.phoneStep`) → OTP (`lg.otpStep`)
@@ -105,6 +86,7 @@ export function loginError(e: unknown, t: T, o: { firstLogin?: boolean } = {}): 
  * - กรอกครบ 6 หลัก = ยืนยันทันที (ต้นแบบเลื่อนไปขั้นถัดไปเอง) · ช่อง OTP รับ autofill จาก SMS (`sms-otp` / `oneTimeCode`)
  * - นับถอยหลังขอรหัสใหม่ 60 วิ (spec/04 §8) · error แสดงใน callout บนสุด (`f.co` — 1 อันต่อจอ)
  * - "จำเครื่องนี้" (ต้นแบบ "…30 วัน" — วันจริงตามค่าตั้งบริษัท) อยู่ขั้นเลือกบริษัทตามต้นแบบ — บริษัทเดียว (ไม่มีขั้นนี้) = จำ (ค่าเริ่มของต้นแบบ)
+ * - "สแกน QR" (D-85) ในขั้นเบอร์และขั้น OTP → `LoginQr` (ขั้นเดิมและรหัสที่กรอกไว้คงอยู่เมื่อย้อนกลับ)
  * - หลัง S5: เปิดที่ขั้น OTP ด้วยเบอร์เดิมและขอรหัสให้ทันที (ต้นแบบ `lstep: 'otp'`, DRV-254)
  */
 export function LoginScreen() {
@@ -112,12 +94,13 @@ export function LoginScreen() {
   const { app, snap } = useApp();
   const relogin = useRef(snap.relogin).current;
   const [step, setStep] = useState<Step>(relogin ? 'otp' : 'phone');
+  const [qr, setQr] = useState(false);
   const [phone, setPhone] = useState(relogin ? nationalDisplay(relogin.phone) : '');
   const [otp, setOtp] = useState('');
   const [tenants, setTenants] = useState<DriverTenantChoice[]>([]);
   const [tenant, setTenant] = useState(0);
   const [remember, setRemember] = useState(true);
-  const [err, setErr] = useState<Err>(null);
+  const [err, setErr] = useState<LoginErr>(null);
   const [resendAt, setResendAt] = useState(0);
   const [, setTick] = useState(0);
   const busy = useRef(false);
@@ -203,7 +186,7 @@ export function LoginScreen() {
 
   // ปุ่มย้อนกลับของ Android ในขั้น OTP / เลือกบริษัท = "เปลี่ยนเบอร์" (กลับขั้นเบอร์ ไม่ออกจากแอป)
   useEffect(() => {
-    if (step === 'phone') return;
+    if (step === 'phone' || qr) return;
     const h = BackHandler.addEventListener('hardwareBackPress', () => {
       setStep('phone');
       setOtp('');
@@ -211,7 +194,7 @@ export function LoginScreen() {
       return true;
     });
     return () => h.remove();
-  }, [step]);
+  }, [step, qr]);
 
   const onOtp = (v: string) => {
     const c = sanitizeOtp(v);
@@ -272,6 +255,20 @@ export function LoginScreen() {
       />
     );
 
+  if (qr) return <LoginQr onBack={() => setQr(false)} />;
+
+  const scan = (
+    <View style={s.headBlock}>
+      <Text style={s.sub}>{t('qr.or')}</Text>
+      <OutlineButton
+        testID="login-scan-qr"
+        label={t('qr.btn')}
+        icon="scan-qr-code"
+        onPress={() => setQr(true)}
+      />
+    </View>
+  );
+
   return (
     <View style={s.root} testID="screen-login">
       <ScrollView style={s.scroll} keyboardShouldPersistTaps="handled">
@@ -306,6 +303,7 @@ export function LoginScreen() {
                 autoComplete="tel-national"
                 textContentType="telephoneNumber"
               />
+              {scan}
             </>
           ) : null}
           {step === 'otp' ? (
@@ -360,6 +358,7 @@ export function LoginScreen() {
                   <Text style={s.changeText}>{t('login.changePhone')}</Text>
                 </Pressable>
               </View>
+              {scan}
             </>
           ) : null}
           {step === 'tenant' ? (

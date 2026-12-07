@@ -6,6 +6,38 @@ export const EXTRA = {
   'login.phoneCc': { en: '+66', zh: '+66' },
   'login.phonePh': { en: '81 234 5678', zh: '81 234 5678' },
   'login.remember': { en: 'Remember this device', zh: '记住此设备' },
+  // D-85 เข้าด้วย QR
+  'qr.or': {
+    en: 'Or use a QR from your dispatcher. No phone number needed.',
+    zh: '或使用调度提供的二维码，无需手机号',
+  },
+  'qr.btn': { en: 'Scan QR', zh: '扫描二维码' },
+  'qr.title': { en: 'Scan QR to sign in', zh: '扫码登录' },
+  'qr.hint': {
+    en: 'Place the QR on the dispatcher’s screen inside the frame',
+    zh: '将调度屏幕上的二维码放入框内',
+  },
+  'qr.busy': { en: 'Signing in', zh: '正在登录' },
+  'qr.useCode': { en: 'Cannot scan? Enter the 8-digit code', zh: '无法扫码？输入 8 位代码' },
+  'qr.notOurs': { en: 'This is not a driver app QR', zh: '这不是司机应用二维码' },
+  'qr.notOursDesc': { en: 'Ask your dispatcher for a sign-in QR', zh: '请向调度索取登录二维码' },
+  'qr.newer': { en: 'This QR needs a newer app version', zh: '此二维码需要更新版本的应用' },
+  'qr.newerDesc': { en: 'Update the app and try again', zh: '请更新应用后重试' },
+  'qr.camDeniedDesc': {
+    en: 'Allow the camera to scan, or enter the 8-digit code instead',
+    zh: '请允许使用相机扫码，或改为输入 8 位代码',
+  },
+  'qr.codeTitle': { en: 'Enter the 8-digit code', zh: '输入 8 位代码' },
+  'qr.codeLabel': { en: '8-digit sign-in code', zh: '8 位登录代码' },
+  'qr.codeHint': {
+    en: 'It is below the QR on the dispatcher’s screen. You can also call and ask for it.',
+    zh: '代码在调度屏幕的二维码下方，也可以打电话询问',
+  },
+  'qr.codeIncomplete': { en: 'Enter all 8 digits', zh: '请输入完整的 8 位代码' },
+  'logout.body': {
+    en: 'You will need a QR or a phone OTP to sign in again',
+    zh: '下次登录需要扫描二维码或手机验证码',
+  },
   'sync.staleTitle': { en: 'No data sent for {h} hours', zh: '已 {h} 小时未发送数据' },
   'sync.staleDesc': { en: 'Please find a signal', zh: '请寻找信号' },
   'sync.offlineDisabled': {

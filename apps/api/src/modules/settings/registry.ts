@@ -327,7 +327,7 @@ export const SETTINGS = {
     type: { kind: 'int', min: 1, max: 90 },
     default: DRIVER_DEVICE_TRUST_DAYS_DEFAULT,
     description:
-      'docs/01 §3.9 `driver_device_trust_days`: "จำเครื่องนี้" ไม่ขอ OTP ซ้ำกี่วัน (docs/04 E2 M1 ค่าเริ่ม 30) · มีผลกับการเข้าสู่ระบบครั้งถัดไป (เครื่องที่จำไว้แล้วคงวันเดิม) · ช่วง 1–90',
+      'docs/01 §3.9 `driver_device_trust_days`: "จำเครื่องนี้" ไม่ขอ OTP ซ้ำกี่วัน (docs/04 E2 M1 ค่าเริ่ม 30) · มีผลกับการเข้าสู่ระบบครั้งถัดไป (เครื่องที่จำไว้แล้วคงวันเดิม) · ช่วง 1–90 · ใช้กับการเข้าด้วย OTP เท่านั้น (เข้าด้วย QR = 90 วันนับจากใช้งานล่าสุด — D-85)',
   },
   'driverApp.allowCarrierDrivers': {
     group: 'driverApp',

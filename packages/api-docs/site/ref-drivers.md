@@ -1,6 +1,6 @@
 # คนขับ (drivers)
 
-18 endpoint · ทุกคำขอส่ง `Authorization: Bearer <API key>` — ดู [ยืนยันตัวตน](authentication.md) และ [แนวทางการใช้ API](conventions.md)
+20 endpoint · ทุกคำขอส่ง `Authorization: Bearer <API key>` — ดู [ยืนยันตัวตน](authentication.md) และ [แนวทางการใช้ API](conventions.md)
 
 | Endpoint | scope |
 |---|---|
@@ -22,6 +22,8 @@
 | [`GET /v1/drivers/{id}/devices`](#get-drivers-id-devices) | `master:read` |
 | [`DELETE /v1/drivers/{id}/devices/{deviceId}`](#delete-drivers-id-devices-deviceId) | `master:write` |
 | [`POST /v1/drivers/{id}/app-install-link`](#post-drivers-id-app-install-link) | `master:write` |
+| [`GET /v1/drivers/{id}/app-login-code`](#get-drivers-id-app-login-code) | `master:read` |
+| [`POST /v1/drivers/{id}/app-login-code`](#post-drivers-id-app-login-code) | `master:write` |
 
 ## GET /v1/drivers/{id}/attachments {#get-drivers-id-attachments}
 
@@ -868,6 +870,82 @@ const { data, error } = await tms.POST('/v1/drivers/{id}/app-install-link', {
 });
 ```
 
+## สถานะ QR เข้าแอปคนขับใบล่าสุด {#get-drivers-id-app-login-code}
+
+`GET /v1/drivers/{id}/app-login-code`
+
+scope: `master:read` · operationId: `DriverDevices_loginCodeState`
+
+ใช้ดูว่าคนขับสแกนแล้วหรือยัง — ไม่คืนค่า QR/รหัส
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `id` | path | ใช่ | `string` | id ของ resource หรือ `ext:{externalId}` (เลขของระบบต้นทาง — ASCII ที่พิมพ์ได้ 1–100 ตัว; ไม่พบ/ผิดรูปแบบ = 404) |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` |   | `DriverLoginCodeStateDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`master:read`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `404` | ไม่พบ (รวมข้อมูลของบริษัทอื่น — ไม่บอกว่ามีอยู่) — [not_found](errors.md#not_found) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X GET "$TMS_BASE_URL/v1/drivers/<id>/app-login-code" \
+  -H "Authorization: Bearer $TMS_API_KEY"
+```
+
+```ts
+const { data, error } = await tms.GET('/v1/drivers/{id}/app-login-code', {
+  params: { path: { id: "…" } },
+});
+```
+
+## สร้าง QR เข้าแอปคนขับ — ใช้ครั้งเดียว 10 นาที {#post-drivers-id-app-login-code}
+
+`POST /v1/drivers/{id}/app-login-code`
+
+scope: `master:write` · operationId: `DriverDevices_createLoginCode`
+
+คนขับสแกน QR (หรือพิมพ์รหัส 8 หลัก) ในแอปแล้วเข้าสู่ระบบโดยไม่ใช้เบอร์/OTP · สร้างใหม่ = ใบเดิมของคนขับนี้ใช้ไม่ได้ทันที · ค่า `qrPayload`/`loginCode` แสดงครั้งเดียว จึงไม่รับ Idempotency-Key (400) · คนขับปิดใช้งาน → 409 `invalid_state_transition`
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `id` | path | ใช่ | `string` | id ของ resource หรือ `ext:{externalId}` (เลขของระบบต้นทาง — ASCII ที่พิมพ์ได้ 1–100 ตัว; ไม่พบ/ผิดรูปแบบ = 404) |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `201` |   | `DriverLoginCodeDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | `feature_not_in_plan` — ไม่มี add-on Driver app · `driver_carrier_use_link` — คนขับรถร่วมและบริษัทไม่เปิดให้เข้าแอป · `sandbox_unsupported` |   |
+| `404` | ไม่พบ (รวมข้อมูลของบริษัทอื่น — ไม่บอกว่ามีอยู่) — [not_found](errors.md#not_found) | `ProblemDto` |
+| `409` | `invalid_state_transition` — คนขับปิดใช้งาน |   |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X POST "$TMS_BASE_URL/v1/drivers/<id>/app-login-code" \
+  -H "Authorization: Bearer $TMS_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
+```
+
+```ts
+const { data, error } = await tms.POST('/v1/drivers/{id}/app-login-code', {
+  params: { path: { id: "…" } },
+});
+```
+
 ## Schema ของ response {#schemas}
 
 ### AttachmentListDto {#schema-AttachmentListDto}
@@ -922,6 +1000,26 @@ const { data, error } = await tms.POST('/v1/drivers/{id}/app-install-link', {
 | `version` | ใช่ | `number` |   |   |   |
 | `createdAt` | ใช่ | `string` |   |   |   |
 | `updatedAt` | ใช่ | `string` |   |   |   |
+
+### DriverLoginCodeDto {#schema-DriverLoginCodeDto}
+
+
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `id` | ใช่ | `string` |   |   | `dlc_0123456789abcdef0123456789abcdef` |
+| `qrPayload` | ใช่ | `string` |   | ข้อความที่ใส่ใน QR (แสดงครั้งเดียว) — แอปคนขับอ่านได้เท่านั้น ไม่ใช่ URL | `TMSDRV1:9f3kQ0b2m1yV8xR4tZ7wP6nL5cJ2hG1dS0aE3uI8oKk` |
+| `loginCode` | ใช่ | `string` |   | รหัส 8 หลัก (แสดงครั้งเดียว) — คนขับพิมพ์ในแอปแทนการสแกนได้ | `40718265` |
+| `expiresAt` | ใช่ | `string (date-time)` |   | หมดอายุ (10 นาทีหลังสร้าง) |   |
+| `expiresInSeconds` | ใช่ | `number` |   | วินาทีที่เหลือตอนสร้าง — นับถอยหลังโดยไม่ขึ้นกับนาฬิกาเครื่อง | `600` |
+
+### DriverLoginCodeStateDto {#schema-DriverLoginCodeStateDto}
+
+
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `latest` | ใช่ | `DriverLoginCodeStatusDto` | null ได้ | ใบล่าสุดของคนขับ (null = ยังไม่เคยสร้าง) — ไม่มีค่า QR/รหัส |   |
 
 ### DriverPageDto {#schema-DriverPageDto}
 

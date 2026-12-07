@@ -1,7 +1,7 @@
 <!-- index.md -->
 # TMS API v1
 
-เอกสาร Open API ของ TMS — endpoint ชุดเดียวกับที่เว็บของ TMS ใช้ (API-first) · เวอร์ชันพฤติกรรมล่าสุด `2026-11-28` · 521 endpoint
+เอกสาร Open API ของ TMS — endpoint ชุดเดียวกับที่เว็บของ TMS ใช้ (API-first) · เวอร์ชันพฤติกรรมล่าสุด `2026-11-28` · 523 endpoint
 
 เริ่มที่ [Quickstart](quickstart.md) (สร้าง order แรกใน Sandbox ภายใน 15 นาที) · ดาวน์โหลด [Postman collection](tms-api.postman_collection.json) · [OpenAPI](openapi.json) · สำหรับ AI/LLM: [llms.txt](llms.txt), [llms-full.txt](llms-full.txt) · ทุกหน้ามีฉบับ Markdown (`<หน้า>.md`)
 
@@ -44,7 +44,7 @@
 - [ตารางราคา (rate-cards)](ref-rate-cards.md) — 13 endpoint: GET /v1/rate-cards, POST /v1/rate-cards, GET /v1/rate-cards/summary, GET /v1/rate-cards/export, PUT /v1/rate-cards/external/{externalId}, PATCH /v1/rate-cards/external/{externalId}, …
 - [รถร่วม (carriers)](ref-carriers.md) — 19 endpoint: GET /v1/carriers/{id}/erp-codes, GET /v1/carriers/{id}/attachments, POST /v1/carriers/{id}/attachments, POST /v1/carriers/{id}/attachments/remove, GET /v1/carriers/{id}/recent-prices, GET /v1/carriers, …
 - [รถ (vehicles)](ref-vehicles.md) — 14 endpoint: GET /v1/vehicles, POST /v1/vehicles, GET /v1/vehicles/summary, GET /v1/vehicles/export, PUT /v1/vehicles/external/{externalId}, PATCH /v1/vehicles/external/{externalId}, …
-- [คนขับ (drivers)](ref-drivers.md) — 18 endpoint: GET /v1/drivers/{id}/attachments, POST /v1/drivers/{id}/attachments, POST /v1/drivers/{id}/attachments/remove, GET /v1/drivers, POST /v1/drivers, GET /v1/drivers/summary, …
+- [คนขับ (drivers)](ref-drivers.md) — 20 endpoint: GET /v1/drivers/{id}/attachments, POST /v1/drivers/{id}/attachments, POST /v1/drivers/{id}/attachments/remove, GET /v1/drivers, POST /v1/drivers, GET /v1/drivers/summary, …
 - [เอกสารรถ (vehicle-documents)](ref-vehicle-documents.md) — 8 endpoint: GET /v1/vehicles/{id}/documents, POST /v1/vehicles/{id}/documents, GET /v1/vehicle-documents/summary, GET /v1/vehicle-documents/export, GET /v1/vehicle-documents, GET /v1/vehicle-documents/{id}, …
 - [เอกสารรถร่วม (carrier-docs)](ref-carrier-docs.md) — 6 endpoint: GET /v1/carriers/{id}/upload-links, POST /v1/carriers/{id}/upload-links, POST /v1/carrier-upload-links/{id}/revoke, GET /v1/carrier-doc-submissions, POST /v1/carrier-doc-submissions/{id}/approve, POST /v1/carrier-doc-submissions/{id}/reject
 - [แม่แบบใบสั่ง (order-templates)](ref-order-templates.md) — 5 endpoint: GET /v1/order-templates, POST /v1/order-templates, GET /v1/order-templates/{id}, PATCH /v1/order-templates/{id}, POST /v1/order-templates/{id}/delete
@@ -79,7 +79,7 @@
 ## อ้างอิง
 
 - [Webhook events](webhook-events.md) — 33 event: connector.health_changed, credit_note.finalized, debit_note.finalized, delivery_order.status_changed, dvir.submitted, invoice.adjusted, invoice.finalized, invoice.paid, …
-- [รหัส error](errors.md) — 177 code ของ problem+json
+- [รหัส error](errors.md) — 178 code ของ problem+json
 - [Changelog](changelog.md) — ประวัติเวอร์ชันของ API (added/changed/deprecated)
 
 ---
@@ -17166,7 +17166,7 @@ const { data, error } = await tms.POST('/v1/vehicles/{id}/odometer/correct', {
 <!-- ref-drivers.md -->
 # คนขับ (drivers)
 
-18 endpoint · ทุกคำขอส่ง `Authorization: Bearer <API key>` — ดู [ยืนยันตัวตน](authentication.md) และ [แนวทางการใช้ API](conventions.md)
+20 endpoint · ทุกคำขอส่ง `Authorization: Bearer <API key>` — ดู [ยืนยันตัวตน](authentication.md) และ [แนวทางการใช้ API](conventions.md)
 
 | Endpoint | scope |
 |---|---|
@@ -17188,6 +17188,8 @@ const { data, error } = await tms.POST('/v1/vehicles/{id}/odometer/correct', {
 | [`GET /v1/drivers/{id}/devices`](#get-drivers-id-devices) | `master:read` |
 | [`DELETE /v1/drivers/{id}/devices/{deviceId}`](#delete-drivers-id-devices-deviceId) | `master:write` |
 | [`POST /v1/drivers/{id}/app-install-link`](#post-drivers-id-app-install-link) | `master:write` |
+| [`GET /v1/drivers/{id}/app-login-code`](#get-drivers-id-app-login-code) | `master:read` |
+| [`POST /v1/drivers/{id}/app-login-code`](#post-drivers-id-app-login-code) | `master:write` |
 
 ## GET /v1/drivers/{id}/attachments {#get-drivers-id-attachments}
 
@@ -18034,6 +18036,82 @@ const { data, error } = await tms.POST('/v1/drivers/{id}/app-install-link', {
 });
 ```
 
+## สถานะ QR เข้าแอปคนขับใบล่าสุด {#get-drivers-id-app-login-code}
+
+`GET /v1/drivers/{id}/app-login-code`
+
+scope: `master:read` · operationId: `DriverDevices_loginCodeState`
+
+ใช้ดูว่าคนขับสแกนแล้วหรือยัง — ไม่คืนค่า QR/รหัส
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `id` | path | ใช่ | `string` | id ของ resource หรือ `ext:{externalId}` (เลขของระบบต้นทาง — ASCII ที่พิมพ์ได้ 1–100 ตัว; ไม่พบ/ผิดรูปแบบ = 404) |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `200` |   | `DriverLoginCodeStateDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ (`master:read`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
+| `404` | ไม่พบ (รวมข้อมูลของบริษัทอื่น — ไม่บอกว่ามีอยู่) — [not_found](errors.md#not_found) | `ProblemDto` |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X GET "$TMS_BASE_URL/v1/drivers/<id>/app-login-code" \
+  -H "Authorization: Bearer $TMS_API_KEY"
+```
+
+```ts
+const { data, error } = await tms.GET('/v1/drivers/{id}/app-login-code', {
+  params: { path: { id: "…" } },
+});
+```
+
+## สร้าง QR เข้าแอปคนขับ — ใช้ครั้งเดียว 10 นาที {#post-drivers-id-app-login-code}
+
+`POST /v1/drivers/{id}/app-login-code`
+
+scope: `master:write` · operationId: `DriverDevices_createLoginCode`
+
+คนขับสแกน QR (หรือพิมพ์รหัส 8 หลัก) ในแอปแล้วเข้าสู่ระบบโดยไม่ใช้เบอร์/OTP · สร้างใหม่ = ใบเดิมของคนขับนี้ใช้ไม่ได้ทันที · ค่า `qrPayload`/`loginCode` แสดงครั้งเดียว จึงไม่รับ Idempotency-Key (400) · คนขับปิดใช้งาน → 409 `invalid_state_transition`
+
+**Parameters**
+
+| ชื่อ | อยู่ที่ | บังคับ | ชนิด | คำอธิบาย |
+|---|---|---|---|---|
+| `id` | path | ใช่ | `string` | id ของ resource หรือ `ext:{externalId}` (เลขของระบบต้นทาง — ASCII ที่พิมพ์ได้ 1–100 ตัว; ไม่พบ/ผิดรูปแบบ = 404) |
+
+**Responses**
+
+| สถานะ | ความหมาย | body |
+|---|---|---|
+| `201` |   | `DriverLoginCodeDto` |
+| `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
+| `403` | `feature_not_in_plan` — ไม่มี add-on Driver app · `driver_carrier_use_link` — คนขับรถร่วมและบริษัทไม่เปิดให้เข้าแอป · `sandbox_unsupported` |   |
+| `404` | ไม่พบ (รวมข้อมูลของบริษัทอื่น — ไม่บอกว่ามีอยู่) — [not_found](errors.md#not_found) | `ProblemDto` |
+| `409` | `invalid_state_transition` — คนขับปิดใช้งาน |   |
+| `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
+
+**ตัวอย่าง**
+
+```bash
+curl -sS -X POST "$TMS_BASE_URL/v1/drivers/<id>/app-login-code" \
+  -H "Authorization: Bearer $TMS_API_KEY" \
+  -H "Idempotency-Key: $(uuidgen)"
+```
+
+```ts
+const { data, error } = await tms.POST('/v1/drivers/{id}/app-login-code', {
+  params: { path: { id: "…" } },
+});
+```
+
 ## Schema ของ response {#schemas}
 
 ### AttachmentListDto {#schema-AttachmentListDto}
@@ -18088,6 +18166,26 @@ const { data, error } = await tms.POST('/v1/drivers/{id}/app-install-link', {
 | `version` | ใช่ | `number` |   |   |   |
 | `createdAt` | ใช่ | `string` |   |   |   |
 | `updatedAt` | ใช่ | `string` |   |   |   |
+
+### DriverLoginCodeDto {#schema-DriverLoginCodeDto}
+
+
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `id` | ใช่ | `string` |   |   | `dlc_0123456789abcdef0123456789abcdef` |
+| `qrPayload` | ใช่ | `string` |   | ข้อความที่ใส่ใน QR (แสดงครั้งเดียว) — แอปคนขับอ่านได้เท่านั้น ไม่ใช่ URL | `TMSDRV1:9f3kQ0b2m1yV8xR4tZ7wP6nL5cJ2hG1dS0aE3uI8oKk` |
+| `loginCode` | ใช่ | `string` |   | รหัส 8 หลัก (แสดงครั้งเดียว) — คนขับพิมพ์ในแอปแทนการสแกนได้ | `40718265` |
+| `expiresAt` | ใช่ | `string (date-time)` |   | หมดอายุ (10 นาทีหลังสร้าง) |   |
+| `expiresInSeconds` | ใช่ | `number` |   | วินาทีที่เหลือตอนสร้าง — นับถอยหลังโดยไม่ขึ้นกับนาฬิกาเครื่อง | `600` |
+
+### DriverLoginCodeStateDto {#schema-DriverLoginCodeStateDto}
+
+
+
+| ฟิลด์ | บังคับ | ชนิด | กฎ | คำอธิบาย | ตัวอย่าง |
+|---|---|---|---|---|---|
+| `latest` | ใช่ | `DriverLoginCodeStatusDto` | null ได้ | ใบล่าสุดของคนขับ (null = ยังไม่เคยสร้าง) — ไม่มีค่า QR/รหัส |   |
 
 ### DriverPageDto {#schema-DriverPageDto}
 
@@ -22097,6 +22195,10 @@ scope: — · operationId: `Auth_token`
 |---|---|---|---|---|---|
 | `phone` |   | `string` |   | grant otp — เบอร์มือถือไทย | `0812345678` |
 | `otp` |   | `string` |   | grant otp — รหัส 6 หลักจาก SMS | `123456` |
+| `qrToken` |   | `string` |   | grant driver_qr — token ใน QR หลัง `TMSDRV1:` (ส่ง qrToken หรือ loginCode อย่างใดอย่างหนึ่ง) |   |
+| `qr_token` |   | `string` |   | เหมือน qrToken |   |
+| `loginCode` |   | `string` |   | grant driver_qr — รหัส 8 หลักใต้ QR | `40718265` |
+| `login_code` |   | `string` |   | เหมือน loginCode |   |
 | `deviceId` |   | `string` |   | grant otp / refresh_token ของแอปคนขับ — id ที่แอปสร้างตอนติดตั้ง (ติดตั้งใหม่ = id ใหม่ = ต้อง OTP ใหม่) | `3f1c2a9e-5b7d-4e1a-9c2f-0a1b2c3d4e5f` |
 | `device_id` |   | `string` |   | RFC 6749 snake_case — เหมือน deviceId |   |
 | `platform` |   | `string` | ค่า: `android`, `ios` | grant otp |   |
@@ -22111,8 +22213,8 @@ scope: — · operationId: `Auth_token`
 | `remember` |   | `boolean` |   | grant otp — "จำเครื่องนี้ 30 วัน" (ไม่ส่ง = true · false = จำถึงสิ้นกะ 12 ชั่วโมง) |   |
 | `refreshToken` |   | `string` |   | refresh_token ของแอปคนขับ (คู่กับ deviceId) — เว็บใช้ cookie `tms_rt` แทน |   |
 | `refresh_token` |   | `string` |   | RFC 6749 §6 — เหมือน refreshToken |   |
-| `grantType` |   | `string` | ค่า: `authorization_code`, `refresh_token`, `client_credentials`, `otp` | client_credentials = client ภายนอกด้วย API key: clientId `key_…` + clientSecret `tk_live_…` (หรือ HTTP Basic) → JWT RS256 1 ชม. · otp = แอปคนขับ: phone + otp + deviceId + platform + appVersion → JWT scope `driver` 15 นาที + refreshToken ผูกเครื่อง (หลายบริษัท = 300 `{tenants}` ส่งซ้ำพร้อม tenantId) · refresh_token + refreshToken + deviceId = ต่ออายุของแอปคนขับ (ไม่ใช้ cookie) · ต้องส่ง grantType หรือ grant_type |   |
-| `grant_type` |   | `string` | ค่า: `authorization_code`, `refresh_token`, `client_credentials`, `otp` | RFC 6749 — เหมือน grantType |   |
+| `grantType` |   | `string` | ค่า: `authorization_code`, `refresh_token`, `client_credentials`, `otp`, `driver_qr` | client_credentials = client ภายนอกด้วย API key: clientId `key_…` + clientSecret `tk_live_…` (หรือ HTTP Basic) → JWT RS256 1 ชม. · otp = แอปคนขับ: phone + otp + deviceId + platform + appVersion → JWT scope `driver` 15 นาที + refreshToken ผูกเครื่อง (หลายบริษัท = 300 `{tenants}` ส่งซ้ำพร้อม tenantId) · driver_qr = แอปคนขับด้วย QR ที่บริษัทออกให้: qrToken หรือ loginCode + deviceId + platform + appVersion → token เหมือน otp (90 วันนับจากต่ออายุล่าสุด) · refresh_token + refreshToken + deviceId = ต่ออายุของแอปคนขับ (ไม่ใช้ cookie) · ต้องส่ง grantType หรือ grant_type |   |
+| `grant_type` |   | `string` | ค่า: `authorization_code`, `refresh_token`, `client_credentials`, `otp`, `driver_qr` | RFC 6749 — เหมือน grantType |   |
 | `code` |   | `string` |   | grantType=authorization_code |   |
 | `codeVerifier` |   | `string` |   | grantType=authorization_code (PKCE) |   |
 | `code_verifier` |   | `string` |   | RFC 6749/7636 — เหมือน codeVerifier |   |
@@ -22129,10 +22231,10 @@ scope: — · operationId: `Auth_token`
 | `200` | authorization_code / refresh_token: ตั้ง refresh token ใน cookie httpOnly `tms_rt` — รับเฉพาะ JSON จากหน้าเว็บเดียวกัน (form / `Sec-Fetch-Site` ข้ามเว็บ → 403 `forbidden`) · client_credentials: รับ JSON หรือ form (RFC 6749) ไม่มี refresh token (error: 401 invalid_client / key_revoked / key_expired, 400 invalid_scope, 403 ip_not_allowed / api_disabled_by_platform) | `TokenDto` |
 | `300` | grant otp: เบอร์นี้เป็นคนขับหลายบริษัท — ส่งซ้ำ (เบอร์ + รหัสเดิม + deviceId) พร้อม `tenantId` (รหัสใช้ได้จนหมดอายุ 5 นาที) | `DriverTenantChoicesDto` |
 | `400` | invalid_grant — code/refresh ไม่ถูกต้อง · แอปคนขับ: refresh token เพิ่งถูกหมุนโดยคำขอที่มาพร้อมกัน (ลองใหม่ด้วยตัวล่าสุด) |   |
-| `401` | แอปคนขับ: driver_reauth_required — เครื่องถูกเพิกถอน / ครบวันที่จำไว้ / deviceId ไม่ตรง / คนขับถูกปิด (ต้อง OTP ใหม่) |   |
+| `401` | แอปคนขับ: driver_reauth_required — เครื่องถูกเพิกถอน / ครบวันที่จำไว้ / deviceId ไม่ตรง / คนขับถูกปิด (ต้องเข้าสู่ระบบใหม่) |   |
 | `403` | แอปคนขับ: driver_not_registered (หลังรหัสถูก) / driver_carrier_use_link / driver_app_not_enabled / driver_tenant_unavailable |   |
-| `422` | grant otp: otp_invalid (มี `attemptsLeft`) / otp_expired / validation_failed (`tenantId` not_a_choice) |   |
-| `429` | rate_limited — เกิน 120 ครั้ง/นาที ต่อ IP หรือ 30 ครั้ง/นาที ต่อ client id (client_credentials) มี header Retry-After · grant otp: otp_locked (ผิด 5 ครั้ง ล็อก 15 นาที) | `ProblemDto` |
+| `422` | grant otp: otp_invalid (มี `attemptsLeft`) / otp_expired / validation_failed (`tenantId` not_a_choice) · grant driver_qr: driver_login_code_invalid (ไม่รู้จัก/หมดอายุ/ใช้แล้ว ตอบเหมือนกัน) |   |
+| `429` | rate_limited — เกิน 120 ครั้ง/นาที ต่อ IP หรือ 30 ครั้ง/นาที ต่อ client id (client_credentials) มี header Retry-After · grant otp: otp_locked (ผิด 5 ครั้ง ล็อก 15 นาที) · grant driver_qr ด้วย loginCode: ผิดเกินเพดานต่อ IP / ทั้งระบบ (สแกน QR ไม่กระทบ) | `ProblemDto` |
 
 **ตัวอย่าง**
 
@@ -22141,7 +22243,7 @@ curl -sS -X POST "$TMS_BASE_URL/v1/oauth/token" \
   -H "Authorization: Bearer $TMS_API_KEY" \
   -H "Idempotency-Key: $(uuidgen)" \
   -H "Content-Type: application/json" \
-  -d '{"phone":"0812345678","otp":"123456","deviceId":"3f1c2a9e-5b7d-4e1a-9c2f-0a1b2c3d4e5f","appVersion":"1.0.0","osVersion":"14","model":"Samsung SM-A155F","tenantId":"ten_0123456789abcdef0123456789abcdef","clientId":"tk_live_8f3a","scope":"orders:read orders:write"}'
+  -d '{"phone":"0812345678","otp":"123456","loginCode":"40718265","deviceId":"3f1c2a9e-5b7d-4e1a-9c2f-0a1b2c3d4e5f","appVersion":"1.0.0","osVersion":"14","model":"Samsung SM-A155F","tenantId":"ten_0123456789abcdef0123456789abcdef","clientId":"tk_live_8f3a","scope":"orders:read orders:write"}'
 ```
 
 ```ts
@@ -22149,6 +22251,7 @@ const { data, error } = await tms.POST('/v1/oauth/token', {
   body: {
     "phone": "0812345678",
     "otp": "123456",
+    "loginCode": "40718265",
     "deviceId": "3f1c2a9e-5b7d-4e1a-9c2f-0a1b2c3d4e5f",
     "appVersion": "1.0.0",
     "osVersion": "14",
@@ -22274,7 +22377,7 @@ const { data, error } = await tms.GET('/v1/health');
 | `token_type` |   | `string` |   | RFC 6749 §5.1 — เฉพาะคำขอแบบ form | `Bearer` |
 | `expires_in` |   | `number` |   | RFC 6749 §5.1 — เฉพาะคำขอแบบ form | `3600` |
 | `refreshToken` |   | `string` |   | แอปคนขับ: refresh token ของเครื่อง (แสดงครั้งเดียว · หมุนทุกครั้ง · server เก็บแค่ hash) — เว็บได้ทาง cookie แทน |   |
-| `refreshExpiresAt` |   | `string (date-time)` |   | แอปคนขับ: จำเครื่องถึงเวลานี้ — หลังจากนั้นต้อง OTP ใหม่ (ต่ออายุไม่ยืดวัน) |   |
+| `refreshExpiresAt` |   | `string (date-time)` |   | แอปคนขับ: จำเครื่องถึงเวลานี้ — หลังจากนั้นต้องเข้าสู่ระบบใหม่ (grant otp: ต่ออายุไม่ยืดวัน · driver_qr: 90 วันนับจากต่ออายุล่าสุด) |   |
 | `device` |   | `DriverSessionDeviceDto` |   |   |   |
 | `driver` |   | `DriverProfileDto` |   |   |   |
 | `tenant` |   | `DriverTenantRefDto` |   |   |   |
@@ -31237,7 +31340,7 @@ const { data, error } = await tms.GET('/v1/vehicles/{id}/work-orders', {
 | [`invalid_scope`](#invalid_scope) | 400 | ขอ scope ที่ API key นี้ไม่มี |
 | [`invitation_invalid`](#invitation_invalid) | 400 | ลิงก์คำเชิญไม่ถูกต้อง หมดอายุ หรือใช้ไปแล้ว ขอให้ผู้ดูแลส่งคำเชิญใหม่ |
 | [`reset_link_invalid`](#reset_link_invalid) | 400 | ลิงก์ตั้งรหัสผ่านไม่ถูกต้อง หมดอายุ หรือใช้ไปแล้ว ขอลิงก์ใหม่อีกครั้ง |
-| [`driver_reauth_required`](#driver_reauth_required) | 401 | ต้องยืนยันเบอร์โทรด้วย OTP อีกครั้ง |
+| [`driver_reauth_required`](#driver_reauth_required) | 401 | ต้องเข้าสู่ระบบอีกครั้ง |
 | [`invalid_client`](#invalid_client) | 401 | client_id หรือ client_secret ไม่ถูกต้อง |
 | [`invalid_credentials`](#invalid_credentials) | 401 | อีเมลหรือรหัสผ่านไม่ถูกต้อง |
 | [`invalid_otp`](#invalid_otp) | 401 | รหัสยืนยันไม่ถูกต้องหรือหมดอายุ |
@@ -31384,6 +31487,7 @@ const { data, error } = await tms.GET('/v1/vehicles/{id}/work-orders', {
 | [`branch_unavailable`](#branch_unavailable) | 422 | นิติบุคคลออกบิลยังไม่มีสาขาที่ออกเอกสาร |
 | [`company_unavailable`](#company_unavailable) | 422 | นิติบุคคลออกบิลไม่พบหรือปิดใช้อยู่ |
 | [`document_email_no_recipient`](#document_email_no_recipient) | 422 | ลูกค้ายังไม่มีอีเมลผู้ติดต่อ — เพิ่มอีเมลในข้อมูลลูกค้า หรือดาวน์โหลด PDF แล้วส่งเอง |
+| [`driver_login_code_invalid`](#driver_login_code_invalid) | 422 | QR หรือรหัสนี้ใช้ไม่ได้ อาจหมดอายุหรือใช้ไปแล้ว ขอใหม่จากฝ่ายจัดรถ |
 | [`email_attachment_too_large`](#email_attachment_too_large) | 422 | ไฟล์ใหญ่เกินกว่าจะส่งทางอีเมล — ดาวน์โหลด PDF แล้วส่งเอง |
 | [`idempotency_mismatch`](#idempotency_mismatch) | 422 | Idempotency-Key นี้เคยใช้กับข้อมูลอื่น |
 | [`otp_expired`](#otp_expired) | 422 | รหัสหมดอายุแล้ว กดขอรหัสใหม่ |
@@ -31447,7 +31551,7 @@ HTTP `400` · ลิงก์ตั้งรหัสผ่านไม่ถู
 
 ## driver_reauth_required {#driver_reauth_required}
 
-HTTP `401` · ต้องยืนยันเบอร์โทรด้วย OTP อีกครั้ง
+HTTP `401` · ต้องเข้าสู่ระบบอีกครั้ง
 
 อาจตอบได้จากหลาย endpoint
 
@@ -31509,7 +31613,7 @@ HTTP `401` · ไม่พบการสมัครนี้หรือหม
 
 HTTP `401` · ต้องเข้าสู่ระบบ
 
-พบใน: [`GET /v1/exports/tenant`](ref-exports.md#get-exports-tenant), [`POST /v1/exports/tenant`](ref-exports.md#post-exports-tenant), [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences`](ref-document-sequences.md#get-document-sequences), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs) และอีก 503 endpoint
+พบใน: [`GET /v1/exports/tenant`](ref-exports.md#get-exports-tenant), [`POST /v1/exports/tenant`](ref-exports.md#post-exports-tenant), [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences`](ref-document-sequences.md#get-document-sequences), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs) และอีก 505 endpoint
 
 ## api_disabled_by_platform {#api_disabled_by_platform}
 
@@ -31611,7 +31715,7 @@ HTTP `403` · ส่วนต่างเกินวงเงินที่ต
 
 HTTP `403` · ไม่มีสิทธิ์ทำรายการนี้
 
-พบใน: [`GET /v1/exports/tenant`](ref-exports.md#get-exports-tenant), [`POST /v1/exports/tenant`](ref-exports.md#post-exports-tenant), [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences`](ref-document-sequences.md#get-document-sequences), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs) และอีก 488 endpoint
+พบใน: [`GET /v1/exports/tenant`](ref-exports.md#get-exports-tenant), [`POST /v1/exports/tenant`](ref-exports.md#post-exports-tenant), [`POST /v1/exports`](ref-exports.md#post-exports), [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/search`](ref-search.md#get-search), [`GET /v1/companies`](ref-companies.md#get-companies), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches`](ref-branches.md#get-branches), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences`](ref-document-sequences.md#get-document-sequences), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/audit-logs`](ref-audit.md#get-audit-logs) และอีก 489 endpoint
 
 ## sandbox_only {#sandbox_only}
 
@@ -31689,7 +31793,7 @@ HTTP `403` · บัญชีนี้ต้องตั้งการยืน
 
 HTTP `404` · ไม่พบข้อมูล
 
-พบใน: [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/documents/{id}`](ref-documents.md#get-documents-id), [`GET /v1/documents/{id}/content`](ref-documents.md#get-documents-id-content), [`PUT /v1/documents/{id}/content`](ref-documents.md#put-documents-id-content), [`GET /v1/jobs/{id}`](ref-jobs.md#get-jobs-id), [`PATCH /v1/customers/external/{externalId}`](ref-customers.md#patch-customers-external-externalId), [`GET /v1/customers/{id}`](ref-customers.md#get-customers-id), [`PATCH /v1/customers/{id}`](ref-customers.md#patch-customers-id), [`GET /v1/customers/{id}/history`](ref-customers.md#get-customers-id-history) และอีก 326 endpoint
+พบใน: [`GET /v1/exports/{id}`](ref-exports.md#get-exports-id), [`GET /v1/companies/{id}`](ref-companies.md#get-companies-id), [`GET /v1/branches/{id}`](ref-branches.md#get-branches-id), [`GET /v1/document-sequences/{id}`](ref-document-sequences.md#get-document-sequences-id), [`GET /v1/documents/{id}`](ref-documents.md#get-documents-id), [`GET /v1/documents/{id}/content`](ref-documents.md#get-documents-id-content), [`PUT /v1/documents/{id}/content`](ref-documents.md#put-documents-id-content), [`GET /v1/jobs/{id}`](ref-jobs.md#get-jobs-id), [`PATCH /v1/customers/external/{externalId}`](ref-customers.md#patch-customers-external-externalId), [`GET /v1/customers/{id}`](ref-customers.md#get-customers-id), [`PATCH /v1/customers/{id}`](ref-customers.md#patch-customers-id), [`GET /v1/customers/{id}/history`](ref-customers.md#get-customers-id-history) และอีก 328 endpoint
 
 ## method_not_allowed {#method_not_allowed}
 
@@ -32326,6 +32430,12 @@ HTTP `422` · นิติบุคคลออกบิลไม่พบหร
 HTTP `422` · ลูกค้ายังไม่มีอีเมลผู้ติดต่อ — เพิ่มอีเมลในข้อมูลลูกค้า หรือดาวน์โหลด PDF แล้วส่งเอง
 
 พบใน: [`POST /v1/invoices/{id}/send`](ref-invoices.md#post-invoices-id-send), [`POST /v1/billing-notes/{id}/send`](ref-billing-notes.md#post-billing-notes-id-send)
+
+## driver_login_code_invalid {#driver_login_code_invalid}
+
+HTTP `422` · QR หรือรหัสนี้ใช้ไม่ได้ อาจหมดอายุหรือใช้ไปแล้ว ขอใหม่จากฝ่ายจัดรถ
+
+อาจตอบได้จากหลาย endpoint
 
 ## email_attachment_too_large {#email_attachment_too_large}
 

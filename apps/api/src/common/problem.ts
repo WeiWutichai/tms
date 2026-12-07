@@ -322,11 +322,17 @@ export const PROBLEMS = {
     th: 'คนขับรถร่วมใช้ลิงก์งานที่ฝ่ายจัดรถส่งให้ ติดต่อฝ่ายจัดรถของบริษัท',
     en: 'Subcontractor drivers use the job link sent by the dispatcher — contact your dispatcher',
   },
-  /** P2-ST2-T01 ต่ออายุไม่ได้: เครื่องถูกเพิกถอน / ครบวันที่จำไว้ / ติดตั้งแอปใหม่ / คนขับถูกปิดใช้งาน → ต้อง OTP ใหม่ */
+  /** P2-ST2-T01 ต่ออายุไม่ได้: เครื่องถูกเพิกถอน / ครบวันที่จำไว้ / ติดตั้งแอปใหม่ / คนขับถูกปิดใช้งาน → เข้าสู่ระบบใหม่ (OTP หรือ QR) */
   driver_reauth_required: {
     status: 401,
-    th: 'ต้องยืนยันเบอร์โทรด้วย OTP อีกครั้ง',
-    en: 'Please verify your phone number with a new code',
+    th: 'ต้องเข้าสู่ระบบอีกครั้ง',
+    en: 'Please sign in again',
+  },
+  /** D-85 QR/รหัส 8 หลักเข้าแอปคนขับใช้ไม่ได้ — ไม่รู้จัก / หมดอายุ / ใช้แล้ว / ถูกแทน ตอบเหมือนกันหมด (กันไล่เดา) */
+  driver_login_code_invalid: {
+    status: 422,
+    th: 'QR หรือรหัสนี้ใช้ไม่ได้ อาจหมดอายุหรือใช้ไปแล้ว ขอใหม่จากฝ่ายจัดรถ',
+    en: 'This QR or code cannot be used — it may have expired or been used. Ask your dispatcher for a new one',
   },
   /**
    * P2-ST2-T02 แอปคนขับเปลี่ยนรถของวันนี้ไม่ได้: ไม่มีเที่ยววันนี้ที่ตนเป็นคนขับหลักและยังไม่ปล่อยรถ

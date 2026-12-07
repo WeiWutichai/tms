@@ -1,6 +1,7 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { act } from 'react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../../i18n';
 
 /** P2D-ST2-T05 drawer คนขับ → ส่วน "แอปคนขับ": รายการเครื่อง · เพิกถอน + เหตุผล ≥ 10 ตัว · ส่งลิงก์ติดตั้งแอป */
@@ -22,16 +23,19 @@ const dev = (id: string, status: 'active' | 'expired' | 'revoked', extra = {}) =
 });
 
 const ok = (data: unknown) => Promise.resolve({ data, response: { ok: true, status: 200 } });
+const qrState = { latest: null as null | Record<string, unknown> };
 const GET = vi.fn((path: string) =>
   ok(
-    path === '/v1/messages/channels'
-      ? {
-          data: [
-            { channel: 'line', available: true, reason: null },
-            { channel: 'sms', available: true, reason: null },
-          ],
-        }
-      : { data: [dev('ddv_1', 'active'), dev('ddv_2', 'revoked', { model: 'OPPO A78' })] },
+    path === '/v1/drivers/{id}/app-login-code'
+      ? qrState
+      : path === '/v1/messages/channels'
+        ? {
+            data: [
+              { channel: 'line', available: true, reason: null },
+              { channel: 'sms', available: true, reason: null },
+            ],
+          }
+        : { data: [dev('ddv_1', 'active'), dev('ddv_2', 'revoked', { model: 'OPPO A78' })] },
   ),
 );
 const DELETE = vi.fn((_p: string, _o: unknown) =>
@@ -63,6 +67,7 @@ const show = (props: Partial<{ canWrite: boolean; phone: string; inactive: boole
       <I18nProvider lang="th">
         <DriverAppSection
           driverId="drv_1"
+          name="สมชาย ใจดี"
           phone={props.phone ?? '081-234-5678'}
           inactive={props.inactive ?? false}
           canWrite={props.canWrite ?? true}
@@ -76,7 +81,9 @@ beforeEach(() => {
   DELETE.mockClear();
   POST.mockClear();
   me.features = ['driver_app'];
+  qrState.latest = null;
 });
+afterEach(() => vi.useRealTimers());
 
 describe('drawer คนขับ → แอปคนขับ', () => {
   it('แสดงเครื่อง: รุ่น · เวอร์ชันแอป · ใช้ล่าสุด · ป้ายสถานะ · เครื่องที่เพิกถอนแสดงเหตุผล (ไม่มีปุ่มเพิกถอน)', async () => {
@@ -138,5 +145,113 @@ describe('drawer คนขับ → แอปคนขับ', () => {
     show(props);
     await screen.findByText('Samsung SM-A155F · Android · 14');
     expect(screen.queryByRole('button', { name: 'ส่งลิงก์ติดตั้งแอป' })).toBeNull();
+  });
+});
+
+/** D-85 QR เข้าแอปคนขับ */
+describe('drawer คนขับ → สร้าง QR เข้าแอป', () => {
+  const codes = ['40718265', '11112222'];
+  let n = 0;
+  beforeEach(() => {
+    n = 0;
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    POST.mockImplementation((p: string) =>
+      Promise.resolve({
+        data:
+          p === '/v1/drivers/{id}/app-login-code'
+            ? {
+                id: `dlc_${n + 1}`,
+                qrPayload: `TMSDRV1:${'x'.repeat(43)}`,
+                loginCode: codes[n++],
+                expiresAt: '2020-01-01T00:00:00.000Z', // นาฬิกาเครื่องเพี้ยน — ต้องนับจาก expiresInSeconds
+                expiresInSeconds: 600,
+              }
+            : { id: 'msg_1', status: 'queued' },
+        response: { ok: true, status: 201 },
+      } as never),
+    );
+  });
+  const open = async () => {
+    show();
+    fireEvent.click(await screen.findByRole('button', { name: 'สร้าง QR เข้าแอป' }));
+    return screen.findByTestId('driver-qr');
+  };
+
+  it('แสดง QR + รหัส 8 หลัก + นับถอยหลัง · ไม่ส่ง Idempotency-Key · หมดเวลาแล้วซ่อนทั้งคู่ · สร้างใหม่ได้', async () => {
+    const d = await open();
+    expect(await within(d).findByRole('img', { name: /QR เข้าแอปคนขับ/ })).toBeInTheDocument();
+    expect(within(d).getByTestId('driver-qr-code')).toHaveTextContent('4071 8265');
+    expect(within(d).getByText(/สมชาย ใจดี/)).toBeInTheDocument();
+    expect(within(d).getByRole('timer')).toHaveTextContent(/ใช้ได้อีก (10:00|9:59) นาที/);
+    expect(POST.mock.calls[0]).toEqual([
+      '/v1/drivers/{id}/app-login-code',
+      { params: { path: { id: 'drv_1' } } },
+    ]);
+    await act(() => vi.advanceTimersByTimeAsync(601_000));
+    expect(within(d).getByText('QR หมดอายุแล้ว')).toBeInTheDocument();
+    expect(within(d).queryByRole('img')).toBeNull();
+    expect(within(d).queryByTestId('driver-qr-code')).toBeNull();
+    expect(d.innerHTML).not.toContain('4071');
+    fireEvent.click(within(d).getByRole('button', { name: 'สร้าง QR ใหม่' }));
+    expect(await within(d).findByTestId('driver-qr-code')).toHaveTextContent('1111 2222');
+  });
+
+  it('คนขับสแกนแล้ว → ขึ้นเข้าแอปแล้ว + รุ่นเครื่อง + โหลดรายการเครื่องใหม่', async () => {
+    const d = await open();
+    await within(d).findByTestId('driver-qr-code');
+    const before = GET.mock.calls.filter((c) => c[0] === '/v1/drivers/{id}/devices').length;
+    qrState.latest = { id: 'dlc_1', status: 'used', deviceModel: 'OPPO A78' };
+    await act(() => vi.advanceTimersByTimeAsync(3_500));
+    expect(await within(d).findByText('คนขับเข้าแอปแล้ว')).toBeInTheDocument();
+    expect(within(d).getByText('เครื่อง OPPO A78')).toBeInTheDocument();
+    expect(within(d).queryByTestId('driver-qr-code')).toBeNull();
+    await waitFor(() =>
+      expect(GET.mock.calls.filter((c) => c[0] === '/v1/drivers/{id}/devices').length).toBe(
+        before + 1,
+      ),
+    );
+  });
+
+  it('มีคนสร้างใบใหม่ที่อื่น → ซ่อน QR เดิม · ปิดแล้วเปิดใหม่ = ใบใหม่ · ใบใหม่ไม่ติดสถานะใบเดิม', async () => {
+    const d = await open();
+    await within(d).findByTestId('driver-qr-code');
+    qrState.latest = { id: 'dlc_x', status: 'pending', deviceModel: null };
+    await act(() => vi.advanceTimersByTimeAsync(3_500));
+    expect(await within(d).findByText(/QR นี้ใช้ไม่ได้แล้ว/)).toBeInTheDocument();
+    qrState.latest = { id: 'dlc_2', status: 'pending', deviceModel: null };
+    fireEvent.click(within(d).getAllByRole('button', { name: 'ปิด' })[0]!);
+    expect(screen.queryByTestId('driver-qr')).toBeNull();
+    fireEvent.click(screen.getByRole('button', { name: 'สร้าง QR เข้าแอป' }));
+    expect(await screen.findByTestId('driver-qr-code')).toHaveTextContent('1111 2222');
+    await act(() => vi.advanceTimersByTimeAsync(6_500));
+    expect(screen.getByTestId('driver-qr')).toHaveAttribute('data-phase', 'show');
+  });
+
+  it('สร้างไม่ได้ → บอกเหตุ ไม่มี QR', async () => {
+    POST.mockImplementation(() =>
+      Promise.resolve({
+        error: { code: 'driver_carrier_use_link', status: 403 },
+        response: { ok: false, status: 403 },
+      } as never),
+    );
+    const d = await open();
+    expect(await within(d).findByRole('alert')).toHaveTextContent('คนขับรถร่วมยังเข้าแอปไม่ได้');
+    expect(within(d).queryByRole('img')).toBeNull();
+  });
+
+  it.each([
+    ['ไม่มี add-on', { features: [] as string[] }, {}],
+    ['ไม่มีสิทธิ์แก้', {}, { canWrite: false }],
+    ['คนขับปิดใช้งาน', {}, { inactive: true }],
+  ])('%s → ไม่มีปุ่ม', async (_n, m, props) => {
+    if ('features' in m) me.features = m.features!;
+    show(props);
+    await screen.findByText('Samsung SM-A155F · Android · 14');
+    expect(screen.queryByRole('button', { name: 'สร้าง QR เข้าแอป' })).toBeNull();
+  });
+
+  it('เบอร์บ้าน → ยังสร้าง QR ได้ (ไม่ใช้เบอร์)', async () => {
+    show({ phone: '02-123-4567' });
+    expect(await screen.findByRole('button', { name: 'สร้าง QR เข้าแอป' })).toBeInTheDocument();
   });
 });

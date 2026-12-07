@@ -1,8 +1,10 @@
-import { Body, Controller, Delete, Get, HttpCode, Param, Post } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Post, Req, Res } from '@nestjs/common';
 import {
   ApiAcceptedResponse,
   ApiBearerAuth,
   ApiConflictResponse,
+  ApiCreatedResponse,
+  ApiForbiddenResponse,
   ApiNoContentResponse,
   ApiOkResponse,
   ApiOperation,
@@ -10,13 +12,21 @@ import {
   ApiTooManyRequestsResponse,
 } from '@nestjs/swagger';
 import type { DriverDevice } from '@prisma/client';
+import type { Request, Response } from 'express';
 import { AuditService } from '../../audit/audit.service';
-import { AllowReadOnlyTenant, RequireScope, TenantResource } from '../../common/decorators';
+import {
+  AllowReadOnlyTenant,
+  LiveOnly,
+  RequireFeature,
+  RequireScope,
+  TenantResource,
+} from '../../common/decorators';
 import { encodeId, tryDecodeId } from '../../common/ids';
 import { ProblemException } from '../../common/problem';
 import { requestContext } from '../../common/request-context';
 import { resolveRef } from '../../common/external-id';
 import { DbService } from '../../db/db.service';
+import { noIdempotencyKey } from '../api-keys/api-keys.controller';
 import { DriversService } from '../drivers/drivers.service';
 import { MessageDeliveryDto } from '../messaging/messaging.dto';
 import { MessagingService } from '../messaging/messaging.service';
@@ -26,6 +36,9 @@ import {
   RevokeDriverDeviceDto,
   SendDriverAppInstallDto,
 } from './driver-auth.dto';
+import { DriverLoginCodeDto, DriverLoginCodeStateDto } from './driver-login-code.dto';
+import { DriverLoginCodeService } from './driver-login-code.service';
+import { cancelDriverLoginCodes, DRIVER_APP_FEATURE } from './driver-session';
 
 export function driverDeviceDto(d: DriverDevice, now: Date): DriverDeviceDto {
   const by = d.revokedBy;
@@ -37,6 +50,7 @@ export function driverDeviceDto(d: DriverDevice, now: Date): DriverDeviceDto {
     appVersion: d.appVersion,
     status: d.revokedAt ? 'revoked' : d.trustedUntil <= now ? 'expired' : 'active',
     remembered: d.remembered,
+    loginMethod: d.loginMethod === 'QR' ? 'qr' : 'otp',
     trustedUntil: d.trustedUntil.toISOString(),
     lastSeenAt: d.lastSeenAt?.toISOString() ?? null,
     createdAt: d.createdAt.toISOString(),
@@ -54,7 +68,7 @@ export function driverDeviceDto(d: DriverDevice, now: Date): DriverDeviceDto {
 
 /**
  * P2-ST2-T01 เครื่องที่คนขับใช้แอป (docs/04 A Auth "เพิกถอนเครื่องได้จาก admin (เครื่องหาย)") — ดู `master:read` · เพิกถอน `master:write`
- * เพิกถอน = token ของเครื่องใช้ไม่ได้ทันที (AuthGuard ตรวจทุกคำขอ) + ต่ออายุไม่ได้ → ต้อง OTP ใหม่ · เหตุผลบังคับ + audit
+ * เพิกถอน = token ของเครื่องใช้ไม่ได้ทันที (AuthGuard ตรวจทุกคำขอ) + ต่ออายุไม่ได้ → ต้องเข้าสู่ระบบใหม่ · เหตุผลบังคับ + audit
  */
 @ApiTags('drivers')
 @ApiBearerAuth()
@@ -65,6 +79,7 @@ export class DriverDevicesController {
     private readonly db: DbService,
     private readonly audit: AuditService,
     private readonly messaging: MessagingService,
+    private readonly loginCodes: DriverLoginCodeService,
   ) {}
 
   private driver(id: string) {
@@ -119,6 +134,7 @@ export class DriverDevicesController {
     if (dev.revokedAt)
       throw new ProblemException('invalid_state_transition', 'device already revoked');
     const now = new Date();
+    await cancelDriverLoginCodes(tx, d.id, now); // D-85 QR ที่ยังค้างใช้ไม่ได้ด้วย
     const n = await tx.driverDevice.updateMany({
       where: { id: dev.id, revokedAt: null },
       data: {
@@ -165,5 +181,49 @@ export class DriverDevicesController {
   ): Promise<MessageDeliveryDto> {
     const d = await this.driver(id);
     return this.messaging.sendDriverAppInstall(d.id, body.channel);
+  }
+
+  @Post(':id/app-login-code')
+  @AllowReadOnlyTenant() // บริษัทอ่านอย่างเดียวยังใช้แอปปิดงานที่ออกไปแล้วได้ (ตาราง 1.6) — คนขับต้องเข้าแอปได้
+  @LiveOnly() // sandbox ไม่มีแอปคนขับ
+  @RequireFeature(DRIVER_APP_FEATURE)
+  @TenantResource('driver')
+  @RequireScope('master:write')
+  @ApiOperation({
+    summary: 'สร้าง QR เข้าแอปคนขับ (D-85) — ใช้ครั้งเดียว 10 นาที',
+    description:
+      'คนขับสแกน QR (หรือพิมพ์รหัส 8 หลัก) ในแอปแล้วเข้าสู่ระบบโดยไม่ใช้เบอร์/OTP · สร้างใหม่ = ใบเดิมของคนขับนี้ใช้ไม่ได้ทันที · ' +
+      'ค่า `qrPayload`/`loginCode` แสดงครั้งเดียว จึงไม่รับ Idempotency-Key (400) · คนขับปิดใช้งาน → 409 `invalid_state_transition`',
+  })
+  @ApiCreatedResponse({ type: DriverLoginCodeDto })
+  @ApiConflictResponse({ description: '`invalid_state_transition` — คนขับปิดใช้งาน' })
+  @ApiForbiddenResponse({
+    description:
+      '`feature_not_in_plan` — ไม่มี add-on Driver app · `driver_carrier_use_link` — คนขับรถร่วมและบริษัทไม่เปิดให้เข้าแอป · `sandbox_unsupported`',
+  })
+  async createLoginCode(
+    @Param('id') id: string,
+    @Req() req: Request,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<DriverLoginCodeDto> {
+    noIdempotencyKey(req);
+    res.setHeader('Cache-Control', 'no-store');
+    return this.loginCodes.issue((await this.driver(id)).id);
+  }
+
+  @Get(':id/app-login-code')
+  @TenantResource('driver')
+  @RequireScope('master:read')
+  @ApiOperation({
+    summary: 'สถานะ QR เข้าแอปคนขับใบล่าสุด (D-85)',
+    description: 'ใช้ดูว่าคนขับสแกนแล้วหรือยัง — ไม่คืนค่า QR/รหัส',
+  })
+  @ApiOkResponse({ type: DriverLoginCodeStateDto })
+  async loginCodeState(
+    @Param('id') id: string,
+    @Res({ passthrough: true }) res: Response,
+  ): Promise<DriverLoginCodeStateDto> {
+    res.setHeader('Cache-Control', 'no-store');
+    return this.loginCodes.latest((await this.driver(id)).id);
   }
 }
