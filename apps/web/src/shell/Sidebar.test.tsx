@@ -1,5 +1,5 @@
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { I18nProvider } from '../i18n';
@@ -59,8 +59,22 @@ describe('Sidebar badge งานค้าง (D68-89)', () => {
     ];
   });
 
+  it('เข้ามาครั้งแรกทุกกลุ่มหุบไว้ (PO 10 ธ.ค. 2569) — กลุ่มที่หุบแสดงผลรวม', async () => {
+    show();
+    for (const g of ['ปฏิบัติการ', 'บัญชี', 'รถ', 'ข้อมูลหลัก'])
+      expect(item(g)).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.queryByTitle('กระดานวางแผน')).toBeNull();
+    // ปฏิบัติการ: plan 4 + exc 2 (เร่ง → แดง)
+    await waitFor(() =>
+      expect(within(item('ปฏิบัติการ')).getByTestId('nav-badge')).toHaveTextContent('6'),
+    );
+    expect(within(item('ปฏิบัติการ')).getByTestId('nav-badge')).toHaveStyle({ color: '#B3322A' });
+  });
+
   it('เมนูลูกแสดงตัวนับ (0 = ไม่แสดง) · งานเร่ง (ศูนย์ข้อยกเว้น) สีแดงตามต้นแบบ · กลุ่มที่ปิดแสดงผลรวม', async () => {
     show();
+    fireEvent.click(item('ปฏิบัติการ'));
+    fireEvent.click(item('บัญชี'));
     await waitFor(() => expect(within(item('กระดานวางแผน')).getByText('4')).toBeInTheDocument());
     expect(GET).toHaveBeenCalledWith('/v1/me/badges');
     const plan = within(item('กระดานวางแผน')).getByTestId('nav-badge');
@@ -93,6 +107,8 @@ describe('Sidebar badge งานค้าง (D68-89)', () => {
 describe('Sidebar 🔒 ตาม locks (P1-ST1-T02)', () => {
   it('เมนูที่อยู่ใน locks ขึ้น 🔒 · เมนูพื้นฐานที่ปิดเพราะสถานะไม่ขึ้น', () => {
     show(false, ['*'], { report: {}, fleet: {} }, []);
+    fireEvent.click(item('ปฏิบัติการ'));
+    fireEvent.click(item('บัญชี'));
     expect(within(item('รายงาน')).getByLabelText('ไม่รวมในแพ็กเกจ')).toBeInTheDocument();
     for (const name of ['จ่ายงานรถร่วม', 'Settlement รถร่วม'])
       expect(within(item(name)).queryByLabelText('ไม่รวมในแพ็กเกจ')).toBeNull();
