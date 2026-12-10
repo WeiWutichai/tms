@@ -21,6 +21,10 @@ test.describe('shell', () => {
     await expect(page.getByText('ตัวอย่างขนส่ง (DEMO)')).toBeVisible();
     await expect(page.getByRole('heading', { level: 1, name: 'ภาพรวม' })).toBeVisible();
     await expect(page.getByRole('navigation', { name: 'breadcrumb' })).toContainText('หลัก');
+    // PO 10 ธ.ค. 2569: เข้ามาครั้งแรกทุกกลุ่มหุบไว้ → กางกลุ่มปฏิบัติการก่อนตรวจเมนูลูก
+    const ops = page.getByRole('button', { name: /^ปฏิบัติการ\s?\d*$/ });
+    await expect(ops).toHaveAttribute('aria-expanded', 'false');
+    await ops.click();
     // เมนูที่ยังนอกขอบเขต (กล่องรับงาน — D-48 หลังเฟส 1) ต้องไม่มี · ติดตามรถเปิดแล้ว (PO 5 ธ.ค. 2569)
     await expect(page.getByRole('button', { name: 'กล่องรับงาน', exact: true })).toHaveCount(0);
     await expect(page.getByRole('button', { name: 'ติดตามรถ', exact: true })).toHaveCount(1);
@@ -38,11 +42,11 @@ test.describe('shell', () => {
   test('สลับภาษาเป็น EN แล้วยังคงอยู่หลังโหลดใหม่', async ({ page }) => {
     await page.goto('/');
     await setLangAndWait(page, 'EN');
-    await expect(page.getByRole('button', { name: /^Planning board\s?\d*$/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Operations\s?\d*$/ })).toBeVisible();
     await page.reload();
-    await expect(page.getByRole('button', { name: /^Planning board\s?\d*$/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Operations\s?\d*$/ })).toBeVisible();
     await setLangAndWait(page, 'TH');
-    await expect(page.getByRole('button', { name: /^กระดานวางแผน\s?\d*$/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^ปฏิบัติการ\s?\d*$/ })).toBeVisible();
   });
 
   test('ST1-T09: ภาษาเก็บในโปรไฟล์ — เปิดเครื่องใหม่ (ไม่มี localStorage) ก็ได้ภาษาเดิม', async ({
@@ -50,12 +54,12 @@ test.describe('shell', () => {
   }) => {
     await page.goto('/');
     await setLangAndWait(page, 'EN');
-    await expect(page.getByRole('button', { name: /^Planning board\s?\d*$/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Operations\s?\d*$/ })).toBeVisible();
     await page.evaluate(() => localStorage.clear());
     await page.reload();
-    await expect(page.getByRole('button', { name: /^Planning board\s?\d*$/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^Operations\s?\d*$/ })).toBeVisible();
     await setLangAndWait(page, 'TH');
-    await expect(page.getByRole('button', { name: /^กระดานวางแผน\s?\d*$/ })).toBeVisible();
+    await expect(page.getByRole('button', { name: /^ปฏิบัติการ\s?\d*$/ })).toBeVisible();
   });
 
   test('ย่อ/ขยาย sidebar', async ({ page }) => {

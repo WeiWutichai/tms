@@ -40,7 +40,8 @@ export function Sidebar({
   const loc = useLocation();
   const nav = useNavigate();
   const here = loc.pathname + loc.search;
-  const [open, setOpen] = useState<Record<string, boolean>>({ ops: true, acc: true });
+  // PO 10 ธ.ค. 2569: เข้ามาครั้งแรกหุบทุกกลุ่ม (ต้นแบบกาง ops/acc ไว้ — spec/12 §3) · อยู่หน้าลูกของกลุ่มไหนยังกางกลุ่มนั้นให้ (useEffect ด้านล่าง)
+  const [open, setOpen] = useState<Record<string, boolean>>({});
   const isOn = (path: string) => (path.includes('?') ? here === path : loc.pathname === path);
   // อยู่หน้าลูกของกลุ่มไหน → กางกลุ่มนั้นให้เห็นเมนูที่ active (ต้นแบบ: ตั้งค่า ▾ › ตั้งค่าระบบ •)
   // หน้าย่อย (เช่น โปรไฟล์รถ /fleet/vehicles/:id) → กางกลุ่มของเมนูแม่ (review ST2-T07)
