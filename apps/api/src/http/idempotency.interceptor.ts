@@ -30,7 +30,7 @@ function stableStringify(v: unknown): string {
  * - key เดิม body ต่าง → 422 idempotency_mismatch
  * - key เดิมกำลังประมวลผล → 409 idempotency_in_progress
  * scope = (tenant, key, path) เก็บ 24 ชม.; คำขอที่ error ไม่ถูกจำ (ลองใหม่ได้)
- * - key เดิมจากผู้เรียกคนอื่น (ผู้ใช้/คนขับคนละคน หรือผู้ใช้ ↔ API key) → 422 idempotency_mismatch — ผู้เรียกอยู่ใน request hash (review L2)
+ * - key เดิมจากผู้เรียกคนอื่น (ผู้ใช้/คนขับ/API key คนละตัว) → 422 idempotency_mismatch — ผู้เรียกอยู่ใน request hash (review L2)
  * - route ที่ติด `@NoIdempotentReplay()` (คืนค่าลับ/token) ไม่จำและไม่เล่นซ้ำ
  */
 @Injectable()
@@ -61,20 +61,24 @@ export class IdempotencyInterceptor implements NestInterceptor {
     // body ดิบ (ไฟล์) hash ตรง ๆ — ไม่แปลงเป็น JSON ทีละ byte (QA P1-ST3-T04)
     // review 12 ธ.ค. 2569 L2: ผูก key กับผู้เรียก — ผู้เรียกคนอื่นในบริษัทเดียวกันที่ใช้ key + body เดิม = 422 idempotency_mismatch
     // (ไม่ได้ response ของคนแรก: การเล่นซ้ำตอบก่อนถึง handler จึงข้ามด่านใน handler เช่น step-up / "เฉพาะผู้สั่ง")
-    // ผู้เรียก = ชนิด principal + actor (ผู้ใช้ / คนขับ / ลิงก์) + ทีมงานที่เข้าใช้งานแทน
-    // API key / OAuth client ผูกแค่ชนิด (`client`) ไม่ผูกราย key: งานเชื่อมระบบที่ลองใหม่หลังหมุน key หรือจาก worker อีกตัว
-    // ยังได้ response เดิม (สิทธิ์ของ key ตรวจด้วย scope ที่ guard ทุกครั้งอยู่แล้ว) — แต่ผู้ใช้เล่นซ้ำของ key ไม่ได้และกลับกัน
-    const pt = ctx?.principalType ?? '';
-    const caller = `${pt}|${pt === 'client' ? '' : (ctx?.actorId ?? '')}|${ctx?.actAs ?? ''}`;
-    const h = createHash('sha256').update(`${req.method} ${path}\n${caller}\n`);
-    if (Buffer.isBuffer(req.body)) h.update('raw:').update(req.body);
-    else h.update(stableStringify(req.body ?? null));
-    const requestHash = h.digest('hex');
+    // ผู้เรียก = ชนิด principal + actor (ผู้ใช้ / API key หรือ OAuth client ราย key / คนขับ / ลิงก์) + ทีมงานที่เข้าใช้งานแทน
+    // (review รอบ 2 ข้อ 3: key B เล่นซ้ำ response ของ key A ไม่ได้ — หมุน key แล้วลองใหม่ด้วย key ใหม่ = 422 ต้องใช้ Idempotency-Key ใหม่)
+    const caller = `${ctx?.principalType ?? ''}|${ctx?.actorId ?? ''}|${ctx?.actAs ?? ''}`;
+    const digest = (prefix: string) => {
+      const h = createHash('sha256').update(prefix);
+      if (Buffer.isBuffer(req.body)) h.update('raw:').update(req.body);
+      else h.update(stableStringify(req.body ?? null));
+      return h.digest('hex');
+    };
+    const requestHash = digest(`${req.method} ${path}\n${caller}\n`);
+    // review รอบ 2 ข้อ 4: แถวที่เก็บก่อน deploy สูตรนี้ใช้ hash แบบเดิม (ไม่มีผู้เรียก) — ยอมรับว่าตรงกัน เพื่อให้คำขอที่ลองใหม่
+    // ข้ามการ deploy ยังได้ replay / 409 ตามเดิม ไม่ใช่ 422 · แถวใหม่เก็บสูตรใหม่เสมอ → ลบ fallback นี้ได้หลัง deploy production 24 ชม. (อายุแถว)
+    const legacyHash = digest(`${req.method} ${path}\n`);
     const status = this.reflector.get<number>(HTTP_CODE_METADATA, context.getHandler()) ?? 201;
     // ST7-T10: route ที่ทำนาน (bulk sync) ตั้งเวลาจองยาวกว่าค่าเริ่ม — กันคำขอซ้ำทำงานซ้อนระหว่างที่ตัวแรกยังทำอยู่
     const lockMs = this.reflector.get<number>(IDEMPOTENCY_LOCK_MS, context.getHandler()) ?? LOCK_MS;
 
-    return from(this.reserve(tenantId, key, path, requestHash, lockMs)).pipe(
+    return from(this.reserve(tenantId, key, path, requestHash, lockMs, legacyHash)).pipe(
       mergeMap((replay) => {
         if (replay) {
           // สถานะ + header เดิม (เช่น 200 ของ upsert ใบเดิม, ETag) — ไม่ใช่ค่าเริ่มต้นของ route
@@ -122,6 +126,7 @@ export class IdempotencyInterceptor implements NestInterceptor {
     path: string,
     requestHash: string,
     lockMs = LOCK_MS,
+    legacyHash?: string,
   ) {
     return this.db.withTenant(tenantId, async (tx) => {
       // claim แบบ atomic: คำขอพร้อมกันที่ key เดียวกันรอกันที่ lock นี้ — คนแรกจองแถว (locked_until)
@@ -141,7 +146,8 @@ export class IdempotencyInterceptor implements NestInterceptor {
           FROM idempotency_key WHERE tenant_id = ${tenantId}::uuid AND key = ${key} AND path = ${path} FOR UPDATE`;
       const row = rows[0];
       if (row && row.expires_at > now) {
-        if (row.request_hash !== requestHash) throw new ProblemException('idempotency_mismatch');
+        if (row.request_hash !== requestHash && row.request_hash !== legacyHash)
+          throw new ProblemException('idempotency_mismatch');
         if (row.response_status !== null)
           return {
             status: row.response_status,

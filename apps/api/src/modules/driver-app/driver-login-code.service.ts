@@ -62,7 +62,19 @@ export class DriverLoginCodeService {
       throw new ProblemException('driver_carrier_use_link');
 
     // review 12 ธ.ค. 2569 L5: ผู้ใช้ที่ login ออกใบเข้าสู่ระบบให้คนขับ = ยืนยันคนขับ/เบอร์นี้แล้ว → เลิกพัก OTP (ถ้าพักอยู่)
-    await tx.$executeRaw`UPDATE driver SET app_otp_held_at = NULL WHERE id = ${driverId}::uuid AND app_otp_held_at IS NOT NULL`;
+    const released = await tx.$queryRaw<{ held_at: Date }[]>`
+      UPDATE driver d SET app_otp_held_at = NULL FROM (
+        SELECT id, app_otp_held_at AS held_at FROM driver WHERE id = ${driverId}::uuid AND app_otp_held_at IS NOT NULL
+      ) o WHERE d.id = o.id RETURNING o.held_at`;
+    if (released[0])
+      await this.audit.record({
+        action: 'driver.app_otp_released',
+        entityType: 'driver',
+        entityId: driverId,
+        before: { appOtpHeldAt: released[0].held_at.toISOString() },
+        after: { appOtpHeldAt: null, by: 'login_code_issued' },
+        reason: 'ผู้ใช้ออกใบเข้าสู่ระบบ (QR) ให้คนขับ — เลิกพักการเข้าแอปคนขับด้วย OTP',
+      });
     const now = this.clock.now();
     const replaced = await cancelDriverLoginCodes(tx, driverId, now);
     const { token, hash } = newOpaqueToken();
