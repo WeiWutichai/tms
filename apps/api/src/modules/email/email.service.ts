@@ -72,6 +72,9 @@ export class EmailService {
 /** ต้องยาวกว่า timeout ของ SMTP รวมกัน (transport.ts: 20+20+60 วิ) — ไม่งั้น worker อื่นหยิบซ้ำระหว่างส่ง */
 const LEASE_MS = 5 * 60_000;
 
+/** บันทึก SENT ไม่สำเร็จหลังส่งถึงแล้ว → ลองบันทึกซ้ำตามช่วงนี้ (ms) ก่อนยอมปล่อยให้ lease หมด */
+const SENT_WRITE_RETRY_MS = [200, 1000, 3000] as const;
+
 /** ส่งอีเมลจาก outbox (รันใน worker) — หยิบด้วย FOR UPDATE SKIP LOCKED ข้าม tenant, ลองใหม่แบบ backoff */
 @Injectable()
 export class EmailDispatcher {
@@ -126,6 +129,7 @@ export class EmailDispatcher {
     const [m] = await this.claim();
     if (!m) return false;
     const db = this.prisma.platform;
+    let delivered = false;
     try {
       this.transport ??= transportFromEnv();
       if (!m.textBody || !m.htmlBody) throw new Error('email body missing');
@@ -151,11 +155,13 @@ export class EmailDispatcher {
         html: m.htmlBody,
         ...(attachments.length ? { attachments } : {}),
       });
+      delivered = true;
       // ส่งแล้วลบเนื้อหา (มีลิงก์/token) — เขียนเฉพาะถ้ายังเป็นรอบที่เราหยิบ (worker อื่นอาจหยิบซ้ำหลัง lease หมด)
-      await db.$executeRaw`
+      const messageId = r.messageId ?? null;
+      const markSent = () => db.$executeRaw`
         WITH e AS (
           UPDATE email_outbox SET status = 'SENT', sent_at = now(), locked_until = NULL,
-                 provider_message_id = ${r.messageId ?? null}, text_body = NULL, html_body = NULL,
+                 provider_message_id = ${messageId}, text_body = NULL, html_body = NULL,
                  error = NULL, updated_at = now()
            WHERE id = ${m.id}::uuid AND status = 'SENDING' AND attempts = ${m.attempts}
           RETURNING id, sent_at),
@@ -164,7 +170,25 @@ export class EmailDispatcher {
           FROM e WHERE n.email_outbox_id = e.id AND n.status = 'QUEUED' RETURNING n.id)
         UPDATE document_email d SET status = 'SENT', sent_at = e.sent_at, updated_at = now()
           FROM e WHERE d.email_outbox_id = e.id AND d.status = 'QUEUED'`;
+      // review 12 ธ.ค. L1: ผู้รับได้อีเมลแล้ว — บันทึก SENT ไม่สำเร็จ (lock/timeout/connection หลุด) ลองเฉพาะการบันทึกซ้ำ
+      // ห้ามตั้งรอบส่งใหม่/ปิดเป็น FAILED (= ส่งซ้ำ หรือล้างธง "ส่งลูกค้าแล้ว" ทั้งที่ลูกค้าได้รับ)
+      for (let i = 0; ; i++) {
+        try {
+          await markSent();
+          break;
+        } catch (e) {
+          if (i >= SENT_WRITE_RETRY_MS.length) throw e;
+          await new Promise((ok) => setTimeout(ok, SENT_WRITE_RETRY_MS[i]));
+        }
+      }
     } catch (err) {
+      if (delivered) {
+        // ส่งถึงผู้ให้บริการแล้วแต่บันทึกไม่ได้ — คงเป็น SENDING (lease หมดแล้วจึงถูกหยิบอีกรอบ) ไม่แตะสถานะ/ธงเอกสาร
+        this.logger.error(
+          `email ${m.id} (${m.template}) delivered but status update failed: ${String((err as Error).message ?? err).slice(0, 300)}`,
+        );
+        return true;
+      }
       const msg = String((err as Error).message ?? err).slice(0, 500);
       this.logger.warn(`email ${m.id} (${m.template}) failed attempt ${m.attempts}: ${msg}`);
       // เวลาลองใหม่คิดด้วยนาฬิกาของฐานข้อมูล (เทียบกับ now() ตอนหยิบ)

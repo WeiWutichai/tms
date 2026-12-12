@@ -1,6 +1,7 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { encodeId } from '../../../common/ids';
 import { PrismaService } from '../../../db/prisma.service';
+import { isSandboxTenant } from '../../sandbox/users';
 import { DriverPushSender, type PushMessage } from './push-sender';
 
 /** ต้องยาวกว่า timeout ของ FCM (15 วิ × จำนวนเครื่อง) — ไม่งั้น worker อื่นหยิบซ้ำระหว่างส่ง */
@@ -76,20 +77,24 @@ export class DriverPushDispatcher {
                 n.trip_id AS "tripId", n.push_attempts AS attempts`;
   }
 
-  private async finish(id: string, status: 'SENT' | 'SKIPPED' | 'FAILED', error: string | null) {
+  /**
+   * เขียนผลเฉพาะถ้ายังเป็นรอบที่เราหยิบ (SENDING + เลขครั้งเดิม — review 12 ธ.ค. L3): lease หมดแล้ว worker อื่นหยิบซ้ำ
+   * → ผลของรอบเก่าที่มาช้าเขียนทับไม่ได้
+   */
+  private async finish(c: Claimed, status: 'SENT' | 'SKIPPED' | 'FAILED', error: string | null) {
     await this.prisma.platform.$executeRaw`
       UPDATE driver_notification SET push_status = ${status}, push_locked_until = NULL, push_error = ${error},
              pushed_at = CASE WHEN ${status} = 'SENT' THEN now() ELSE pushed_at END, updated_at = now()
-       WHERE id = ${id}::uuid`;
+       WHERE id = ${c.id}::uuid AND push_status = 'SENDING' AND push_attempts = ${c.attempts}`;
   }
 
   private async retry(c: Claimed, error: string) {
-    if (c.attempts >= PUSH_MAX_ATTEMPTS) return this.finish(c.id, 'FAILED', error);
+    if (c.attempts >= PUSH_MAX_ATTEMPTS) return this.finish(c, 'FAILED', error);
     const delay = PUSH_RETRY_BASE_S * 2 ** (c.attempts - 1);
     await this.prisma.platform.$executeRaw`
       UPDATE driver_notification SET push_status = 'QUEUED', push_locked_until = NULL, push_error = ${error},
              push_run_at = now() + (${delay}::int * interval '1 second'), updated_at = now()
-       WHERE id = ${c.id}::uuid`;
+       WHERE id = ${c.id}::uuid AND push_status = 'SENDING' AND push_attempts = ${c.attempts}`;
   }
 
   /** ส่ง 1 รายการ — false = ไม่มีงาน */
@@ -98,7 +103,12 @@ export class DriverPushDispatcher {
     if (!c) return false;
     const sender = this.push.sender;
     if (!sender.enabled) {
-      await this.finish(c.id, 'SKIPPED', 'push_not_configured');
+      await this.finish(c, 'SKIPPED', 'push_not_configured');
+      return true;
+    }
+    // ST7-T09 (review 12 ธ.ค. L3): sandbox ไม่ส่งอะไรออกไปหาคน/เครื่องจริง — เหมือนอีเมลและ LINE/SMS (แอป poll เองได้)
+    if (await isSandboxTenant(this.prisma.platform, c.tenantId)) {
+      await this.finish(c, 'SKIPPED', 'sandbox_suppressed');
       return true;
     }
     const devices = await this.prisma.platform.driverDevice.findMany({
@@ -112,7 +122,7 @@ export class DriverPushDispatcher {
       select: { id: true, pushToken: true },
     });
     if (!devices.length) {
-      await this.finish(c.id, 'SKIPPED', 'no_token');
+      await this.finish(c, 'SKIPPED', 'no_token');
       return true;
     }
     const text = PUSH_TEXT[c.kind] ?? PUSH_TEXT.MESSAGE!;
@@ -136,9 +146,9 @@ export class DriverPushDispatcher {
       } else if (r.kind === 'transient') transient = r.error;
       else last = r.error;
     }
-    if (ok) await this.finish(c.id, 'SENT', null);
+    if (ok) await this.finish(c, 'SENT', null);
     else if (transient) await this.retry(c, transient);
-    else await this.finish(c.id, last === null ? 'SKIPPED' : 'FAILED', last);
+    else await this.finish(c, last === null ? 'SKIPPED' : 'FAILED', last);
     return true;
   }
 

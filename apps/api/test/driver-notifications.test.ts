@@ -539,6 +539,63 @@ describe('P2D-ST6-T02 / P2D-ST2-T06 ข้อความถึงคนขั�
     ).toMatchObject({ pushStatus: 'SKIPPED', pushError: 'no_token' });
   });
 
+  it('review 12 ธ.ค. L3: ผลของรอบที่ lease หมดแล้วถูกหยิบซ้ำ เขียนทับไม่ได้ · sandbox ไม่ส่ง push (SKIPPED sandbox_suppressed)', async () => {
+    const me = await newDriver();
+    const tk = await tokenOf(tenantId, me.id);
+    await api(app, tk.token)
+      .put('/v1/driver/me/devices/current/push-token')
+      .send({ token: 'fcm-token-slow-0001' })
+      .expect(200);
+    const trip = await assignedTrip(me);
+    const where = { tripId: uuid('trip', trip.id), driverId: uuid('driver', me.id) };
+    // ตัวส่งช้า: ระหว่างรอ FCM lease หมดและ worker อีกตัวหยิบซ้ำ (ครั้งที่ 2) — ผล "ส่งแล้ว" ของรอบแรกมาทีหลัง
+    app.get(DriverPushSender).use({
+      name: 'slow',
+      enabled: true,
+      send: async () => {
+        await db.driverNotification.updateMany({
+          where: { ...where, pushStatus: 'SENDING' },
+          data: { pushAttempts: { increment: 1 } },
+        });
+        return { kind: 'ok', id: 'late' };
+      },
+    });
+    try {
+      await drain();
+    } finally {
+      app.get(DriverPushSender).use(mem);
+    }
+    const row = await db.driverNotification.findFirstOrThrow({ where });
+    expect(row).toMatchObject({ pushStatus: 'SENDING', pushAttempts: 2, pushedAt: null });
+    await db.driverNotification.update({
+      where: { id: row.id },
+      data: { pushStatus: 'SENT', pushLockedUntil: null },
+    });
+
+    // sandbox: ไม่ส่งออกไปหาเครื่องจริง (เหมือนอีเมล/LINE/SMS — ST7-T09)
+    const sandbox = await db.tenant.create({
+      data: { name: 'sandbox push', mode: 'test', liveTenantId: tenantId },
+    });
+    const n = await db.driverNotification.create({
+      data: {
+        tenantId: sandbox.id,
+        driverId: uuid('driver', me.id),
+        kind: 'MESSAGE',
+        body: 'ทดสอบ',
+        pushStatus: 'QUEUED',
+        pushRunAt: new Date(Date.now() - 1000),
+      },
+    });
+    const sentBefore = mem.sent.length;
+    await drain();
+    expect(await db.driverNotification.findUniqueOrThrow({ where: { id: n.id } })).toMatchObject({
+      pushStatus: 'SKIPPED',
+      pushError: 'sandbox_suppressed',
+    });
+    expect(mem.sent.length).toBe(sentBefore);
+    await db.driverNotification.delete({ where: { id: n.id } });
+  });
+
   it('แยกข้อมูล: คนขับ/ผู้ใช้ของบริษัทอื่นไม่เห็นข้อความ · คนขับคนอื่นในบริษัทเดียวกันไม่เห็น/อ่านแทนไม่ได้', async () => {
     const me = await newDriver();
     const trip = await assignedTrip(me);
