@@ -134,6 +134,10 @@ services:
       # self-probe ของ worker ชี้ API ทางเครือข่ายภายใน (ST9-T19)
       MONITOR_PROBE_URL: http://api:4410/v1/readyz
     command: ["node", "dist/worker.js"]
+    # SIGTERM → worker หยุดหยิบงาน รอรายการที่กำลังทำไม่เกิน WORKER_SHUTDOWN_GRACE_MS (ค่าเริ่ม 25 วิ) แล้วคืน job/outbox ที่ยังไม่จบ
+    # ค่าเริ่มของ Docker (10 วิ) = SIGKILL กลางงาน → งานค้าง RUNNING จน lease หมด 5 นาที (review 12 ธ.ค. L7)
+    # ปรับ WORKER_SHUTDOWN_GRACE_MS แล้วต้องให้ค่านี้ยาวกว่าอย่างน้อย 15 วิ
+    stop_grace_period: 45s
     # worker ไม่เปิดพอร์ต — สถานะดูจาก /v1/readyz (worker heartbeat) + alert TmsWorkerDown
     healthcheck:
       disable: true

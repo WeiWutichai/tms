@@ -62,6 +62,22 @@ export class JobOutcome {
 /** อายุ lease ของงานที่หยิบ — หมดแล้ว worker อื่นหยิบซ้ำได้ · `ctx.progress` ต่อให้ (heartbeat) */
 export const JOB_LEASE_MS = 5 * 60_000;
 
+/**
+ * งานของ tenant เดียวที่รันพร้อมกันได้ (ทุก worker process รวมกัน) — 1 = งานของบริษัทเดียวกันยังทำทีละงานเหมือนเดิม
+ * และบริษัทเดียวกินทุก slot ของ worker ไม่ได้ (review 12 ธ.ค. M3)
+ */
+export const JOB_MAX_RUNNING_PER_TENANT = 1;
+
+/** advisory lock ของการหยิบงาน (ทีละ worker — เพดานต่อ tenant นับถูกแม้หลาย process หยิบพร้อมกัน) */
+const CLAIM_LOCK_NS = 0x10b5;
+
+/**
+ * worker ต่อ lease ให้งานที่ตัวเองกำลังทำเป็นระยะ (ไม่ต้องรอ handler เรียก `ctx.progress`) — lease หมด = worker ตายจริง
+ * เพดานต่อให้เอง: เกินนี้แล้ว handler ยังไม่จบและไม่รายงานความคืบหน้า = ถือว่าค้าง ปล่อยให้ lease หมด
+ */
+export const JOB_HEARTBEAT_MS = 60_000;
+export const JOB_AUTO_HEARTBEAT_MAX_MS = 60 * 60_000;
+
 /** งานที่ client เห็น (`publicEvent`) เก็บ 7 วันหลังจบ แล้วลบ — `GET /v1/jobs/{id}` ตอบ 404 (docs/04 G1 "job เก็บ 7 วัน") */
 export const PUBLIC_JOB_RETENTION_DAYS = 7;
 
@@ -86,6 +102,8 @@ export class JobQueue {
   /** งานที่ต้องเปิดฟีเจอร์ของ tenant (ST1-T18) — tenant ที่ปิดฟีเจอร์ถูกข้าม (A5 "ตรวจซ้ำใน cron job") */
   private readonly features = new Map<string, string>();
   private readonly opts = new Map<string, JobTypeOptions>();
+  /** งานที่ process นี้กำลังทำ (คืนให้ worker อื่นตอนปิด — `releaseInFlight`) */
+  private readonly inFlight = new Map<string, Job>();
 
   constructor(
     private readonly prisma: PrismaService,
@@ -134,17 +152,54 @@ export class JobQueue {
     });
   }
 
-  /** หยิบงาน 1 ชิ้น (คืน null ถ้าไม่มี) */
-  async claim(leaseMs = JOB_LEASE_MS): Promise<Job | null> {
+  /**
+   * งานที่ค้าง RUNNING เกิน lease และใช้ครบจำนวนครั้งแล้ว (worker ตาย/ถูก kill ระหว่างทำ) → FAILED ไม่หยิบวนไม่จบ
+   * (review 12 ธ.ค. M2 — แบบเดียวกับคิวอีเมล/ข้อความ/outbox) แล้วทำขั้นตอน "ล้มครั้งสุดท้าย" ชุดเดียวกับ handler throw:
+   * `onFinalFailure` → `job.completed` → แจ้งผู้สั่ง · UPDATE … RETURNING = worker เดียวเท่านั้นที่ได้แถว
+   */
+  async failExpired(): Promise<number> {
     const rows = await this.prisma.platform.$queryRaw<Job[]>`
-      WITH candidate AS (
+      UPDATE job SET status = 'FAILED', finished_at = now(), locked_until = NULL, updated_at = now(),
+                     error = jsonb_build_object('code', 'lease_expired', 'message', 'worker stopped while running this job (lease expired)')
+       WHERE status = 'RUNNING' AND locked_until < now() AND attempts >= max_attempts
+      RETURNING id, tenant_id AS "tenantId", type, status, payload, progress,
+                attempts, max_attempts AS "maxAttempts", started_at AS "startedAt"`;
+    for (const job of rows) {
+      this.logger.warn(
+        `job ${job.id} (${job.type}) lease expired on attempt ${job.attempts}/${job.maxAttempts} — failed`,
+      );
+      await this.afterFinalFailure(job, new Error('lease_expired')).catch((e) =>
+        this.logger.error(`job ${job.id} final failure handling failed: ${String(e)}`),
+      );
+    }
+    return rows.length;
+  }
+
+  /**
+   * หยิบงาน 1 ชิ้น (คืน null ถ้าไม่มี) — หลาย slot/หลาย process เรียกพร้อมกันได้:
+   * หยิบทีละรายภายใต้ advisory lock (transaction สั้น) → นับงานที่กำลังรันของ tenant ถูกเสมอ
+   * tenant ที่มีงานกำลังรัน (lease ยังไม่หมด) ครบ `JOB_MAX_RUNNING_PER_TENANT` แล้ว = ข้ามไป tenant อื่น
+   */
+  async claim(leaseMs = JOB_LEASE_MS): Promise<Job | null> {
+    await this.failExpired();
+    const rows = await this.prisma.platform.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(${CLAIM_LOCK_NS}::int, 0)`;
+      return tx.$queryRaw<Job[]>`
+      WITH busy AS (
+        -- tenant ที่มีงานกำลังรันครบเพดานแล้ว (แถว RUNNING มีน้อย — ใช้ index status)
+        SELECT r.tenant_id FROM job r
+         WHERE r.status = 'RUNNING' AND r.locked_until >= now()
+         GROUP BY r.tenant_id HAVING count(*) >= ${JOB_MAX_RUNNING_PER_TENANT}
+      ),
+      candidate AS (
         SELECT j.id
           FROM job j
           LEFT JOIN LATERAL (
             SELECT max(x.started_at) AS last_started FROM job x WHERE x.tenant_id = j.tenant_id
           ) t ON true
-         WHERE (j.status = 'PENDING' AND j.run_at <= now())
-            OR (j.status = 'RUNNING' AND j.locked_until < now())
+         WHERE ((j.status = 'PENDING' AND j.run_at <= now())
+             OR (j.status = 'RUNNING' AND j.locked_until < now() AND j.attempts < j.max_attempts))
+           AND NOT EXISTS (SELECT 1 FROM busy b WHERE b.tenant_id = j.tenant_id)
          ORDER BY t.last_started ASC NULLS FIRST, j.run_at ASC, j.created_at ASC
          FOR UPDATE OF j SKIP LOCKED
          LIMIT 1
@@ -154,6 +209,7 @@ export class JobQueue {
         FROM candidate WHERE job.id = candidate.id
       RETURNING job.id, job.tenant_id AS "tenantId", job.type, job.status, job.payload, job.progress,
                 job.attempts, job.max_attempts AS "maxAttempts", job.started_at AS "startedAt"`;
+    });
     return rows[0] ?? null;
   }
 
@@ -161,6 +217,54 @@ export class JobQueue {
   async runOnce(): Promise<boolean> {
     const job = await this.claim();
     if (!job) return false;
+    this.inFlight.set(job.id, job);
+    // ต่อ lease ระหว่างทำ (worker ยังอยู่ = งานไม่ถูกหยิบซ้ำ/ไม่ถูกปิดเป็น lease_expired) — หยุดต่อเองเมื่อเกินเพดาน
+    const startedMs = Date.now();
+    const beat = setInterval(() => {
+      if (Date.now() - startedMs > JOB_AUTO_HEARTBEAT_MAX_MS) return;
+      this.extendLease(job).catch((e) =>
+        this.logger.warn(`job ${job.id} heartbeat failed: ${String(e)}`),
+      );
+    }, JOB_HEARTBEAT_MS);
+    beat.unref?.();
+    try {
+      await this.run(job);
+    } finally {
+      clearInterval(beat);
+      this.inFlight.delete(job.id);
+    }
+    return true;
+  }
+
+  /** จำนวนงานที่ process นี้กำลังทำ */
+  get active(): number {
+    return this.inFlight.size;
+  }
+
+  /**
+   * ปิด worker แล้วงานยังไม่จบในเวลาที่รอ → คืนเป็น PENDING ให้ worker อื่นหยิบได้ทันที (ไม่ต้องรอ lease 5 นาที)
+   * `attempts` คงเดิม: รอบใหม่ได้เลขครั้งถัดไป → ผลของรอบที่ถูกทิ้ง (ถ้ายังเขียนทัน) ถูกกันด้วยเลขครั้ง (fencing เดิม)
+   * เรียกเป็นขั้นสุดท้ายก่อนจบ process เท่านั้น — คืนจำนวนที่คืน
+   */
+  async releaseInFlight(): Promise<number> {
+    let n = 0;
+    for (const job of [...this.inFlight.values()])
+      n += await this.prisma.platform.$executeRaw`
+        UPDATE job SET status = 'PENDING', locked_until = NULL, run_at = now(), updated_at = now(),
+               error = jsonb_build_object('code', 'worker_shutdown', 'message', 'worker stopped — job released for another run')
+         WHERE id = ${job.id}::uuid AND status = 'RUNNING' AND attempts = ${job.attempts}`;
+    return n;
+  }
+
+  private async extendLease(job: Job): Promise<void> {
+    await this.prisma.platform.$executeRaw`
+      UPDATE job SET locked_until = GREATEST(locked_until, now() + (${JOB_LEASE_MS}::int * interval '1 millisecond')),
+             updated_at = now()
+       WHERE id = ${job.id}::uuid AND status = 'RUNNING' AND attempts = ${job.attempts}`;
+  }
+
+  /** รันงานที่หยิบมาแล้ว 1 ชิ้นจนจบ (สำเร็จ / ตั้งรอบลองใหม่ / ล้มครั้งสุดท้าย) */
+  private async run(job: Job): Promise<void> {
     const handler = this.handlers.get(job.type);
     const feature = this.features.get(job.type);
     if (feature && this.entitlements && !(await this.entitlements.enabled(job.tenantId, feature))) {
@@ -175,7 +279,7 @@ export class JobQueue {
         },
       });
       if (r.count === 1) await this.notifyDone(job, 'job.skipped');
-      return true;
+      return;
     }
     try {
       if (!handler) throw new Error(`no handler for job type '${job.type}'`);
@@ -227,30 +331,35 @@ export class JobQueue {
               error: { message: String(err) },
             },
       );
-      if (!retry && done.count === 1) {
-        const onFail = this.opts.get(job.type)?.onFinalFailure;
-        const pub = !!this.opts.get(job.type)?.publicEvent;
-        // ST7-T06 (review): โมดูลเจ้าของปิดสถานะของตัวเอง (เช่น นำเข้า → FAILED) แล้วจึงยิง `job.completed` ใน transaction เดียวกัน
-        // → ผู้รับ webhook เรียก API แล้วเห็นสถานะสุดท้ายแล้ว · onFinalFailure ล้ม = rollback แล้วยิง event แยก (งานจบจริงแล้ว)
-        let emitted = false;
-        if (onFail || pub)
-          await this.db
-            .withTenant(job.tenantId, async (tx) => {
-              if (onFail) await onFail({ tenantId: job.tenantId, job, tx, error: err });
-              if (pub) await this.emitCompleted(tx, job.id);
-            })
-            .then(() => {
-              emitted = pub; // commit แล้วเท่านั้น
-            })
-            .catch((e) => this.logger.warn(`job ${job.id} onFinalFailure failed: ${String(e)}`));
-        if (pub && !emitted)
-          await this.db
-            .withTenant(job.tenantId, (tx) => this.emitCompleted(tx, job.id))
-            .catch((e) => this.logger.error(`job ${job.id} job.completed failed: ${String(e)}`));
-        await this.notifyDone(job, 'job.failed');
-      }
+      if (!retry && done.count === 1) await this.afterFinalFailure(job, err);
     }
-    return true;
+  }
+
+  /**
+   * หลังปิดงานเป็น FAILED ครั้งสุดท้าย (handler throw ครั้งสุดท้าย หรือ lease หมดเมื่อครบจำนวนครั้ง — `failExpired`):
+   * โมดูลเจ้าของปิดสถานะของตัวเอง (`onFinalFailure`) → `job.completed` → แจ้งผู้สั่ง
+   */
+  private async afterFinalFailure(job: Job, err: unknown): Promise<void> {
+    const onFail = this.opts.get(job.type)?.onFinalFailure;
+    const pub = !!this.opts.get(job.type)?.publicEvent;
+    // ST7-T06 (review): โมดูลเจ้าของปิดสถานะของตัวเอง (เช่น นำเข้า → FAILED) แล้วจึงยิง `job.completed` ใน transaction เดียวกัน
+    // → ผู้รับ webhook เรียก API แล้วเห็นสถานะสุดท้ายแล้ว · onFinalFailure ล้ม = rollback แล้วยิง event แยก (งานจบจริงแล้ว)
+    let emitted = false;
+    if (onFail || pub)
+      await this.db
+        .withTenant(job.tenantId, async (tx) => {
+          if (onFail) await onFail({ tenantId: job.tenantId, job, tx, error: err });
+          if (pub) await this.emitCompleted(tx, job.id);
+        })
+        .then(() => {
+          emitted = pub; // commit แล้วเท่านั้น
+        })
+        .catch((e) => this.logger.warn(`job ${job.id} onFinalFailure failed: ${String(e)}`));
+    if (pub && !emitted)
+      await this.db
+        .withTenant(job.tenantId, (tx) => this.emitCompleted(tx, job.id))
+        .catch((e) => this.logger.error(`job ${job.id} job.completed failed: ${String(e)}`));
+    await this.notifyDone(job, 'job.failed');
   }
 
   /**
