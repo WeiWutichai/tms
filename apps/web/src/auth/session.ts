@@ -98,6 +98,15 @@ export class SessionUnavailableError extends Error {
 const isTransient = (httpStatus: number) =>
   httpStatus >= 500 || httpStatus === 429 || httpStatus === 408;
 const BACKOFF_MS = [2000, 4000, 8000, 16000, 30000];
+/** header `Retry-After` (วินาที หรือวันที่) → มิลลิวินาที · อ่านไม่ได้ = 0 */
+function retryAfterMs(res: Response): number {
+  const v = res.headers.get('Retry-After');
+  if (!v) return 0;
+  const sec = Number(v);
+  if (Number.isFinite(sec)) return Math.max(0, sec * 1000);
+  const at = Date.parse(v);
+  return Number.isNaN(at) ? 0 : Math.max(0, at - Date.now());
+}
 /** ต่ออายุล้มแบบชั่วคราวติดกันกี่รอบ + ห้ามลองใหม่ก่อนเวลานี้ (กันยิงซ้ำรัว ๆ ตอน API ล่ม/ติด rate limit) */
 let transientFails = 0;
 let nextAttemptAt = 0;
@@ -111,8 +120,12 @@ function clearBackoff() {
   if (retryTimer) clearTimeout(retryTimer);
   retryTimer = null;
 }
-function scheduleBackoff() {
-  const ms = BACKOFF_MS[Math.min(transientFails, BACKOFF_MS.length - 1)]!;
+/** `minMs` = เวลาที่ server ขอให้รอ (Retry-After ของ 429) — รอไม่น้อยกว่านั้น (เพดาน 5 นาที) */
+function scheduleBackoff(minMs = 0) {
+  const ms = Math.max(
+    BACKOFF_MS[Math.min(transientFails, BACKOFF_MS.length - 1)]!,
+    Math.min(minMs, 300_000),
+  );
   transientFails++;
   nextAttemptAt = Date.now() + ms;
   unavailable = true;
@@ -120,6 +133,8 @@ function scheduleBackoff() {
   if (status === 'unknown' && !retryTimer)
     retryTimer = setTimeout(() => {
       retryTimer = null;
+      // ถึงรอบแล้ว — เปิดทางให้ลองเสมอ (timer ที่ยิงเร็วกว่า `nextAttemptAt` เล็กน้อยต้องไม่ถูกข้าม แล้วค้างที่โครง shell)
+      nextAttemptAt = 0;
       void getAccessToken();
     }, ms);
 }
@@ -146,6 +161,8 @@ export async function getAccessToken(): Promise<string | null> {
       for (const ms of [400, 1000, 2000]) {
         if (r?.data) break;
         if (r && r.response.status !== 400 && !isTransient(r.response.status)) break;
+        // 429: server บอกให้ชะลอ — ไม่ยิงซ้ำทันที (รอตาม Retry-After ในรอบเว้นระยะ)
+        if (r?.response.status === 429) break;
         await wait(ms);
         r = await attempt();
       }
@@ -154,7 +171,7 @@ export async function getAccessToken(): Promise<string | null> {
     .then((r) => {
       if (!r?.data && (!r || isTransient(r.response.status))) {
         // ชั่วคราว: ไม่แตะสถานะ session (ไม่ออกจากระบบ) — เว้นระยะแล้วลองใหม่
-        scheduleBackoff();
+        scheduleBackoff(r?.response.status === 429 ? retryAfterMs(r.response) : 0);
         return stillValid();
       }
       clearBackoff();
@@ -174,13 +191,14 @@ export async function getAccessToken(): Promise<string | null> {
 /**
  * token สำหรับคำขอของแอป: ต่ออายุแล้วได้ token ของบริษัทอื่นจากที่จอแสดงอยู่ (อีกแท็บสลับบริษัท) → โยน TenantChangedError
  * แทนการส่งคำขอนั้นด้วยบริษัทใหม่ (AppShell ล้าง cache แล้วโหลดใหม่ด้วยบริษัทใหม่เอง)
- * ต่ออายุไม่ได้ชั่วคราวและไม่มี token ที่ยังใช้ได้ → โยน SessionUnavailableError (ไม่ส่งคำขอแบบไม่มี token — ไม่งั้น API ตอบ 401
- * แล้วหน้าเว็บออกจากระบบเอง)
+ * เข้าระบบอยู่ แต่ต่ออายุไม่ได้ชั่วคราวและไม่มี token ที่ยังใช้ได้ → โยน SessionUnavailableError (ไม่ส่งคำขอแบบไม่มี token — ไม่งั้น
+ * API ตอบ 401 แล้วหน้าเว็บออกจากระบบเอง) · `api.ts` แปลงเป็น ApiError `internal_error` ให้ทุกหน้าแสดงข้อความ "ระบบขัดข้อง" เดิม
  */
 export async function getRequestToken(): Promise<string | null> {
   const before = uiTid;
   const t = await getAccessToken();
-  if (!t && unavailable && status !== 'out') throw new SessionUnavailableError();
+  // เฉพาะเมื่อเข้าระบบอยู่ — หน้าที่ไม่มี session (เข้าสู่ระบบ / สมัคร / ตั้งรหัสผ่าน) ส่งคำขอแบบไม่มี token ได้ตามเดิม
+  if (!t && unavailable && status === 'in') throw new SessionUnavailableError();
   if (t && before !== null && jwtClaim(t, 'tid') !== before) throw new TenantChangedError();
   return t;
 }

@@ -453,7 +453,7 @@ describe('trips: assign / dispatch / bulk (ST3-T17)', () => {
     expect(same.body.results[0].trip.version).toBe(ovr.body.results[0].trip.version);
   });
 
-  it('review 12 ธ.ค. L2: คนขับ (หลัก/สำรอง) และหางที่อยู่บนเที่ยวยังไม่จบ → ลบ/ปิดใช้/ปลดระวางไม่ได้ (409) · เที่ยวยกเลิกแล้วทำได้', async () => {
+  it('review 12 ธ.ค. L2: คนขับ (หลัก/สำรอง) บนเที่ยวก่อนปล่อยรถ และหางบนเที่ยวยังไม่จบ → ลบ/ปิดใช้/ปลดระวางไม่ได้ (409) · ปล่อยรถแล้วปิดใช้งานคนขับได้ · เที่ยวยกเลิกแล้วทำได้', async () => {
     const { v, d, t } = await planned();
     const relief = await newDriver();
     const trailer = await newVehicle({ unitRole: 'TRAILER' });
@@ -481,6 +481,15 @@ describe('trips: assign / dispatch / bulk (ST3-T17)', () => {
       expect(off.status, JSON.stringify(off.body)).toBe(409);
       expect(off.body).toMatchObject({ code: 'in_use_active', references: { trips: 1 } });
     }
+    // เที่ยวที่ปล่อยรถแล้ว (เปลี่ยนคนขับตามปกติไม่ได้แล้ว) ไม่บล็อก — ปิดใช้งาน = ตัดสิทธิ์เข้าแอปทันที (D-85) ต้องทำได้กลางเที่ยว
+    const run = await planned();
+    await act(run.t.id, 'assign', { vehicleId: run.v.id, dispatch: true }, dispatcher).expect(200);
+    const cut = await post(`/v1/drivers/${run.d.id}/status`, {
+      status: 'inactive',
+      reason: 'ทดสอบปิดใช้งานคนขับระหว่างเที่ยว',
+    });
+    expect(cut.status, JSON.stringify(cut.body)).toBe(200);
+    expect(cut.body.status).toBe('inactive');
     // ลาได้ตามเดิม (ไม่ใช่การปิดใช้งาน)
     await post(`/v1/drivers/${relief.id}/status`, {
       status: 'on_leave',

@@ -694,22 +694,25 @@ describe('subcon offer timeout (ST3-T24)', () => {
     );
   });
 
-  it('review 12 ธ.ค. L2: ระงับผู้รับเหมาที่ยังมีเที่ยวรอตอบ/ยังไม่จบ → 409 in_use_active · ข้อเสนอหมดเวลา (เที่ยวกลับไปวางแผน) แล้วระงับได้', async () => {
+  it('review 12 ธ.ค. L2: ระงับผู้รับเหมาที่ยังมีเที่ยวรอตอบ/ค้างอยู่ทำได้ทันที (ระงับ = ไม่เสนองานใหม่) · เสนองานใหม่ให้รายที่ระงับ → 422', async () => {
     const { offer, C } = await offered();
-    const suspend = () =>
-      api(app, admin)
-        .post(`/v1/carriers/${C.id}/deactivate`)
-        .send({ reason: 'ทดสอบระงับผู้รับเหมาที่มีเที่ยวค้าง' });
-    const blocked = await suspend();
-    expect(blocked.status, JSON.stringify(blocked.body)).toBe(409);
-    expect(blocked.body).toMatchObject({ code: 'in_use_active', references: { trips: 1 } });
-    // ข้อเสนอหมดเวลา → เที่ยวไม่ได้ผูกกับรายนี้แล้ว → ระงับได้
-    await svc.runForTenant(tenantId, new Date(offer.expiresAt!.getTime() + H));
-    expect((await db.subconOffer.findUniqueOrThrow({ where: { id: offer.id } })).status).toBe(
-      'EXPIRED',
-    );
-    const ok = await suspend();
+    const ok = await api(app, admin)
+      .post(`/v1/carriers/${C.id}/deactivate`)
+      .send({ reason: 'ทดสอบระงับผู้รับเหมาที่มีเที่ยวค้าง' });
     expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    // เที่ยวที่รอตอบอยู่ไม่ถูกแตะ
+    expect((await db.subconOffer.findUniqueOrThrow({ where: { id: offer.id } })).status).toBe(
+      'OFFERED',
+    );
+    // เสนองานใหม่ให้รายที่ระงับไม่ได้
+    const t2 = await newTrip();
+    const again = await api(app, admin)
+      .post(`/v1/trips/${t2.id}/offer`)
+      .send({ carrierId: C.id, cost: '5000.00', selectionReason: 'ทดสอบเสนองานให้รายที่ถูกระงับ' });
+    expect([409, 422], JSON.stringify(again.body)).toContain(again.status);
+    expect((await db.trip.findUniqueOrThrow({ where: { id: uuid('trip', t2.id) } })).status).toBe(
+      'PLANNING',
+    );
   });
 
   it('backoff (review L2): ข้อมูลไม่สอดคล้องปิดไม่ได้ → นับครั้ง + เลื่อนรอบ ไม่ทำซ้ำก่อนถึงรอบ · ไม่บังแถวอื่น', async () => {

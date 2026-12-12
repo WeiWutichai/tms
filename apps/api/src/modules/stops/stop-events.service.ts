@@ -3,6 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma, type StopEvent, type StopEventResolution } from '@prisma/client';
 import {
   effectiveStopSequence,
+  linkEventTime,
   stopEventClockSkew,
   isTripExecutable,
   stopEventAdmission,
@@ -136,6 +137,8 @@ export interface StopEventPayload {
   marker?: string;
   /** P2D-ST2-T03 หลักฐานส่งที่แนบมากับการปิดงานจากแอป (ต่อ DO — เก็บเป็นหลักฐานแม้ event ไม่ถูกนับ) */
   pods?: Record<string, unknown>[];
+  /** review 12 ธ.ค. M2 (ลิงก์งานรถร่วม): เวลาที่เครื่องอ้าง เมื่อคลาดจากเวลารับเกิน 5 นาทีและระบบใช้เวลา server แทน */
+  claimedOccurredAt?: string;
 }
 
 const field422 = (field: string, code: string, message: string) =>
@@ -329,7 +332,14 @@ export class StopEventsService {
     if (input.photoDocumentIds?.length) payload.photoDocumentIds = input.photoDocumentIds;
 
     const receivedAt = this.clock.now();
-    const occurredAt = new Date(input.occurredAt);
+    // review 12 ธ.ค. M2: ลิงก์งานรถร่วม (ออนไลน์อย่างเดียว) — เวลาที่เครื่องอ้างคลาดจากเวลารับเกิน 5 นาที → ใช้เวลา server
+    // เก็บเวลาที่อ้างไว้ใน payload (ไม่ค้างด้วยธง — มือถือนาฬิกาคลาดยังกดถึง/ปิดงานได้)
+    const timed =
+      source === 'LINK'
+        ? linkEventTime(new Date(input.occurredAt), receivedAt)
+        : { occurredAt: new Date(input.occurredAt), claimed: null };
+    const occurredAt = timed.occurredAt;
+    if (timed.claimed) payload.claimedOccurredAt = timed.claimed.toISOString();
     // ON CONFLICT DO NOTHING (skipDuplicates): คำขอพร้อมกันด้วย clientEventId เดียวกันคนละเที่ยว (ล็อกเที่ยวไม่ครอบ)
     // → รอแถวของอีกคำขอ commit แล้วไม่แทรก (transaction ไม่พังจาก unique violation) → อ่านแถวเดิม
     const [created] = await tx.stopEvent.createManyAndReturn({
@@ -349,7 +359,7 @@ export class StopEventsService {
         accuracyM: input.accuracyM ?? null,
         occurredAt,
         receivedAt,
-        // review 12 ธ.ค. M2: ลิงก์งานรถร่วม (ออนไลน์อย่างเดียว) เชื่อเวลาผู้ส่งแค่ ±5 นาที · แอป/ลิงก์: ก่อนปล่อยรถ = ธง
+        // review 12 ธ.ค. M2: แอปคนขับ — event ที่เกิดก่อนเวลาปล่อยรถ = ธง (ลิงก์ใช้เวลา server ข้างบน)
         clockSkew:
           stopEventClockSkew({ source, occurredAt, receivedAt, dispatchedAt }) ||
           !!input.forceClockSkew,

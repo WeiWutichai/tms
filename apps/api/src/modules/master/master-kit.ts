@@ -318,6 +318,9 @@ export const OPEN_TRIP_STATUSES = [
   'IN_PROGRESS',
 ] as const;
 
+/** เที่ยวก่อนปล่อยรถ — ยังเปลี่ยนคนขับได้ตามปกติ (คนขับบนเที่ยวเหล่านี้ปิดใช้งานไม่ได้จนเปลี่ยนคนขับ) */
+export const REASSIGNABLE_TRIP_STATUSES = ['PLANNING', 'OFFERED', 'ASSIGNED'] as const;
+
 /** ตารางข้อมูลหลักที่มีคอลัมน์ `code` — whitelist กัน SQL injection ใน nextCode */
 const CODE_TABLES = [
   'customer',

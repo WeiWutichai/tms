@@ -423,4 +423,41 @@ describe('entity attachments (driver / carrier)', () => {
     ).expect(200);
     expect(await typeOf(idc)).toBe('OTHER');
   });
+
+  it('review 12 ธ.ค. ข้อ 6: จองซ้ำด้วย clientDocumentId เดิมหลังไฟล์ถูกแนบเป็นหน้าสมุดบัญชี → ไม่คืน downloadUrl (เว้นแต่ผ่านด่าน)', async () => {
+    const planner = await tokenFor(
+      tenantId,
+      'master:read master:write documents:read documents:write',
+      'user-replay',
+    );
+    const body = {
+      kind: 'OTHER',
+      mime: 'application/pdf',
+      bytes: PDF.length,
+      filename: 'bank-book.pdf',
+      entityType: 'carrier',
+      clientDocumentId: 'web-replay:bank-0001',
+    };
+    const r = await api(app, planner).post('/v1/documents').send(body).expect(201);
+    const u = new URL(r.body.uploadUrl);
+    await request(app.getHttpServer())
+      .put(u.pathname + u.search)
+      .set('Content-Type', 'application/octet-stream')
+      .send(PDF)
+      .expect(200);
+    // ยังไม่ผูก: ส่งซ้ำได้ลิงก์ดาวน์โหลดตามเดิม
+    const before = await api(app, planner).post('/v1/documents').send(body);
+    expect(before.body.id).toBe(r.body.id);
+    expect(before.body.downloadUrl).toBeTruthy();
+    await api(app, planner)
+      .post(`/v1/carriers/${carrierId}/attachments`)
+      .send({ documentId: r.body.id, attachType: 'BANK_BOOK' })
+      .expect(200);
+    // ผูกเป็นหน้าสมุดบัญชีแล้ว: ส่งซ้ำได้แถวเดิม แต่ไม่มีลิงก์ (ผู้วางแผนไม่มี settlements:pay) · GET ก็ 404
+    const after = await api(app, planner).post('/v1/documents').send(body);
+    expect(after.body.id).toBe(r.body.id);
+    expect(after.body.downloadUrl).toBeUndefined();
+    expect(after.body.urlExpiresAt).toBeUndefined();
+    await api(app, planner).get(`/v1/documents/${r.body.id}`).expect(404);
+  });
 });

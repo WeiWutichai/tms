@@ -280,20 +280,29 @@ export function isClockSkewed(occurredAt: Date, receivedAt: Date): boolean {
 }
 
 /**
- * review 12 ธ.ค. 2569 (M2) [DECISION — lead 12 ธ.ค. 2569, ย้อนได้ · spec/12 §3]: เวลาที่ผู้ส่งบอกมาเชื่อได้แค่ไหน ตามช่องทาง
+ * review 12 ธ.ค. 2569 (M2) [DECISION — lead 12–13 ธ.ค. 2569, ย้อนได้ · spec/12 §3]: เวลาที่ผู้ส่งบอกมาเชื่อได้แค่ไหน ตามช่องทาง
  * - ลิงก์งานรถร่วม (`LINK`) เป็นช่องทางออนไลน์อย่างเดียว (ไม่มีคิวออฟไลน์) และผู้ส่งเป็นคนนอกที่ได้ประโยชน์จากเวลา
- *   → `occurredAt` ต่างจากเวลาที่ server รับเกิน 5 นาที (ย้อนหลังหรือล่วงหน้า) = ธง CLOCK_SKEW (เก็บค่าที่ส่งมาไว้ ไม่แก้)
- * - ช่องทางที่เวลามาจากนาฬิกาเครื่องของคนหน้างาน (`APP` แอปคนขับ, `LINK`): `occurredAt` ก่อนเวลาปล่อยรถของเที่ยวเกิน 5 นาที
- *   = ธง CLOCK_SKEW (ยังไม่ได้รับงาน เกิดจริงไม่ได้)
+ *   → `occurredAt` ที่ส่งมาต่างจากเวลาที่ server รับเกิน 5 นาที (ย้อนหลังหรือล่วงหน้า) = **ใช้เวลาที่ server รับแทน**
+ *   (`linkEventTime`) เก็บเวลาที่เครื่องอ้างไว้ใน `payload.claimedOccurredAt` · event นับตามปกติ **ไม่ค้างด้วยธง CLOCK_SKEW**
+ *   (มือถือที่นาฬิกาคลาดยังกดถึง/ปิดงาน + POD ผ่านลิงก์ได้)
+ * - แอปคนขับ (`APP` — เวลามาจากนาฬิกาเครื่อง มีคิวออฟไลน์): `occurredAt` ก่อนเวลาปล่อยรถของเที่ยวเกิน 5 นาที
+ *   = ธง CLOCK_SKEW (ยังไม่ได้รับงาน เกิดจริงไม่ได้) · ค่าเผื่อ 24 ชม. ของ docs/01 §3.9 (`isClockSkewed`) ไม่เปลี่ยน
  * - **ไม่ใช้ข้อ "ก่อนปล่อยรถ" กับ `WEB` / `API`**: ผู้จัดรถบันทึกแทนแบบย้อนเวลาเป็นความสามารถตาม docs/04 E2 (ST4-T04 "บันทึกย้อนเวลาได้" —
- *   ปล่อยรถในระบบทีหลังแล้วลงเวลาจริงย้อนหลัง) ติดธงจะทำให้ทุกรายการค้างรอ "ใช้" — รอ lead/PO ตัดสิน
- * - ค่าเผื่อ 24 ชม. ของ docs/01 §3.9 (`isClockSkewed` — คิวออฟไลน์ของแอปคนขับ) ไม่เปลี่ยน
- * event ที่ติดธงไม่นับ/ไม่ขับสถานะจนผู้จัดรถกด "ใช้" ในศูนย์ข้อยกเว้น (docs/01 §3.9 D68-34)
+ *   ปล่อยรถในระบบทีหลังแล้วลงเวลาจริงย้อนหลัง) — คำถามค้างถึง PO
  */
 export const LINK_CLOCK_TOLERANCE_MS = 5 * 60_000;
 export const BEFORE_DISPATCH_TOLERANCE_MS = 5 * 60_000;
-/** ช่องทางที่ `occurredAt` มาจากนาฬิกาเครื่องของคนหน้างาน (ไม่ใช่เวลาที่ผู้จัดรถตั้งใจกรอกย้อนหลัง) */
-const DEVICE_CLOCK_SOURCES: readonly StopEventSource[] = ['APP', 'LINK'];
+
+/** เวลาของ event จากลิงก์: เวลาที่เครื่องอ้างถ้าอยู่ในช่วง ±5 นาทีของเวลารับ ไม่งั้นเวลาที่ server รับ (+ `claimed` ไว้เก็บประกอบ) */
+export function linkEventTime(
+  claimed: Date,
+  receivedAt: Date,
+): { occurredAt: Date; claimed: Date | null } {
+  return Math.abs(claimed.getTime() - receivedAt.getTime()) > LINK_CLOCK_TOLERANCE_MS
+    ? { occurredAt: receivedAt, claimed }
+    : { occurredAt: claimed, claimed: null };
+}
+
 export function stopEventClockSkew(e: {
   source: StopEventSource;
   occurredAt: Date;
@@ -302,13 +311,8 @@ export function stopEventClockSkew(e: {
   dispatchedAt: Date | null;
 }): boolean {
   if (isClockSkewed(e.occurredAt, e.receivedAt)) return true;
-  if (
-    e.source === 'LINK' &&
-    Math.abs(e.occurredAt.getTime() - e.receivedAt.getTime()) > LINK_CLOCK_TOLERANCE_MS
-  )
-    return true;
   return (
-    DEVICE_CLOCK_SOURCES.includes(e.source) &&
+    e.source === 'APP' &&
     e.dispatchedAt !== null &&
     e.occurredAt.getTime() < e.dispatchedAt.getTime() - BEFORE_DISPATCH_TOLERANCE_MS
   );

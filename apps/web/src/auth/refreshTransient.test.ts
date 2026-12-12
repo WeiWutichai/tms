@@ -80,7 +80,7 @@ describe('ต่ออายุ token: ล้มชั่วคราว ≠ อ
     const s = await signedIn(16 * 60_000); // token หมดอายุแล้ว
     refreshResults = [
       () => fail('internal_error', 503),
-      () => fail('rate_limited', 429),
+      () => fail('internal_error', 504),
       () => fail('internal_error', 502),
       () => fail('internal_error', 500),
     ];
@@ -91,6 +91,37 @@ describe('ต่ออายุ token: ล้มชั่วคราว ≠ อ
     expect(s.sessionStore.get()).toBe('in');
     await vi.advanceTimersByTimeAsync(2100);
     expect(await s.getRequestToken()).toBe(jwt('renewed'));
+  });
+
+  it('429: ไม่ยิงซ้ำทันที · รอตาม Retry-After ก่อนลองรอบถัดไป · ไม่ออกจากระบบ', async () => {
+    const s = await signedIn(16 * 60_000);
+    refreshResults = [
+      () => ({
+        error: { code: 'rate_limited' },
+        response: new Response(null, { status: 429, headers: { 'Retry-After': '60' } }),
+      }),
+    ];
+    await expect(s.getRequestToken()).rejects.toBeInstanceOf(s.SessionUnavailableError);
+    expect(refreshCalls).toBe(1); // ไม่มีลองซ้ำ 3 ครั้ง
+    expect(s.sessionStore.get()).toBe('in');
+    // ยังไม่ครบ 60 วินาที → ไม่เรียก endpoint
+    await vi.advanceTimersByTimeAsync(30_000);
+    await expect(s.getRequestToken()).rejects.toBeInstanceOf(s.SessionUnavailableError);
+    expect(refreshCalls).toBe(1);
+    await vi.advanceTimersByTimeAsync(31_000);
+    expect(await s.getRequestToken()).toBe(jwt('renewed'));
+    expect(refreshCalls).toBe(2);
+  });
+
+  it('หน้าที่ไม่มี session (เข้าสู่ระบบ/สมัคร/ตั้งรหัสผ่าน) ตอน API ล่ม: คำขอยังส่งได้แบบไม่มี token (ไม่โยน error)', async () => {
+    const s = await import('./session');
+    refreshResults = Array.from({ length: 4 }, () => netDown);
+    const p = s.getRequestToken();
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(await p).toBeNull();
+    expect(s.sessionStore.get()).toBe('unknown');
+    // ระหว่างเว้นระยะก็เช่นกัน
+    expect(await s.getRequestToken()).toBeNull();
   });
 
   it('คำตอบชัดเจน: 401 → ออกจากระบบทันที · 400 → ลองซ้ำ 3 ครั้งแล้วออก · 403 tenant_service_expired → ออก + แจ้งเหตุ', async () => {
@@ -131,6 +162,20 @@ describe('ต่ออายุ token: ล้มชั่วคราว ≠ อ
     expect(refreshCalls).toBe(8);
     expect(s.sessionStore.get()).toBe('unknown');
     await vi.advanceTimersByTimeAsync(4100);
+    expect(s.sessionStore.get()).toBe('in');
+  });
+
+  it('timer ลองใหม่ยิงเร็วกว่ากำหนดเล็กน้อย (นาฬิกาเลื่อน) ก็ยังลอง — ไม่ค้างที่โครง shell', async () => {
+    const s = await import('./session');
+    refreshResults = Array.from({ length: 4 }, () => netDown);
+    const p = s.getAccessToken();
+    await vi.advanceTimersByTimeAsync(4000);
+    expect(await p).toBeNull();
+    expect(refreshCalls).toBe(4);
+    // นาฬิการะบบถอยหลัง 10 วินาที: ตอน timer (2 วินาที) ยิง Date.now() ยังน้อยกว่า nextAttemptAt
+    vi.setSystemTime(Date.now() - 10_000);
+    await vi.advanceTimersByTimeAsync(2100);
+    expect(refreshCalls).toBe(5);
     expect(s.sessionStore.get()).toBe('in');
   });
 });

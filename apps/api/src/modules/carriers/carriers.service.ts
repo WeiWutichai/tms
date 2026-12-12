@@ -14,7 +14,6 @@ import { DbService } from '../../db/db.service';
 import { StateService } from '../../state/state.service';
 import { EXPORT_MAX_ROWS, exportFetchArgs, overSyncCap, type ExportPage } from '../master/export';
 import {
-  assertNotActivelyUsed,
   assertNotReferenced,
   lockForRemoval,
   deletedFilter,
@@ -25,7 +24,6 @@ import {
   lockKey,
   masterKeyset,
   nextCode,
-  OPEN_TRIP_STATUSES,
   statusFilter,
   upsertByExternalId,
 } from '../master/master-kit';
@@ -727,20 +725,9 @@ export class CarriersService {
     const current = await this.get(id);
     if (expected !== undefined && expected !== current.version)
       throw new ProblemException('precondition_failed');
-    // review 12 ธ.ค. L2/L3 [DECISION — lead 12 ธ.ค. 2569 · spec/12 §3]: ระงับผู้รับเหมาที่ยังมีเที่ยวยังไม่จบ (รอตอบ/รับงานแล้ว/กำลังวิ่ง)
-    // ไม่ได้ → 409 `in_use_active` (ถอนข้อเสนอ/เปลี่ยนรถร่วมของเที่ยวก่อน) · ล็อกชุดเดียวกับการเสนองาน/จัดรถ
-    if (event === 'deactivate' && current.status === 'ACTIVE') {
-      await lockAssignable(tx, [id]);
-      await assertNotActivelyUsed([
-        {
-          name: 'trips',
-          count: () =>
-            tx.trip.count({
-              where: { carrierId: id, status: { in: [...OPEN_TRIP_STATUSES] } },
-            }),
-        },
-      ]);
-    }
+    // review 12 ธ.ค. L3 [DECISION — lead 13 ธ.ค. 2569 · spec/12 §3]: ระงับ = ไม่เสนองานใหม่ — **ไม่บล็อก**เพราะเที่ยวที่ค้างอยู่
+    // (ต้องตัดรายที่มีปัญหาได้ทันที) · ถือล็อกชุดเดียวกับการเสนองาน/จัดรถ: คำขอเสนองานที่มาพร้อมกันเห็นสถานะหลังระงับ (422 carrier_inactive)
+    if (event === 'deactivate') await lockAssignable(tx, [id]);
     const parent = await this.parentOf(current);
     let updated!: Carrier;
     await this.state.transition(tx, {
@@ -774,9 +761,11 @@ export class CarriersService {
     if (expected !== undefined && expected !== current.version)
       throw new ProblemException('precondition_failed');
     await lockKey(tx, 'carrier.tree'); // กันมี carrier ลูกเพิ่มระหว่างตรวจ
+    // review 12 ธ.ค. L3: ไม่ชนกับการเสนองาน/จัดรถของผู้รับเหมารายนี้พร้อมกัน — ล็อกนี้**ก่อน**ล็อกแถว (ลำดับเดียวกับ TripService.offer
+    // ที่ถือล็อกนี้แล้วค่อยอ้างแถวผู้รับเหมา — สลับลำดับ = deadlock)
+    await lockAssignable(tx, [id]);
     // กันสร้าง rate card ขาซื้อที่อ้างรถร่วมนี้ระหว่างลบ (rate card ล็อก FOR SHARE — lockReferenced) — ST2-T14
     await lockForRemoval(tx, 'carrier', id);
-    await lockAssignable(tx, [id]); // review 12 ธ.ค. L3: ไม่ชนกับการเสนองาน/จัดรถของผู้รับเหมารายนี้พร้อมกัน
     await assertNotReferenced(
       [
         {

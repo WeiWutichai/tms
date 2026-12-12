@@ -605,7 +605,19 @@ export class DocumentsController {
         { tenantId: ctx.tenantId!, driverId: ctx.driver.id, deviceRowId: ctx.driver.deviceId },
         'app_sync',
       );
-    return this.withUrl(doc, req);
+    const dto = this.withUrl(doc, req);
+    // review 12 ธ.ค. (ข้อ 6): ส่งซ้ำด้วย clientDocumentId เดิมหลังไฟล์ถูกผูกเป็นข้อมูลส่วนบุคคล/เอกสารการเงินไปแล้ว
+    // → ไม่คืนลิงก์ดาวน์โหลด เว้นแต่ผ่านด่านเดียวกับ `GET /v1/documents/{id}` (คำขอยังตอบ 201 แถวเดิมตามสัญญา idempotent)
+    if (existing && dto.downloadUrl) {
+      try {
+        assertAttachmentAccess(doc);
+        assertFinanceFileAccess(doc);
+      } catch {
+        delete dto.downloadUrl;
+        delete dto.urlExpiresAt;
+      }
+    }
+    return dto;
   }
 
   @Get(':id')

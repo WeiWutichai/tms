@@ -3331,3 +3331,4 @@
 - **C-2** เว็บ: ต่ออายุ token ล้มชั่วคราว (เน็ต/5xx/429) ไม่ออกจากระบบ ลองใหม่แบบเว้นระยะ — `apps/web/src/auth/session.ts`
 - ไม่มี migration · OpenAPI เปลี่ยนเฉพาะคำอธิบายของ `GET /v1/documents/{id}` · การตัดสินใจอยู่ใน spec/12 §3 (แถว "review 12 ธ.ค.")
 - หมายเหตุ: ระหว่างทำ Docker ของเครื่องค้าง → รัน test ของ API กับ PostgreSQL 16 ชั่วคราวในเครื่อง (ไม่ใช่ container `tms-postgres`) — lead รัน `pnpm ci:local` ซ้ำบน container ตามปกติ
+- **รอบแก้ตาม review ของ lead (13 ธ.ค.):** M2 ลิงก์ — เวลาคลาดเกิน 5 นาทีใช้เวลา server + เก็บ `payload.claimedOccurredAt` ไม่ค้างธง (ธงก่อนปล่อยรถเหลือเฉพาะแอปคนขับ) · L2 ปิดใช้งานคนขับบล็อกเฉพาะเที่ยวก่อนปล่อยรถ, ระงับผู้รับเหมาไม่บล็อก · ลบผู้รับเหมาล็อก `lockAssignable` ก่อนล็อกแถว · เว็บ: timer ลองใหม่ไม่ค้าง, 429 รอ `Retry-After`, หน้าไม่มี session ส่งคำขอได้, error ผ่าน `problem.internal_error` · `POST /v1/documents` ส่งซ้ำไม่คืน `downloadUrl` ถ้าไม่ผ่านด่าน

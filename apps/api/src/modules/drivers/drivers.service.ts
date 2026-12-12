@@ -29,7 +29,7 @@ import {
   lockKey,
   masterKeyset,
   nextCode,
-  OPEN_TRIP_STATUSES,
+  REASSIGNABLE_TRIP_STATUSES,
   upsertByExternalId,
 } from '../master/master-kit';
 import {
@@ -735,8 +735,9 @@ export class DriversService {
         );
       await this.assertUnique({}, current, true);
     }
-    // review 12 ธ.ค. L2/L3 [DECISION — lead 12 ธ.ค. 2569 · spec/12 §3]: ปิดใช้งานคนขับที่ยังอยู่บนเที่ยวที่ยังไม่จบ (คนขับหลัก/สำรอง)
-    // ไม่ได้ → 409 `in_use_active` (เปลี่ยนคนขับของเที่ยวก่อน) — แบบเดียวกับปลดระวางรถ · ล็อกชุดเดียวกับการจัดรถ
+    // review 12 ธ.ค. L2/L3 [DECISION — lead 12–13 ธ.ค. 2569 · spec/12 §3]: ปิดใช้งานคนขับที่ยังอยู่บนเที่ยวที่**ยังเปลี่ยนคนขับได้**
+    // (ก่อนปล่อยรถ: PLANNING / OFFERED / ASSIGNED — คนขับหลัก/สำรอง) ไม่ได้ → 409 `in_use_active` (เปลี่ยนคนขับของเที่ยวก่อน)
+    // เที่ยวที่ปล่อยรถแล้ว/กำลังวิ่ง **ไม่บล็อก**: ปิดใช้งาน = ตัดสิทธิ์เข้าแอปทันที (D-85) ต้องทำได้กลางเที่ยว · ล็อกชุดเดียวกับการจัดรถ
     if (status === 'inactive' && current.status !== 'INACTIVE') {
       await lockAssignable(tx, [id]);
       await assertNotActivelyUsed([
@@ -746,7 +747,7 @@ export class DriversService {
             tx.trip.count({
               where: {
                 OR: [{ driverId: id }, { reliefDriverId: id }],
-                status: { in: [...OPEN_TRIP_STATUSES] },
+                status: { in: [...REASSIGNABLE_TRIP_STATUSES] },
               },
             }),
         },
