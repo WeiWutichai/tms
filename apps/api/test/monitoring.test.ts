@@ -3,7 +3,10 @@ import { PrismaClient } from '@prisma/client';
 import type { AddressInfo } from 'node:net';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
-import { afterAll, beforeAll, beforeEach, describe, expect, it } from 'vitest';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { hashPassword } from '../src/auth/password';
 import { currentStep, hotp } from '../src/auth/totp';
 import { Clock } from '../src/common/clock';
@@ -11,6 +14,7 @@ import { FieldCipher } from '../src/common/crypto';
 import { EmailDispatcher } from '../src/modules/email/email.service';
 import { MemoryTransport } from '../src/modules/email/transport';
 import { AlertEvaluator, observe } from '../src/modules/monitoring/alert-evaluator';
+import { AlertWebhook } from '../src/modules/monitoring/alert-webhook';
 import {
   AvailabilityService,
   bangkokMonthRange,
@@ -82,6 +86,8 @@ describe('monitoring + alert (ST9-T19)', () => {
     });
 
   beforeAll(async () => {
+    // M4: readyz เก็บผล 3 วิเป็นค่าเริ่ม — test ชุดนี้สลับสถานะแล้วอ่านทันที จึงปิด cache (test ของ cache เปิดเองเฉพาะจุด)
+    process.env.READYZ_CACHE_MS = '0';
     await truncateAll();
     app = await bootApp();
     await app.listen(0);
@@ -117,6 +123,7 @@ describe('monitoring + alert (ST9-T19)', () => {
   });
   afterAll(async () => {
     delete process.env.MONITOR_PROBE_URL;
+    delete process.env.READYZ_CACHE_MS;
     await app.close();
     await Promise.all([db.$disconnect(), owner.$disconnect(), appDb.$disconnect()]);
   });
@@ -139,6 +146,91 @@ describe('monitoring + alert (ST9-T19)', () => {
     await availability.beat('worker', new Date(), 'w-new');
     r = await http().get('/v1/readyz').expect(200);
     expect(r.body).toMatchObject({ status: 'ok', worker: 'ok' });
+  });
+
+  it('M4 readyz: ยิงพร้อมกัน 20 คำขอ = อ่านฐานรอบเดียว · ภายในอายุ cache ไม่อ่านฐานซ้ำ (ผลเก่าได้ไม่เกินอายุ cache) · ปิด cache = สดทุกครั้ง', async () => {
+    const spy = vi.spyOn(availability, 'readiness');
+    process.env.READYZ_CACHE_MS = '60000';
+    try {
+      const all = await Promise.all(Array.from({ length: 20 }, () => http().get('/v1/readyz')));
+      expect(all.every((r) => r.status === 200 && r.body.worker === 'missing')).toBe(true);
+      expect(spy).toHaveBeenCalledTimes(1);
+      await availability.beat('worker', new Date(), 'w-cache');
+      const cached = await http().get('/v1/readyz').expect(200);
+      expect(cached.body.worker).toBe('missing'); // ยังเป็นผลที่เก็บไว้
+      expect(cached.headers['cache-control']).toBe('no-store');
+      expect(spy).toHaveBeenCalledTimes(1);
+    } finally {
+      process.env.READYZ_CACHE_MS = '0';
+    }
+    const fresh = await http().get('/v1/readyz').expect(200);
+    expect(fresh.body).toMatchObject({ status: 'ok', worker: 'ok' });
+    expect(spy).toHaveBeenCalledTimes(2);
+    spy.mockRestore();
+  });
+
+  it('H3: base backup เก่าเกินรอบ / off-site ไม่เคยสำเร็จ → alert วิกฤต + อีเมล + ช่องทางที่สอง (webhook) · กลับปกติ = ปิด · ไม่ตั้ง BACKUP_STATUS_DIR = ไม่ประเมิน', async () => {
+    const T0 = new Date('2026-12-12T03:00:00.000Z');
+    const sec = (d: Date) => `${Math.floor(d.getTime() / 1000)}\n`;
+    const dir = mkdtempSync(join(tmpdir(), 'tms-bkstatus-'));
+    const hook = app.get(AlertWebhook);
+    const posted: Record<string, unknown>[] = [];
+    const realFetcher = hook.fetcher;
+    hook.fetcher = (async (_url: string, init: RequestInit) => {
+      posted.push(JSON.parse(String(init.body)));
+      return new Response('ok');
+    }) as never;
+    process.env.MONITOR_ALERT_WEBHOOK_URL = 'https://hooks.example.test/tms';
+    try {
+      // ยังไม่ตั้งโฟลเดอร์สถานะ: ไม่มีกฎ backup
+      await evaluator.evaluate(new Date(T0.getTime() - 10 * MIN));
+      expect(await db.monitorCheck.count({ where: { rule: { startsWith: 'backup_' } } })).toBe(0);
+
+      process.env.BACKUP_STATUS_DIR = dir;
+      writeFileSync(join(dir, 'base_backup_ok'), sec(new Date(T0.getTime() - 27 * 60 * MIN)));
+      writeFileSync(join(dir, 'files_sync_ok'), sec(new Date(T0.getTime() - 5 * MIN)));
+      writeFileSync(join(dir, 'offsite_state'), 'enabled\n'); // ตั้งแล้วแต่ไม่มี offsite_ok = ไม่เคยส่งสำเร็จ
+      // off-site: for = 2 รอบ · base: for = 5 รอบ (ไม่เตือนเพราะ marker อ่านพลาดรอบเดียว)
+      await evaluator.evaluate(T0);
+      expect(await alertsFor('backup_offsite_age')).toHaveLength(0);
+      await evaluator.evaluate(new Date(T0.getTime() + MIN));
+      expect(await alertsFor('backup_offsite_age')).toHaveLength(1);
+      expect(await alertsFor('backup_base_age')).toHaveLength(0);
+      for (let i = 2; i < 5; i++) await evaluator.evaluate(new Date(T0.getTime() + i * MIN));
+      const base = await alertsFor('backup_base_age');
+      expect(base).toHaveLength(1);
+      expect(base[0]).toMatchObject({ severity: 'critical', status: 'OPEN' });
+      expect(await alertsFor('backup_files_sync_age')).toHaveLength(0);
+      expect(await mailsFor('base backup')).not.toHaveLength(0);
+      expect(posted.map((p) => p.key)).toEqual(['backup_offsite_age', 'backup_base_age']);
+      expect(posted[1]).toMatchObject({
+        status: 'firing',
+        severity: 'critical',
+        rule: 'backup_base_age',
+        source: 'tms-monitoring',
+      });
+      expect(String(posted[1]!.text)).toContain('base backup');
+      expect(posted[1]!.content).toBe(posted[1]!.text);
+
+      // backup กลับมาสำเร็จ → ปิด (clearAfter = 1) + แจ้งปิดทาง webhook
+      const T1 = new Date(T0.getTime() + 10 * MIN);
+      writeFileSync(join(dir, 'base_backup_ok'), sec(T1));
+      writeFileSync(join(dir, 'offsite_ok'), sec(T1));
+      await evaluator.evaluate(T1);
+      expect((await alertsFor('backup_base_age'))[0]!.status).toBe('RESOLVED');
+      expect((await alertsFor('backup_offsite_age'))[0]!.status).toBe('RESOLVED');
+      expect(
+        posted
+          .filter((p) => p.status === 'resolved')
+          .map((p) => p.key)
+          .sort(),
+      ).toEqual(['backup_base_age', 'backup_offsite_age']);
+    } finally {
+      delete process.env.BACKUP_STATUS_DIR;
+      delete process.env.MONITOR_ALERT_WEBHOOK_URL;
+      hook.fetcher = realFetcher;
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('metrics: ไม่ตั้ง METRICS_TOKEN = 404 · token ผิด/ไม่ส่ง = 401 · ถูก = Prometheus text ไม่มีชื่อบริษัท', async () => {

@@ -34,6 +34,11 @@ export const RULE_KEYS = [
   'connector_unhealthy',
   'inbound_stuck',
   'disk_usage',
+  'backup_base_age',
+  'backup_files_sync_age',
+  'backup_offsite_age',
+  'wal_archive_failing',
+  'tls_cert_expiring',
 ] as const;
 export type RuleKey = (typeof RULE_KEYS)[number];
 
@@ -80,6 +85,19 @@ export const DEFAULT_RULES: Record<RuleKey, RuleConfig> = {
   inbound_stuck: { ...base, threshold: 0, severity: 'warning', windowMin: 15 },
   /** NFR-1004 "disk > 80%" ของที่เก็บไฟล์ (FILES_ROOT) */
   disk_usage: { ...base, threshold: 0.8, severity: 'warning' },
+  /**
+   * H3 (review 12 ธ.ค. 2569) — backup: อ่าน marker ที่ container backup เขียนลง `BACKUP_STATUS_DIR` (ไม่ตั้ง = ไม่ตรวจ)
+   * base backup สำเร็จล่าสุดเก่ากว่า 26 ชม. (รอบรายวัน + เผื่อ — เปลี่ยน BACKUP_INTERVAL_HOURS ต้องปรับเกณฑ์นี้ด้วย MONITOR_RULES)
+   */
+  backup_base_age: { ...base, threshold: 26 * 3600, for: 5, clearAfter: 1, severity: 'critical' },
+  /** สำเนาไฟล์ (files-mirror) ไม่สำเร็จเกิน 1 ชม. (ปกติทุก 15 นาที) */
+  backup_files_sync_age: { ...base, threshold: 3600, clearAfter: 1, severity: 'warning' },
+  /** ตั้ง off-site แล้วแต่ส่งออกนอกเครื่องไม่สำเร็จเกิน 1 ชม. (ปกติทุก 15 นาที) — ยังไม่ตั้ง off-site = ไม่ตรวจ (check-env กัน production) */
+  backup_offsite_age: { ...base, threshold: 3600, clearAfter: 1, severity: 'critical' },
+  /** archive_command ล้มครั้งล่าสุดหลังสำเร็จครั้งล่าสุด (pg_stat_archiver) ติดกัน 3 รอบ — ปล่อยไว้ pg_wal โตจนดิสก์เต็ม (1 = ล้มอยู่) */
+  wal_archive_failing: { ...base, threshold: 0, for: 3, severity: 'critical' },
+  /** ใบรับรอง TLS ของโดเมนเหลือน้อยกว่า MONITOR_TLS_WARN_DAYS (14) วัน — Caddy ต่ออายุเองที่ ~30 วัน เหลือ 14 = ต่อไม่สำเร็จ (1 = ใกล้หมด) */
+  tls_cert_expiring: { ...base, threshold: 0, for: 1, clearAfter: 1, severity: 'critical' },
 };
 
 export const RULE_UNIT: Record<RuleKey, 'seconds' | 'ratio' | 'count' | 'flag'> = {
@@ -96,6 +114,11 @@ export const RULE_UNIT: Record<RuleKey, 'seconds' | 'ratio' | 'count' | 'flag'> 
   connector_unhealthy: 'flag',
   inbound_stuck: 'count',
   disk_usage: 'ratio',
+  backup_base_age: 'seconds',
+  backup_files_sync_age: 'seconds',
+  backup_offsite_age: 'seconds',
+  wal_archive_failing: 'flag',
+  tls_cert_expiring: 'flag',
 };
 
 /** ชื่อกฎภาษาไทย (อีเมลถึงทีม) */
@@ -113,6 +136,11 @@ export const RULE_LABEL_TH: Record<RuleKey, string> = {
   connector_unhealthy: 'connector ผิดปกติ',
   inbound_stuck: 'webhook ขาเข้าค้างไม่ได้ประมวลผล',
   disk_usage: 'พื้นที่ดิสก์ที่เก็บไฟล์ใกล้เต็ม',
+  backup_base_age: 'base backup ของฐานข้อมูลไม่สำเร็จนานเกินรอบ',
+  backup_files_sync_age: 'สำเนาสำรองไฟล์ (files-mirror) ไม่สำเร็จ',
+  backup_offsite_age: 'ส่ง backup ออกนอกเครื่องไม่สำเร็จ',
+  wal_archive_failing: 'WAL archive ล้มเหลว (pg_wal จะโตจนดิสก์เต็ม)',
+  tls_cert_expiring: 'ใบรับรอง TLS ใกล้หมดอายุ (ต่ออายุอัตโนมัติไม่สำเร็จ)',
 };
 
 /** รวมค่าเริ่มต้นกับ `MONITOR_RULES` — key/field ที่ไม่รู้จักหรือชนิดผิด = ล้มตั้งแต่เริ่ม (ไม่เงียบ) */
@@ -142,6 +170,12 @@ export function loadRules(raw = process.env.MONITOR_RULES): Record<RuleKey, Rule
     }
   }
   return out;
+}
+
+/** ใบรับรอง TLS เหลือน้อยกว่ากี่วันจึงเตือน (กฎ tls_cert_expiring) */
+export function tlsWarnDays(raw = process.env.MONITOR_TLS_WARN_DAYS): number {
+  const n = Number(raw);
+  return Number.isFinite(n) && n > 0 ? n : 14;
 }
 
 /** เป้า availability รายเดือน (docs/04 NFR Availability — เฟสแรก) */

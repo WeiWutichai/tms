@@ -3,6 +3,13 @@ import { statfs } from 'node:fs/promises';
 import { resolve } from 'node:path';
 import { encodeId } from '../../common/ids';
 import { PrismaService } from '../../db/prisma.service';
+import {
+  probeTlsExpiry,
+  readBackupStatus,
+  tlsTarget,
+  type BackupStatus,
+  type TlsTarget,
+} from './backup-status';
 import { loadRules, type RuleConfig, type RuleKey } from './monitor-config';
 
 /** สถานะคิว outbox ต่อ sink (ไม่นับคำสั่งที่พักเพราะบริษัทถูกระงับใน lag/age — แยกเป็น parked) */
@@ -43,7 +50,17 @@ export interface MonitorSnapshot {
   worker: { newestBeatAgeSec: number | null; instances: number };
   http: { total: number; errors: number };
   probe: { total: number; failed: number };
+  /** H3: marker ของ container backup · null/ไม่มี = ไม่ได้ตั้ง BACKUP_STATUS_DIR (ไม่ประเมิน) */
+  backup?: BackupStatus | null;
+  /** H3: pg_stat_archiver · null/ไม่มี = archive_mode ปิด (dev) */
+  walArchive?: { failing: boolean; failedCount: number; lastArchivedAgeSec: number | null } | null;
+  /** H3: ใบรับรอง TLS ของโดเมน · null/ไม่มี = ไม่ได้ตรวจ/ต่อไม่ได้ */
+  tls?: { target: string; secondsLeft: number } | null;
 }
+
+/** ตรวจใบรับรอง TLS ซ้ำทุกชั่วโมง (ต่อไม่ได้ = ลองใหม่ใน 5 นาที) — ไม่เปิด connection ทุกรอบประเมิน */
+const TLS_RECHECK_MS = 3600_000;
+const TLS_RETRY_MS = 300_000;
 
 type Num = number | bigint | null;
 /** นับ dead-letter ของ outbox ย้อนหลัง 24 ชม. */
@@ -54,7 +71,28 @@ const n = (v: Num | undefined) => (v === null || v === undefined ? 0 : Number(v)
 @Injectable()
 export class MonitorCollector {
   readonly rules: Record<RuleKey, RuleConfig> = loadRules();
+  /** test ใส่ตัวตรวจจำลองได้ */
+  tlsProbe: (t: TlsTarget) => Promise<Date | null> = probeTlsExpiry;
+  private readonly tlsTarget = tlsTarget();
+  private tlsCache: { at: number; expiresAt: Date | null } | null = null;
   constructor(private readonly prisma: PrismaService) {}
+
+  /** วันหมดอายุใบรับรอง (cache ใน process) — เวลาที่เหลือคิดจาก `now` ทุกครั้ง */
+  async tlsStat(now: Date, target = this.tlsTarget): Promise<MonitorSnapshot['tls']> {
+    if (!target) return null;
+    let c = this.tlsCache;
+    const age = c ? now.getTime() - c.at : -1;
+    // นาฬิกาถอยหลัง (test) หรือเกินอายุ cache = ตรวจใหม่
+    if (!c || age < 0 || age >= (c.expiresAt ? TLS_RECHECK_MS : TLS_RETRY_MS))
+      c = this.tlsCache = { at: now.getTime(), expiresAt: await this.tlsProbe(target) };
+    const exp = c.expiresAt;
+    return exp
+      ? {
+          target: `${target.host}:${target.port}`,
+          secondsLeft: Math.round((exp.getTime() - now.getTime()) / 1000),
+        }
+      : null;
+  }
 
   async collect(now: Date): Promise<MonitorSnapshot> {
     const db = this.prisma.platform;
@@ -152,6 +190,16 @@ export class MonitorCollector {
       SELECT count(*) AS total, count(*) FILTER (WHERE NOT ok) AS failed FROM availability_probe
        WHERE minute > ${win('probe_failed', 5)}::timestamptz AND minute <= ${now}::timestamptz`;
     const disk = await diskStat();
+    // H3: WAL archive (pg_stat_archiver อ่านได้ทุก role) — archive_mode ปิด (dev) = ไม่ประเมิน
+    const wal = await db.$queryRaw<
+      { on: boolean; failing: boolean; failed: Num; last_archived: Date | null }[]
+    >`
+      SELECT current_setting('archive_mode') <> 'off' AS on,
+             (last_failed_time IS NOT NULL AND (last_archived_time IS NULL OR last_failed_time > last_archived_time)) AS failing,
+             failed_count AS failed, last_archived_time AS last_archived
+        FROM pg_stat_archiver`;
+    const backup = await readBackupStatus(now);
+    const tls = await this.tlsStat(now).catch(() => null);
     const deadBySink = new Map(dead.map((d) => [d.sink, n(d.n)]));
     const sinks = [...new Set([...open.map((o) => o.sink), ...deadBySink.keys()])].sort();
     const bySink = new Map(open.map((o) => [o.sink, o]));
@@ -219,6 +267,17 @@ export class MonitorCollector {
       },
       http: { total: n(http[0]?.total), errors: n(http[0]?.errors) },
       probe: { total: n(probe[0]?.total), failed: n(probe[0]?.failed) },
+      backup,
+      walArchive: wal[0]?.on
+        ? {
+            failing: wal[0].failing,
+            failedCount: n(wal[0].failed),
+            lastArchivedAgeSec: wal[0].last_archived
+              ? Math.max(0, Math.round((now.getTime() - wal[0].last_archived.getTime()) / 1000))
+              : null,
+          }
+        : null,
+      tls,
     };
   }
 }

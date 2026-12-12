@@ -5,10 +5,12 @@ import { EmailService } from '../email/email.service';
 import { transportFromEnv, type EmailTransport } from '../email/transport';
 import { renderEmail } from '../email/templates';
 import { MonitorCollector, type MonitorSnapshot } from './monitor-collector';
+import { AlertWebhook } from './alert-webhook';
 import {
   RULE_KEYS,
   RULE_LABEL_TH,
   RULE_UNIT,
+  tlsWarnDays,
   type RuleConfig,
   type RuleKey,
 } from './monitor-config';
@@ -56,6 +58,14 @@ export function observe(s: MonitorSnapshot, rules: Record<RuleKey, RuleConfig>):
   }
   add('inbound_stuck', s.inbound.stuck);
   add('disk_usage', s.disk?.usedRatio ?? 0);
+  // H3 (review 12 ธ.ค. 2569): backup / WAL archive / ใบรับรอง TLS — ไม่มีข้อมูล (ไม่ได้ตั้ง) = ไม่ประเมิน
+  if (s.backup) {
+    add('backup_base_age', s.backup.baseAgeSec ?? NEVER);
+    add('backup_files_sync_age', s.backup.filesSyncAgeSec ?? NEVER);
+    if (s.backup.offsite === 'enabled') add('backup_offsite_age', s.backup.offsiteAgeSec ?? NEVER);
+  }
+  if (s.walArchive) add('wal_archive_failing', s.walArchive.failing ? 1 : 0);
+  if (s.tls) add('tls_cert_expiring', s.tls.secondsLeft < tlsWarnDays() * 86_400 ? 1 : 0);
   return o;
 }
 
@@ -112,6 +122,7 @@ export class AlertEvaluator {
     private readonly prisma: PrismaService,
     private readonly collector: MonitorCollector,
     private readonly email: EmailService,
+    private readonly webhook: AlertWebhook,
   ) {}
 
   /** test ใส่ transport ของโหมดส่งตรงได้ */
@@ -284,6 +295,22 @@ export class AlertEvaluator {
         'ไม่มีผู้รับ alert (MONITOR_ALERT_EMAILS / ทีม Platform Console) — บันทึก alert อย่างเดียว',
       );
     if (opts.direct && deliver.length) await this.sendDirect(deliver, recipients, now);
+    // H3: ช่องทางที่สอง (ไม่พึ่ง SMTP) — เฉพาะ alert ที่เพิ่งเปิด/ปิดในรอบนี้ · ล้ม = log (อีเมลยังเป็นช่องทางหลักที่ลองซ้ำ)
+    for (const n of notices) {
+      const r = renderEmail('monitor_alert', 'th', this.vars(n));
+      await this.webhook.post({
+        text: r.text.trim(),
+        status: n.resolved ? 'resolved' : 'firing',
+        severity: n.alert.severity,
+        rule: n.alert.rule,
+        subject: n.alert.subject,
+        key: n.alert.key,
+        value: n.alert.lastValue,
+        threshold: n.alert.threshold,
+        openedAt: n.alert.openedAt.toISOString(),
+        resolvedAt: n.alert.resolvedAt?.toISOString() ?? null,
+      });
+    }
     return result;
   }
 

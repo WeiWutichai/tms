@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { Clock } from '../../common/clock';
 import { PrismaService } from '../../db/prisma.service';
 import { AlertEvaluator, type EvaluateResult } from './alert-evaluator';
+import { AlertWebhook } from './alert-webhook';
 import { AvailabilityService } from './availability.service';
 import { httpMetrics } from './http-metrics';
 import { HEARTBEAT_EVERY_MS, MONITOR_TICK_MS, WORKER_STALE_SEC } from './monitor-config';
@@ -24,7 +25,17 @@ export class MonitorScheduler {
     private readonly clock: Clock,
     private readonly availability: AvailabilityService,
     private readonly evaluator: AlertEvaluator,
+    private readonly webhook: AlertWebhook,
   ) {}
+
+  /**
+   * H3: ตัวประเมินเองล้ม (เกือบทุกกรณี = อ่านฐานข้อมูลไม่ได้) — เดิมแค่ลง log จึงเงียบที่สุดตอนเหตุใหญ่ที่สุด
+   * → แจ้งช่องทางที่สอง (MONITOR_ALERT_WEBHOOK_URL ไม่ผ่านฐาน/SMTP) ไม่ถี่กว่า 15 นาทีครั้ง
+   */
+  private evaluatorFailed(source: 'worker' | 'api', e: unknown): void {
+    this.logger.error(e);
+    void this.webhook.evaluatorFailed(source, e);
+  }
 
   static enabled(): boolean {
     return (process.env.MONITOR ?? 'on') !== 'off';
@@ -58,7 +69,7 @@ export class MonitorScheduler {
           if (r.opened.length || r.resolved.length)
             this.logger.log(`alerts opened=${r.opened.join(',')} resolved=${r.resolved.join(',')}`);
         })
-        .catch((e) => this.logger.error(e)),
+        .catch((e) => this.evaluatorFailed('worker', e)),
     );
   }
 
@@ -68,7 +79,7 @@ export class MonitorScheduler {
     this.every(15_000, () =>
       httpMetrics.flush(this.prisma.platform).catch((e) => this.logger.error(e)),
     );
-    this.everyMinute(5_000, () => this.tickApi().catch((e) => this.logger.error(e)));
+    this.everyMinute(5_000, () => this.tickApi().catch((e) => this.evaluatorFailed('api', e)));
   }
 
   stop(): void {

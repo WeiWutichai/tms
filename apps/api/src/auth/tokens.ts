@@ -29,6 +29,14 @@ function secret(): Uint8Array {
 }
 
 /**
+ * ตรวจตอนบูต (review 12 ธ.ค. 2569 L2) — เดิมรู้ว่าลืมตั้ง AUTH_JWT_SECRET ตอนมีคน login ครั้งแรก (500) ทั้งที่ readyz เขียว
+ * ตอนนี้ไม่มี/สั้นเกิน = API ไม่ยอมเริ่ม เหมือน pepper / กุญแจเซ็น / กุญแจเข้ารหัส
+ */
+export function assertJwtSecret(): void {
+  secret();
+}
+
+/**
  * `imp` = ทีม Innovera เข้าใช้งานแทนผู้ใช้ของลูกค้า (ST1-T24) — sub = ผู้ใช้ที่สวม, act = platform user
  * `client` = API key / OAuth2 client credentials (ST7-T01) — ออกโดย guard จาก key เท่านั้น (ไม่เคยมาจาก token HS256)
  */

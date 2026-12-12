@@ -8,7 +8,8 @@
   "scripts": {
     "build": "turbo run build",
     "test": "turbo run test",
-    "lint": "node scripts/scan-secrets.mjs && turbo run lint",
+    "lint": "node scripts/scan-secrets.mjs && node scripts/lint-migrations.mjs && turbo run lint",
+    "lint:migrations": "node scripts/lint-migrations.mjs",
     "typecheck": "turbo run typecheck",
     "dev:api": "pnpm --filter @tms/api dev",
     "dev:web": "pnpm --filter @tms/web dev",
