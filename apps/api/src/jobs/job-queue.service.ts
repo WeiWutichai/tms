@@ -153,26 +153,81 @@ export class JobQueue {
   }
 
   /**
-   * งานที่ค้าง RUNNING เกิน lease และใช้ครบจำนวนครั้งแล้ว (worker ตาย/ถูก kill ระหว่างทำ) → FAILED ไม่หยิบวนไม่จบ
-   * (review 12 ธ.ค. M2 — แบบเดียวกับคิวอีเมล/ข้อความ/outbox) แล้วทำขั้นตอน "ล้มครั้งสุดท้าย" ชุดเดียวกับ handler throw:
-   * `onFinalFailure` → `job.completed` → แจ้งผู้สั่ง · UPDATE … RETURNING = worker เดียวเท่านั้นที่ได้แถว
+   * งานที่ใช้ครบจำนวนครั้งแล้วแต่ยังไม่จบ → FAILED ไม่หยิบวนไม่จบ (review 12 ธ.ค. M2 — แบบเดียวกับคิวอีเมล/ข้อความ/outbox):
+   * - ค้าง RUNNING เกิน lease (worker ตาย/ถูก kill ระหว่างทำ) → `lease_expired`
+   * - PENDING ที่ครบครั้งแล้ว (ไม่ควรมี — กันไว้เพราะ claim ไม่หยิบแถวแบบนี้) → `attempts_exhausted`
+   * ปิดสถานะ + `onFinalFailure` + `job.completed` ใน transaction เดียว (`failFinal`) — worker ตายกลางทาง = แถวยังเข้าเงื่อนไขเดิม รอบถัดไปทำใหม่
    */
   async failExpired(): Promise<number> {
     const rows = await this.prisma.platform.$queryRaw<Job[]>`
-      UPDATE job SET status = 'FAILED', finished_at = now(), locked_until = NULL, updated_at = now(),
-                     error = jsonb_build_object('code', 'lease_expired', 'message', 'worker stopped while running this job (lease expired)')
-       WHERE status = 'RUNNING' AND locked_until < now() AND attempts >= max_attempts
-      RETURNING id, tenant_id AS "tenantId", type, status, payload, progress,
-                attempts, max_attempts AS "maxAttempts", started_at AS "startedAt"`;
+      SELECT id, tenant_id AS "tenantId", type, status, payload, progress,
+             attempts, max_attempts AS "maxAttempts", started_at AS "startedAt"
+        FROM job
+       WHERE attempts >= max_attempts
+         AND ((status = 'RUNNING' AND locked_until < now()) OR (status = 'PENDING' AND run_at <= now()))
+       ORDER BY updated_at
+       LIMIT 20`;
+    let n = 0;
     for (const job of rows) {
+      const running = job.status === 'RUNNING';
+      const done = await this.failFinal(
+        job,
+        running
+          ? Prisma.sql`status = 'RUNNING' AND locked_until < now() AND attempts >= max_attempts`
+          : Prisma.sql`status = 'PENDING' AND attempts >= max_attempts`,
+        running ? 'lease_expired' : 'attempts_exhausted',
+        running
+          ? 'worker stopped while running this job (lease expired)'
+          : 'job has no attempts left',
+      ).catch((e) => {
+        this.logger.error(`job ${job.id} final failure handling failed: ${String(e)}`);
+        return false;
+      });
+      if (!done) continue;
+      n++;
       this.logger.warn(
-        `job ${job.id} (${job.type}) lease expired on attempt ${job.attempts}/${job.maxAttempts} — failed`,
-      );
-      await this.afterFinalFailure(job, new Error('lease_expired')).catch((e) =>
-        this.logger.error(`job ${job.id} final failure handling failed: ${String(e)}`),
+        `job ${job.id} (${job.type}) ${running ? 'lease expired' : 'out of attempts'} on attempt ${job.attempts}/${job.maxAttempts} — failed`,
       );
     }
-    return rows.length;
+    return n;
+  }
+
+  /**
+   * ปิดงานเป็น FAILED ครั้งสุดท้ายโดยไม่ผ่าน handler (lease หมด / ปิด worker ตอนครบครั้ง) — **transaction เดียว** (review 12 ธ.ค. รอบ 2 ข้อ 5):
+   * เปลี่ยนสถานะ (เฉพาะแถวที่ยังเข้า `guard` — worker เดียวเท่านั้นที่ได้) + `onFinalFailure` ของโมดูลเจ้าของ + `job.completed`
+   * → ไม่มีช่วงที่งานเป็น FAILED แล้วแต่การนำเข้า/ส่งออกยังค้าง "กำลังทำ" · `onFinalFailure` ล้ม = rollback แล้วปิดงาน + ยิง event
+   * โดยไม่มี hook (เหมือนทาง handler throw — งานต้องจบ ไม่วนลองไม่สิ้นสุด) · คืน true เมื่อเป็นผู้ปิด
+   */
+  private async failFinal(
+    job: Job,
+    guard: Prisma.Sql,
+    code: string,
+    message: string,
+  ): Promise<boolean> {
+    const o = this.opts.get(job.type);
+    const err = new Error(code);
+    const flip = (tx: Tx) => tx.$executeRaw`
+      UPDATE job SET status = 'FAILED', finished_at = now(), locked_until = NULL, updated_at = now(),
+                     error = jsonb_build_object('code', ${code}, 'message', ${message})
+       WHERE id = ${job.id}::uuid AND ${guard}`;
+    const close = (withHook: boolean) =>
+      this.db.withTenant(job.tenantId, async (tx) => {
+        if ((await flip(tx)) !== 1) return false;
+        if (withHook && o?.onFinalFailure)
+          await o.onFinalFailure({ tenantId: job.tenantId, job, tx, error: err });
+        if (o?.publicEvent) await this.emitCompleted(tx, job.id);
+        return true;
+      });
+    let done: boolean;
+    try {
+      done = await close(true);
+    } catch (e) {
+      if (!o?.onFinalFailure) throw e;
+      this.logger.warn(`job ${job.id} onFinalFailure failed: ${String(e)}`);
+      done = await close(false);
+    }
+    if (done) await this.notifyDone(job, 'job.failed');
+    return done;
   }
 
   /**
@@ -197,7 +252,7 @@ export class JobQueue {
           LEFT JOIN LATERAL (
             SELECT max(x.started_at) AS last_started FROM job x WHERE x.tenant_id = j.tenant_id
           ) t ON true
-         WHERE ((j.status = 'PENDING' AND j.run_at <= now())
+         WHERE ((j.status = 'PENDING' AND j.run_at <= now() AND j.attempts < j.max_attempts)
              OR (j.status = 'RUNNING' AND j.locked_until < now() AND j.attempts < j.max_attempts))
            AND NOT EXISTS (SELECT 1 FROM busy b WHERE b.tenant_id = j.tenant_id)
          ORDER BY t.last_started ASC NULLS FIRST, j.run_at ASC, j.created_at ASC
@@ -242,18 +297,34 @@ export class JobQueue {
   }
 
   /**
-   * ปิด worker แล้วงานยังไม่จบในเวลาที่รอ → คืนเป็น PENDING ให้ worker อื่นหยิบได้ทันที (ไม่ต้องรอ lease 5 นาที)
-   * `attempts` คงเดิม: รอบใหม่ได้เลขครั้งถัดไป → ผลของรอบที่ถูกทิ้ง (ถ้ายังเขียนทัน) ถูกกันด้วยเลขครั้ง (fencing เดิม)
-   * เรียกเป็นขั้นสุดท้ายก่อนจบ process เท่านั้น — คืนจำนวนที่คืน
+   * ปิด worker แล้วงานยังไม่จบในเวลาที่รอ (เรียกเป็นขั้นสุดท้ายก่อนจบ process เท่านั้น):
+   * - ยังเหลือครั้ง → คืนเป็น PENDING ให้ worker อื่นหยิบได้ทันที (ไม่ต้องรอ lease 5 นาที) · `attempts` คงเดิม: รอบใหม่ได้เลขครั้งถัดไป
+   *   → ผลของรอบที่ถูกทิ้ง (ถ้ายังเขียนทัน) ถูกกันด้วยเลขครั้ง (fencing เดิม)
+   * - ครบครั้งแล้ว (เช่น `maxAttempts: 1`) → FAILED `worker_shutdown` + ทางล้มครั้งสุดท้าย (`failFinal`) — ไม่รันซ้ำทุกครั้งที่ deploy
+   *   และงานที่ทำ worker ล่มไม่วนไม่จบ (review 12 ธ.ค. รอบ 2 ข้อ 1)
    */
-  async releaseInFlight(): Promise<number> {
-    let n = 0;
-    for (const job of [...this.inFlight.values()])
-      n += await this.prisma.platform.$executeRaw`
-        UPDATE job SET status = 'PENDING', locked_until = NULL, run_at = now(), updated_at = now(),
-               error = jsonb_build_object('code', 'worker_shutdown', 'message', 'worker stopped — job released for another run')
-         WHERE id = ${job.id}::uuid AND status = 'RUNNING' AND attempts = ${job.attempts}`;
-    return n;
+  async releaseInFlight(): Promise<{ released: number; failed: number }> {
+    const out = { released: 0, failed: 0 };
+    for (const job of [...this.inFlight.values()]) {
+      if (job.attempts < job.maxAttempts) {
+        out.released += await this.prisma.platform.$executeRaw`
+          UPDATE job SET status = 'PENDING', locked_until = NULL, run_at = now(), updated_at = now(),
+                 error = jsonb_build_object('code', 'worker_shutdown', 'message', 'worker stopped — job released for another run')
+           WHERE id = ${job.id}::uuid AND status = 'RUNNING' AND attempts = ${job.attempts} AND attempts < max_attempts`;
+        continue;
+      }
+      const failed = await this.failFinal(
+        job,
+        Prisma.sql`status = 'RUNNING' AND attempts = ${job.attempts}`,
+        'worker_shutdown',
+        'worker stopped while running this job — no attempts left',
+      ).catch((e) => {
+        this.logger.error(`job ${job.id} final failure handling failed: ${String(e)}`);
+        return false;
+      });
+      if (failed) out.failed++;
+    }
+    return out;
   }
 
   private async extendLease(job: Job): Promise<void> {

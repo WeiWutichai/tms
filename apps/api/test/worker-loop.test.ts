@@ -2,7 +2,7 @@ import { EventEmitter } from 'node:events';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { installProcessGuards, WorkerLoop } from '../src/jobs/worker-loop';
+import { installProcessGuards, jobConcurrency, WorkerLoop } from '../src/jobs/worker-loop';
 
 const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const until = async (cond: () => boolean) => {
@@ -95,5 +95,25 @@ describe('worker loops + process guards (review 12 ธ.ค. M1/M3)', () => {
     expect(tasks.map((t) => t.name)).toContain('runPlanMigrations');
     const missing = tasks.filter((t) => !/\.catch\(/.test(t.body)).map((t) => t.name);
     expect(missing).toEqual([]);
+  });
+
+  it('รอบ 2 ข้อ 4: slot ของ job ไม่เกินครึ่งของ connection pool (connection_limit ใน URL หรือ CPU × 2 + 1)', () => {
+    const url = 'postgresql://u:p@db:5432/tms?schema=public';
+    // 2 vCPU → pool 5 → 2 slot (ขอ 3)
+    expect(jobConcurrency(undefined, url, 2)).toEqual({
+      slots: 2,
+      requested: 3,
+      pool: 5,
+      clamped: true,
+    });
+    expect(jobConcurrency('3', url, 4)).toMatchObject({ slots: 3, pool: 9, clamped: false });
+    expect(jobConcurrency('8', `${url}&connection_limit=10`, 2)).toMatchObject({
+      slots: 5,
+      pool: 10,
+      clamped: true,
+    });
+    expect(jobConcurrency('1', url, 1)).toMatchObject({ slots: 1, clamped: false });
+    expect(jobConcurrency('abc', undefined, 1)).toMatchObject({ slots: 1, requested: 3, pool: 3 });
+    expect(jobConcurrency('4', `${url}&connection_limit=1`, 8)).toMatchObject({ slots: 1 });
   });
 });

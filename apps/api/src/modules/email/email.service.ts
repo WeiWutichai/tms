@@ -72,6 +72,9 @@ export class EmailService {
 /** ต้องยาวกว่า timeout ของ SMTP รวมกัน (transport.ts: 20+20+60 วิ) — ไม่งั้น worker อื่นหยิบซ้ำระหว่างส่ง */
 const LEASE_MS = 5 * 60_000;
 
+/** เครื่องหมายของแถวที่ส่งถึงแล้วแต่บันทึกสถานะไม่ได้ (พักเป็น SENDING ไม่มีวันหมด lease — `EmailDispatcher.settleDelivered`) */
+export const DELIVERED_UNRECORDED = 'delivered_status_unrecorded';
+
 /** บันทึก SENT ไม่สำเร็จหลังส่งถึงแล้ว → ลองบันทึกซ้ำตามช่วงนี้ (ms) ก่อนยอมปล่อยให้ lease หมด */
 const SENT_WRITE_RETRY_MS = [200, 1000, 3000] as const;
 
@@ -183,10 +186,7 @@ export class EmailDispatcher {
       }
     } catch (err) {
       if (delivered) {
-        // ส่งถึงผู้ให้บริการแล้วแต่บันทึกไม่ได้ — คงเป็น SENDING (lease หมดแล้วจึงถูกหยิบอีกรอบ) ไม่แตะสถานะ/ธงเอกสาร
-        this.logger.error(
-          `email ${m.id} (${m.template}) delivered but status update failed: ${String((err as Error).message ?? err).slice(0, 300)}`,
-        );
+        await this.settleDelivered(m, err);
         return true;
       }
       const msg = String((err as Error).message ?? err).slice(0, 500);
@@ -209,6 +209,52 @@ export class EmailDispatcher {
             FROM e WHERE n.email_outbox_id = e.id AND n.status = 'QUEUED' RETURNING n.id)${failDocumentEmails('email_failed')}`;
     }
     return true;
+  }
+
+  /**
+   * ส่งถึงแล้วแต่คำสั่งบันทึก SENT ชุดเต็มล้มทุกครั้ง (review 12 ธ.ค. รอบ 2 ข้อ 3) — แถวต้องไม่ค้าง SENDING พร้อม lease:
+   * lease หมดแล้ว claim จะส่งซ้ำ หรือ (ครบครั้ง) ปิด FAILED แล้วล้างธง "ส่งลูกค้าแล้ว" ทั้งที่ลูกค้าได้รับ
+   * 1) บันทึก SENT แบบน้อยที่สุด (แถว outbox อย่างเดียว ไม่มีค่าจากผู้ให้บริการ) แล้วตามด้วยแถวที่อ้างถึง (แจ้งเตือน/การส่งเอกสาร)
+   * 2) ยังไม่ได้ → พักแถว: lease ไม่มีวันหมด + เครื่องหมาย `delivered_status_unrecorded` — claim ไม่ส่งซ้ำและไม่ปิด FAILED · รอคนตรวจ
+   * 3) พักก็ไม่ได้ (ฐานข้อมูลใช้ไม่ได้เลย) → ทำอะไรต่อไม่ได้ ลง log ระดับ error (lease หมดแล้วอาจถูกส่งซ้ำ)
+   */
+  private async settleDelivered(m: EmailOutbox, cause: unknown): Promise<void> {
+    const db = this.prisma.platform;
+    const why = String((cause as Error)?.message ?? cause).slice(0, 300);
+    try {
+      const n = await db.$executeRaw`
+        UPDATE email_outbox SET status = 'SENT', sent_at = now(), locked_until = NULL, text_body = NULL,
+               html_body = NULL, error = NULL, updated_at = now()
+         WHERE id = ${m.id}::uuid AND status = 'SENDING' AND attempts = ${m.attempts}`;
+      if (n === 1) {
+        await db.$executeRaw`
+          UPDATE notification SET status = 'SENT', sent_at = now(), updated_at = now()
+           WHERE email_outbox_id = ${m.id}::uuid AND status = 'QUEUED'`;
+        await db.$executeRaw`
+          UPDATE document_email SET status = 'SENT', sent_at = now(), updated_at = now()
+           WHERE email_outbox_id = ${m.id}::uuid AND status = 'QUEUED'`;
+      }
+      this.logger.error(
+        `email ${m.id} (${m.template}) delivered — full status update failed (${why}); recorded as SENT without provider id`,
+      );
+      return;
+    } catch (e) {
+      this.logger.error(
+        `email ${m.id} (${m.template}) delivered — minimal status update failed: ${String((e as Error)?.message ?? e).slice(0, 300)}`,
+      );
+    }
+    try {
+      await db.$executeRaw`
+        UPDATE email_outbox SET locked_until = 'infinity', error = ${DELIVERED_UNRECORDED}, updated_at = now()
+         WHERE id = ${m.id}::uuid AND status = 'SENDING' AND attempts = ${m.attempts}`;
+      this.logger.error(
+        `email ${m.id} (${m.template}) delivered but status could not be recorded (${why}) — parked as SENDING, needs manual check`,
+      );
+    } catch (e) {
+      this.logger.error(
+        `email ${m.id} (${m.template}) delivered but neither status nor park could be written (${String((e as Error)?.message ?? e).slice(0, 200)}) — may be sent again after the lease expires`,
+      );
+    }
   }
 
   /** ส่งที่ค้างทั้งหมด (test/งานเล็ก) */

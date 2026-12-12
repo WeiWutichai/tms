@@ -1,3 +1,5 @@
+import { cpus } from 'node:os';
+
 export interface WorkerLoopOptions {
   /** จำนวน slot ที่วนพร้อมกันใน process นี้ (ค่าเริ่ม 1) */
   concurrency?: number;
@@ -112,4 +114,26 @@ export function installProcessGuards(
     target.off('unhandledRejection', onRejection);
     target.off('uncaughtException', onException);
   };
+}
+
+/**
+ * จำนวน slot ของ job ที่ใช้จริง (review 12 ธ.ค. รอบ 2 ข้อ 4): ค่าที่ขอ (`JOB_CONCURRENCY`, ค่าเริ่ม 3) แต่ไม่เกินครึ่งของ
+ * connection pool ของ client แอป — job 1 งานถือ connection 1 ตัวตลอด transaction; เครื่อง 2 vCPU (pool 5) รัน 3 งานยาวพร้อม outbox
+ * 4 slot แล้ว pool หมด (คำขอรอจน timeout) · ขนาด pool = `connection_limit` ใน URL ถ้าตั้ง ไม่งั้นค่าเริ่มของ Prisma (CPU × 2 + 1)
+ */
+export function jobConcurrency(
+  requested: string | undefined,
+  databaseUrl: string | undefined,
+  cpuCount: number = cpus().length,
+): { slots: number; requested: number; pool: number; clamped: boolean } {
+  const want = Math.max(1, Math.floor(Number(requested) || 3));
+  let limit = NaN;
+  try {
+    limit = Number(new URL(databaseUrl ?? '').searchParams.get('connection_limit'));
+  } catch {
+    /* URL อ่านไม่ได้ — ใช้ค่าเริ่มของ Prisma */
+  }
+  const pool = Number.isInteger(limit) && limit > 0 ? limit : Math.max(1, cpuCount) * 2 + 1;
+  const slots = Math.max(1, Math.min(want, Math.floor(pool / 2)));
+  return { slots, requested: want, pool, clamped: slots < want };
 }

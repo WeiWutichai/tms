@@ -4,7 +4,7 @@ import { AppModule } from './app.module';
 import { createLogger, PinoNestLogger } from './common/logger';
 import { assertNoDevKeys } from './common/crypto';
 import { JobQueue } from './jobs/job-queue.service';
-import { installProcessGuards, WorkerLoop } from './jobs/worker-loop';
+import { installProcessGuards, jobConcurrency, WorkerLoop } from './jobs/worker-loop';
 import { EmailDispatcher } from './modules/email/email.service';
 import { MessageDispatcher } from './modules/messaging/message-dispatcher';
 import { DriverPushDispatcher } from './modules/driver-app/push/driver-push.dispatcher';
@@ -109,8 +109,15 @@ async function main() {
   const pushLoop = new WorkerLoop('driver-push', () => driverPush.runOnce(), {
     onError: onLoopError,
   });
+  // จำนวน slot ไม่เกินครึ่งของ connection pool (job 1 งานถือ connection 1 ตัวตลอด transaction — ที่เหลือให้ outbox/อีเมล/งานรายรอบ)
+  const jobSlots = jobConcurrency(process.env.JOB_CONCURRENCY, process.env.APP_DATABASE_URL);
+  if (jobSlots.clamped)
+    log.warn(
+      jobSlots,
+      'JOB_CONCURRENCY ลดลงตามขนาด connection pool (ตั้ง connection_limit ใน APP_DATABASE_URL เพื่อเพิ่ม)',
+    );
   const jobLoop = new WorkerLoop('job', () => queue.runOnce(), {
-    concurrency: Math.max(1, Math.floor(Number(process.env.JOB_CONCURRENCY) || 3)),
+    concurrency: jobSlots.slots,
     onError: onLoopError,
   });
   const loops = [mailLoop, messageLoop, pushLoop, jobLoop];
@@ -456,8 +463,9 @@ async function main() {
   if (left.length) {
     // รอครบเวลาแล้วยังไม่จบ: job คืนเป็น PENDING (worker ตัวถัดไปหยิบได้ทันที) · อีเมล/ข้อความ/push ที่กำลังส่ง ไม่คืน
     // (คืน = เสี่ยงส่งซ้ำ) ปล่อยให้ lease หมดตามเดิม · แล้วออกเลย — ไม่รอ handler ที่ค้าง
-    const jobs = await queue.releaseInFlight().catch((e) => (log.error(e), 0));
-    log.warn({ unfinished: left, jobsReleased: jobs }, 'worker stopped with work in flight');
+    // (job ที่ครบจำนวนครั้งแล้วไม่คืน — ปิดเป็น FAILED + แจ้งผู้สั่ง)
+    const jobs = await queue.releaseInFlight().catch((e) => (log.error(e), null));
+    log.warn({ unfinished: left, jobs }, 'worker stopped with work in flight');
     // ออกทันทีหลังคืนงาน (ไม่ปิด context ก่อน) — handler ที่ค้างต้องไม่ทำงานต่อซ้อนกับรอบใหม่ของ worker อื่น
     process.exit(exitCode);
   }

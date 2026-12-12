@@ -63,8 +63,21 @@ describe('job framework (ST0-T11)', () => {
         await new Promise<void>((r) => gates.set(job.id, r));
         return { done: true };
       },
-      { outsideTransaction: true },
+      {
+        outsideTransaction: true,
+        publicEvent: true,
+        onFinalFailure: async ({ job, error }) => {
+          finalFailures.push({ id: job.id, error: String(error), visible: -1 });
+        },
+      },
     );
+    // รอบ 2 ข้อ 5: hook ของโมดูลเจ้าของล้ม — งานยังต้องจบ
+    queue.register('test.badhook', async () => ({}), {
+      publicEvent: true,
+      onFinalFailure: async () => {
+        throw new Error('hook down');
+      },
+    });
   });
   afterAll(async () => {
     await app.close();
@@ -211,29 +224,88 @@ describe('job framework (ST0-T11)', () => {
     );
   });
 
-  it('review M3: ปิด worker ระหว่างงานยังไม่จบ → คืนเป็น PENDING ทันที · ผลของรอบที่ถูกทิ้งเขียนทับไม่ได้', async () => {
+  it('review M3 + รอบ 2 ข้อ 1: ปิด worker ระหว่างงานยังไม่จบ — ยังเหลือครั้ง → PENDING ทันที (ผลรอบเก่าเขียนทับไม่ได้) · ครบครั้งแล้ว → FAILED + onFinalFailure ไม่รันซ้ำ', async () => {
     const t = (await createTenant(plat)).id;
+    const t2 = (await createTenant(plat)).id;
     const job = await plat.job.create({
-      data: { tenantId: t, type: 'test.block', maxAttempts: 1 },
+      data: { tenantId: t, type: 'test.block', maxAttempts: 2 },
+    });
+    const once = await plat.job.create({
+      data: { tenantId: t2, type: 'test.block', maxAttempts: 1 },
     });
     const before = started.length;
+    const failuresBefore = finalFailures.length;
     const run = queue.runOnce();
-    await until(() => started.length === before + 1);
-    expect(await queue.releaseInFlight()).toBe(1);
+    const runOnce1 = queue.runOnce();
+    await until(() => started.length === before + 2);
+    expect(await queue.releaseInFlight()).toEqual({ released: 1, failed: 1 });
     let j = await plat.job.findUniqueOrThrow({ where: { id: job.id } });
     expect(j).toMatchObject({ status: 'PENDING', attempts: 1, lockedUntil: null });
     expect(j.error).toMatchObject({ code: 'worker_shutdown' });
-    // worker ตัวใหม่หยิบรอบใหม่ (ครั้งที่ 2) ระหว่างที่ handler รอบเก่ายังไม่จบ
+    // งาน maxAttempts 1 (เช่น ส่งออกข้อมูลทั้งบริษัท): ไม่คืน → FAILED + ทางล้มครั้งสุดท้าย + job.completed
+    const o = await plat.job.findUniqueOrThrow({ where: { id: once.id } });
+    expect(o).toMatchObject({ status: 'FAILED', attempts: 1, lockedUntil: null });
+    expect(o.error).toMatchObject({ code: 'worker_shutdown' });
+    expect(finalFailures.slice(failuresBefore).map((f) => f.id)).toEqual([once.id]);
+    expect(
+      await plat.domainEvent.count({
+        where: { tenantId: t2, type: 'job.completed', localId: once.id },
+      }),
+    ).toBe(1);
+    // worker ตัวใหม่หยิบรอบใหม่ (ครั้งที่ 2) ของงานที่คืน ระหว่างที่ handler รอบเก่ายังไม่จบ — งานที่ FAILED ไม่ถูกหยิบ
     const again = await queue.claim();
     expect(again).toMatchObject({ id: job.id, attempts: 2 });
-    // handler รอบเก่าจบทีหลัง → เขียนผลไม่ได้ (เลขครั้งไม่ตรง)
+    expect(await queue.claim()).toBeNull();
+    // handler รอบเก่าจบทีหลัง → เขียนผลไม่ได้ (เลขครั้งไม่ตรง / ไม่ใช่ RUNNING แล้ว)
     gates.get(job.id)!();
-    await run;
+    gates.get(once.id)!();
+    await Promise.all([run, runOnce1]);
     j = await plat.job.findUniqueOrThrow({ where: { id: job.id } });
     expect(j).toMatchObject({ status: 'RUNNING', attempts: 2, result: null });
+    expect((await plat.job.findUniqueOrThrow({ where: { id: once.id } })).status).toBe('FAILED');
     await plat.job.update({
       where: { id: job.id },
       data: { status: 'SKIPPED', lockedUntil: null },
     });
+  });
+
+  it('รอบ 2 ข้อ 1: PENDING ที่ครบจำนวนครั้งแล้วไม่ถูกหยิบ (งานที่ทำ worker ล่มไม่วนไม่จบ) → FAILED attempts_exhausted', async () => {
+    const t = (await createTenant(plat)).id;
+    const job = await plat.job.create({
+      data: { tenantId: t, type: 'test.dead', maxAttempts: 2, attempts: 2, status: 'PENDING' },
+    });
+    const ranBefore = ran.length;
+    while (await queue.runOnce());
+    expect(ran.length).toBe(ranBefore);
+    const j = await plat.job.findUniqueOrThrow({ where: { id: job.id } });
+    expect(j).toMatchObject({ status: 'FAILED', attempts: 2 });
+    expect(j.error).toMatchObject({ code: 'attempts_exhausted' });
+    expect(finalFailures.some((f) => f.id === job.id)).toBe(true);
+  });
+
+  it('รอบ 2 ข้อ 5: ปิดสถานะ + onFinalFailure + job.completed อยู่ใน transaction เดียว — hook ล้ม = งานยังจบ (FAILED + event) ไม่ค้าง RUNNING', async () => {
+    const t = (await createTenant(plat)).id;
+    const job = await plat.job.create({
+      data: {
+        tenantId: t,
+        type: 'test.badhook',
+        maxAttempts: 1,
+        attempts: 1,
+        status: 'RUNNING',
+        lockedUntil: new Date(Date.now() - 1000),
+      },
+    });
+    expect(await queue.failExpired()).toBe(1);
+    const j = await plat.job.findUniqueOrThrow({ where: { id: job.id } });
+    expect(j.status).toBe('FAILED');
+    expect(j.error).toMatchObject({ code: 'lease_expired' });
+    const ev = await plat.domainEvent.findMany({
+      where: { tenantId: t, type: 'job.completed', localId: job.id },
+    });
+    expect(ev).toHaveLength(1);
+    expect((ev[0]!.snapshot as { status: string }).status).toBe('failed');
+    // ทำซ้ำไม่มีผล (ไม่มี event ที่สอง)
+    expect(await queue.failExpired()).toBe(0);
+    expect(await plat.domainEvent.count({ where: { tenantId: t, type: 'job.completed' } })).toBe(1);
   });
 });

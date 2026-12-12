@@ -564,39 +564,48 @@ describe('webhook ops (ST7-T05)', () => {
     expect(await failures()).toBe(1);
   });
 
-  it('review 12 ธ.ค. L6: ถอดรหัส secret ไม่ได้ → บันทึก delivery invalid_request ครั้งเดียว (ไม่ยิง ไม่ลองใหม่ ไม่นับปิดอัตโนมัติ)', async () => {
+  it('review 12 ธ.ค. L6: ถอดรหัส secret ไม่ได้ → ไม่ยิง บันทึก delivery invalid_request แต่ยังลองใหม่ตามตาราง (ไม่นับปิดอัตโนมัติ) · key กลับมา = ส่งได้ event ไม่หาย', async () => {
     const h = await createHook(['order.created']);
-    // secret ถูกเข้ารหัสด้วย key ที่ถูกถอดออกจาก FIELD_ENCRYPTION_KEYS แล้ว
+    const good = (await plat.webhookEndpoint.findUniqueOrThrow({ where: { id: ep(h.id) } }))
+      .secretEnc;
+    // secret ถูกเข้ารหัสด้วย key ที่ไม่อยู่ใน FIELD_ENCRYPTION_KEYS (ตั้งค่าผิดตอน deploy / ถอด key เก่า)
     await plat.webhookEndpoint.update({
       where: { id: ep(h.id) },
       data: { secretEnc: 'v1.retired-key.aXY.dGFn.Y3Q' },
     });
     const ev = await emit('order.created');
     await drain();
-    await drain();
     expect(rx.hits).toHaveLength(0);
     const rows = await plat.webhookDelivery.findMany({ where: { eventId: ev.id } });
     expect(rows).toHaveLength(1);
     expect(rows[0]).toMatchObject({
-      status: 'EXHAUSTED',
+      status: 'FAILED',
       errorCode: 'invalid_request',
-      errorClass: 'VALIDATION',
+      errorClass: 'TRANSIENT',
       responseStatus: null,
-      nextRetryAt: null,
+      attempt: 1,
     });
+    expect(rows[0]!.nextRetryAt).not.toBeNull();
     expect(rows[0]!.errorMessage).toContain('cannot be decrypted');
     expect(JSON.stringify(rows[0]!.requestHeaders)).not.toContain('X-TMS-Signature');
-    const cmd = await plat.integrationOutbox.findFirstOrThrow({
-      where: { targetId: ep(h.id), sink: 'webhook', eventId: ev.id },
-    });
-    expect(cmd.status).toBe('FAILED_FINAL');
+    const cmd = () =>
+      plat.integrationOutbox.findFirstOrThrow({
+        where: { targetId: ep(h.id), sink: 'webhook', eventId: ev.id },
+      });
+    expect((await cmd()).status).toBe('FAILED_RETRYABLE');
     const e = await plat.webhookEndpoint.findUniqueOrThrow({ where: { id: ep(h.id) } });
     expect(e).toMatchObject({ status: 'ACTIVE', consecutiveFailures: 0 });
     // ผู้ดูแลเห็นในประวัติการส่ง
     const list = await api(app, token)
       .get(`/v1/webhook-deliveries?eventId=${encodeId('event', ev.id)}`)
       .expect(200);
-    expect(list.body.data[0]).toMatchObject({ status: 'exhausted', errorCode: 'invalid_request' });
+    expect(list.body.data[0]).toMatchObject({ status: 'failed', errorCode: 'invalid_request' });
+    // แก้ key แล้ว (ค่าเดิมถอดรหัสได้อีก) → รอบถัดไปส่งถึง — event ไม่หาย
+    await plat.webhookEndpoint.update({ where: { id: ep(h.id) }, data: { secretEnc: good } });
+    await drain();
+    expect(rx.hits).toHaveLength(1);
+    expect(rx.hits[0]!.headers['x-tms-attempt']).toBe('2');
+    expect((await cmd()).status).toBe('DONE');
   });
 
   it('review 12 ธ.ค. L5: GET /v1/events ตัด event ของข้อมูลตัวอย่างด้วย subquery — แบ่งหน้า/เรียง/กรองเวลาได้ผลเดิม', async () => {

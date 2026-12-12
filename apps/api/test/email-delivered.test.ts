@@ -1,6 +1,7 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { EmailDispatcher } from '../src/modules/email/email.service';
+import { PrismaClient } from '@prisma/client';
+import { DELIVERED_UNRECORDED, EmailDispatcher } from '../src/modules/email/email.service';
 import type { EmailMessage, EmailTransport } from '../src/modules/email/transport';
 import { bootApp, platform, truncateAll } from './helpers';
 
@@ -33,30 +34,86 @@ describe('email outbox: ส่งถึงแล้วแต่บันทึ�
     }
   }
 
-  it('ครั้งสุดท้าย (attempts = max): ไม่ FAILED ไม่ PENDING ไม่ส่งซ้ำ — คง SENDING พร้อมเนื้อหาเดิม', async () => {
-    const t = new DeliveredButUnrecordable();
-    dispatcher.use(t);
-    const row = await db.emailOutbox.create({
+  const row = (maxAttempts: number, to = 'customer@example.com') =>
+    db.emailOutbox.create({
       data: {
         tenantId: null,
-        toAddress: 'customer@example.com',
+        toAddress: to,
         template: 'reset_password',
         locale: 'th',
         subject: 'หัวเรื่อง',
         textBody: 'เนื้อหา',
         htmlBody: '<p>เนื้อหา</p>',
-        maxAttempts: 1,
+        maxAttempts,
       },
     });
+  const expireLease = (id: string) =>
+    db.$executeRaw`UPDATE email_outbox SET locked_until = now() - interval '1 minute'
+                    WHERE id = ${id}::uuid AND locked_until < 'infinity'`;
+
+  it('ครั้งสุดท้าย (attempts = max): คำสั่งบันทึกชุดเต็มล้ม → บันทึก SENT แบบน้อยที่สุด · lease หมดแล้วก็ไม่ส่งซ้ำ ไม่ FAILED', async () => {
+    const t = new DeliveredButUnrecordable();
+    dispatcher.use(t);
+    const r = await row(1);
     expect(await dispatcher.runOnce()).toBe(true);
     expect(t.sent).toHaveLength(1);
-    const after = await db.emailOutbox.findUniqueOrThrow({ where: { id: row.id } });
-    expect(after).toMatchObject({ status: 'SENDING', attempts: 1, error: null, sentAt: null });
-    expect(after.textBody).toBe('เนื้อหา');
-    expect(after.lockedUntil!.getTime()).toBeGreaterThan(Date.now());
-    // รอบถัดไป (lease ยังไม่หมด) ไม่หยิบ ไม่ส่งซ้ำ
+    const after = await db.emailOutbox.findUniqueOrThrow({ where: { id: r.id } });
+    expect(after).toMatchObject({
+      status: 'SENT',
+      attempts: 1,
+      error: null,
+      lockedUntil: null,
+      textBody: null,
+      providerMessageId: null,
+    });
+    expect(after.sentAt).not.toBeNull();
+    await expireLease(r.id);
     expect(await dispatcher.runOnce()).toBe(false);
     expect(t.sent).toHaveLength(1);
+    expect((await db.emailOutbox.findUniqueOrThrow({ where: { id: r.id } })).status).toBe('SENT');
+  }, 20_000);
+
+  it('รอบ 2 ข้อ 3: บันทึก SENT ไม่ได้เลย → พักแถว (lease ไม่มีวันหมด + เครื่องหมาย) — หลัง lease เดิมหมด claim ไม่ส่งซ้ำและไม่ปิด FAILED', async () => {
+    await db.emailOutbox.deleteMany({});
+    // ฐานปฏิเสธการเปลี่ยนเป็น SENT ของผู้รับรายนี้ (จำลองคำสั่งบันทึกที่ล้มทุกแบบ) — trigger สร้างด้วย owner แล้วลบท้าย test
+    const owner = new PrismaClient({ datasources: { db: { url: process.env.DATABASE_URL } } });
+    await owner.$executeRawUnsafe(`
+      CREATE OR REPLACE FUNCTION test_block_sent() RETURNS trigger LANGUAGE plpgsql AS $$
+      BEGIN
+        IF NEW.status = 'SENT' AND NEW.to_address = 'blocked@example.com' THEN
+          RAISE EXCEPTION 'status write blocked (test)';
+        END IF;
+        RETURN NEW;
+      END $$`);
+    await owner.$executeRawUnsafe(
+      `CREATE TRIGGER test_block_sent BEFORE UPDATE ON email_outbox FOR EACH ROW EXECUTE FUNCTION test_block_sent()`,
+    );
+    try {
+      const sent: EmailMessage[] = [];
+      dispatcher.use({
+        name: 'ok',
+        send: async (m: EmailMessage) => {
+          sent.push(m);
+          return { messageId: 'ok-1' };
+        },
+      });
+      const r = await row(1, 'blocked@example.com');
+      expect(await dispatcher.runOnce()).toBe(true);
+      expect(sent).toHaveLength(1);
+      const parked = await db.$queryRaw<{ status: string; error: string; forever: boolean }[]>`
+        SELECT status::text, error, locked_until = 'infinity' AS forever FROM email_outbox WHERE id = ${r.id}::uuid`;
+      expect(parked[0]).toEqual({ status: 'SENDING', error: DELIVERED_UNRECORDED, forever: true });
+      // เวลาผ่านไปเกิน lease เดิม: ไม่ถูกหยิบ ไม่ถูกปิด FAILED (attempts = max แล้ว) ไม่ส่งซ้ำ
+      await expireLease(r.id);
+      expect(await dispatcher.runOnce()).toBe(false);
+      expect(sent).toHaveLength(1);
+      const still = await db.emailOutbox.findUniqueOrThrow({ where: { id: r.id } });
+      expect(still).toMatchObject({ status: 'SENDING', attempts: 1, textBody: 'เนื้อหา' });
+    } finally {
+      await owner.$executeRawUnsafe(`DROP TRIGGER IF EXISTS test_block_sent ON email_outbox`);
+      await owner.$executeRawUnsafe(`DROP FUNCTION IF EXISTS test_block_sent()`);
+      await owner.$disconnect();
+    }
   }, 20_000);
 
   it('ส่งไม่ถึง (transport ล้ม) ยังตั้งรอบลองใหม่ / FAILED ตามเดิม', async () => {
