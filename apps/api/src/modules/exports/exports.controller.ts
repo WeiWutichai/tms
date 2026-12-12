@@ -293,7 +293,11 @@ export class ExportsController {
   @Get(':id')
   @TenantResource('export')
   @RequireScope('export:run')
-  @ApiOkResponse({ type: ExportDto, description: 'งานส่งออกของผู้เรียกเท่านั้น (ของคนอื่น = 404)' })
+  @ApiOkResponse({
+    type: ExportDto,
+    description:
+      'งานส่งออกของผู้เรียกเท่านั้น (ของคนอื่น = 404) · งานส่งออกข้อมูลทั้งบริษัท: ผู้สั่งต้องยังเป็น owner ณ ตอนขอ (ถูกถอดบทบาทแล้ว = 403 `permission_denied`)',
+  })
   async get(
     @Param('id') id: string,
     @Req() req: Request,

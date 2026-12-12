@@ -19,6 +19,7 @@ import { exportTableDocument } from './export-pdf';
 import { csvCell, type ExportColumn } from '../master/export';
 import { EntitlementService } from '../entitlements/entitlement.service';
 import { NotificationService } from '../notifications/notification.service';
+import { isOwner } from '../settings/settings.service';
 import { EXPORT_RETENTION_DAYS } from '../retention/retention-policy';
 import { ExportRegistry, type ExportSpec } from './export-spec';
 
@@ -82,6 +83,11 @@ export interface FileJobAdapter {
     visibleWhilePending?: boolean;
     /** P1-ST3-T07 ทีม Innovera ที่เข้าใช้งานแทนเห็นไม่ได้ (404) — ไฟล์ทั้งบริษัท */
     hiddenFromImpersonation?: boolean;
+    /**
+     * review 12 ธ.ค. M5: เห็นงาน/ได้ลิงก์ดาวน์โหลดเฉพาะเมื่อผู้เรียก **ยังเป็น** owner ณ ตอนขอ (ไม่ใช่แค่ตอนสั่ง) —
+     * ถูกถอดบทบาทหลังสั่งแล้ว = 403 `permission_denied` (ไฟล์ทั้งบริษัท)
+     */
+    ownerOnly?: boolean;
   } | null;
 }
 
@@ -535,6 +541,12 @@ export class ExportsService implements OnModuleInit {
       if (!d || d.actorId !== (ctx.actorId ?? null)) throw new ProblemException('not_found');
       if (d.hiddenFromImpersonation && ctx.principalType === 'imp')
         throw new ProblemException('not_found');
+      if (d.ownerOnly && !(await isOwner(this.db.tx, ctx.actorId)))
+        throw new ProblemException('permission_denied', undefined, undefined, {
+          module: 'export',
+          action: 'tenant',
+          required: ['owner'],
+        });
       payload = d;
       result = d.result;
       visibleWhilePending = d.visibleWhilePending === true;
