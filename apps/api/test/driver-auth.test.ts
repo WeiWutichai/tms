@@ -1162,6 +1162,7 @@ describe('P2-ST2-T01 login คนขับ OTP + driver_device', () => {
       .send({})
       .expect(201);
     expect(await held(victim)).toBeNull();
+    await ageSend(attacker, 61_000); // พ้นช่วงขอซ้ำ 60 วิของเบอร์เดียวกัน (คำขอแรกถูกนับแม้ไม่ส่ง SMS)
     mark = sent.length;
     await req(attacker);
     expect(gotSms(attacker, mark)).toBe(true);

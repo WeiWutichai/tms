@@ -322,7 +322,10 @@ describe('P1-ST2-T05 สมัครขั้น 3 + สร้างบริษ
       expect(await rowCounts()).toEqual(before);
       expect(await db.appUser.count({ where: { email } })).toBe(0);
       // ปล่อยเลขผู้เสียภาษีให้รอบถัดไป
-      await db.signupSession.update({ where: { id }, data: { status: 'abandoned' } });
+      await db.signupSession.update({
+        where: { id },
+        data: { status: 'abandoned', abandonedAt: new Date() },
+      });
     }
   });
 

@@ -398,6 +398,6 @@ async function hashOf(body: object): Promise<string> {
           .map((k) => `${JSON.stringify(k)}:${stable(v[k])}`)
           .join(',')}}`;
   return createHash('sha256')
-    .update(`POST /v1/companies\n${stable(body)}`)
+    .update(`POST /v1/companies\ndev|user-test|\n${stable(body)}`) // review L2: ผู้เรียก (pt|actor|actAs) อยู่ใน hash
     .digest('hex');
 }
