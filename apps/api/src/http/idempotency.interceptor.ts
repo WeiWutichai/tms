@@ -5,7 +5,7 @@ import { createHash } from 'node:crypto';
 import type { Request, Response } from 'express';
 import { from, Observable, of } from 'rxjs';
 import { catchError, mergeMap } from 'rxjs/operators';
-import { IDEMPOTENCY_LOCK_MS } from '../common/decorators';
+import { IDEMPOTENCY_LOCK_MS, NO_IDEMPOTENT_REPLAY } from '../common/decorators';
 import { ProblemException } from '../common/problem';
 import { requestContext } from '../common/request-context';
 import { DbService } from '../db/db.service';
@@ -30,6 +30,8 @@ function stableStringify(v: unknown): string {
  * - key เดิม body ต่าง → 422 idempotency_mismatch
  * - key เดิมกำลังประมวลผล → 409 idempotency_in_progress
  * scope = (tenant, key, path) เก็บ 24 ชม.; คำขอที่ error ไม่ถูกจำ (ลองใหม่ได้)
+ * - key เดิมจากผู้เรียกคนอื่น (ผู้ใช้/คนขับคนละคน หรือผู้ใช้ ↔ API key) → 422 idempotency_mismatch — ผู้เรียกอยู่ใน request hash (review L2)
+ * - route ที่ติด `@NoIdempotentReplay()` (คืนค่าลับ/token) ไม่จำและไม่เล่นซ้ำ
  */
 @Injectable()
 export class IdempotencyInterceptor implements NestInterceptor {
@@ -42,8 +44,12 @@ export class IdempotencyInterceptor implements NestInterceptor {
     const req = context.switchToHttp().getRequest<Request>();
     const res = context.switchToHttp().getResponse<Response>();
     const key = req.header('idempotency-key');
-    const tenantId = requestContext.get()?.tenantId;
+    const ctx = requestContext.get();
+    const tenantId = ctx?.tenantId;
     if (req.method !== 'POST' || !key || !tenantId) return next.handle();
+    // review L2: route ที่คืนค่าลับ/token ไม่จำและไม่เล่นซ้ำ (ไม่มีอะไรถูกเก็บลงตาราง)
+    if (this.reflector.get<boolean>(NO_IDEMPOTENT_REPLAY, context.getHandler()))
+      return next.handle();
     if (!KEY_RE.test(key)) {
       throw new ProblemException(
         'bad_request',
@@ -53,7 +59,14 @@ export class IdempotencyInterceptor implements NestInterceptor {
 
     const path = req.baseUrl + req.path;
     // body ดิบ (ไฟล์) hash ตรง ๆ — ไม่แปลงเป็น JSON ทีละ byte (QA P1-ST3-T04)
-    const h = createHash('sha256').update(`${req.method} ${path}\n`);
+    // review 12 ธ.ค. 2569 L2: ผูก key กับผู้เรียก — ผู้เรียกคนอื่นในบริษัทเดียวกันที่ใช้ key + body เดิม = 422 idempotency_mismatch
+    // (ไม่ได้ response ของคนแรก: การเล่นซ้ำตอบก่อนถึง handler จึงข้ามด่านใน handler เช่น step-up / "เฉพาะผู้สั่ง")
+    // ผู้เรียก = ชนิด principal + actor (ผู้ใช้ / คนขับ / ลิงก์) + ทีมงานที่เข้าใช้งานแทน
+    // API key / OAuth client ผูกแค่ชนิด (`client`) ไม่ผูกราย key: งานเชื่อมระบบที่ลองใหม่หลังหมุน key หรือจาก worker อีกตัว
+    // ยังได้ response เดิม (สิทธิ์ของ key ตรวจด้วย scope ที่ guard ทุกครั้งอยู่แล้ว) — แต่ผู้ใช้เล่นซ้ำของ key ไม่ได้และกลับกัน
+    const pt = ctx?.principalType ?? '';
+    const caller = `${pt}|${pt === 'client' ? '' : (ctx?.actorId ?? '')}|${ctx?.actAs ?? ''}`;
+    const h = createHash('sha256').update(`${req.method} ${path}\n${caller}\n`);
     if (Buffer.isBuffer(req.body)) h.update('raw:').update(req.body);
     else h.update(stableStringify(req.body ?? null));
     const requestHash = h.digest('hex');

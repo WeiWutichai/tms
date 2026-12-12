@@ -325,7 +325,8 @@ export class DriverAuthService {
   /** คนขับที่ไม่ลบ/ไม่ปิด ของเบอร์นี้ในบริษัทจริง (ไม่รวม sandbox) — ยังไม่กรองรถร่วม/สถานะบริษัท */
   private async candidates(e164: string): Promise<Candidate[]> {
     const rows = await this.db.driver.findMany({
-      where: { phoneNorm: phoneNorm(e164), ...DRIVER_USABLE },
+      // review L5: เบอร์ที่ API key เปลี่ยน (ยังไม่มีผู้ใช้ยืนยัน) ไม่นับเป็นเจ้าของเบอร์ — ไม่ส่ง OTP / เข้าด้วย OTP ไม่ได้ (QR ยังใช้ได้)
+      where: { phoneNorm: phoneNorm(e164), appOtpHeldAt: null, ...DRIVER_USABLE },
       select: { id: true, tenantId: true, employmentType: true },
     });
     const live = rows.length

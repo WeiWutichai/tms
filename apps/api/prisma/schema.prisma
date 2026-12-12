@@ -980,6 +980,8 @@ model Driver {
   name               String
   phone              String /// เบอร์ตามที่กรอก (ใช้ login แอปคนขับภายหลัง — M1)
   phoneNorm          String                         @map("phone_norm") /// 0XXXXXXXXX (ตัด +66/ขีด/ช่องว่าง) — ห้ามซ้ำในคนขับที่ยังไม่ปิดใช้งาน
+  /// review 12 ธ.ค. 2569 L5: เบอร์ถูกเปลี่ยนโดย API key / OAuth client → OTP แอปคนขับของคนขับนี้ถูกพักจนกว่าผู้ใช้ที่ login จะบันทึกเบอร์เองหรือออกใบเข้าสู่ระบบ (QR)
+  appOtpHeldAt       DateTime?                      @map("app_otp_held_at") @db.Timestamptz(6)
   nationalIdEnc      String?                        @map("national_id_enc") /// เลขบัตรประชาชน → FieldCipher (docs/04 B "บัตรประชาชน (เข้ารหัส)")
   nationalIdLast4    String?                        @map("national_id_last4") @db.Char(4)
   nationalIdHash     String?                        @map("national_id_hash") /// blind index (HMAC — BLIND_INDEX_KEY) กันคนขับซ้ำ

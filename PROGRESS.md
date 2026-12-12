@@ -3319,3 +3319,15 @@
 - **deploy (ST9):** token อยู่ใน path — ต้องปิดบัง `/link/*` และ `/v1/public/*` ใน access log ของ proxy/LB/CDN (API redact log แล้ว แต่ proxy หน้า API ไม่ผ่านตัวนี้)
 
 - FACT (merge origin/main เข้า p2a2, 1 ธ.ค. 2569 — lead ตัดสินทาง A): แอปคนขับไม่มี key `problem.*` ใน `apps/driver/src/i18n/th.ts` แล้ว — `problem.<code>` มาจาก `problem.gen.ts` (เว็บ) อย่างเดียว; ข้อความกลางที่แอปมีเองย้ายเป็น `apiErr.generic/network/server/upgrade_required/driver_event_expired` (ข้อความไทยเดิม) · `problemMessageKey` = problemKey() → `apiErr.<code>` → ข้อความกลางตาม status · driver jest 187/187
+
+### 12 ธ.ค. 2569 (แก้ผล code review — auth / authorization, lane fxe, branch `fix/review-auth`)
+
+แก้ตามรายงาน review 12 ธ.ค. (01 — authentication, authorization, tenant isolation) · การตัดสินทั้งหมดอยู่ใน `spec/12` §3 (7 แถวท้ายตาราง, [DECISION — lead 12 ธ.ค. 2569, ย้อนได้])
+
+- **M1 มอบบทบาทเกินสิทธิ์ตัวเอง** — `apps/api/src/modules/users/role-grant.ts` (`assertRoleGrant`) ใช้ใน `PUT /users/{id}/roles` และ `POST /users/invitations`: ผู้ที่ไม่ใช่ owner แก้บทบาทตัวเองไม่ได้ (403 `role_self_change_forbidden`) และมอบ/เชิญได้เฉพาะบทบาทที่สิทธิ์รวม ⊆ ของตัวเอง (403 `role_grant_exceeds_own`) → admin มอบ accounting / manager / approver / owner ไม่ได้ · ยังไม่มีทางสร้าง/แก้ role กำหนดเองในโค้ด (ไม่มีอะไรต้องแก้)
+- **M2 ช่องทาง OTP** — `otp-channel.ts`: `SIGNUP_OTP_CHANNEL` / `DRIVER_OTP_CHANNEL` (ไม่ตั้ง = `OTP_CHANNEL` เดิม) · OTP สมัครต้องเป็นอีเมล (sms = API ไม่ยอมเริ่ม + `scripts/deploy/check-env.sh`) · `signup-complete` ไม่สร้าง owner ถ้า OTP ไม่ได้ส่งทางอีเมล · `.env.example`, `infra/deploy/env/app.env.example`
+- **M3 ล็อก Platform Console** — `platform-auth.controller.ts`: นับแบบหน้าต่าง 15 นาทีจาก `login_attempt` (ต่อบัญชี + ต่อ IP), ระหว่างล็อกไม่นับ/ไม่เลื่อนเวลา · `POST /v1/platform/team/{id}/unlock` (SUPER_ADMIN คนอื่น + step-up + เหตุผล + audit `platform.staff_unlocked`) — API อย่างเดียว ไม่มีหน้าจอ
+- **L1** `PasswordPolicy.apply` ปิด `mfa_challenge` / `auth_code` ที่ค้างของผู้ใช้ · **L2** Idempotency-Key ผูกกับผู้เรียก + `@NoIdempotentReplay` (step-up, backup-codes, switch-tenant, me/password) · **L3** login ตรวจ argon2 ครั้งเดียวต่อ hash ที่ต่างกัน · **L4** คงเดิม (spec/01 §2 ขั้น 1 ข้อ 8 ออกแบบให้บอกว่าอีเมลมีบัญชีแล้ว)
+- **L5 (ยืนยันแล้วว่าจริง)** API key ที่มี `master:write` แก้เบอร์คนขับได้และตัวตนในแอป = เบอร์ → migration `0248_driver_app_otp_hold` (`driver.app_otp_held_at`): เบอร์ที่ key เปลี่ยนยังขอ OTP ไม่ได้จนกว่าผู้ใช้ออก QR หรือบันทึกเบอร์เอง · **L6 (ยืนยันแล้วว่าจริง)** `GET /trips/{id}/offer-link` คืน URL ลิงก์ข้อเสนอ/ลิงก์งานให้ token `imp` → ตอนนี้ได้ null
+- test ใหม่: `role-grant.test.ts`, `platform-lockout.test.ts`, `auth-review-12dec.test.ts`, `src/modules/signup/otp-channel.test.ts` + เพิ่มใน `api-plumbing`, `signup-complete`, `subcon-offer-link`, `driver-auth`
+- ค้าง / ให้ PO ดู: (1) หน้าคนขับยังไม่มีป้ายบอกว่า OTP ถูกพัก (ต้นแบบไม่มี) (2) ถ้าจะส่ง OTP สมัครทาง SMS ตามต้นแบบ ต้องเพิ่มขั้นยืนยันอีเมลก่อน (3) Platform Console ยังไม่มีปุ่มปลดล็อกทีมงาน (มีแต่ API)

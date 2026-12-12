@@ -52,7 +52,8 @@ export class TripOffersController {
   @ApiOkResponse({
     type: OfferLinkStateDto,
     description:
-      'ลิงก์ข้อเสนองานที่ใช้ได้ของการจ้างปัจจุบัน (รอตอบ/รับแล้ว) — `link: null` เมื่อไม่มี · ห้าม cache (มี token)',
+      'ลิงก์ข้อเสนองานที่ใช้ได้ของการจ้างปัจจุบัน (รอตอบ/รับแล้ว) — `link: null` เมื่อไม่มี · ห้าม cache (มี token) · ' +
+      'ทีมงานที่เข้าใช้งานแทน (อ่านอย่างเดียว) ได้ `link` / `podLink` เป็น null เสมอ',
   })
   async link(@Param('id') id: string): Promise<OfferLinkStateDto> {
     const trip = await this.trips.get(decodeIdOr404('trip', id));

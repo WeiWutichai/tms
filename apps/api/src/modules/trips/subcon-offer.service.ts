@@ -408,9 +408,12 @@ export class SubconOfferService {
       (await this.messaging.channels()).filter((c) => c.available).map((c) => c.channel),
     );
     const mobile = /^0[689]\d{8}$/.test(phoneNorm((offer.carrier.phone ?? '').trim()));
+    // review 12 ธ.ค. 2569 L6: เข้าใช้งานแทน (อ่านอย่างเดียว — ST1-T24) ไม่ได้ URL ของลิงก์: หน้าลิงก์ (`/public/...`) รับงาน/ปฏิเสธ/กดถึง-ออก/ส่ง POD
+    // ได้โดยไม่ผ่านด่านอ่านอย่างเดียวของ token `imp` → ทีมงานที่ถือ URL จะเขียนข้อมูลของลูกค้าได้ (แบบเดียวกับที่เอกสารไม่ให้ `uploadUrl`)
+    const readOnly = requestContext.require().principalType === 'imp';
     return {
-      link: l ? this.linkDto(offer.id, l) : null,
-      podLink: pod ? this.linkDto(offer.id, pod, true) : null,
+      link: l && !readOnly ? this.linkDto(offer.id, l) : null,
+      podLink: pod && !readOnly ? this.linkDto(offer.id, pod, true) : null,
       channels: {
         line:
           !!l && open.has('line') && LINE_USER_ID_RE.test((offer.carrier.lineContact ?? '').trim()),

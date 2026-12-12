@@ -1111,4 +1111,88 @@ describe('P2-ST2-T01 login คนขับ OTP + driver_device', () => {
       await appDb.$disconnect();
     }
   });
+  it('review 12 ธ.ค. L5: เบอร์ที่ API key เปลี่ยน ยังขอ OTP เข้าแอปไม่ได้ จนกว่าผู้ใช้ที่ login จะออก QR หรือบันทึกเบอร์เอง', async () => {
+    const t = await createTenantWithDefaults(db, { name: 'บริษัท คีย์เปลี่ยนเบอร์' });
+    await db.tenantEntitlementOverride.create({
+      data: { tenantId: t.id, featureKey: 'driver_app', mode: 'grant', reason: 'test add-on' },
+    });
+    invalidate();
+    const user = await db.appUser.create({
+      data: {
+        tenantId: t.id,
+        email: `adm-${t.id.slice(0, 8)}@l5.test`,
+        name: 'ผู้ดูแล',
+        status: 'ACTIVE',
+      },
+    });
+    const human = api(app, await tokenFor(t.id, '*', user.id));
+    const key = (
+      await human
+        .post('/v1/api-keys')
+        .send({ name: 'HR sync', scopes: ['master:read', 'master:write'], expiresInDays: 30 })
+        .expect(201)
+    ).body.secret as string;
+    const machine = api(app, key);
+    const id = (d: { id: string }) => encodeId('driver', d.id);
+    const held = async (d: { id: string }) =>
+      (await db.driver.findUniqueOrThrow({ where: { id: d.id } })).appOtpHeldAt;
+    const gotSms = (phone: string, from: number) =>
+      sent.slice(from).some((m) => m.to === e164(phone));
+
+    // key ที่มี master:write เปลี่ยนเบอร์คนขับเป็นเบอร์ของตัวเอง → ข้อมูลเปลี่ยนได้ (งานซิงก์ HR ยังทำงาน) แต่เบอร์ใหม่ขอ OTP ไม่ได้
+    const victim = await driver(t.id, newPhone());
+    const attacker = newPhone();
+    await machine
+      .patch(`/v1/drivers/${id(victim)}`)
+      .send({ phone: attacker })
+      .expect(200);
+    expect(await held(victim)).not.toBeNull();
+    expect(
+      await db.auditLog.count({
+        where: { tenantId: t.id, action: 'driver.app_otp_held', entityId: victim.id },
+      }),
+    ).toBe(1);
+    let mark = sent.length;
+    expect((await req(attacker)).status).toBe(202); // ตอบเหมือนกันทุกเบอร์
+    expect(gotSms(attacker, mark)).toBe(false);
+
+    // ผู้ใช้ที่ login ออกใบเข้าสู่ระบบ (QR) ให้คนขับ = ยืนยันแล้ว → OTP กลับมาใช้ได้
+    await human
+      .post(`/v1/drivers/${id(victim)}/app-login-code`)
+      .send({})
+      .expect(201);
+    expect(await held(victim)).toBeNull();
+    mark = sent.length;
+    await req(attacker);
+    expect(gotSms(attacker, mark)).toBe(true);
+
+    // key เปลี่ยนอีกครั้ง → พักใหม่ · ผู้ใช้บันทึกเบอร์เดิมซ้ำ = ยืนยัน → เลิกพัก
+    const again = newPhone();
+    await machine
+      .patch(`/v1/drivers/${id(victim)}`)
+      .send({ phone: again })
+      .expect(200);
+    expect(await held(victim)).not.toBeNull();
+    await human
+      .patch(`/v1/drivers/${id(victim)}`)
+      .send({ phone: again })
+      .expect(200);
+    expect(await held(victim)).toBeNull();
+
+    // ผู้ใช้เปลี่ยนเบอร์เอง (พฤติกรรมเดิม) ไม่ถูกพัก · key แก้ฟิลด์อื่นไม่ทำให้พัก
+    const other = await driver(t.id, newPhone());
+    const moved = newPhone();
+    await human
+      .patch(`/v1/drivers/${id(other)}`)
+      .send({ phone: moved })
+      .expect(200);
+    await machine
+      .patch(`/v1/drivers/${id(other)}`)
+      .send({ name: 'ชื่อใหม่จากระบบ HR' })
+      .expect(200);
+    expect(await held(other)).toBeNull();
+    mark = sent.length;
+    await req(moved);
+    expect(gotSms(moved, mark)).toBe(true);
+  });
 });

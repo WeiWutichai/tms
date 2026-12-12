@@ -203,6 +203,70 @@ describe('API plumbing (ST0-T06 – T10)', () => {
     });
   });
 
+  describe('review 12 ธ.ค. 2569 L2: Idempotency-Key ผูกกับผู้เรียก', () => {
+    it('ผู้ใช้อีกคนในบริษัทเดียวกันใช้ key + body เดิม → 422 (ไม่ได้ response ของคนแรก) · คนเดิมยังได้ replay', async () => {
+      const body = newCompany();
+      const alice = await tokenFor(tenantId, '*', 'user-alice');
+      const bob = await tokenFor(tenantId, '*', 'user-bob');
+      const first = await api(app, alice)
+        .post('/v1/companies')
+        .set('Idempotency-Key', 'k-actor')
+        .send(body)
+        .expect(201);
+      const other = await api(app, bob)
+        .post('/v1/companies')
+        .set('Idempotency-Key', 'k-actor')
+        .send(body);
+      expect(other.status).toBe(422);
+      expect(other.body.code).toBe('idempotency_mismatch');
+      expect(other.headers['idempotent-replayed']).toBeUndefined();
+      expect(JSON.stringify(other.body)).not.toContain(first.body.id);
+      const again = await api(app, alice)
+        .post('/v1/companies')
+        .set('Idempotency-Key', 'k-actor')
+        .send(body)
+        .expect(201);
+      expect(again.headers['idempotent-replayed']).toBe('true');
+      expect(again.body).toEqual(first.body);
+    });
+
+    it('route ที่คืนค่าลับ/token (@NoIdempotentReplay) ไม่เก็บ response ลงตาราง idempotency และทำงานจริงทุกครั้ง', async () => {
+      const { ensureSystemRoles } = await import('../src/auth/system-roles');
+      const { hashPassword } = await import('../src/auth/password');
+      const { signStepUpToken } = await import('../src/auth/tokens');
+      const { newTotpSecret } = await import('../src/auth/totp');
+      const { FieldCipher } = await import('../src/common/crypto');
+      const roles = await ensureSystemRoles(plat, tenantId);
+      const u = await plat.appUser.create({
+        data: {
+          tenantId,
+          email: 'secret-holder@plumbing.test',
+          name: 'ผู้ถือรหัสสำรอง',
+          status: 'ACTIVE',
+          passwordHash: await hashPassword('plumbing-password-2569'),
+          totpSecret: new FieldCipher().encrypt(newTotpSecret()),
+          totpEnabledAt: new Date(),
+        },
+      });
+      await plat.userRole.create({ data: { tenantId, userId: u.id, roleId: roles.viewer! } });
+      const me = api(app, await tokenFor(tenantId, '*', u.id));
+      const su = await signStepUpToken(u.id, tenantId);
+      const call = () =>
+        me
+          .post('/v1/me/2fa/backup-codes')
+          .set('X-Step-Up', su)
+          .set('Idempotency-Key', 'k-secret')
+          .send({});
+      const a = await call().expect(200);
+      const b = await call().expect(200);
+      expect(a.body.backupCodes).toHaveLength(10);
+      // ไม่ใช่ replay: ชุดใหม่ทุกครั้ง (ชุดเดิมใช้ไม่ได้) และไม่มีแถวใดเก็บรหัสไว้
+      expect(b.headers['idempotent-replayed']).toBeUndefined();
+      expect(b.body.backupCodes).not.toEqual(a.body.backupCodes);
+      expect(await plat.idempotencyKey.count({ where: { tenantId, key: 'k-secret' } })).toBe(0);
+    });
+  });
+
   describe('T08 cursor / fields / ETag', () => {
     it('เดิน cursor ผ่าน 10,000 แถว ไม่ซ้ำไม่ตก (updatedAt ซ้ำกันทั้งหมด)', async () => {
       const t = (await createTenant(plat)).id;

@@ -667,6 +667,20 @@ export class DriversService {
     }
     const { data, secret, rotate } = built;
     if (input.externalId !== undefined) data.externalId = input.externalId;
+    // review 12 ธ.ค. 2569 L5: ตัวตนคนขับในแอป = เบอร์โทร (OTP) — เบอร์ที่ API key / OAuth client เปลี่ยนยังขอ OTP ไม่ได้
+    // (กติกาเดียวกับใบเข้าสู่ระบบ QR: "คนที่ login เท่านั้นออก credential ของคนขับได้" — key ที่มี master:write
+    // ไม่ควรเปลี่ยนเบอร์เป็นของตัวเองแล้วเข้าแอปในนามคนขับได้) · ผู้ใช้บันทึกเบอร์เอง / ออก QR = เลิกพัก
+    // (บันทึกเบอร์เดิมซ้ำโดยผู้ใช้ก็นับเป็นการยืนยัน)
+    const byClient = requestContext.require().principalType === 'client';
+    if (data.phoneNorm !== undefined && data.phoneNorm !== current.phoneNorm)
+      data.appOtpHeldAt = byClient ? new Date() : null;
+    else if (
+      !byClient &&
+      input.phone !== undefined &&
+      current.appOtpHeldAt &&
+      current.status !== 'INACTIVE'
+    )
+      data.appOtpHeldAt = null;
     const noop = isNoopUpdate(current, data as Record<string, unknown>);
     if (current.status === 'INACTIVE' && !noop) throw inactive409();
     if (noop) {
@@ -684,6 +698,14 @@ export class DriversService {
         requestId: ctx.requestId,
         ip: ctx.ip,
       });
+      if (byClient)
+        await this.audit.record({
+          action: 'driver.app_otp_held',
+          entityType: 'driver',
+          entityId: d.id,
+          reason:
+            'เบอร์โทรถูกเปลี่ยนผ่าน API key — พักการเข้าแอปคนขับด้วย OTP จนกว่าผู้ใช้จะบันทึกเบอร์เองหรือออกใบเข้าสู่ระบบ (QR)',
+        });
     }
     const before = auditView(current);
     const after = auditView(d);

@@ -61,6 +61,8 @@ export class DriverLoginCodeService {
     if (d.employment_type === 'CARRIER_DRIVER' && !(await carrierDriversAllowed(tx, tenantId)))
       throw new ProblemException('driver_carrier_use_link');
 
+    // review 12 ธ.ค. 2569 L5: ผู้ใช้ที่ login ออกใบเข้าสู่ระบบให้คนขับ = ยืนยันคนขับ/เบอร์นี้แล้ว → เลิกพัก OTP (ถ้าพักอยู่)
+    await tx.$executeRaw`UPDATE driver SET app_otp_held_at = NULL WHERE id = ${driverId}::uuid AND app_otp_held_at IS NOT NULL`;
     const now = this.clock.now();
     const replaced = await cancelDriverLoginCodes(tx, driverId, now);
     const { token, hash } = newOpaqueToken();
