@@ -10,6 +10,13 @@ import { pullPaymentKeyPrefix } from './reconcile-results.service';
 const MONEY_RE = /^\d{1,12}\.\d{2}$/;
 const DATE_RE = /^\d{4}-\d{2}-\d{2}$/;
 
+/** เพดานต่อ event (งานอยู่ใน transaction เดียว) — เกิน = **ไม่ทำบางส่วน** ทั้ง event ขึ้นคิวตรวจ (review 12 ธ.ค. M4) */
+export const INBOUND_MAX_EFFECTS = 20;
+/** จำนวนใบต่อรายการรับ/จ่ายชำระ 1 รายการ — เกิน = คิวตรวจ `payment_too_many_allocations` (ไม่บันทึกเฉพาะ 100 ใบแรก) */
+export const INBOUND_MAX_ALLOCATIONS = 100;
+/** ความยาวสูงสุดของ id ฝั่งระบบบัญชีที่เก็บใน `external_mapping.external_id` */
+const EXTERNAL_ID_MAX = 100;
+
 /** ปัญหาที่ต้องให้คนตัดสิน (event ขึ้นคิว FAILED พร้อมรหัสนี้ — ไม่แก้เอกสาร TMS เอง) */
 export interface InboundReview {
   code: string;
@@ -43,7 +50,26 @@ export class ErpInboundEffects {
     const review = (code: string, message: string) => {
       out.review ??= { code, message: message.slice(0, 500) };
     };
-    for (const e of effects.slice(0, 20)) {
+    // review 12 ธ.ค. M4: เกินเพดาน = ไม่ตัดทิ้งเงียบ ๆ และไม่ทำบางส่วน — ตรวจก่อนลงมือทำ effect ใด ๆ แล้วส่งทั้ง event เข้าคิวตรวจ
+    if (effects.length > INBOUND_MAX_EFFECTS) {
+      review(
+        'too_many_effects',
+        `event carries ${effects.length} effects — over the limit of ${INBOUND_MAX_EFFECTS}; nothing was recorded`,
+      );
+      return out;
+    }
+    for (const e of effects) {
+      if (e?.kind !== 'paymentReceived' && e?.kind !== 'paymentMade') continue;
+      const n = Array.isArray(e.allocations) ? e.allocations.length : 0;
+      if (n > INBOUND_MAX_ALLOCATIONS) {
+        review(
+          'payment_too_many_allocations',
+          `payment ${e.externalDocNo ?? e.externalId} covers ${n} documents — over the limit of ${INBOUND_MAX_ALLOCATIONS} per event; nothing was recorded, record it in TMS manually`,
+        );
+        return out;
+      }
+    }
+    for (const e of effects) {
       switch (e?.kind) {
         case 'externalDocument':
           await this.externalDocument(tx, c, e, out, review);
@@ -238,6 +264,12 @@ export class ErpInboundEffects {
   ) {
     if (!e.externalId || !DATE_RE.test(e.receivedDate))
       return review('invalid_effect', 'payment without id/date');
+    // review 12 ธ.ค. L4: id ยาวเกินที่เก็บได้ = กันซ้ำไม่ได้ (ค่าที่เก็บถูกตัด ไม่ตรงกับค่าที่ใช้ค้น) → ไม่บันทึก ส่งคิวตรวจ
+    if (e.externalId.length > EXTERNAL_ID_MAX)
+      return review(
+        'invalid_effect',
+        `payment id is longer than ${EXTERNAL_ID_MAX} characters — not recorded`,
+      );
     // ST7-T21 รับชำระจากระบบบัญชีเข้าได้ทางเดียวต่อ connector: เปิด `fetchPaymentStatus` (TMS ดึงยอดสะสมเอง) แล้ว
     // ยังส่ง webhook รับชำระมาด้วย = ไม่บันทึก (กันนับเงินซ้ำ) → คิวตรวจ
     if (c.capabilitiesEnabled.includes('fetchPaymentStatus'))
@@ -254,7 +286,7 @@ export class ErpInboundEffects {
     }
     const allocations: { invoiceId: string; amount: Prisma.Decimal; whtAmount: Prisma.Decimal }[] =
       [];
-    for (const a of e.allocations.slice(0, 100)) {
+    for (const a of e.allocations) {
       if (!MONEY_RE.test(a.amount) || !MONEY_RE.test(a.whtAmount))
         return review('invalid_effect', 'payment amount is not a money string');
       const m = await this.findMapping(tx, c, MAP_ENTITY.invoice, a.externalId, a.localNumber);
@@ -312,7 +344,7 @@ export class ErpInboundEffects {
         entityType: MAP_ENTITY.payment,
         localId,
         localNumber: r.payment.paymentNo,
-        externalId: e.externalId.slice(0, 100),
+        externalId: e.externalId,
         externalDocNo: e.externalDocNo?.slice(0, 100) ?? null,
         externalStatus: 'POSTED',
         status: 'SYNCED',
@@ -331,7 +363,7 @@ export class ErpInboundEffects {
     review: (code: string, message: string) => void,
   ) {
     let matched = 0;
-    for (const a of e.allocations.slice(0, 100)) {
+    for (const a of e.allocations) {
       const m = await this.findMapping(tx, c, MAP_ENTITY.settlement, a.externalId, null);
       if (!m) continue; // บิลที่ไม่ได้มาจาก TMS
       matched++;

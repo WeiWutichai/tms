@@ -1008,6 +1008,104 @@ describe('AccountSystem connector — ครบวงจร (ST8-T16)', { timeou
     expect((await events()).find((e) => e.eventKey === other.event.id)!.status).toBe('PROCESSED');
   });
 
+  it('review 12 ธ.ค. M4/L4: รับชำระเกิน 100 ใบต่อรายการ → ไม่บันทึกบางส่วน ทั้ง event เข้าคิวตรวจ · ส่งใหม่ไม่เกินเพดาน = บันทึกได้ · id ยาวเกิน = คิวตรวจ', async () => {
+    const inv = await issuedInvoice('700.00');
+    await drainOutbox();
+    const [doc] = mock.byRef(inv.invoiceNo, 'tms.invoice');
+    await send(mock.post(doc!.id)).expect(200);
+    await drainJobs();
+    const paysBefore = await plat.payment.count({ where: { tenantId, source: 'CONNECTOR' } });
+    const mine = {
+      document_id: doc!.id,
+      doc_no: doc!.doc_no,
+      external_ref: inv.invoiceNo,
+      applied: '700.00',
+      wht: '0.00',
+    };
+    // ใบของ TMS อยู่ลำดับแรก ตามด้วยใบที่ไม่ได้มาจาก TMS อีก 100 ใบ (รวม 101) — เดิม: ตัดเหลือ 100 แล้วบันทึกเป็น PROCESSED
+    const others = Array.from({ length: 100 }, (_, i) => ({
+      document_id: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+      external_ref: null,
+      applied: '1.00',
+      wht: '0.00',
+    }));
+    const rvId = '12121212-2222-4333-8444-555555555555';
+    const big = mock.webhook('payment.received', {
+      id: rvId,
+      doc_no: 'RV-BIG',
+      applications: [mine, ...others],
+    });
+    await send(big).expect(200);
+    await drainJobs();
+    const e1 = (await events()).find((e) => e.eventKey === big.event.id)!;
+    expect(e1.status).toBe('FAILED');
+    expect(e1.lastError).toMatchObject({ code: 'payment_too_many_allocations', review: true });
+    expect((e1.lastError as { message: string }).message).toContain('101');
+    // ไม่มีรายการรับชำระ / mapping ของ RV นี้ — ใบยังค้างเต็มจำนวน
+    expect(await plat.payment.count({ where: { tenantId, source: 'CONNECTOR' } })).toBe(paysBefore);
+    expect(
+      await plat.externalMapping.count({
+        where: { tenantId, entityType: 'PAYMENT', externalId: rvId },
+      }),
+    ).toBe(0);
+    expect(await getInv(inv.id)).toMatchObject({ sellPaidAmount: '0.00' });
+    // RV เดิมส่งมาใหม่แบบไม่เกินเพดาน (100 ใบ) → บันทึกได้ (ไม่ถูกมองว่าบันทึกไปแล้ว)
+    const ok = mock.webhook('payment.received', {
+      id: rvId,
+      doc_no: 'RV-BIG',
+      applications: [mine, ...others.slice(0, 99)],
+    });
+    await send(ok).expect(200);
+    await drainJobs();
+    expect((await events()).find((e) => e.eventKey === ok.event.id)!.status).toBe('PROCESSED');
+    expect(await getInv(inv.id)).toMatchObject({ status: 'PAID' });
+    expect(await plat.payment.count({ where: { tenantId, source: 'CONNECTOR' } })).toBe(
+      paysBefore + 1,
+    );
+
+    // จ่ายเจ้าหนี้เกิน 100 บิล → คิวตรวจเหมือนกัน (ไม่อัปเดตเฉพาะ 100 บิลแรก)
+    const paid = mock.webhook('payment.paid', {
+      id: '13131313-2222-4333-8444-555555555555',
+      doc_no: 'PV-BIG',
+      bills: Array.from({ length: 101 }, (_, i) => ({
+        document_id: `10000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+        applied: '1.00',
+        wht: '0.00',
+      })),
+      certificates: [],
+    });
+    await send(paid).expect(200);
+    await drainJobs();
+    const e2 = (await events()).find((e) => e.eventKey === paid.event.id)!;
+    expect(e2.status).toBe('FAILED');
+    expect(e2.lastError).toMatchObject({ code: 'payment_too_many_allocations', review: true });
+
+    // L4: id ของใบรับเงินยาวเกินที่เก็บได้ (กันซ้ำไม่ได้) → ไม่บันทึก ส่งคิวตรวจ
+    const inv2 = await issuedInvoice('50.00');
+    await drainOutbox();
+    const [doc2] = mock.byRef(inv2.invoiceNo, 'tms.invoice');
+    await send(mock.post(doc2!.id)).expect(200);
+    await drainJobs();
+    const long = mock.webhook('payment.received', {
+      id: 'x'.repeat(150),
+      doc_no: 'RV-LONG',
+      applications: [
+        {
+          document_id: doc2!.id,
+          external_ref: inv2.invoiceNo,
+          applied: '50.00',
+          wht: '0.00',
+        },
+      ],
+    });
+    await send(long).expect(200);
+    await drainJobs();
+    const e3 = (await events()).find((e) => e.eventKey === long.event.id)!;
+    expect(e3.status).toBe('FAILED');
+    expect(e3.lastError).toMatchObject({ code: 'invalid_effect', review: true });
+    expect(await getInv(inv2.id)).toMatchObject({ sellPaidAmount: '0.00' });
+  });
+
   it('(6) external_mapping แยก tenant (RLS) — tenant อื่นมองไม่เห็นแม้รู้ id', async () => {
     const all = await plat.externalMapping.findMany({ where: { tenantId } });
     expect(all.length).toBeGreaterThan(0);
