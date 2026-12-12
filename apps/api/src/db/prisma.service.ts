@@ -35,7 +35,7 @@ export type AppClient = ReturnType<typeof createAppClient>;
  * review 12 ธ.ค. 2569 L3 — role ของ `APP_DATABASE_URL` ต้อง**ไม่มี** BYPASSRLS / superuser: ถ้าวันหนึ่งชี้ไป user หลักของฐาน
  * (เช่นย้ายไป managed PostgreSQL แล้วใช้ user เดียว) RLS จะหายเงียบ ๆ — query ดิบไม่มีชั้นอื่นกัน
  * นอก dev/test: role ผิด หรือ**ตรวจไม่ได้** (ต่อฐานไม่ได้ตอนบูต) = ไม่ยอมเริ่ม (fail closed; container เริ่มใหม่เองเมื่อฐานพร้อม)
- * dev/test: เตือนอย่างเดียว
+ * dev/test: role ผิด = เตือนอย่างเดียว · ต่อฐานไม่ได้ = ข้าม
  */
 export async function assertAppRoleRestricted(
   db: { $queryRaw: (q: TemplateStringsArray, ...v: unknown[]) => PromiseLike<unknown> },
@@ -52,7 +52,7 @@ export async function assertAppRoleRestricted(
   } catch (e) {
     const m = `ตรวจ role ของ APP_DATABASE_URL ไม่ได้ (${(e as Error).name}) — ยืนยันไม่ได้ว่า RLS บังคับอยู่`;
     if (!local) throw new Error(m);
-    return warn(m);
+    return; // dev/test: ไม่มีฐาน (เช่น openapi:export) = ข้ามเงียบ ๆ — ไม่บังคับในเครื่องอยู่แล้ว
   }
   const r = rows[0];
   if (!r || r.bypass) {
