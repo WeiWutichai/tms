@@ -4,7 +4,7 @@
 - [ ] ทุก PR ใน release ผ่าน QA บน staging (การ์ดอยู่ Done)
 - [ ] E2E 8 เส้นทางเขียวบน staging รอบล่าสุด
 - [ ] golden test ภาษีเขียว (ตั้งแต่ ST5)
-- [ ] migration ใน release เป็น expand-only และไม่ถือ lock ยาว — `pnpm lint` (migration lint) เขียว; ข้อยกเว้น `migration-lint-allow` ทุกข้อมีเหตุผลและ TL อ่านแล้ว; รายการ: 
+- [ ] migration ใน release เป็น expand-only และไม่ถือ lock ยาว — `pnpm lint` (migration lint) เขียว; ข้อยกเว้น `migration-lint-allow` ทุกข้อมีเหตุผลและ TL อ่านแล้ว; มี `CREATE INDEX CONCURRENTLY` → deploy ด้วย `MIGRATE_LOCK_TIMEOUT=0 MIGRATE_STATEMENT_TIMEOUT=0` (runbook §2.2); รายการ: 
 - [ ] ทดสอบ migration กับสำเนาฐานข้อมูล production (ปิดชื่อ) และ `down` 1 ขั้น
 - [ ] release note ภาษาไทยเขียนแล้ว และ PO อ่านแล้ว
 - [ ] ไม่ตรงวันปิดงวด/วันวางบิลของ tenant นำร่อง

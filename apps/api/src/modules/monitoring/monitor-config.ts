@@ -37,6 +37,7 @@ export const RULE_KEYS = [
   'backup_base_age',
   'backup_files_sync_age',
   'backup_offsite_age',
+  'backup_offsite_base_age',
   'wal_archive_failing',
   'tls_cert_expiring',
 ] as const;
@@ -92,8 +93,16 @@ export const DEFAULT_RULES: Record<RuleKey, RuleConfig> = {
   backup_base_age: { ...base, threshold: 26 * 3600, for: 5, clearAfter: 1, severity: 'critical' },
   /** สำเนาไฟล์ (files-mirror) ไม่สำเร็จเกิน 1 ชม. (ปกติทุก 15 นาที) */
   backup_files_sync_age: { ...base, threshold: 3600, clearAfter: 1, severity: 'warning' },
-  /** ตั้ง off-site แล้วแต่ส่งออกนอกเครื่องไม่สำเร็จเกิน 1 ชม. (ปกติทุก 15 นาที) — ยังไม่ตั้ง off-site = ไม่ตรวจ (check-env กัน production) */
+  /** ตั้ง off-site แล้วแต่ส่ง WAL + ไฟล์ออกนอกเครื่องไม่สำเร็จเกิน 1 ชม. (ปกติทุก 15 นาที) — ยังไม่ตั้ง off-site = ไม่ตรวจ (check-env กัน production) */
   backup_offsite_age: { ...base, threshold: 3600, clearAfter: 1, severity: 'critical' },
+  /** base ชุดล่าสุดส่งออกนอกเครื่องจบเกิน 34 ชม.ก่อน (รอบรายวัน + เวลาอัปโหลด 8 ชม. + เผื่อ) — WAL/ไฟล์ยังส่งทุก tick แยกกัน */
+  backup_offsite_base_age: {
+    ...base,
+    threshold: 34 * 3600,
+    for: 5,
+    clearAfter: 1,
+    severity: 'critical',
+  },
   /** archive_command ล้มครั้งล่าสุดหลังสำเร็จครั้งล่าสุด (pg_stat_archiver) ติดกัน 3 รอบ — ปล่อยไว้ pg_wal โตจนดิสก์เต็ม (1 = ล้มอยู่) */
   wal_archive_failing: { ...base, threshold: 0, for: 3, severity: 'critical' },
   /** ใบรับรอง TLS ของโดเมนเหลือน้อยกว่า MONITOR_TLS_WARN_DAYS (14) วัน — Caddy ต่ออายุเองที่ ~30 วัน เหลือ 14 = ต่อไม่สำเร็จ (1 = ใกล้หมด) */
@@ -117,6 +126,7 @@ export const RULE_UNIT: Record<RuleKey, 'seconds' | 'ratio' | 'count' | 'flag'> 
   backup_base_age: 'seconds',
   backup_files_sync_age: 'seconds',
   backup_offsite_age: 'seconds',
+  backup_offsite_base_age: 'seconds',
   wal_archive_failing: 'flag',
   tls_cert_expiring: 'flag',
 };
@@ -138,7 +148,8 @@ export const RULE_LABEL_TH: Record<RuleKey, string> = {
   disk_usage: 'พื้นที่ดิสก์ที่เก็บไฟล์ใกล้เต็ม',
   backup_base_age: 'base backup ของฐานข้อมูลไม่สำเร็จนานเกินรอบ',
   backup_files_sync_age: 'สำเนาสำรองไฟล์ (files-mirror) ไม่สำเร็จ',
-  backup_offsite_age: 'ส่ง backup ออกนอกเครื่องไม่สำเร็จ',
+  backup_offsite_age: 'ส่ง backup (WAL + ไฟล์) ออกนอกเครื่องไม่สำเร็จ',
+  backup_offsite_base_age: 'base backup ที่ปลายทางนอกเครื่องไม่ทันสมัย',
   wal_archive_failing: 'WAL archive ล้มเหลว (pg_wal จะโตจนดิสก์เต็ม)',
   tls_cert_expiring: 'ใบรับรอง TLS ใกล้หมดอายุ (ต่ออายุอัตโนมัติไม่สำเร็จ)',
 };

@@ -116,3 +116,10 @@ groups:
         for: 10m
         labels: { severity: critical }
         annotations: { summary: 'ใบรับรอง TLS เหลือน้อยกว่า 14 วัน' }
+
+      - alert: TmsBackupOffsiteBaseStale
+        expr: max(tms_backup_age_seconds{kind="offsite_base"}) > 122400
+        for: 5m
+        labels: { severity: critical }
+        annotations: { summary: 'base backup ที่ปลายทางนอกเครื่องเก่ากว่า 34 ชม. (WAL/ไฟล์ส่งแยก — ดู TmsBackupOffsiteStale)' }
+

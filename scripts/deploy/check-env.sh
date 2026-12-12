@@ -104,7 +104,7 @@ pool_sum=$(( $(n API_DB_POOL_APP 20) + $(n API_DB_POOL_PLATFORM 10) + $(n WORKER
 maxc=$(n PG_MAX_CONNECTIONS 120)
 [ "$maxc" -ge $(( pool_sum + 10 )) ] || fail "PG_MAX_CONNECTIONS=$maxc น้อยเกินไป: pool ของ api + worker รวม $pool_sum (+ เผื่อ migrate/psql 10) — เพิ่ม PG_MAX_CONNECTIONS หรือลด *_DB_POOL_*"
 for k in MIGRATE_LOCK_TIMEOUT MIGRATE_STATEMENT_TIMEOUT; do
-  v=$(val "$db" "$k"); [ -z "$v" ] || [[ "$v" =~ ^[0-9]+(ms|s|min|h)$ ]] || fail "$k ต้องเป็นรูปแบบเวลาของ PostgreSQL ไม่มีเว้นวรรค เช่น 5s / 15min (ตอนนี้ '$v')"
+  v=$(val "$db" "$k"); [ -z "$v" ] || [[ "$v" =~ ^(0|[0-9]+(ms|s|min|h))$ ]] || fail "$k ต้องเป็นรูปแบบเวลาของ PostgreSQL ไม่มีเว้นวรรค เช่น 5s / 15min · 0 = ไม่จำกัด (ตอนนี้ '$v')"
 done
 if [ $err = 0 ]; then echo "✓ env ของ $profile ผ่าน"; fi
 exit $err

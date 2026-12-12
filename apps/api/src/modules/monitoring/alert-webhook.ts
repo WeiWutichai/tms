@@ -15,6 +15,9 @@ export interface AlertWebhookPayload {
   resolvedAt: string | null;
 }
 
+/** จำนวนรายการสูงสุดที่ส่ง webhook ต่อรอบประเมิน */
+export const MAX_PER_ROUND = 20;
+
 /** ไม่แจ้ง "ตัวประเมินล้ม" ถี่กว่านี้ (ฐานล่ม = ล้มทุกนาทีจากทั้ง worker และ API) */
 export const EVALUATOR_FAILURE_NOTICE_GAP_MS = 15 * 60_000;
 
@@ -82,6 +85,28 @@ export class AlertWebhook {
     }
     this.logger.error(`alert webhook ส่งไม่สำเร็จ: ${p.key} (${p.status})`);
     return false;
+  }
+
+  /**
+   * ส่งหลายรายการพร้อมกัน ภายในเพดานเวลารวม `capMs` (ค่าเริ่ม 20 วิ) และไม่เกิน `MAX_PER_ROUND` รายการต่อรอบ
+   * (ที่เหลือลง log — อีเมลยังครบ) · ถึงเพดานแล้วคืนทันที: การส่งที่ค้างจบเองเบื้องหลัง ไม่ throw
+   */
+  async postAll(payloads: AlertWebhookPayload[], capMs = 20_000): Promise<void> {
+    if (!payloads.length || !this.url()) return;
+    const batch = payloads.slice(0, MAX_PER_ROUND);
+    if (payloads.length > batch.length)
+      this.logger.warn(
+        `alert webhook: รอบนี้มี ${payloads.length} รายการ ส่ง ${batch.length} รายการแรก (ที่เหลือดูอีเมล / API)`,
+      );
+    let timer: NodeJS.Timeout | undefined;
+    const cap = new Promise<'cap'>((ok) => {
+      timer = setTimeout(() => ok('cap'), capMs);
+      timer.unref();
+    });
+    const all = Promise.allSettled(batch.map((p) => this.post(p)));
+    if ((await Promise.race([all, cap])) === 'cap')
+      this.logger.error(`alert webhook: เกินเพดานเวลา ${capMs} ms — ไม่รอต่อ`);
+    clearTimeout(timer);
   }
 
   /** ตัวประเมิน alert ล้ม (ปกติ = อ่านฐานข้อมูลไม่ได้) — แจ้งไม่ถี่กว่า 15 นาที/ครั้งต่อ process */

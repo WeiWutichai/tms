@@ -185,7 +185,10 @@ export function renderPrometheus(
     );
     ba(s.backup.baseAgeSec ?? -1, { kind: 'base' });
     ba(s.backup.filesSyncAgeSec ?? -1, { kind: 'files_sync' });
-    if (s.backup.offsite === 'enabled') ba(s.backup.offsiteAgeSec ?? -1, { kind: 'offsite' });
+    if (s.backup.offsite === 'enabled') {
+      ba(s.backup.offsiteAgeSec ?? -1, { kind: 'offsite' });
+      ba(s.backup.offsiteBaseAgeSec ?? -1, { kind: 'offsite_base' });
+    }
     o.family(
       'tms_backup_offsite_enabled',
       'gauge',

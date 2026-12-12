@@ -246,16 +246,19 @@ describe('infra hardening (review 12 ธ.ค. 2569)', () => {
           filesSyncAgeSec: null,
           offsite: 'unknown',
           offsiteAgeSec: null,
+          offsiteBaseAgeSec: null,
         });
         writeFileSync(join(dir, 'base_backup_ok'), `${sec(new Date(NOW.getTime() - 2 * HOUR))}\n`);
         writeFileSync(join(dir, 'files_sync_ok'), 'not-a-number\n');
         writeFileSync(join(dir, 'offsite_state'), 'enabled\n');
         writeFileSync(join(dir, 'offsite_ok'), `${sec(new Date(NOW.getTime() - 600_000))}\n`);
+        writeFileSync(join(dir, 'offsite_base_ok'), `${sec(new Date(NOW.getTime() - 3 * HOUR))}\n`);
         expect(await readBackupStatus(NOW, dir)).toEqual({
           baseAgeSec: 7200,
           filesSyncAgeSec: null,
           offsite: 'enabled',
           offsiteAgeSec: 600,
+          offsiteBaseAgeSec: 10_800,
         });
       } finally {
         rmSync(dir, { recursive: true, force: true });
@@ -299,6 +302,16 @@ describe('infra hardening (review 12 ธ.ค. 2569)', () => {
       };
       expect(val(ok, 'backup_base_age')!).toBeLessThan(DEFAULT_RULES.backup_base_age.threshold);
       expect(val(ok, 'backup_offsite_age')!).toBeGreaterThan(1e8); // ตั้งแล้วแต่ยังไม่เคยส่งสำเร็จ
+      // base ส่งแยก: ยังไม่เคยจบ = ยังไม่ประเมิน · จบแล้วเก่าเกิน 34 ชม. = เกินเกณฑ์ (WAL/ไฟล์สดอยู่ก็ตาม)
+      expect(val(ok, 'backup_offsite_base_age')).toBeUndefined();
+      const lag = {
+        ...ok,
+        backup: { ...ok.backup!, offsiteAgeSec: 60, offsiteBaseAgeSec: 40 * 3600 },
+      };
+      expect(val(lag, 'backup_offsite_age')).toBe(60);
+      expect(val(lag, 'backup_offsite_base_age')!).toBeGreaterThan(
+        DEFAULT_RULES.backup_offsite_base_age.threshold,
+      );
       expect(val(ok, 'wal_archive_failing')).toBe(0);
       expect(val(ok, 'tls_cert_expiring')).toBe(0);
       for (const r of [
@@ -449,6 +462,26 @@ describe('infra hardening (review 12 ธ.ค. 2569)', () => {
       });
     });
 
+    it('postAll: ส่งพร้อมกัน · webhook ค้างไม่ทำให้รอบประเมินรอเกินเพดานเวลา · เกิน 20 รายการส่งแค่ 20', async () => {
+      const w = new AlertWebhook();
+      w.attempts = 1;
+      let started = 0;
+      w.fetcher = (() => (started++, new Promise(() => undefined))) as never; // ไม่ตอบเลย
+      await withUrl('https://hooks.example.test/x', async () => {
+        const t0 = Date.now();
+        await w.postAll(
+          Array.from({ length: 25 }, (_, i) => ({ ...payload, key: `k${i}` })),
+          150,
+        );
+        expect(Date.now() - t0).toBeLessThan(2000);
+        expect(started).toBe(20);
+      });
+      await withUrl(undefined, async () => {
+        await w.postAll([payload], 50); // ไม่ตั้ง URL = ไม่ทำอะไร
+        expect(started).toBe(20);
+      });
+    });
+
     it('ตัวประเมินล้ม (ฐานล่ม): แจ้งทันที 1 ครั้ง แล้วไม่ถี่กว่า 15 นาที · ไม่ส่งข้อความ error ดิบ', async () => {
       const w = new AlertWebhook();
       const bodies: Record<string, unknown>[] = [];
@@ -568,9 +601,16 @@ describe('infra hardening (review 12 ธ.ค. 2569)', () => {
           "SELECT tms_enable_tenant_rls('new_thing');",
         ].join('\n'),
       });
-      const concurrent = mk({
-        '0012_idx':
-          'CREATE INDEX CONCURRENTLY "do_customer_idx" ON "delivery_order"("tenant_id", "customer_id");',
+      // CONCURRENTLY: ต้องเป็นคำสั่งเดียวของไฟล์ + ยืนยันว่าจะ deploy ด้วย MIGRATE_LOCK_TIMEOUT=0 (lock_timeout 5s ของ migrate ทำให้ index ค้าง INVALID ได้)
+      const cic =
+        'CREATE INDEX CONCURRENTLY "do_customer_idx" ON "delivery_order"("tenant_id", "customer_id");';
+      const ack =
+        '-- migration-lint-allow: concurrent-index — deploy release นี้ด้วย MIGRATE_LOCK_TIMEOUT=0 (จดใน release checklist แล้ว)\n';
+      const concurrent = mk({ '0012_idx': ack + cic });
+      const cicNoAck = mk({ '0012_idx': cic });
+      const cicWithSet = mk({ '0012_idx': `${ack}SET lock_timeout = 0;\n${cic}` });
+      const cicWaived = mk({
+        '0012_idx': `-- migration-lint-allow: concurrent-index, concurrent-index-not-alone — พยายามยกเว้นกฎที่ยกเว้นไม่ได้\nSET lock_timeout = 0;\n${cic}`,
       });
       const doBlock = mk({
         '0013_do': 'DO $$ BEGIN ALTER TABLE "delivery_order" DROP COLUMN "x"; END $$;',
@@ -578,11 +618,22 @@ describe('infra hardening (review 12 ธ.ค. 2569)', () => {
       try {
         expect(run(ok, '--baseline', '10')).toMatchObject({ code: 0 });
         expect(run(concurrent, '--baseline', '10')).toMatchObject({ code: 0 });
+        const na = run(cicNoAck, '--baseline', '10');
+        expect(na.code).toBe(1);
+        expect(na.out).toContain('[concurrent-index]');
+        expect(na.out).toContain('MIGRATE_LOCK_TIMEOUT=0');
+        const ws = run(cicWithSet, '--baseline', '10');
+        expect(ws.code).toBe(1);
+        expect(ws.out).toContain('[concurrent-index-not-alone]');
+        const wv = run(cicWaived, '--baseline', '10');
+        expect(wv.code).toBe(1);
+        expect(wv.out).toContain('ยกเว้นไม่ได้');
         const r = run(doBlock, '--baseline', '10');
         expect(r.code).toBe(1);
         expect(r.out).toContain('[drop-column]');
       } finally {
-        for (const d of [ok, concurrent, doBlock]) rmSync(d, { recursive: true, force: true });
+        for (const d of [ok, concurrent, cicNoAck, cicWithSet, cicWaived, doBlock])
+          rmSync(d, { recursive: true, force: true });
       }
     });
 

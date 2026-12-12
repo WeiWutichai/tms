@@ -1,6 +1,7 @@
 #!/bin/sh
 # H1 (review 12 ธ.ค. 2569) คัดลอก backup ออกนอกเครื่องแบบเข้ารหัสฝั่งเรา (rclone crypt — ปลายทางเห็นแต่ ciphertext + ชื่อไฟล์เข้ารหัส)
-#   offsite.sh            ส่ง wal → base → files-mirror ไปปลายทาง (sync: ของที่ prune/ลบตามรายการของแอป ถูกลบที่ปลายทางด้วย)
+#   offsite.sh            รอบ tick: ส่ง wal → files-mirror (sync: ของที่ prune/ลบตามรายการของแอป ถูกลบที่ปลายทางด้วย) มีเพดานเวลา
+#   offsite.sh --base     รอบ base: ส่ง base/ (ชุดใหญ่ ใช้เวลานาน) — backup-loop.sh สั่งเบื้องหลังแยกจากรอบ tick, ทีละตัว
 #   offsite.sh --check    ตรวจการตั้งค่า + ต่อปลายทางได้ (ไม่ส่งอะไร)
 # exit: 0 = สำเร็จ · 3 = ยังไม่ได้ตั้งค่า (ไม่ได้ส่ง) · อื่น = ล้ม (ดังใน stderr + marker offsite_ok ไม่ขยับ)
 # env (compose แทนค่าจาก <profile>.db.env — infra/deploy/env/db.env.example):
@@ -9,12 +10,16 @@
 #   BACKUP_OFFSITE_PREFIX      โฟลเดอร์ในปลายทาง (ค่าเริ่ม = ชื่อ compose project) — environment ละ prefix ห้ามใช้ร่วม
 #   BACKUP_OFFSITE_PASSPHRASE  รหัสเข้ารหัส ≥ 32 ตัว — **หาย = backup นอกเครื่องอ่านไม่ได้อีก** (เก็บคู่กับไฟล์ env นอกเครื่อง)
 #   BACKUP_OFFSITE_MAX_DELETE  เพดานจำนวนไฟล์ใน files-mirror ที่ลบที่ปลายทางได้ต่อรอบ (5000) — เกิน = ล้ม ให้คนดู
+#   BACKUP_OFFSITE_WAL_MAX_DELETE (20000) เพดานเดียวกันของ WAL (prune รายวันลบ ~1,440 segment/วัน)
+#   BACKUP_OFFSITE_TICK_MAX_DURATION (10m) เพดานเวลาต่อขั้นของรอบ tick · BACKUP_OFFSITE_BASE_MAX_DURATION (6h) ของรอบ base
+# marker: offsite_ok (WAL + ไฟล์ ทุก tick — กฎ backup_offsite_age) · offsite_wal_ok · offsite_base_ok (กฎ backup_offsite_base_age)
 # กันเขียนทับผิด environment: ไฟล์ OFFSITE_ID ที่ปลายทางต้องตรงกับ $BACKUP_DIR/.offsite-id — volume backup ใหม่/ว่าง (เครื่องใหม่
 #   ก่อนกู้) ชี้ prefix เดิม = ปฏิเสธ ไม่ sync ทับ (ไม่งั้น backup เดิมที่ปลายทางถูกลบตาม volume ว่าง)
 set -eu
 here=$(dirname "$0")
 . "$here/lib.sh"
-check=0; [ "${1:-}" != --check ] || check=1
+check=0; mode=tick
+case ${1:-} in --check) check=1 ;; --base) mode=base ;; '') ;; *) echo "ไม่รู้จัก $1" >&2; exit 2 ;; esac
 fail() { echo "offsite: $*" >&2; exit 1; }
 
 if [ -n "${BACKUP_OFFSITE_REMOTE:-}" ]; then
@@ -61,13 +66,37 @@ else
 fi
 if [ $check = 1 ]; then echo "offsite: ตั้งค่าถูกต้อง ต่อปลายทางได้"; exit 0; fi
 
-# --- ส่ง: WAL ก่อน (RPO) → base → ไฟล์ ---
 mkdir -p "$BACKUP_DIR/wal" "$BACKUP_DIR/base" "$BACKUP_DIR/files-mirror"
-# กันกรณี volume ถูกล้างแต่ .offsite-id ยังอยู่: ไม่มี base ที่สมบูรณ์สักชุด = ไม่ sync (sync จะลบ base ทั้งหมดที่ปลายทาง)
+# กันกรณี volume ถูกล้างแต่ .offsite-id ยังอยู่: ไม่มี base ที่สมบูรณ์สักชุด = ไม่ sync (sync จะลบของที่ปลายทางตาม volume ว่าง)
 ls -1 "$BACKUP_DIR/base" 2>/dev/null | grep -Eq '^[0-9]{8}T[0-9]{6}Z$' || fail "ไม่มี base backup ในเครื่องสักชุด — ไม่ sync (กันลบ backup ที่ปลายทาง)"
-rc sync "$BACKUP_DIR/wal" tmscrypt:wal --exclude "*.tmp" --transfers 8 || fail "ส่ง WAL ไม่สำเร็จ"
-rc sync "$BACKUP_DIR/base" tmscrypt:base --exclude ".inprogress-*/**" --exclude "*.log" --transfers 2 || fail "ส่ง base backup ไม่สำเร็จ"
+
+if [ $mode = base ]; then
+  # --- รอบ base (แยกจากรอบ tick — backup-loop.sh สั่งเบื้องหลัง): base ชุดใหญ่ใช้เวลานาน ต้องไม่ขวาง WAL/ไฟล์/heartbeat ---
+  # ทีละตัว: lock = โฟลเดอร์ + pid (ตัวที่ถือ lock ตายแล้ว = ยึดต่อ)
+  lock="$BACKUP_DIR/.offsite-base.lock"
+  if ! mkdir "$lock" 2>/dev/null; then
+    holder=$(cat "$lock/pid" 2>/dev/null || true)
+    if [ -n "$holder" ] && kill -0 "$holder" 2>/dev/null; then exit 0; fi # รอบก่อนยังส่งอยู่
+    echo "offsite: lock ของรอบ base ค้างจาก process ที่ตายแล้ว — ยึดต่อ" >&2
+  fi
+  echo $$ > "$lock/pid"
+  trap 'rm -rf "$lock"' EXIT
+  # เพดานเวลา (กันค้างไม่รู้จบ) — ต้องยาวพอให้ base ชุดใหญ่สุดส่งจบ: ถึงเพดานแล้วไฟล์ที่ค้างต้องเริ่มส่งใหม่รอบหน้า
+  rc sync "$BACKUP_DIR/base" tmscrypt:base --exclude ".inprogress-*/**" --exclude "*.log" --transfers 2 \
+    --max-duration "${BACKUP_OFFSITE_BASE_MAX_DURATION:-6h}" \
+    || fail "ส่ง base backup ไม่สำเร็จ (ถ้าถึงเพดานเวลา: เพิ่ม BACKUP_OFFSITE_BASE_MAX_DURATION หรือดูความเร็วอัปโหลด)"
+  mark offsite_base_ok
+  exit 0
+fi
+
+# --- รอบ tick: WAL ก่อน (RPO) → ไฟล์ · มีเพดานเวลาต่อขั้น (ปลายทางช้า/ค้างต้องไม่ทำให้รอบถัดไปและ heartbeat หยุด) ---
+ls -1 "$BACKUP_DIR/wal" 2>/dev/null | grep -Eq '^[0-9A-F]{24}\.gz$' || fail "ไม่มี WAL ในเครื่องสักไฟล์ — ไม่ sync (กันลบ WAL ที่ปลายทาง)"
+rc sync "$BACKUP_DIR/wal" tmscrypt:wal --exclude "*.tmp" --transfers 8 \
+  --max-delete "${BACKUP_OFFSITE_WAL_MAX_DELETE:-20000}" --max-duration "${BACKUP_OFFSITE_TICK_MAX_DURATION:-10m}" \
+  || fail "ส่ง WAL ไม่สำเร็จ (เพดานลบ BACKUP_OFFSITE_WAL_MAX_DELETE / เพดานเวลา BACKUP_OFFSITE_TICK_MAX_DURATION)"
+mark offsite_wal_ok
 rc sync "$BACKUP_DIR/files-mirror" tmscrypt:files-mirror --exclude "*.tmp" --exclude ".purged-applied/**" \
-  --max-delete "${BACKUP_OFFSITE_MAX_DELETE:-5000}" --transfers 8 || fail "ส่ง files-mirror ไม่สำเร็จ (ถ้าเป็นเพดาน --max-delete: ตรวจว่าการลบตั้งใจ แล้วเพิ่ม BACKUP_OFFSITE_MAX_DELETE ชั่วคราว)"
+  --max-delete "${BACKUP_OFFSITE_MAX_DELETE:-5000}" --max-duration "${BACKUP_OFFSITE_TICK_MAX_DURATION:-10m}" --transfers 8 \
+  || fail "ส่ง files-mirror ไม่สำเร็จ (ถ้าเป็นเพดาน --max-delete: ตรวจว่าการลบตั้งใจ แล้วเพิ่ม BACKUP_OFFSITE_MAX_DELETE ชั่วคราว)"
 date -u +%Y-%m-%dT%H:%M:%SZ > "$BACKUP_DIR/LAST_OFFSITE_SUCCESS"
 mark offsite_ok

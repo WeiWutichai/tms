@@ -9,6 +9,8 @@
 //     drop-table · drop-column · rename (ตาราง/คอลัมน์) · truncate · delete-without-where
 //   ถือ lock ยาวหรือสแกนทั้งตารางภายใต้ lock (เฉพาะตารางที่มีอยู่ก่อน — ตารางที่สร้างในไฟล์เดียวกันยังว่าง ไม่นับ):
 //     alter-column-type · set-not-null · add-not-null-no-default · index-not-concurrent · constraint-validates
+//   CREATE INDEX CONCURRENTLY (ทางที่ไม่ล็อก) มีเงื่อนไขของตัวเอง:
+//     concurrent-index (ต้องยืนยัน — release ต้อง deploy ด้วย MIGRATE_LOCK_TIMEOUT=0) · concurrent-index-not-alone (ต้องเป็นคำสั่งเดียวของไฟล์)
 //
 // ยกเว้นอย่างตั้งใจ: ใส่ comment ในไฟล์ migration (ต้องมีเหตุผล ≥ 10 ตัวอักษร)
 //     -- migration-lint-allow: drop-column, index-not-concurrent — เหตุผล เช่น "ตารางใหม่ของ release นี้ ยังไม่มีข้อมูล"
@@ -43,7 +45,16 @@ export const RULES = {
     'CREATE INDEX บนตารางที่มีอยู่แล้วโดยไม่ CONCURRENTLY — กันการเขียนทั้งตารางจนสร้างเสร็จ (CONCURRENTLY ต้องอยู่ใน migration ที่มีคำสั่งเดียว)',
   'constraint-validates':
     'ADD CONSTRAINT (FOREIGN KEY / CHECK / UNIQUE / PRIMARY KEY) บนตารางที่มีอยู่แล้ว — ตรวจ/สร้าง index ทั้งตารางภายใต้ lock (FK/CHECK: ใส่ NOT VALID แล้ว VALIDATE CONSTRAINT แยก)',
+  'concurrent-index':
+    'CREATE INDEX CONCURRENTLY — migrate ตอน deploy รันด้วย lock_timeout 5s: การรอ transaction เก่าจบนานกว่านั้น = ล้มและทิ้ง index สถานะ INVALID ' +
+    '· ตั้งในไฟล์ไม่ได้ (SET + CONCURRENTLY ในไฟล์เดียว = "cannot run inside a transaction block") → release นี้ต้อง deploy ด้วย ' +
+    'MIGRATE_LOCK_TIMEOUT=0 MIGRATE_STATEMENT_TIMEOUT=0 และผู้เขียนยืนยันด้วย migration-lint-allow: concurrent-index — <เหตุผล + หมายเหตุใน release checklist> (runbook §2.2)',
+  'concurrent-index-not-alone':
+    'CREATE INDEX CONCURRENTLY ต้องเป็นคำสั่งเดียวของไฟล์ migration (Prisma ส่งทั้งไฟล์เป็นก้อนเดียว = transaction → PostgreSQL ปฏิเสธ) — แยกเป็น migration ของตัวเอง (ยกเว้นไม่ได้)',
 };
+
+/** กฎที่ยกเว้นด้วย migration-lint-allow ไม่ได้ (รันจริงล้มแน่นอน) */
+const NOT_ALLOWABLE = new Set(['concurrent-index-not-alone']);
 
 const ALLOW_RE = /--\s*migration-lint-allow:\s*([a-z0-9,\s-]+?)\s*(?:—|--|:)\s*(.*)$/gim;
 
@@ -121,6 +132,8 @@ export function lintSql(sql) {
   const masked = mask(sql);
   const findings = [];
   const created = new Set();
+  let statements = 0;
+  let concurrentAt = null;
   let offset = 0;
   // \u0001 = ; ภายใน DO block
   for (const raw of masked.split(/[;\u0001]/)) {
@@ -130,6 +143,7 @@ export function lintSql(sql) {
     if (!st) continue;
     const line = sql.slice(0, start).split('\n').length;
     const add = (rule) => findings.push({ rule, line, statement: st.slice(0, 160) });
+    statements++;
     let m;
     if (
       (m =
@@ -150,7 +164,10 @@ export function lintSql(sql) {
           st,
         ))
     ) {
-      if (!m[2] && !created.has(ident(m[3]))) add('index-not-concurrent');
+      if (m[2]) {
+        add('concurrent-index');
+        concurrentAt ??= { line, statement: st.slice(0, 160) };
+      } else if (!created.has(ident(m[3]))) add('index-not-concurrent');
     } else if (
       (m = /^ALTER TABLE (?:IF EXISTS )?(?:ONLY )?("?[\w.]+"?(?:\."?\w+"?)?) (.*)$/i.exec(st))
     ) {
@@ -197,6 +214,8 @@ export function lintSql(sql) {
       }
     }
   }
+  if (concurrentAt && statements > 1)
+    findings.push({ rule: 'concurrent-index-not-alone', ...concurrentAt });
   return findings;
 }
 
@@ -214,6 +233,7 @@ export function allowances(sql) {
       problems.push('migration-lint-allow ต้องมีเหตุผลอย่างน้อย 10 ตัวอักษรหลังเครื่องหมาย —');
     for (const r of names) {
       if (!(r in RULES)) problems.push(`migration-lint-allow: ไม่รู้จักกฎ '${r}'`);
+      else if (NOT_ALLOWABLE.has(r)) problems.push(`migration-lint-allow: กฎ '${r}' ยกเว้นไม่ได้`);
       else if (reason.length >= 10) rules.add(r);
     }
   }

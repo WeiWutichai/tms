@@ -143,6 +143,10 @@ services:
       BACKUP_OFFSITE_PREFIX: ${BACKUP_OFFSITE_PREFIX:-${COMPOSE_PROJECT_NAME:-tms-production}}
       BACKUP_OFFSITE_PASSPHRASE: ${BACKUP_OFFSITE_PASSPHRASE:-}
       BACKUP_OFFSITE_MAX_DELETE: ${BACKUP_OFFSITE_MAX_DELETE:-5000}
+      BACKUP_OFFSITE_WAL_MAX_DELETE: ${BACKUP_OFFSITE_WAL_MAX_DELETE:-20000}
+      # เพดานเวลา: รอบ tick (WAL / ไฟล์ ต่อขั้น) ต้องสั้นกว่า FILES_SYNC_MINUTES · รอบ base (ส่งเบื้องหลัง) ต้องยาวพอให้ base ชุดใหญ่สุดส่งจบ
+      BACKUP_OFFSITE_TICK_MAX_DURATION: ${BACKUP_OFFSITE_TICK_MAX_DURATION:-10m}
+      BACKUP_OFFSITE_BASE_MAX_DURATION: ${BACKUP_OFFSITE_BASE_MAX_DURATION:-6h}
       # H3: dead-man's switch ภายนอก — ถูกเรียกทุกรอบ (15 นาที) ที่ base/WAL/mirror สด + off-site สำเร็จ; เงียบ = บริการภายนอกแจ้งทีม
       BACKUP_HEARTBEAT_URL: ${BACKUP_HEARTBEAT_URL:-}
       BACKUP_HEARTBEAT_FAIL_URL: ${BACKUP_HEARTBEAT_FAIL_URL:-}

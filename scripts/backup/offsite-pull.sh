@@ -40,7 +40,16 @@ bases=$(rc lsf tmscrypt:base --dirs-only | sed 's#/$##' | grep -E '^[0-9]{8}T[0-
 mkdir -p "$dest/base" "$dest/wal" "$dest/files-mirror"
 if [ $all = 1 ]; then pick=$bases
 elif [ -n "$want" ]; then echo "$bases" | grep -qx "$want" || fail "ไม่มี base $want ที่ปลายทาง (มี: $(echo "$bases" | tr '\n' ' '))"; pick=$want
-else pick=$(echo "$bases" | tail -n 1); fi
+else
+  # ชุดล่าสุดที่**ส่งครบ** (มี SHA256SUMS + meta.env — เขียนท้ายสุด; ชุดที่กำลังอัปโหลดค้างข้ามไป)
+  pick=""
+  for b in $(echo "$bases" | sort -r); do
+    have=$(rc lsf "tmscrypt:base/$b" --files-only || true)
+    if echo "$have" | grep -qx SHA256SUMS && echo "$have" | grep -qx meta.env && echo "$have" | grep -qx base.tar.gz; then pick=$b; break; fi
+    echo "offsite-pull: ข้าม base $b (ที่ปลายทางยังไม่ครบ)" >&2
+  done
+  [ -n "$pick" ] || fail "ไม่มี base ที่ครบสมบูรณ์ที่ปลายทาง"
+fi
 for b in $pick; do
   echo "offsite-pull: base $b"
   rc copy "tmscrypt:base/$b" "$dest/base/$b" --transfers 2

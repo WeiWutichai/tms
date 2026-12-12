@@ -6,7 +6,7 @@ import { isLocalEnv } from '../../auth/tokens';
 /**
  * H3 (review 12 ธ.ค. 2569) สถานะ backup ที่ระบบเฝ้าเองได้ — อ่าน marker ที่ container `backup` เขียน (scripts/backup/lib.sh `mark`)
  * ลง volume `backup-status` ซึ่ง api/worker mount แบบอ่านอย่างเดียวที่ `BACKUP_STATUS_DIR` (แอปไม่เห็นไฟล์ backup ของฐาน — เห็นแค่เวลา)
- * marker = epoch วินาทีบรรทัดเดียว: `base_backup_ok`, `files_sync_ok`, `offsite_ok` · `offsite_state` = enabled | disabled
+ * marker = epoch วินาทีบรรทัดเดียว: `base_backup_ok`, `files_sync_ok`, `offsite_ok` (WAL + ไฟล์ ทุก tick), `offsite_base_ok` · `offsite_state` = enabled | disabled
  */
 export interface BackupStatus {
   /** วินาทีนับจาก base backup สำเร็จล่าสุด · null = ยังไม่เคยสำเร็จ/อ่านไม่ได้ */
@@ -15,6 +15,8 @@ export interface BackupStatus {
   /** unknown = container backup ยังไม่เคยรันรอบแรก */
   offsite: 'enabled' | 'disabled' | 'unknown';
   offsiteAgeSec: number | null;
+  /** base ชุดล่าสุดส่งออกนอกเครื่องจบเมื่อกี่วินาทีก่อน (ส่งแยกจาก WAL/ไฟล์) · null = ยังไม่เคยจบ */
+  offsiteBaseAgeSec?: number | null;
 }
 
 async function readMarker(dir: string, name: string): Promise<string | null> {
@@ -42,6 +44,7 @@ export async function readBackupStatus(
     filesSyncAgeSec: await age('files_sync_ok'),
     offsite: state === 'enabled' || state === 'disabled' ? state : 'unknown',
     offsiteAgeSec: await age('offsite_ok'),
+    offsiteBaseAgeSec: await age('offsite_base_ok'),
   };
 }
 

@@ -32,9 +32,16 @@ mkdir -p "$dir/state"
 # L12: กัน deploy ซ้อนของ profile เดียวกัน (migration/สลับ container พร้อมกัน 2 รอบ) — lock ด้วย mkdir (atomic, ไม่พึ่ง flock)
 lock="$dir/state/$profile.lock"
 if ! mkdir "$lock" 2>/dev/null; then
-  echo "มี deploy ของ $profile กำลังรันอยู่ ($(cat "$lock/info" 2>/dev/null || echo "ไม่ทราบผู้รัน")) — ถ้าแน่ใจว่าค้างจากรอบที่ตายไปแล้ว: rm -r $lock" >&2
-  exit 1
+  # lock ค้างจากรอบที่ตายไปแล้ว (เครื่องเดียวกัน + pid ไม่อยู่) = ยึดต่อ · นอกนั้นหยุด
+  lpid=$(cat "$lock/pid" 2>/dev/null || true); lhost=$(cat "$lock/host" 2>/dev/null || true)
+  if [ -n "$lpid" ] && [ "$lhost" = "$(hostname)" ] && ! kill -0 "$lpid" 2>/dev/null; then
+    echo "lock ของ $profile ค้างจาก deploy ที่จบไปแล้ว (pid $lpid) — ยึดต่อ" >&2
+  else
+    echo "มี deploy ของ $profile กำลังรันอยู่ ($(cat "$lock/info" 2>/dev/null || echo "ไม่ทราบผู้รัน")) — ถ้าแน่ใจว่าค้างจากรอบที่ตายไปแล้ว: ลบโฟลเดอร์ $lock" >&2
+    exit 1
+  fi
 fi
+echo $$ > "$lock/pid"; hostname > "$lock/host"
 echo "pid $$ · $(whoami)@$(hostname) · $(date '+%F %T')" > "$lock/info"
 unlock() { rm -rf "$lock"; }
 trap unlock EXIT

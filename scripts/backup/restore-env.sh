@@ -95,21 +95,24 @@ ALTER SYSTEM RESET recovery_target_action;
 ALTER SYSTEM RESET recovery_target_timeline;
 SELECT pg_reload_conf();
 SQL
-# H2 (review 12 ธ.ค. 2569): ไฟล์ที่ฐาน (ณ จุดที่กู้) บอกว่า PURGED แล้ว ต้องไม่กลับมาบนดิสก์ — ลบ key ที่ไม่มีแถวที่ยังไม่ PURGED อ้างอยู่
-#   (key = เนื้อไฟล์: เนื้อเดียวกัน 2 แถวใช้ไฟล์เดียวกัน — เงื่อนไขเดียวกับ RetentionService.removePurgedFiles)
-step "ไฟล์: ลบไฟล์ที่ฐานบอกว่า PURGED แล้ว (ไม่ให้กลับมาหลังกู้)"
-dc exec -T postgres sh -c 'psql -XtA -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' <<'SQL' |
-SELECT DISTINCT p.file_key FROM stored_document p
+# H2 (review 12 ธ.ค. 2569): ของที่ฐาน (ณ จุดที่กู้) บอกว่าไม่ควรมีแล้ว ต้องไม่กลับมาบนดิสก์ —
+#   (1) ไฟล์ที่ทุกแถวที่อ้างเป็น PURGED (เงื่อนไขเดียวกับ RetentionService.removePurgedFiles)
+#   (2) โฟลเดอร์ชั้นบนสุดที่ไม่มี tenant / signup_session เจ้าของ (ไฟล์การสมัครที่ลบตามกำหนดก่อนมีรายการ .purged)
+#   ใช้ตัวเดียวกับ mirror-prune-purged.sh (mirror-prune-apply.sh ชี้ไปที่ volume files ที่เพิ่งกู้) · อ่านฐานไม่ครบ/ไม่มี tenant = ไม่ลบ (เตือน)
+step "ไฟล์: ลบไฟล์ที่ฐานบอกว่า PURGED / ไม่มีเจ้าของแล้ว (ไม่ให้กลับมาหลังกู้)"
+plist=$(mktemp)
+dc exec -T postgres sh -c 'psql -XtA -v ON_ERROR_STOP=1 -U "$POSTGRES_USER" -d "$POSTGRES_DB"' > "$plist" <<'SQL'
+SELECT 'P ' || p.file_key FROM (SELECT DISTINCT file_key FROM stored_document p
  WHERE p.status = 'PURGED' AND p.file_key IS NOT NULL
-   AND NOT EXISTS (SELECT 1 FROM stored_document u WHERE u.file_key = p.file_key AND u.status <> 'PURGED');
+   AND NOT EXISTS (SELECT 1 FROM stored_document u WHERE u.file_key = p.file_key AND u.status <> 'PURGED')) p;
+SELECT 'O ' || id::text FROM tenant;
+SELECT 'O ' || id::text FROM signup_session;
+SELECT 'END ' || count(*) FROM tenant;
 SQL
-  docker run --rm -i -v "$files_vol:/data/files" postgres:16-alpine sh -euc '
-    n=0
-    while IFS= read -r k; do
-      echo "$k" | grep -Eq "^[0-9a-f-]{36}/[0-9a-f]{64}\.[a-z0-9]{1,8}$" || continue
-      if [ -e "/data/files/$k" ]; then rm -f "/data/files/$k"; n=$((n + 1)); fi
-    done
-    echo "ไฟล์: ลบไฟล์ที่ PURGED แล้ว $n ไฟล์"'
+docker run --rm -i -v "$files_vol:/restored/files-mirror" -v "$root/scripts/backup:/scripts:ro" \
+  -e BACKUP_DIR=/restored -e FILES_DIR=/nonexistent -e DEL=1 postgres:16-alpine sh /scripts/mirror-prune-apply.sh < "$plist" \
+  || echo "!! ไฟล์: ข้ามการลบไฟล์ PURGED/ไม่มีเจ้าของ (อ่านฐานไม่ครบ หรือฐานไม่มี tenant) — ตรวจด้วยมือ" >&2
+rm -f "$plist"
 step "promote แล้ว — ตรวจฐาน (verify-restore.sh)"
 dc exec -T postgres sh -c 'PGUSER=$POSTGRES_USER PGDATABASE=$POSTGRES_DB sh -s' < "$root/scripts/backup/verify-restore.sh"
 step "กู้ฐาน + ไฟล์เสร็จ — ต่อ: scripts/deploy.sh $profile <tag> --skip-backup"

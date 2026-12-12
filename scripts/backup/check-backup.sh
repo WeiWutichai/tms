@@ -28,8 +28,10 @@ fi
 state=$(cat "$BACKUP_STATUS_DIR/offsite_state" 2>/dev/null || echo unknown)
 if [ "$state" = enabled ]; then
   if oage=$(marker_age offsite_ok); then
-    echo "off-site ล่าสุด $(( oage / 60 )) นาที"
+    echo "off-site (WAL + ไฟล์) ล่าสุด $(( oage / 60 )) นาที"
     [ "${CHECK_OFFSITE:-0}" != 1 ] || [ "$oage" -lt $(( ${MAX_OFFSITE_AGE_MIN:-60} * 60 )) ] || rc=1
+    if bage=$(marker_age offsite_base_ok); then echo "off-site ของ base ล่าสุด $(( bage / 3600 )) ชม."
+    else echo "off-site ของ base: ยังไม่เคยส่งจบ"; fi
   else
     echo "off-site ตั้งค่าแล้วแต่ยังไม่เคยส่งสำเร็จ"; [ "${CHECK_OFFSITE:-0}" != 1 ] || rc=1
   fi
