@@ -453,15 +453,18 @@ describe('trips: assign / dispatch / bulk (ST3-T17)', () => {
     expect(same.body.results[0].trip.version).toBe(ovr.body.results[0].trip.version);
   });
 
-  it('review 12 ธ.ค. L2: คนขับสำรอง/หาง/ผู้รับเหมาที่อยู่บนเที่ยวยังไม่จบ → ลบ/ปิดใช้/ปลดระวาง/ระงับไม่ได้ (409) · เที่ยวยกเลิกแล้วทำได้', async () => {
+  it('review 12 ธ.ค. L2: คนขับ (หลัก/สำรอง) และหางที่อยู่บนเที่ยวยังไม่จบ → ลบ/ปิดใช้/ปลดระวางไม่ได้ (409) · เที่ยวยกเลิกแล้วทำได้', async () => {
     const { v, d, t } = await planned();
     const relief = await newDriver();
-    const trailer = await newVehicle({ vehicleTypeId: vtTrl, unitRole: 'TRAILER' });
-    const asg = await act(t.id, 'assign', {
-      vehicleId: v.id,
-      reliefDriverId: relief.id,
-      trailerId: trailer.id,
-    }).expect(200);
+    const trailer = await newVehicle({ unitRole: 'TRAILER' });
+    const asg = await act(t.id, 'assign', { vehicleId: v.id, reliefDriverId: relief.id }).expect(
+      200,
+    );
+    // หางของเที่ยว (ตั้งตรงในฐาน — ไม่ขึ้นกับกฎความเข้ากันได้ของหัว-หางตอนจัดรถ)
+    await db.trip.update({
+      where: { id: uuid('trip', t.id) },
+      data: { trailerId: uuid('vehicle', trailer.id), trailerPlateSnapshot: trailer.plate },
+    });
     expect(asg.body.status).toBe('ASSIGNED');
     const post = (path: string, body: object) => api(app, admin).post(path).send(body);
     // คนขับสำรอง: ลบไม่ได้ (ถูกอ้างถึง) · ปิดใช้งานไม่ได้ (เที่ยวยังไม่จบ)
