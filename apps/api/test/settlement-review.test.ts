@@ -896,7 +896,8 @@ describe('settlement carrier review (ST6-T05)', () => {
 
   it('D-59 ออกลิงก์ใหม่ให้ใบ APPROVED/PAID: ลิงก์ดูอย่างเดียว (ตอบ/จองรูป 404) · เพิกถอนลิงก์เดิม · audit · ไม่เพิ่มผู้เตรียม · DRAFT/CANCELLED 409', async () => {
     await resetLinkWriteRate();
-    const { s, r, token } = await sent(1, '2000');
+    // review 12 ธ.ค. M3: ค่าขนส่งต้องมากกว่ารายการหัก (ADV 2,000) + หัก ณ ที่จ่าย — ยอดจ่ายจริงติดลบส่งตรวจ/อนุมัติไม่ได้
+    const { s, r, token } = await sent(1, '2500');
     const lines = r.body.settlement.lines as Line[];
     for (const l of lines) await respond(token, l.id, { response: 'ACCEPTED' }).expect(201);
     await approve(s.id).expect(200);

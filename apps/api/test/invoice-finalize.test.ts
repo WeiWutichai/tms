@@ -355,6 +355,29 @@ describe('invoice finalize (ST5-T09)', { timeout: 900_000 }, () => {
       issueDate: today,
       customer: { name: before, branchCode: '00000' },
     });
+    // review 12 ธ.ค. L4: ทะเบียนรถต่อ DO ตรึงตอนออกเลข — ทะเบียนของเที่ยว/รถเปลี่ยนภายหลัง ใบที่ออกแล้วยังพิมพ์ทะเบียนเดิม
+    const frozen = (
+      (await db.invoice.findUniqueOrThrow({ where: { id: iid } })).printOptions as {
+        vehiclePlates?: Record<string, string | null>;
+      }
+    ).vehiclePlates!;
+    expect(Object.keys(frozen)).toHaveLength(2);
+    expect(Object.values(frozen).every((p) => typeof p === 'string' && p.length > 0)).toBe(true);
+    const platesOf = (m: typeof model) =>
+      Object.fromEntries(m.lines.flatMap((l) => l.deliveryOrders).map((d) => [d.doNo, d.plate]));
+    expect(platesOf(model)).toEqual(frozen);
+    await db.trip.updateMany({
+      where: { deliveryOrders: { some: { doNo: { in: Object.keys(frozen) } } } },
+      data: { vehiclePlateSnapshot: 'ทะเบียนใหม่-9999' },
+    });
+    const { model: later } = await run((tx) =>
+      app.get(InvoicePdfService).loadModel(tx, iid, {
+        issueDate: out.issueDate,
+        dueDate: out.dueDate,
+        copy: 'COPY',
+      }),
+    );
+    expect(platesOf(later)).toEqual(frozen);
   });
 
   it('PDF ที่เก็บ ณ วันออก: ต้นฉบับ = ไฟล์เดิม (hash ตรง) · สำเนา render ครั้งเดียวแล้วเก็บ · ร่าง → 409', async () => {

@@ -1564,15 +1564,26 @@ describe('settlements (ST6-T03)', () => {
       expect(zero.buyNetPayable).toBe('0.00');
       const miss = await approve(zero.id, approver, { 'If-Match': null }).expect(422);
       expect(miss.body.errors[0]).toMatchObject({ field: 'If-Match', code: 'if_match_required' });
+      // review 12 ธ.ค. M3: ยอดสุทธิ 0.00 อนุมัติได้เฉพาะเมื่อไม่มีหัก ณ ที่จ่าย (ไม่งั้นยอดจ่ายจริงติดลบ) — ตั้งขั้นต่ำ WHT ให้ใบนี้ไม่ถูกหัก
+      const whtMin = { tenantId_key: { tenantId, key: 'tax.whtMinimumAmount' } };
       try {
         await setLimit(0);
+        expect((await approve(zero.id).expect(409)).body.code).toBe('settlement_net_negative');
+        await db.tenantSetting.upsert({
+          where: whtMin,
+          create: { tenantId, key: 'tax.whtMinimumAmount', value: 5000 as never },
+          update: { value: 5000 as never },
+        });
         expect((await approve(zero.id).expect(403)).body.code).toBe('step_up_required');
         await approve(zero.id, approver, {
           'X-Step-Up': await signStepUpToken('u-appr', tenantId),
         }).expect(200);
       } finally {
         await db.tenantSetting.deleteMany({
-          where: { tenantId, key: 'settlement.approvalStepUpAmount' },
+          where: {
+            tenantId,
+            key: { in: ['settlement.approvalStepUpAmount', 'tax.whtMinimumAmount'] },
+          },
         });
       }
       // เที่ยวที่มีค่าทางด่วน (SURCHARGE) — นำค่าขนส่ง (FREIGHT) ออก เหลือ SURCHARGE อย่างเดียว

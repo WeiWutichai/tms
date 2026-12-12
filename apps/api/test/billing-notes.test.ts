@@ -173,6 +173,8 @@ describe('billing notes (ST5-T11)', { timeout: 600_000 }, () => {
           method: 'TRANSFER',
           amountReceived: new Prisma.Decimal(amount).minus(wht).toFixed(2),
           whtAmount: wht,
+          // BIL-052: รับบางส่วน หักตามสัดส่วน (40) ต่างจากที่คาดทั้งใบ (100) → ต้องมีเหตุผล
+          whtDifferenceReason: 'รับบางส่วน ลูกค้าหักตามยอดที่จ่ายงวดนี้',
           allocations: [{ invoiceId, amount }],
         })
         .expect(201);

@@ -209,7 +209,7 @@ describe('external id ของเอกสาร (D68-45)', { timeout: 600_000 
   };
 
   /** ใบแจ้งหนี้ที่ออกแล้ว (เขียนตรง — แบบ payments.test.ts) */
-  const issued = async (i: number, customerId: string, total: string) => {
+  const issued = async (i: number, customerId: string, total: string, wht = '0.00') => {
     const inv = await db.invoice.create({
       data: {
         tenantId: tenants[i]!,
@@ -219,6 +219,8 @@ describe('external id ของเอกสาร (D68-45)', { timeout: 600_000 
         status: 'ISSUED',
         totalAmount: total,
         subtotalExempt: total,
+        // WHT ที่คาดว่าลูกค้าจะหัก (BIL-052 เทียบกับยอดนี้ตอนรับชำระ)
+        whtExpectedAmount: wht,
         ...issuedTestFields(`INV-EXT-${++seed}`),
       },
     });
@@ -333,7 +335,7 @@ describe('external id ของเอกสาร (D68-45)', { timeout: 600_000 
 
   it('payments: PUT 201 → ซ้ำ 200 ไม่บันทึกซ้ำ · เนื้อหาต่าง 409 · ext: ใน path · กลับรายการด้วย ext: · แยก tenant', async () => {
     const cust = await newCustomer(0);
-    const inv = await issued(0, cust, '10000.00');
+    const inv = await issued(0, cust, '10000.00', '100.00');
     const ext = `ERP-RCV-${++seed}`;
     const body = {
       receivedDate: today,
