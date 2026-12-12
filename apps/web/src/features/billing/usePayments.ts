@@ -55,7 +55,7 @@ export function useInvoicePayments(invoiceId: string | null | undefined) {
 
 /**
  * บันทึกรับชำระ — ส่ง `Idempotency-Key` (review 12 ธ.ค. C-1): server บันทึกแล้วแต่คำตอบหาย แล้วผู้ใช้กดบันทึกซ้ำ = ได้รายการเดิม
- * ไม่ตัดยอดซ้ำ (รับบางส่วนไม่มีด่าน "เกินคงค้าง" ช่วย) · ผู้เรียกคง key เดิมตราบที่ข้อมูลไม่เปลี่ยน และเปลี่ยน key หลังบันทึกสำเร็จ
+ * ไม่ตัดยอดซ้ำ (รับบางส่วนไม่มีด่าน "เกินคงค้าง" ช่วย) · key มาจาก `heldPaymentKey` (คงเดิมจนสำเร็จหรือผู้ใช้แก้ฟอร์ม)
  */
 export function useRecordPayment() {
   const qc = useQueryClient();
@@ -71,14 +71,26 @@ export function useRecordPayment() {
   });
 }
 
-/** key ของการบันทึกรับชำระ 1 ครั้ง: ข้อมูลเดิม = key เดิม (กดซ้ำ/ส่งใหม่หลังเน็ตหลุด) · ข้อมูลเปลี่ยน = key ใหม่ */
-export function paymentIdempotencyKey(
-  held: { sig: string; key: string },
-  body: PaymentInput,
+/**
+ * Idempotency-Key ของการบันทึกรับชำระที่ยังไม่รู้ผล — **ต่อใบแจ้งหนี้ อยู่นอก component** (review รอบ 2):
+ * ออกตอนกดบันทึกครั้งแรก แล้วใช้ซ้ำจนกว่า (ก) บันทึกสำเร็จ หรือ (ข) ผู้ใช้แก้ช่องใดช่องหนึ่ง (`dropPaymentKey`)
+ * ไม่ผูกกับเนื้อคำขอ — ค่าตั้งต้นที่คำนวณจากข้อมูลที่โหลดใหม่ (คงค้าง / WHT ที่เหลือ) เปลี่ยนเองได้หลังคำตอบหาย ·
+ * ปิด drawer แล้วเปิดใหม่ก็ยังได้ key เดิม · key เดิม + เนื้อคำขอต่าง = server ปฏิเสธ (ไม่บันทึกซ้ำ)
+ */
+const pendingPaymentKeys = new Map<string, string>();
+export function heldPaymentKey(
+  invoiceId: string,
   newKey: () => string = () => crypto.randomUUID(),
-): { sig: string; key: string } {
-  const sig = JSON.stringify(body);
-  return held.sig === sig && held.key ? held : { sig, key: newKey() };
+): string {
+  let key = pendingPaymentKeys.get(invoiceId);
+  if (!key) {
+    key = newKey();
+    pendingPaymentKeys.set(invoiceId, key);
+  }
+  return key;
+}
+export function dropPaymentKey(invoiceId: string): void {
+  pendingPaymentKeys.delete(invoiceId);
 }
 
 /** 1.00 บาท — spec/05 BIL-052: WHT ต่างจากที่คาดเกินค่านี้ต้องมีเหตุผล (server ตรวจซ้ำ) */

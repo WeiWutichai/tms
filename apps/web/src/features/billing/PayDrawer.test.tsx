@@ -26,7 +26,7 @@ vi.mock('../../shell/AppShell', () => ({
 }));
 
 const { PayDrawer } = await import('./PayDrawer');
-const { paymentIdempotencyKey, whtNeedsReason } = await import('./usePayments');
+const { dropPaymentKey, heldPaymentKey, whtNeedsReason } = await import('./usePayments');
 
 const base = {
   id: 'ivc_1',
@@ -77,29 +77,35 @@ describe('drawer รับชำระ', () => {
     POST.mockReset();
     toast.mockReset();
     inv = { ...base };
+    dropPaymentKey('ivc_1');
   });
 
-  it('C-1: คำตอบหาย → กดบันทึกซ้ำใช้ Idempotency-Key เดิม · สำเร็จแล้วครั้งถัดไปใช้ key ใหม่', async () => {
+  it('C-1: คำตอบหาย → กดบันทึกซ้ำใช้ Idempotency-Key เดิม แม้ข้อมูลใบโหลดใหม่/ปิดเปิด drawer · สำเร็จหรือผู้ใช้แก้ฟอร์ม = key ใหม่', async () => {
     POST.mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue({
       data: { id: 'pay_1' },
       response: { ok: true, status: 201 },
     });
-    open();
+    const first = open();
     partial('5000');
     save();
     await waitFor(() => expect(toast).toHaveBeenCalledTimes(1));
     expect(POST).toHaveBeenCalledTimes(1);
-    save();
-    await waitFor(() => expect(POST).toHaveBeenCalledTimes(2));
     expect(POST.mock.calls[0]![0]).toBe('/v1/payments');
     expect(keyOf(0)).toMatch(/^[0-9a-f-]{36}$/);
-    expect(keyOf(1)).toBe(keyOf(0));
-    expect(bodyOf(1)).toEqual(bodyOf(0));
     expect(bodyOf(0)).toMatchObject({
       amountReceived: '5000.00',
       allocations: [{ invoiceId: 'ivc_1', amount: '5000.00' }],
     });
-    // บันทึกสำเร็จ → รับอีก 5,000 (ข้อมูลเหมือนเดิม) = รายการใหม่ key ใหม่
+    // review รอบ 2: server บันทึกแล้วแต่คำตอบหาย → ข้อมูลใบโหลดใหม่ (คงค้างลด ค่าตั้งต้นเปลี่ยน) และผู้ใช้ปิด drawer แล้วเปิดใหม่
+    // กดบันทึกโดยไม่แก้อะไร = key เดิม (ไม่ผูกกับเนื้อคำขอ · อยู่นอก component) → server ไม่บันทึกเป็นรายการใหม่
+    first.unmount();
+    inv = { ...base, sellPaidAmount: '5000.00', sellOutstanding: '15000.00', version: 3 };
+    open();
+    save();
+    await waitFor(() => expect(POST).toHaveBeenCalledTimes(2));
+    expect(keyOf(1)).toBe(keyOf(0));
+    expect(bodyOf(1)).not.toEqual(bodyOf(0));
+    // บันทึกสำเร็จ → การรับครั้งถัดไป = รายการใหม่ key ใหม่
     await waitFor(() => expect(toast).toHaveBeenCalledTimes(2));
     partial('5000');
     save();
@@ -160,14 +166,16 @@ describe('drawer รับชำระ', () => {
     expect(keyOf(1)).not.toBe(keyOf(0));
   });
 
-  it('ตัวช่วย: key คงเดิมเมื่อข้อมูลเดิม · WHT ต่างเกิน 1.00 บาทจึงต้องมีเหตุผล', () => {
-    const body = { receivedDate: '2026-12-12' } as never;
+  it('ตัวช่วย: key ค้างต่อใบจนสำเร็จหรือผู้ใช้แก้ฟอร์ม · WHT ต่างเกิน 1.00 บาทจึงต้องมีเหตุผล', () => {
     let n = 0;
     const next = () => `k${++n}`;
-    const a = paymentIdempotencyKey({ sig: '', key: '' }, body, next);
-    expect(a.key).toBe('k1');
-    expect(paymentIdempotencyKey(a, body, next)).toBe(a);
-    expect(paymentIdempotencyKey(a, { receivedDate: '2026-12-11' } as never, next).key).toBe('k2');
+    expect(heldPaymentKey('ivc_9', next)).toBe('k1');
+    expect(heldPaymentKey('ivc_9', next)).toBe('k1');
+    expect(heldPaymentKey('ivc_8', next)).toBe('k2');
+    dropPaymentKey('ivc_9');
+    expect(heldPaymentKey('ivc_9', next)).toBe('k3');
+    dropPaymentKey('ivc_9');
+    dropPaymentKey('ivc_8');
     expect(whtNeedsReason(10000, 10000)).toBe(false);
     expect(whtNeedsReason(10100, 10000)).toBe(false);
     expect(whtNeedsReason(10101, 10000)).toBe(true);

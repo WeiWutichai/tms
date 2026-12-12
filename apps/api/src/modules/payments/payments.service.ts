@@ -384,6 +384,39 @@ export class PaymentsService {
    *   (403 `payment_difference_over_limit` — BIL-059; รวมกันเพื่อไม่ให้แบ่งยอดหลบวงเงิน) และทุกส่วนที่ > 0 ต้องมีเหตุผล
    * WHT ที่น้อยกว่าที่คาดไม่นับเป็นการตัดจำหน่าย (ลูกค้าจ่ายเงินแทน — เตือนอย่างเดียว)
    */
+  /** วงเงินตัดจำหน่ายของ tenant (`payments.maxDifferenceAmount` — ค่าเริ่ม 10 บาท) */
+  private async writeOffCap(tx: Tx): Promise<Prisma.Decimal> {
+    const key = 'payments.maxDifferenceAmount';
+    return new Prisma.Decimal(
+      String((await readSettings(tx, requestContext.require().tenantId!, [key]))[key] ?? 10),
+    );
+  }
+
+  /** WHT ที่คาดของการรับครั้งนี้ (Σ ต่อใบ: ที่คาด − ที่บันทึกแล้ว) และส่วนที่หักเกินจากนั้น (ต่อใบ) */
+  private async whtAgainstExpected(
+    tx: Tx,
+    allocations: readonly { invoiceId: string; whtAmount: Prisma.Decimal }[],
+    byId: Map<string, { whtExpectedAmount: Prisma.Decimal }>,
+  ): Promise<{ whtExpected: Prisma.Decimal; whtOver: Prisma.Decimal }> {
+    const done = await tx.paymentAllocation.groupBy({
+      by: ['invoiceId'],
+      where: { invoiceId: { in: [...byId.keys()] }, payment: { status: 'RECORDED' } },
+      _sum: { whtAmount: true },
+    });
+    const withheld = new Map(done.map((d) => [d.invoiceId, d._sum.whtAmount ?? ZERO]));
+    let whtExpected = ZERO;
+    let whtOver = ZERO;
+    for (const a of allocations) {
+      const left = Prisma.Decimal.max(
+        ZERO,
+        byId.get(a.invoiceId)!.whtExpectedAmount.sub(withheld.get(a.invoiceId) ?? ZERO),
+      );
+      whtExpected = whtExpected.add(left);
+      if (a.whtAmount.greaterThan(left)) whtOver = whtOver.add(a.whtAmount.sub(left));
+    }
+    return { whtExpected, whtOver };
+  }
+
   private async writeOffCheck(
     tx: Tx,
     input: ReturnType<PaymentsService['validate']>,
@@ -395,29 +428,8 @@ export class PaymentsService {
     warnings: PaymentWarningDto[];
   }> {
     const ctx = requestContext.require();
-    const cap = new Prisma.Decimal(
-      String(
-        (await readSettings(tx, ctx.tenantId!, ['payments.maxDifferenceAmount']))[
-          'payments.maxDifferenceAmount'
-        ] ?? 10,
-      ),
-    );
-    const done = await tx.paymentAllocation.groupBy({
-      by: ['invoiceId'],
-      where: { invoiceId: { in: [...byId.keys()] }, payment: { status: 'RECORDED' } },
-      _sum: { whtAmount: true },
-    });
-    const withheld = new Map(done.map((d) => [d.invoiceId, d._sum.whtAmount ?? ZERO]));
-    let whtExpected = ZERO;
-    let whtOver = ZERO;
-    for (const a of input.allocations) {
-      const left = Prisma.Decimal.max(
-        ZERO,
-        byId.get(a.invoiceId)!.whtExpectedAmount.sub(withheld.get(a.invoiceId) ?? ZERO),
-      );
-      whtExpected = whtExpected.add(left);
-      if (a.whtAmount.greaterThan(left)) whtOver = whtOver.add(a.whtAmount.sub(left));
-    }
+    const cap = await this.writeOffCap(tx);
+    const { whtExpected, whtOver } = await this.whtAgainstExpected(tx, input.allocations, byId);
     const writeOff = input.differenceAmount.add(input.feeAmount).add(whtOver);
     const overLimit = writeOff.greaterThan(cap);
     const whtDiffers = input.whtAmount.sub(whtExpected).abs().greaterThan(1);
@@ -547,6 +559,7 @@ export class PaymentsService {
         customerId: true,
         totalAmount: true,
         paidAmount: true,
+        whtExpectedAmount: true,
       },
     });
     if (invoices.length !== ids.length)
@@ -583,6 +596,16 @@ export class PaymentsService {
           invoiceNo: inv.invoiceNo,
         };
     }
+    // review 12 ธ.ค. M1 (รอบ 2): WHT ส่วนที่เกินจากที่คาดของใบ = การตัดจำหน่าย — เกินวงเงินไม่บันทึกเอง ส่งให้คนตรวจ
+    // (ทางบันทึกมือต้องมีเหตุผล + สิทธิ์ผู้จัดการ · ทางนี้ไม่มีค่าธรรมเนียม/ส่วนต่าง)
+    const { whtOver, whtExpected } = await this.whtAgainstExpected(tx, input.allocations, byId);
+    const cap = await this.writeOffCap(tx);
+    if (whtOver.greaterThan(cap))
+      return {
+        ok: false,
+        code: 'wht_over_expected',
+        message: `withholding tax exceeds the expected ${money(whtExpected)} by ${money(whtOver)} (limit ${money(cap)})`,
+      };
     const wht = input.allocations.reduce((t, a) => t.add(a.whtAmount), ZERO);
     const total = input.allocations.reduce((t, a) => t.add(a.amount), ZERO);
     const paymentNo = await this.issuePaymentNo(tx, ctx.tenantId!, now);

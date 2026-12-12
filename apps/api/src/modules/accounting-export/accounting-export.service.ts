@@ -47,7 +47,8 @@ export function accountingPeriod(range: AccountingRange): { start: Date; end: Da
  * ผลของเอกสาร 1 ใบต่อยอดของงวด (review 12 ธ.ค. M2) — `docDate` = วันที่เอกสาร · `endedAt` = เวลายกเลิก/กลับรายการ (null = ยังใช้ หรือไม่รู้เวลา)
  * - `counted` นับในยอดงวดนี้ (ยังใช้ หรือยกเลิกหลังสิ้นงวด — `later`)
  * - `excluded` ออกและยกเลิกในงวดเดียวกัน (แถวแยก ไม่นับรวม — D-73)
- * - `reversal` เอกสารของงวดก่อน ยกเลิก/กลับรายการในงวดนี้ (แถวยอดติดลบ)
+ * - `reversal` เอกสารของงวดก่อน ยกเลิก/กลับรายการในงวดนี้ (แถวยอดติดลบ) — query เลือกเฉพาะรับชำระที่**บันทึกก่อนเริ่มงวด**
+ *   (ลงวันที่ย้อนหลังแล้วบันทึก + กลับรายการในงวดเดียวกัน = ไม่มีแถวในงวดนั้น)
  */
 export function accountingEffect(
   range: AccountingRange,
@@ -84,7 +85,13 @@ function customerWhtWhere(range: AccountingRange) {
     { status: 'REVERSED', ...inRange, reversedAt: { gte: end } },
   ];
   const reversals: Prisma.PaymentWhereInput[] = [
-    { status: 'REVERSED', receivedDate: { lt: range.from }, reversedAt: { gte: start, lt: end } },
+    {
+      status: 'REVERSED',
+      receivedDate: { lt: range.from },
+      reversedAt: { gte: start, lt: end },
+      // บันทึกก่อนเริ่มช่วง (ลงวันที่ย้อนหลัง + กลับรายการในช่วงเดียวกัน = ไม่มีแถว)
+      createdAt: { lt: start },
+    },
   ];
   return { counted, reversals, all: [...counted, ...reversals] };
 }
@@ -324,10 +331,13 @@ export class AccountingExportService {
             OR: [
               { receivedDate: { gte: from, lte: to } },
               // รับชำระของช่วงก่อน กลับรายการ/เช็คคืนในช่วงนี้ → แถวกลับรายการ (ยอดติดลบ)
+              // (บันทึกก่อนเริ่มช่วงเท่านั้น — รับชำระลงวันที่ย้อนหลังที่บันทึกและกลับรายการในช่วงเดียวกัน = ไม่เคยอยู่ในไฟล์ใด
+              //  จึงไม่มีแถวติดลบ: สุทธิศูนย์ — review รอบ 2)
               {
                 status: 'REVERSED',
                 receivedDate: { lt: from },
                 reversedAt: { gte: start, lt: end },
+                createdAt: { lt: start },
               },
             ],
           },
@@ -635,6 +645,7 @@ export class AccountingExportService {
           status: 'REVERSED' as const,
           receivedDate: { lt: from },
           reversedAt: { gte: start, lt: end },
+          createdAt: { lt: start },
         };
         const same = {
           status: 'REVERSED' as const,

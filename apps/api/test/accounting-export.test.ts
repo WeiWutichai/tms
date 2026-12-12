@@ -1311,6 +1311,38 @@ describe('ส่งออกให้นักบัญชี (ST7-T23)', { time
     });
     expect(both.sales.some((r) => r['ระดับ']!.startsWith('ยกเลิกใบของงวดก่อน'))).toBe(false);
     expect(both.receipts.some((r) => r['ระดับ']!.startsWith('กลับรายการของงวดก่อน'))).toBe(false);
+    // review รอบ 2: รับชำระลงวันที่ย้อนหลัง (เดือนก่อน) ที่บันทึก**และ**กลับรายการในเดือนนี้ → ไฟล์เดือนนี้ไม่มีแถวติดลบ
+    // (ไม่เคยมียอดบวกในไฟล์ใดที่ส่งออกไปแล้ว — สุทธิศูนย์) ทั้งชุดรับชำระและสรุป WHT
+    const back = (
+      await api(app, accounting)
+        .post('/v1/payments')
+        .send({
+          receivedDate: `${pm}-21`,
+          method: 'TRANSFER',
+          reference: 'SCB-BACKDATED',
+          amountReceived: '990.00',
+          whtAmount: '10.00',
+          allocations: [{ invoiceId: b.id, amount: '1000.00' }],
+        })
+        .expect(201)
+    ).body as Row;
+    await api(app, admin)
+      .post(`/v1/payments/${back.id}/reverse`)
+      .set('If-Match', `"${back.version}"`)
+      .send({ reason: 'บันทึกย้อนหลังผิดใบ กลับรายการทันที' })
+      .expect(200);
+    const nowBack = await files(month);
+    expect(nowBack.receipts.some((r) => r['เลขที่รับชำระ'] === back.paymentNo)).toBe(false);
+    expect(totals(nowBack)).toEqual(totals(nowAfter));
+    expect(nowBack.wht).toEqual(nowAfter.wht);
+    const sumBack = (
+      await api(app, accounting)
+        .get(`/v1/accounting-exports/summary?dateFrom=${monthFrom}&dateTo=${monthTo}`)
+        .expect(200)
+    ).body as Row;
+    const byBack = Object.fromEntries((sumBack.datasets as Row[]).map((d) => [d.dataset, d]));
+    expect(byBack.receipts.rows).toBe(nowBack.receipts.length);
+    expect(byBack['wht'].rows).toBe(nowBack.wht.length);
     // Σ งวดย่อย = ช่วงรวม (3000 + (เดือนนี้ − 2000) = เดือนนี้ + 1000)
     expect(totals(both).total).toBe(D(prevBefore.total).plus(totals(nowAfter).total).toFixed(2));
   });

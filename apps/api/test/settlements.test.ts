@@ -16,6 +16,7 @@ import { bangkokToday } from '../src/modules/vehicle-documents/expiry';
 import { signStepUpToken } from '../src/auth/tokens';
 import { ERP_SINK } from '../src/modules/erp/erp-adapter.sink';
 import { SandboxService } from '../src/modules/sandbox/sandbox.service';
+import { SettlementsService } from '../src/modules/settlements/settlements.service';
 import {
   SETTLEMENT_PDF_TEMPLATE_VERSION,
   SettlementPdfService,
@@ -1362,6 +1363,52 @@ describe('settlements (ST6-T03)', () => {
       expect(con).toHaveLength(1);
       expect(con[0]!.convalidated).toBe(true);
       expect(con[0]!.def).toMatch(/net_payable - wht_amount\) >= \(?0/);
+
+      // review รอบ 2: ใบเก่าที่ตรึง WHT แล้วและยอดจ่ายจริงติดลบ (ฐานที่ CHECK ยัง NOT VALID) → บันทึกจ่าย = 409 ไม่ใช่ error ของ constraint
+      // จำลองแถวเก่า: ถอด CHECK + ปิด trigger ชั่วคราวใน transaction ที่ย้อนกลับ
+      const okId = uuid('settlement', zero.id);
+      const version = (await db.carrierSettlement.findUniqueOrThrow({ where: { id: okId } }))
+        .version;
+      const owner = new PrismaClient({ datasources: { db: { url: process.env.DATABASE_URL } } });
+      let paid: string;
+      try {
+        paid = await owner
+          .$transaction(async (tx) => {
+            await tx.$executeRawUnsafe(
+              'ALTER TABLE carrier_settlement DROP CONSTRAINT carrier_settlement_net_after_wht_check',
+            );
+            await tx.$executeRawUnsafe('ALTER TABLE carrier_settlement DISABLE TRIGGER USER');
+            await tx.$executeRawUnsafe(
+              `UPDATE carrier_settlement SET wht_amount = 50 WHERE id = '${okId}'::uuid`,
+            );
+            await tx.$executeRawUnsafe('ALTER TABLE carrier_settlement ENABLE TRIGGER USER');
+            const result = await requestContext.run(
+              {
+                requestId: randomUUID(),
+                tenantId,
+                actorId: 'u-pay',
+                locale: 'th',
+                tx: tx as unknown as Tx,
+              },
+              () =>
+                app
+                  .get(SettlementsService)
+                  .markPaid(okId, { paidDate: today, method: 'CASH' } as never, version)
+                  .then(
+                    () => 'paid',
+                    (e: { code?: string }) => e.code ?? String(e),
+                  ),
+            );
+            throw Object.assign(new Error('rollback'), { result });
+          })
+          .catch((e: { result?: string; message: string }) => e.result ?? e.message);
+      } finally {
+        await owner.$disconnect();
+      }
+      expect(paid).toBe('settlement_net_negative');
+      expect((await db.carrierSettlement.findUniqueOrThrow({ where: { id: okId } })).status).toBe(
+        'APPROVED',
+      );
     });
 
     it('สิทธิ์ settlements:approve (ผู้จ่ายงาน/viewer 403) · เหตุผล < 10 → 422 · If-Match ไม่ตรง → 412 · แยก tenant 404 · พร้อมกัน → 200 + 409', async () => {

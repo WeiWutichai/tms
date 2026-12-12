@@ -1,7 +1,12 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
+import { Prisma } from '@prisma/client';
 import { SYSTEM_ROLES } from '@tms/domain';
+import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { encodeId, tryDecodeId } from '../src/common/ids';
+import { requestContext } from '../src/common/request-context';
+import { DbService } from '../src/db/db.service';
+import { PaymentsService } from '../src/modules/payments/payments.service';
 import { InvoiceStatusService } from '../src/modules/invoices/invoice-status.service';
 import { createTenantWithDefaults } from '../src/modules/tenants/bootstrap';
 import { bangkokToday, addDays } from '../src/modules/vehicle-documents/expiry';
@@ -614,6 +619,38 @@ describe('payments (ST5-T13)', { timeout: 300_000 }, () => {
     )
       .expect(403)
       .expect((x) => over(x, '100.00'));
+  });
+
+  it('review รอบ 2 (M1): รับชำระจากระบบบัญชี (connector) ที่ WHT เกินจากที่คาดเกินวงเงิน → ไม่บันทึกเอง (ส่งให้คนตรวจ) · ตรงที่คาด = บันทึก', async () => {
+    const id = await issued('10000.00', { wht: '100.00' });
+    const invoiceId = tryDecodeId('invoice', id)!;
+    const viaConnector = (wht: string) =>
+      app.get(DbService).withTenant(tenantId, (tx) =>
+        requestContext.run(
+          { requestId: randomUUID(), tenantId, actorId: 'connector:test', locale: 'th', tx },
+          () =>
+            app.get(PaymentsService).recordFromConnector(tx, {
+              receivedDate: today,
+              reference: 'RV-0001',
+              note: null,
+              allocations: [
+                {
+                  invoiceId,
+                  amount: new Prisma.Decimal('10000.00'),
+                  whtAmount: new Prisma.Decimal(wht),
+                },
+              ],
+            }),
+        ),
+      );
+    const over = await viaConnector('500.00');
+    expect(over).toMatchObject({ ok: false, code: 'wht_over_expected' });
+    expect((await inv(id)).status).toBe('ISSUED');
+    expect(await db.paymentAllocation.count({ where: { invoiceId } })).toBe(0);
+    // เกินไม่ถึงวงเงิน (10 บาท) = บันทึกได้
+    const ok = await viaConnector('105.00');
+    expect(ok.ok).toBe(true);
+    expect((await inv(id)).status).toBe('PAID');
   });
 
   it('พร้อมกัน: 2 การรับชำระตัดใบเดียวกันเกินคงค้าง → สำเร็จ 1 อีก 1 ได้ 409', async () => {

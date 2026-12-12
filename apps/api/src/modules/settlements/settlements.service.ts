@@ -681,6 +681,9 @@ export class SettlementsService {
       });
     if (bad.length) throw invalid(bad);
     const actor = ctx.actorId ?? 'system';
+    // ใบที่ตรึง WHT แล้วแต่ยอดจ่ายจริงติดลบ (อนุมัติก่อน review 12 ธ.ค. M3 — CHECK 0244 อาจยัง NOT VALID) → 409 แทน error ของ constraint
+    if (s.whtAmount !== null)
+      assertPayableAfterWht(s.netPayable, satangFromDecimal(s.whtAmount.toFixed(2)));
     // ใบที่อนุมัติก่อน ST6-T08 (ยังไม่ตรึง WHT) → ตรึงในคำสั่งเดียวกับการบันทึกจ่าย (trigger 0139 ยอมครั้งเดียว)
     let freeze: Prisma.CarrierSettlementUpdateInput = {};
     if (s.whtAmount === null) {
@@ -1706,7 +1709,7 @@ function whtOf(
  * ต้องไม่ติดลบ (ฐาน WHT = ค่าขนส่งก่อนรายการหัก → รายการหักเกือบเท่าค่าขนส่งทำให้ WHT มากกว่ายอดสุทธิได้) → 409 `settlement_net_negative`
  * ใช้ที่ ส่งให้รถร่วมตรวจ / อนุมัติ / บันทึกจ่ายใบเก่าที่ยังไม่ตรึง · CHECK `carrier_settlement_net_after_wht_check` (0244) เป็นด่านสุดท้าย
  */
-function assertPayableAfterWht(netPayable: Prisma.Decimal, whtSatang: bigint): void {
+export function assertPayableAfterWht(netPayable: Prisma.Decimal, whtSatang: bigint): void {
   if (netPayable.minus(decimalFromSatang(whtSatang)).isNegative())
     throw new ProblemException(
       'settlement_net_negative',

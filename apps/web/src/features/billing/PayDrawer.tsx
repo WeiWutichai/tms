@@ -8,7 +8,7 @@ import {
   ReasonDialog,
   statusOf,
 } from '@tms/ui';
-import { useRef, useState, type ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { formatDateTime, useI18n, type T } from '../../i18n';
 import { fieldErrors, problemText } from '../master/problems';
 import { bangkokToday, money, useDateText } from '../rate-cards/rateFormat';
@@ -16,7 +16,8 @@ import { invoiceDisplayStatus, methodLabel, overdueDays } from './billing';
 import { invoiceStatusLabel } from './InvoiceDrawer';
 import { openIssuedPdf, useInvoice } from './useInvoices';
 import {
-  paymentIdempotencyKey,
+  dropPaymentKey,
+  heldPaymentKey,
   useInvoicePayments,
   usePaymentAction,
   useRecordPayment,
@@ -195,8 +196,13 @@ export function PayDrawer({
   // review 12 ธ.ค. M1: เหตุผลของค่าธรรมเนียม (server บังคับเมื่อเกินวงเงิน) · เหตุผลที่ WHT ต่างจากที่คาด (BIL-052)
   const [feeReason, setFeeReason] = useState('');
   const [whtReason, setWhtReason] = useState('');
-  // review 12 ธ.ค. C-1: Idempotency-Key เดิมตราบที่ข้อมูลเดิม — กดบันทึกซ้ำหลังคำตอบหาย = ไม่ตัดยอดซ้ำ
-  const idem = useRef({ sig: '', key: '' });
+  // review 12 ธ.ค. C-1: ผู้ใช้แก้ช่องใด = การรับครั้งใหม่ (ทิ้ง Idempotency-Key ที่ค้าง) · ไม่แก้ = กดซ้ำใช้ key เดิม
+  const edit =
+    <V,>(set: (v: V) => void) =>
+    (v: V) => {
+      dropPaymentKey(id);
+      set(v);
+    };
   const [dlg, setDlg] = useState<{ p: Payment; action: 'reverse' | 'bounce' } | null>(null);
   const labels = { close: t('drawer.close'), more: t('drawer.more') };
   const inv = q.data;
@@ -279,13 +285,12 @@ export function PayDrawer({
       ...(whtOff ? { whtDifferenceReason: whtReason.trim() } : {}),
       allocations: [{ invoiceId: inv.id, amount: fromSatang(cutV) }],
     };
-    idem.current = paymentIdempotencyKey(idem.current, body);
     record.mutate(
-      { body, idempotencyKey: idem.current.key },
+      { body, idempotencyKey: heldPaymentKey(id) },
       {
         onSuccess: () => {
           // บันทึกแล้ว: การรับครั้งถัดไป (แม้ยอดเท่าเดิม) = รายการใหม่ ใช้ key ใหม่
-          idem.current = { sig: '', key: '' };
+          dropPaymentKey(id);
           onToast(
             t('pay.toast.saved', { no: inv.invoiceNo ?? '' }) +
               (rest > 0 ? t('pay.toast.rest', { n: money(fromSatang(rest)) }) : ''),
@@ -461,6 +466,7 @@ export function PayDrawer({
                         role="radio"
                         aria-checked={on}
                         onClick={() => {
+                          dropPaymentKey(id);
                           setPtype(k);
                           setAmt(null);
                         }}
@@ -491,7 +497,7 @@ export function PayDrawer({
                 <F label={t('pay.f.amt')}>
                   <input
                     value={amt ?? money(fromSatang(amtV))}
-                    onChange={(e) => setAmt(e.target.value)}
+                    onChange={(e) => edit(setAmt)(e.target.value)}
                     inputMode="decimal"
                     style={{ ...input, ...mono }}
                   />
@@ -499,7 +505,7 @@ export function PayDrawer({
                 <F label={t('pay.f.method')}>
                   <select
                     value={method}
-                    onChange={(e) => setMethod(e.target.value as Method)}
+                    onChange={(e) => edit(setMethod)(e.target.value as Method)}
                     style={input}
                   >
                     {METHODS.map((m) => (
@@ -512,7 +518,7 @@ export function PayDrawer({
                 <F label={t('pay.f.date')}>
                   <DateBox
                     value={date}
-                    onChange={setDate}
+                    onChange={edit(setDate)}
                     text={dateText(date)}
                     label={t('pay.f.date')}
                   />
@@ -520,7 +526,7 @@ export function PayDrawer({
                 <F label={t('pay.f.ref')}>
                   <input
                     value={ref}
-                    onChange={(e) => setRef(e.target.value)}
+                    onChange={(e) => edit(setRef)(e.target.value)}
                     style={{ ...input, ...mono }}
                   />
                 </F>
@@ -529,7 +535,7 @@ export function PayDrawer({
                     <F label={t('pay.f.bank')}>
                       <input
                         value={bank}
-                        onChange={(e) => setBank(e.target.value)}
+                        onChange={(e) => edit(setBank)(e.target.value)}
                         placeholder={t('pay.f.bankPh')}
                         style={input}
                       />
@@ -537,7 +543,7 @@ export function PayDrawer({
                     <F label={t('pay.f.chqDate')}>
                       <DateBox
                         value={chqDate}
-                        onChange={setChqDate}
+                        onChange={edit(setChqDate)}
                         text={dateText(chqDate)}
                         label={t('pay.f.chqDate')}
                       />
@@ -547,7 +553,7 @@ export function PayDrawer({
                 <F label={t('pay.f.fee')}>
                   <input
                     value={fee}
-                    onChange={(e) => setFee(e.target.value)}
+                    onChange={(e) => edit(setFee)(e.target.value)}
                     inputMode="decimal"
                     placeholder="0.00"
                     style={{ ...input, ...mono, textAlign: 'right' }}
@@ -556,7 +562,7 @@ export function PayDrawer({
                 <F label={t('pay.f.diff')}>
                   <input
                     value={diff}
-                    onChange={(e) => setDiff(e.target.value)}
+                    onChange={(e) => edit(setDiff)(e.target.value)}
                     inputMode="decimal"
                     placeholder="0.00"
                     style={{ ...input, ...mono, textAlign: 'right' }}
@@ -566,7 +572,7 @@ export function PayDrawer({
                   <F label={t('pay.f.feeReason')} span>
                     <textarea
                       value={feeReason}
-                      onChange={(e) => setFeeReason(e.target.value)}
+                      onChange={(e) => edit(setFeeReason)(e.target.value)}
                       rows={3}
                       style={reasonBox}
                     />
@@ -576,7 +582,7 @@ export function PayDrawer({
                   <F label={t('pay.f.diffReason')} span>
                     <textarea
                       value={diffReason}
-                      onChange={(e) => setDiffReason(e.target.value)}
+                      onChange={(e) => edit(setDiffReason)(e.target.value)}
                       rows={3}
                       style={reasonBox}
                     />
@@ -599,7 +605,7 @@ export function PayDrawer({
                   <input
                     type="checkbox"
                     checked={whtChecked}
-                    onChange={() => setWhtOn(!whtChecked)}
+                    onChange={() => edit(setWhtOn)(!whtChecked)}
                     style={{ width: 16, height: 16, accentColor: '#2257C4', margin: 0 }}
                   />
                   <span style={{ fontWeight: 500 }}>{t('pay.wht.on', { rate: rateText })}</span>
@@ -615,7 +621,7 @@ export function PayDrawer({
                     <F label={t('pay.wht.amt')}>
                       <input
                         value={wht ?? money(fromSatang(whtDefault))}
-                        onChange={(e) => setWht(e.target.value)}
+                        onChange={(e) => edit(setWht)(e.target.value)}
                         inputMode="decimal"
                         style={{ ...input, ...mono, textAlign: 'right' }}
                       />
@@ -623,7 +629,7 @@ export function PayDrawer({
                     <F label={t('pay.wht.cert')}>
                       <input
                         value={cert}
-                        onChange={(e) => setCert(e.target.value)}
+                        onChange={(e) => edit(setCert)(e.target.value)}
                         placeholder={t('pay.wht.certPh')}
                         style={{ ...input, ...mono }}
                       />
@@ -634,7 +640,7 @@ export function PayDrawer({
                   <F label={t('pay.wht.reason', { n: money(fromSatang(whtLeft)) })}>
                     <textarea
                       value={whtReason}
-                      onChange={(e) => setWhtReason(e.target.value)}
+                      onChange={(e) => edit(setWhtReason)(e.target.value)}
                       rows={3}
                       style={reasonBox}
                     />
