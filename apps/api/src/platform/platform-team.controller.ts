@@ -39,6 +39,7 @@ import { safeName } from '../common/safe-text';
 import { PrismaService } from '../db/prisma.service';
 import { EmailService } from '../modules/email/email.service';
 import { platformAudit } from './platform-audit';
+import { PLATFORM_UNLOCKED } from './platform-auth.controller';
 
 /** คำเชิญทีมงานใช้ได้ 7 วัน (เท่าคำเชิญผู้ใช้ของลูกค้า — ST1-T07) */
 export const STAFF_INVITE_DAYS = 7;
@@ -98,6 +99,7 @@ export class InviteStaffDto extends StaffReasonBody {
   role!: PlatformRole;
 }
 export class DeactivateStaffDto extends StaffReasonBody {}
+export class UnlockStaffDto extends StaffReasonBody {}
 
 export class StaffInviteTokenDto {
   @ApiProperty({ description: 'token จากลิงก์ในอีเมลเชิญทีมงาน' })
@@ -316,6 +318,69 @@ export class PlatformTeamController {
         reason: body.reason,
       });
       return tx.platformUser.findUniqueOrThrow({ where: { id: u.id } });
+    });
+    return toDto(next);
+  }
+
+  /**
+   * ปลดล็อกบัญชีทีมงานที่ถูกล็อกจากความพยายามเข้าระบบที่ผิด (review 12 ธ.ค. 2569 M3 — [DECISION — lead 12 ธ.ค. 2569, ย้อนได้])
+   * SUPER_ADMIN **คนอื่น** + step-up ของ Console + เหตุผล ≥ 10 ตัว + audit `platform.staff_unlocked` · ปลดให้ตัวเองไม่ได้ (403)
+   * ล้าง `locked_until` + เริ่มนับความพยายามผิดใหม่ — รหัสผ่าน/2FA ของบัญชีไม่เปลี่ยน · บัญชีที่ไม่ได้ใช้งานอยู่ → 409
+   */
+  @Post(':id/unlock')
+  @HttpCode(200)
+  @PlatformAuth('SUPER_ADMIN')
+  @StepUpAlways('platform')
+  @ApiHeader({
+    name: 'X-Step-Up',
+    required: true,
+    description: 'stepUpToken จาก POST /v1/platform/auth/step-up',
+  })
+  @ApiOkResponse({ type: PlatformStaffDto })
+  async unlock(@Param('id') id: string, @Body() body: UnlockStaffDto): Promise<PlatformStaffDto> {
+    const db = this.prisma.platform;
+    const ctx = requestContext.require();
+    const u = await db.platformUser.findUnique({
+      where: { id: decodeIdOr404('platformUser', id) },
+    });
+    if (!u) throw new ProblemException('not_found');
+    if (u.status !== 'ACTIVE') throw new ProblemException('invalid_state_transition');
+    if (u.id === ctx.platformUser!.id)
+      throw new ProblemException('permission_denied', undefined, undefined, {
+        module: 'platform',
+        action: 'unlock_self',
+        required: [],
+      });
+    assertStepUp(); // D-77
+    const next = await db.$transaction(async (tx) => {
+      // ลำดับเดียวกับตัวนับความพยายามผิด (platform-auth `fail`) — ปลดล็อกกับการนับไม่ทับกัน
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(41, hashtext(${u.id}))`;
+      const row = await tx.platformUser.update({
+        where: { id: u.id },
+        data: { failedLogins: 0, lockedUntil: null },
+      });
+      // แถวนี้คือจุดเริ่มนับใหม่ของเพดาน (ความพยายามผิดก่อนหน้านี้ไม่นับต่อ)
+      await tx.loginAttempt.create({
+        data: {
+          email: u.email.toLowerCase(),
+          ip: ctx.ip ?? 'unknown',
+          success: true,
+          reason: PLATFORM_UNLOCKED,
+          userId: u.id,
+        },
+      });
+      await platformAudit(tx, {
+        action: 'platform.staff_unlocked',
+        entityType: 'platform_user',
+        entityId: u.id,
+        before: {
+          lockedUntil: u.lockedUntil?.toISOString() ?? null,
+          failedLogins: u.failedLogins,
+        },
+        after: { lockedUntil: null, failedLogins: 0 },
+        reason: body.reason,
+      });
+      return row;
     });
     return toDto(next);
   }
