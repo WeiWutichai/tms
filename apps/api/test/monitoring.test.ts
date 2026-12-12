@@ -174,10 +174,12 @@ describe('monitoring + alert (ST9-T19)', () => {
     const sec = (d: Date) => `${Math.floor(d.getTime() / 1000)}\n`;
     const dir = mkdtempSync(join(tmpdir(), 'tms-bkstatus-'));
     const hook = app.get(AlertWebhook);
+    // เก็บเฉพาะกฎ backup (รอบประเมินเดียวกันเปิด worker_down ฯลฯ ด้วย — ไม่เกี่ยวกับข้อนี้)
     const posted: Record<string, unknown>[] = [];
     const realFetcher = hook.fetcher;
     hook.fetcher = (async (_url: string, init: RequestInit) => {
-      posted.push(JSON.parse(String(init.body)));
+      const body = JSON.parse(String(init.body)) as Record<string, unknown>;
+      if (String(body.key).startsWith('backup_')) posted.push(body);
       return new Response('ok');
     }) as never;
     process.env.MONITOR_ALERT_WEBHOOK_URL = 'https://hooks.example.test/tms';
