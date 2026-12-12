@@ -3319,3 +3319,15 @@
 - **deploy (ST9):** token อยู่ใน path — ต้องปิดบัง `/link/*` และ `/v1/public/*` ใน access log ของ proxy/LB/CDN (API redact log แล้ว แต่ proxy หน้า API ไม่ผ่านตัวนี้)
 
 - FACT (merge origin/main เข้า p2a2, 1 ธ.ค. 2569 — lead ตัดสินทาง A): แอปคนขับไม่มี key `problem.*` ใน `apps/driver/src/i18n/th.ts` แล้ว — `problem.<code>` มาจาก `problem.gen.ts` (เว็บ) อย่างเดียว; ข้อความกลางที่แอปมีเองย้ายเป็น `apiErr.generic/network/server/upgrade_required/driver_event_expired` (ข้อความไทยเดิม) · `problemMessageKey` = problemKey() → `apiErr.<code>` → ข้อความกลางตาม status · driver jest 187/187
+
+### 12 ธ.ค. 2569 (lane fxc — แก้ผล review 12 ธ.ค. ส่วน worker / integration: M1–M5, L1–L7)
+
+- **ที่มา:** รายงาน review `04-integrations-worker` (อ่านโค้ดอย่างเดียว) — ยืนยันในโค้ดแล้วจริงทุกข้อ (L3: ส่วน "ไม่ตรวจสถานะบริษัท" อีเมล/LINE/SMS ก็ไม่ตรวจเหมือนกัน จึงแก้เฉพาะ fencing + sandbox) · branch `fix/review-worker` · ไม่มี migration
+- **M1** `worker.ts`: งานย้ายแพ็กเกจ (`runPlanMigrations`) มี `.catch` แล้ว + ตัวรับระดับ process (`installProcessGuards`): `unhandledRejection` = ลง log ทำงานต่อ · `uncaughtException` = ปิดแบบปกติ ออกรหัส 1 · test ตรวจว่างานรายรอบทุกตัวใน worker.ts มี `.catch`
+- **M2** `JobQueue`: หยิบซ้ำหลัง lease หมดเฉพาะงานที่ยังเหลือครั้ง · ครบครั้งแล้ว → `FAILED` (`lease_expired`) + `onFinalFailure` + `job.completed` + แจ้งผู้สั่ง (ทางเดียวกับ handler throw ครั้งสุดท้าย) · worker ต่อ lease ให้งานที่กำลังทำเองทุก 1 นาที
+- **M3** ลูปแยกต่อคิว (`jobs/worker-loop.ts`): อีเมล / LINE-SMS / push / job (`JOB_CONCURRENCY` ค่าเริ่ม 3, บริษัทละ 1 งานพร้อมกัน — นับในฐานใต้ advisory lock) · SIGTERM: รอ `WORKER_SHUTDOWN_GRACE_MS` (25 วิ) แล้วคืน job ที่ค้างเป็น PENDING
+- **M4** webhook รับ/จ่ายชำระเกิน 100 ใบ หรือ effect เกิน 20: ไม่บันทึกบางส่วน → คิวตรวจ `payment_too_many_allocations` / `too_many_effects` · adapter AccountSystem ไม่ตัดรายการเอง · ไม่ขยายเพดาน
+- **M5** `GET /v1/exports/{id}` ของงานส่งออกข้อมูลทั้งบริษัท: ผู้สั่งต้องยังเป็น owner (ไม่ใช่ = 403 `permission_denied`, ไม่มี audit ออกลิงก์)
+- **L1** อีเมลส่งถึงแล้วแต่บันทึก SENT ไม่ได้: ลองบันทึกซ้ำ ไม่ตั้งรอบส่งใหม่/ไม่ FAILED · **L2** webhook: EXHAUSTED = คำสั่งจบ (ไม่นับเข้าการปิดอัตโนมัติซ้ำ) · **L3** push: เขียนผลแบบ fencing + sandbox ไม่ส่ง · **L4** id ใบรับเงินยาวเกิน 100 = คิวตรวจ · **L5** `GET /v1/events` ตัด event ตัวอย่างด้วย `NOT EXISTS` · **L6** ถอดรหัส secret ของ webhook ไม่ได้ = delivery `invalid_request` ครั้งเดียว · **L7** `stop_grace_period: 45s` ของ worker ใน `infra/deploy/docker-compose.prod.yml`
+- **เอกสาร:** spec/12 §3 +1 แถว [DECISION — lead 12 ธ.ค. 2569, ย้อนได้] (9 ข้อ + 1 OPEN) · OpenAPI: คำอธิบาย `GET /v1/exports/{id}` (ไม่มี breaking change) + api-docs site
+- **ค้าง:** เข้ารหัสใหม่เมื่อหมุน key ของ secret/header webhook, token LINE, payload ขาเข้า, TOTP (L6 ส่วนหลัง — งานแยก) · แจ้งเตือนผู้ดูแลเมื่อ secret ของ webhook ถอดรหัสไม่ได้ (ตอนนี้เห็นในประวัติการส่ง) · handler ยาวยังไม่ฟังสัญญาณหยุด (ปิด worker = คืนงานแล้วรันใหม่ทั้งงาน)
