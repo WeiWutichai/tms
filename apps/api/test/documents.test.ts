@@ -177,6 +177,7 @@ describe('documents (presigned upload/download)', () => {
               mimeType: 'application/pdf',
               sizeBytes: 10,
               fileKey: `t/${randomUUID()}.pdf`,
+              sha256: 'a'.repeat(64),
               entityType,
               entityId: entityType ? randomUUID() : null,
             },
@@ -210,6 +211,11 @@ describe('documents (presigned upload/download)', () => {
         expect(r.body.downloadUrl).toBeTruthy();
       }
     }
+    // 50 ทวิ: ผู้อัปโหลดเปิดไฟล์ของตัวเองได้ (ดูสถานะ/URL อัปโหลด) · คนอื่นที่ไม่มีสิทธิ์โมดูล → 404
+    const own = await reserve({ kind: 'WHT_CERT', mime: 'application/pdf', bytes: PDF.length });
+    expect((await api(app, token).get(`/v1/documents/${own.body.id}`)).status).toBe(200);
+    const stranger = await tokenFor(tenantId, 'documents:read documents:write', 'fin-stranger');
+    expect((await api(app, stranger).get(`/v1/documents/${own.body.id}`)).status).toBe(404);
     // ผู้วางแผน (ไม่มี invoices:read) เปิด PDF ใบแจ้งหนี้ด้วย id ไม่ได้ · ผู้ดู/ฝ่ายบัญชี (มี invoices:read) เปิดได้
     const inv = await mk('invoice');
     const planner = await tokenFor(

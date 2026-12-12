@@ -218,6 +218,13 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
           overrideReason: 'ทดสอบ fixture หลายเที่ยวในวันเดียว',
         });
     expect(a.status, JSON.stringify(a.body)).toBe(200);
+    // fixture: ปล่อยรถไว้ก่อนแล้ว 6 ชม. — event ทดสอบย้อนเวลา (ถึง ~3 ชม. 20 นาที) จึงเกิดหลังปล่อยรถ
+    // (review 12 ธ.ค. M2: event ของแอปที่เกิดก่อนเวลาปล่อยรถ = ธง CLOCK_SKEW)
+    if (o.dispatch !== false)
+      await db.trip.update({
+        where: { id: uuid('trip', t.id) },
+        data: { dispatchedAt: new Date(Date.now() - 6 * 3600_000) },
+      });
     const stops = await db.tripStop.findMany({
       where: { tripId: uuid('trip', t.id) },
       orderBy: { sequence: 'asc' },
@@ -395,6 +402,25 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
     expect(kr.clockSkew).toBe(true);
     expect(kr.occurredAt.toISOString()).toBe(skewAt);
     expect(kr.deviceClockOffsetMs).toBe(BigInt(-259_200_000));
+
+    // review 12 ธ.ค. M2: event ของแอปที่ "เกิด" ก่อนเวลาปล่อยรถของเที่ยว (คนขับยังไม่ได้งาน) → ธง CLOCK_SKEW แม้อยู่ในช่วง 24 ชม.
+    // (เผื่อ 5 นาที — หลังปล่อยรถเล็กน้อย/ก่อนไม่เกิน 5 นาที = นับปกติ)
+    const s4 = await setup();
+    const dispatchedAt = (
+      await db.trip.findUniqueOrThrow({ where: { id: uuid('trip', s4.tripId) } })
+    ).dispatchedAt!;
+    const before = ev(s4.pickup, 'ARRIVE', {
+      occurredAt: new Date(dispatchedAt.getTime() - 60 * 60_000).toISOString(),
+    });
+    const kb = await sync(s4.token, { events: [before] }).expect(207);
+    expect(kb.body.results[0]).toMatchObject({ status: 'conflict', flags: ['CLOCK_SKEW'] });
+    expect(await rowOf(before.clientEventId)).toMatchObject({ clockSkew: true });
+    const near = ev(s4.pickup, 'ARRIVE', {
+      occurredAt: new Date(dispatchedAt.getTime() - 4 * 60_000).toISOString(),
+    });
+    const kn = await sync(s4.token, { events: [near] }).expect(207);
+    expect(kn.body.results[0]).toMatchObject({ status: 'applied' });
+    expect(await rowOf(near.clientEventId)).toMatchObject({ clockSkew: false });
 
     // DO ถูกยกเลิก/ย้าย → จุดถูกถอดจากเที่ยว แต่ event ที่ค้างในคิวยังรับเก็บ + ธง LATE (DRV-072)
     const s3 = await setup();
@@ -1081,6 +1107,11 @@ describe('P2D-ST2-T03 sync ของแอปคนขับ', () => {
           overrideReason: 'ทดสอบ fixture เปลี่ยนคนขับ',
         });
     expect(re.status, JSON.stringify(re.body)).toBe(200);
+    // fixture: เที่ยวปล่อยรถไว้ก่อนแล้ว (event ของคนขับเดิมเกิดหลังปล่อยรถ — review 12 ธ.ค. M2)
+    await db.trip.update({
+      where: { id: uuid('trip', t.tripId) },
+      data: { dispatchedAt: new Date(Date.now() - 6 * 3600_000) },
+    });
     const tx = await tokenOf(tenantId, x.id);
     const tz = await tokenOf(tenantId, z.id);
     const before = ev(t.pickup, 'ARRIVE', { occurredAt: at(-30) }); // ก่อนถูกเปลี่ยน

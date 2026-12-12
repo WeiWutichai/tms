@@ -72,7 +72,7 @@ export interface StopEventInput {
  */
 export interface StopEventBatch {
   /** ล็อกเที่ยวที่ถืออยู่แล้วใน transaction นี้ + สถานะ ณ projection ล่าสุด (ล้างเมื่อ flush / ย้อน savepoint) */
-  locks: Map<string, { status: TripStatus; dispatched: boolean }>;
+  locks: Map<string, { status: TripStatus; dispatched: boolean; dispatchedAt: Date | null }>;
   /** เที่ยวที่มี event ใหม่ยังไม่ได้ไล่ projection */
   dirty: Set<string>;
   /** DO ที่ส่งบัญชีแล้ว/อยู่ในใบแจ้งหนี้ต่อจุด (ไม่เปลี่ยนใน batch) */
@@ -193,7 +193,12 @@ export class StopEventsService {
     tx: Tx,
     tripId: string,
     batch?: StopEventBatch,
-  ): Promise<{ status: TripStatus; dispatched: boolean; held?: boolean }> {
+  ): Promise<{
+    status: TripStatus;
+    dispatched: boolean;
+    dispatchedAt: Date | null;
+    held?: boolean;
+  }> {
     const held = batch?.locks.get(tripId);
     if (held) return { ...held, held: true };
     const l = await this.projection.lockTrip(tx, tripId);
@@ -230,7 +235,11 @@ export class StopEventsService {
         where: { id },
         select: { status: true, dispatchedAt: true },
       });
-      batch.locks.set(id, { status: t.status as TripStatus, dispatched: t.dispatchedAt !== null });
+      batch.locks.set(id, {
+        status: t.status as TripStatus,
+        dispatched: t.dispatchedAt !== null,
+        dispatchedAt: t.dispatchedAt,
+      });
     }
   }
 
@@ -255,7 +264,12 @@ export class StopEventsService {
     // D-81 · D68-39: LOADED (ขึ้นของเสร็จ) ปิดได้เฉพาะจุดรับ (docs/01 §3.9)
     if (type === 'LOADED' && stop.type !== 'PICKUP')
       throw field422('type', 'not_applicable', 'LOADED is only for pickup stops');
-    const { status: tripStatus, dispatched, held } = await this.lockTrip(tx, stop.tripId, batch);
+    const {
+      status: tripStatus,
+      dispatched,
+      dispatchedAt,
+      held,
+    } = await this.lockTrip(tx, stop.tripId, batch);
 
     // ส่งซ้ำ (หลังล็อก — คำขอพร้อมกันของเที่ยวเดียวกันเห็นแถวที่ commit แล้ว) · batch ตรวจแล้วก่อนเรียก (race = skipDuplicates ข้างล่าง)
     if (!opts.replayChecked) {
@@ -335,8 +349,10 @@ export class StopEventsService {
         accuracyM: input.accuracyM ?? null,
         occurredAt,
         receivedAt,
-        // review 12 ธ.ค. M2: ลิงก์งานรถร่วม (ออนไลน์อย่างเดียว) เชื่อเวลาผู้ส่งแค่ ±5 นาที · ช่องทางอื่นตาม docs/01 §3.9 เดิม
-        clockSkew: stopEventClockSkew(source, occurredAt, receivedAt) || !!input.forceClockSkew,
+        // review 12 ธ.ค. M2: ลิงก์งานรถร่วม (ออนไลน์อย่างเดียว) เชื่อเวลาผู้ส่งแค่ ±5 นาที · แอป/ลิงก์: ก่อนปล่อยรถ = ธง
+        clockSkew:
+          stopEventClockSkew({ source, occurredAt, receivedAt, dispatchedAt }) ||
+          !!input.forceClockSkew,
         lateReason: admission.kind === 'late' ? admission.reason : null,
         payload: payload as Prisma.InputJsonValue,
         ...this.appColumns(source, input.app),

@@ -70,9 +70,16 @@ export function financeFileScopes(doc: {
   return (doc.entityType && FINANCE_FILE_SCOPES[doc.entityType]) || null;
 }
 
-export function assertFinanceFileAccess(doc: { kind: string; entityType: string | null }) {
+export function assertFinanceFileAccess(doc: {
+  kind: string;
+  entityType: string | null;
+  createdBy: string | null;
+}) {
   const need = financeFileScopes(doc);
   if (!need) return;
-  const scopes = requestContext.require().scopes ?? [];
-  if (!need.some((s) => scopeAllows(scopes, s))) throw new ProblemException('not_found');
+  const ctx = requestContext.require();
+  // 50 ทวิ ที่ผู้ใช้อัปโหลดเอง: ผู้อัปโหลดเปิดไฟล์ของตัวเองได้เสมอ (ดูสถานะอัปโหลด/URL อัปโหลด — แบบเดียวกับไฟล์นำเข้า)
+  if (doc.kind === 'WHT_CERT' && doc.createdBy !== null && doc.createdBy === (ctx.actorId ?? null))
+    return;
+  if (!need.some((s) => scopeAllows(ctx.scopes ?? [], s))) throw new ProblemException('not_found');
 }
