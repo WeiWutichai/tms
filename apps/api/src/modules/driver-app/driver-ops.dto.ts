@@ -37,6 +37,9 @@ import { DRIVER_DOC_REF } from './driver-files';
  */
 const REF =
   'อ้างไฟล์ด้วย `doc_…` หรือ `clientDocumentId` (UUID) ของไฟล์ที่จะอัปโหลดตามมา (ไฟล์ส่งหลังรายการ) · ไฟล์ต้องเป็นของคนขับคนนี้';
+/** review 12 ธ.ค. M-4 — ใช้เฉพาะเมื่อเวลาเครื่องอยู่ในอนาคต (นาฬิกาเดินเร็ว): server ใช้เวลา − offset แทนการปฏิเสธ `future` */
+const CLOCK_OFFSET_NOTE =
+  'เวลาเครื่อง − เวลา server (มิลลิวินาที) ตอน sync ล่าสุด · เวลาของรายการอยู่ในอนาคตเกิน 5 นาทีและ offset นี้อธิบายได้ (|offset| ≤ 72 ชม.) → server เก็บเวลาที่หัก offset แล้ว (ไม่ปฏิเสธ `future`) + audit `driver.clock_adjusted` · กรณีอื่นไม่ใช้แก้เวลา';
 const DEC2 = /^\d{1,12}(\.\d{1,2})?$/;
 
 export const DRIVER_ISSUE_CATEGORIES = [
@@ -126,7 +129,7 @@ export class DriverIssueItemDto extends GpsFieldsDto {
   @ApiPropertyOptional({
     type: Number,
     nullable: true,
-    description: 'เวลาเครื่อง − เวลา server (ms)',
+    description: CLOCK_OFFSET_NOTE,
   })
   @IsOptional()
   @IsNullable()
@@ -236,6 +239,18 @@ export class DriverExpenseItemDto extends GpsFieldsDto {
   @IsString()
   @MaxLength(500)
   note?: string | null;
+
+  @ApiPropertyOptional({
+    type: Number,
+    nullable: true,
+    description: CLOCK_OFFSET_NOTE,
+  })
+  @IsOptional()
+  @IsNullable()
+  @IsInt()
+  @Min(-10 * 365 * 86_400_000)
+  @Max(10 * 365 * 86_400_000)
+  deviceClockOffsetMs?: number | null;
 }
 
 export class DriverExpenseResultDto {
@@ -418,6 +433,18 @@ export class DriverDvirReportDto {
   @IsString()
   @MaxLength(500)
   overrideReason?: string | null;
+
+  @ApiPropertyOptional({
+    type: Number,
+    nullable: true,
+    description: CLOCK_OFFSET_NOTE,
+  })
+  @IsOptional()
+  @IsNullable()
+  @IsInt()
+  @Min(-10 * 365 * 86_400_000)
+  @Max(10 * 365 * 86_400_000)
+  deviceClockOffsetMs?: number | null;
 }
 
 export class DriverDvirResultDto {

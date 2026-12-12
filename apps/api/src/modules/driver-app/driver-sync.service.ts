@@ -844,23 +844,28 @@ export class DriverSyncService {
         tx,
         refs.map((r) => r.ref),
       );
+      // ไฟล์เดียวใช้ร่วมได้ระหว่าง DO ของ event (จุด) เดียวกัน — หลักฐานชุดเดียวต่อจุด (spec/12 §3 P2D-ST4-T03 · DRV-160)
+      // ซ้ำภายในหลักฐานของ DO เดียวกัน = ผิด · ไฟล์ของ event อื่น/คนขับอื่น = `not_found` ตามเดิม
       const used = new Set<string>();
+      const waiting = new Set<string>();
       for (const r of refs) {
         const d = docs.get(r.ref);
+        const key = d?.id ?? r.ref.toLowerCase();
         const foreign =
           !!d &&
           (d.createdBy !== me || (docEventOf(d) !== null && docEventOf(d) !== clientEventId));
         if ((!d && !CLIENT_DOC_REF.test(r.ref)) || foreign)
           errors.push({ field: r.field, code: 'not_found', message: 'document not found' });
-        else if (used.has(d?.id ?? r.ref))
+        else if (used.has(`${r.pod}:${key}`))
           errors.push({
             field: r.field,
             code: 'duplicate',
             message: 'the same document is used more than once',
           });
-        else if (isPendingRef(r.ref, d)) pending++;
-        used.add(d?.id ?? r.ref);
+        else if (isPendingRef(r.ref, d)) waiting.add(key);
+        used.add(`${r.pod}:${key}`);
       }
+      pending = waiting.size;
     }
     if (errors.length) throw new ProblemException('validation_failed', undefined, errors);
     return pending;
@@ -909,16 +914,26 @@ export class DriverSyncService {
       if (!ODOMETER_PHOTO_KINDS.includes(doc.kind) || !IMAGE_MIME.includes(doc.mimeType))
         throw field422('photoDocumentId', 'invalid_kind', 'document must be an odometer photo');
     }
+    // review 12 ธ.ค. M-4: นาฬิกาเครื่องเดินเร็ว + offset ที่แอปส่งอธิบายได้ → ใช้เวลาตาม server (ไม่ปฏิเสธ `future`)
+    const time = this.scope.acceptedTime(dto.occurredAt, dto.deviceClockOffsetMs);
     // DR-22: ค้างในคิวเกิน 72 ชม. → เก็บไว้รอผู้จัดรถยืนยัน (ไม่ตั้งเป็นเลขไมล์ปัจจุบันของรถ / ไม่ตรวจลำดับกับค่าอื่น)
-    const expired = this.scope.isQueueExpired(new Date(dto.occurredAt).getTime());
+    const expired = this.scope.isQueueExpired(time.at.getTime());
     const r = await this.vehicles.recordTripReading(vehicleId, {
       readingKm: dto.readingKm,
-      readAt: new Date(dto.occurredAt),
+      readAt: time.at,
       tripId: trip.id,
       clientEventId: dto.clientEventId,
       photoDocumentId: photo,
       pendingReview: expired,
     });
+    if (time.adjusted)
+      await this.ops.noteClockAdjusted({
+        kind: 'odometerReading',
+        clientEventId: dto.clientEventId,
+        deviceOccurredAt: dto.occurredAt,
+        deviceClockOffsetMs: dto.deviceClockOffsetMs,
+        usedAt: time.at,
+      });
     return {
       ...base,
       status: expired ? 'conflict' : 'applied',
