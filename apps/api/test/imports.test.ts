@@ -457,6 +457,75 @@ describe('imports (ST1-T19)', () => {
     expect(zipUncompressedSize(Buffer.from('not a zip'))).toBeNull();
   });
 
+  it('review 12 ธ.ค. M1: zip ประกาศขนาดเล็กแต่แตกจริงเกินเพดาน → ปฏิเสธตอนนับ byte จริง · จำกัดจำนวนไฟล์ย่อย', async () => {
+    const { deflateRawSync } = await import('node:zlib');
+    const { XLSX_MIME } = await import('../src/modules/documents/mime');
+    const { zipUncompressedSize, assertXlsxInflatedWithin, parseImportFile, MAX_XLSX_UNZIPPED } =
+      await import('../src/modules/imports/parse');
+    /** zip มือทำ: แต่ละไฟล์ย่อยประกาศขนาดหลังแตก = declared (ไม่ใช่ขนาดจริง) */
+    const zipOf = (files: { name: string; data: Buffer; declared: number }[]) => {
+      const locals: Buffer[] = [];
+      const centrals: Buffer[] = [];
+      let offset = 0;
+      for (const f of files) {
+        const name = Buffer.from(f.name);
+        const comp = deflateRawSync(f.data);
+        const local = Buffer.alloc(30);
+        local.writeUInt32LE(0x04034b50, 0);
+        local.writeUInt16LE(20, 4);
+        local.writeUInt16LE(8, 8); // deflate
+        local.writeUInt32LE(comp.length, 18);
+        local.writeUInt32LE(f.declared, 22);
+        local.writeUInt16LE(name.length, 26);
+        const central = Buffer.alloc(46);
+        central.writeUInt32LE(0x02014b50, 0);
+        central.writeUInt16LE(20, 4);
+        central.writeUInt16LE(20, 6);
+        central.writeUInt16LE(8, 10);
+        central.writeUInt32LE(comp.length, 20);
+        central.writeUInt32LE(f.declared, 24);
+        central.writeUInt16LE(name.length, 28);
+        central.writeUInt32LE(offset, 42);
+        locals.push(local, name, comp);
+        centrals.push(central, name);
+        offset += 30 + name.length + comp.length;
+      }
+      const cd = Buffer.concat(centrals);
+      const end = Buffer.alloc(22);
+      end.writeUInt32LE(0x06054b50, 0);
+      end.writeUInt16LE(files.length, 8);
+      end.writeUInt16LE(files.length, 10);
+      end.writeUInt32LE(cd.length, 12);
+      end.writeUInt32LE(offset, 16);
+      return Buffer.concat([...locals, cd, end]);
+    };
+    // 30 MB ของศูนย์ → บีบอัดเหลือไม่กี่สิบ KB · ประกาศว่าแตกแล้ว 1,000 byte
+    const bomb = zipOf([
+      { name: '[Content_Types].xml', data: Buffer.from('<Types/>'), declared: 8 },
+      { name: 'xl/worksheets/sheet1.xml', data: Buffer.alloc(30 * 1024 * 1024), declared: 1000 },
+    ]);
+    expect(bomb.length).toBeLessThan(200 * 1024);
+    expect(zipUncompressedSize(bomb)).toBe(1008); // ด่านเดิม (ค่าที่ประกาศ) ผ่าน
+    expect(MAX_XLSX_UNZIPPED).toBeLessThan(30 * 1024 * 1024);
+    await expect(assertXlsxInflatedWithin(bomb)).rejects.toThrow(/มากเกินไป/);
+    await expect(parseImportFile(bomb, XLSX_MIME)).rejects.toThrow(/มากเกินไป/);
+    // เพดานนับสะสมข้ามไฟล์ย่อย
+    const two = zipOf([
+      { name: 'a.xml', data: Buffer.alloc(600), declared: 600 },
+      { name: 'b.xml', data: Buffer.alloc(600), declared: 600 },
+    ]);
+    await expect(assertXlsxInflatedWithin(two, 1000)).rejects.toThrow(/มากเกินไป/);
+    await expect(assertXlsxInflatedWithin(two, 1200)).resolves.toBeUndefined();
+    // จำนวนไฟล์ย่อย
+    const many = zipOf(
+      Array.from({ length: 12 }, (_, i) => ({ name: `f${i}.xml`, data: Buffer.from('x'), declared: 1 })),
+    );
+    await expect(assertXlsxInflatedWithin(many, 1000, 10)).rejects.toThrow(/มากเกินไป/);
+    // ไฟล์ Excel จริงยังอ่านได้
+    const ok = await parseImportFile(await xlsxOf([['Code'], ['A1']]), XLSX_MIME);
+    expect(ok.rows).toEqual([['A1']]);
+  });
+
   it('วันที่: ปี > 2400 = พ.ศ.; วันที่ไม่มีจริง → null', () => {
     expect(parseImportDate('15/11/2569')).toBe('2026-11-15');
     expect(parseImportDate('2026-11-15')).toBe('2026-11-15');
