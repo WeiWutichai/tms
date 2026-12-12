@@ -132,6 +132,22 @@ export const FILE_WARN_BYTES = 500 * 1024 * 1024;
 export const PURGE_AFTER_MS = 7 * 24 * 3600_000;
 /** เตือนล่วงหน้าก่อนครบ offlineMaxHours (DR-22 ไม่ระบุ — DECISION: 12 ชม.) */
 export const OFFLINE_SOON_BEFORE_MS = 12 * 3600_000;
+/** review 12 ธ.ค. M-1: purge เรียกหลังดึง /today สำเร็จ — ไม่ถี่กว่านี้ (งานอ่าน/ลบหลายคำสั่ง ไม่ต้องทำทุกรอบ poll) */
+export const PURGE_EVERY_MS = 6 * 3600_000;
+const META_LAST_PURGE = 'lastPurgeMs';
+/**
+ * meta ที่อยู่ต่อเมื่อเจ้าของฐานเปลี่ยน (review 12 ธ.ค. M-2): ของ engine / ของเครื่อง / ค่าตั้งของบริษัท — key อื่นทั้งหมดเป็นข้อมูลของ
+ * คนขับคนก่อน (โปรไฟล์ `me.cache` · ข้อความ `inbox.*` รวม "อ่านทั้งหมด" ที่ค้างส่ง · เงินเบิก `ops.expenses` · งานที่รับทราบ ฯลฯ) → ลบ
+ * (รายการอนุญาต ไม่ใช่รายการห้าม — key ใหม่ที่จอเพิ่มภายหลังถูกลบโดยปริยาย)
+ */
+export const OWNER_CHANGE_KEEP_META = [
+  'ownerDriverId',
+  'clockOffsetMs',
+  'offlineMaxHours',
+  'offlineEnabled',
+  'recovery',
+  META_LAST_PURGE,
+] as const;
 const CLOSED_TRIP = new Set(['COMPLETED', 'COSTED', 'SETTLED', 'CANCELLED']);
 /** 4xx ที่เป็นปัญหาของตัวข้อมูล → แยกหาตัวที่ผิด · 4xx อื่นเป็นปัญหาระดับคำขอ/บัญชี → หยุดทั้งคิว */
 const ITEM_LEVEL_4XX = new Set([400, 413, 422]);
@@ -351,6 +367,8 @@ export function createSyncEngine(deps: SyncDeps) {
   let paused: PauseReason | null = null;
   let pauseError: SyncError | null = null;
   let unsubscribe: (() => void) | null = null;
+  /** review 12 ธ.ค. L-2: `stop()` แล้ว (S5 / ออกจากระบบ — ฐานกำลังจะปิด) → ไม่เริ่มรอบใหม่ ไม่ตั้ง timer อีก จน `start()` */
+  let stopped = false;
   const listeners = new Set<() => void>();
 
   // งานเขียนฐานที่มีหลายคำสั่ง (transaction) ทำทีละงาน — กัน enqueue ซ้อนกับการ mark ผลของ sync / purge
@@ -383,6 +401,11 @@ export function createSyncEngine(deps: SyncDeps) {
   async function clockOffset(): Promise<number | null> {
     const v = await getMeta(db, 'clockOffsetMs');
     return v === null ? null : Number(v);
+  }
+
+  /** ลบไฟล์รูปในเครื่อง (ลบไม่ได้ = ข้าม — ไม่ทำให้งานหลักล้ม) */
+  async function removeFiles(uris: string[]): Promise<void> {
+    for (const u of new Set(uris)) await deps.removeFile?.(u).catch(() => undefined);
   }
 
   async function gpsOf(g: Gps | null | undefined): Promise<Gps | null> {
@@ -447,10 +470,20 @@ export function createSyncEngine(deps: SyncDeps) {
         notify();
         return false;
       }
-      if (owner !== null) {
-        // เปลี่ยนเจ้าของ (คิวของคนก่อนส่งครบแล้ว) — ล้างข้อมูลที่เหลือของคนก่อน: งานวันนี้ / เที่ยวที่เห็น / แถวที่ส่งแล้ว
-        await serial(() =>
-          db.withTransactionAsync(async () => {
+      // เปลี่ยนเจ้าของ (คิวของคนก่อนส่งครบแล้ว) — ล้างข้อมูลที่เหลือของคนก่อน: งานวันนี้ / เที่ยวที่เห็น / แถวที่ส่งแล้ว
+      // review 12 ธ.ค.: + ไฟล์รูปที่อัปโหลดแล้ว (M-1) · cache โปรไฟล์/ข้อความ/เงินเบิก/"อ่านทั้งหมด" ที่ค้างส่งใน meta (M-2) · จุด GPS ที่ไม่ได้ส่ง (L-3)
+      // ฐานที่ยังไม่มีเจ้าของ (owner = null): ล้างเฉพาะ meta + จุด GPS ของคนอื่น (แถวที่ส่งแล้ว/งานวันนี้คงตามเดิม)
+      const uris: string[] = [];
+      const keep = OWNER_CHANGE_KEEP_META.map(() => '?').join(',');
+      const me = deps.driverId;
+      await serial(() =>
+        db.withTransactionAsync(async () => {
+          if (owner !== null) {
+            const fs = await db.getAllAsync<{ uri: string }>(
+              `SELECT uri FROM files WHERE state = 'uploaded'`,
+              [],
+            );
+            uris.push(...fs.map((x) => x.uri));
             await db.runAsync(`DELETE FROM files WHERE state = 'uploaded'`, []);
             // แถวที่ส่งแล้วเฉพาะที่ไม่มีไฟล์ค้าง (ไฟล์ค้างต้องมี event ให้ผูก — ป้องกันซ้ำแม้ foreignUnsent ตรวจแล้ว)
             await db.runAsync(
@@ -460,10 +493,21 @@ export function createSyncEngine(deps: SyncDeps) {
             );
             await db.runAsync(`DELETE FROM today_cache`, []);
             await db.runAsync(`DELETE FROM trip_seen`, []);
-          }),
-        );
-      }
-      await setMeta(db, 'ownerDriverId', deps.driverId);
+          }
+          await db.runAsync(`DELETE FROM meta WHERE k NOT IN (${keep})`, [
+            ...OWNER_CHANGE_KEEP_META,
+          ]);
+          await db.runAsync(`DELETE FROM positions WHERE driver_id IS NULL OR driver_id != ?`, [
+            me,
+          ]);
+          await setMeta(db, 'ownerDriverId', me);
+        }),
+      );
+      // ไฟล์ที่ยังมีแถวค้างอ้างอยู่ (ไม่ควรมี — foreignUnsent ตรวจแล้ว) ไม่ลบ
+      const left = new Set(
+        (await db.getAllAsync<{ uri: string }>(`SELECT uri FROM files`, [])).map((x) => x.uri),
+      );
+      await removeFiles(uris.filter((u) => !left.has(u)));
     } else if ((await foreignUnsent()) > 0) {
       // แถวที่ไม่รู้เจ้าของ/ของคนอื่นปนอยู่ — ชั้นที่สอง (ไม่ควรเกิด)
       pause('foreignOwner');
@@ -577,6 +621,8 @@ export function createSyncEngine(deps: SyncDeps) {
       tripId: input.tripId,
       readingKm: input.readingKm,
       occurredAt: new Date(at).toISOString(),
+      // review 12 ธ.ค. M-4: นาฬิกาเครื่องเดินเร็ว → server ใช้ offset นี้รับรายการแทนการปฏิเสธ `future`
+      deviceClockOffsetMs: offset,
     };
     await serial(() =>
       db.withTransactionAsync(async () => {
@@ -648,6 +694,7 @@ export function createSyncEngine(deps: SyncDeps) {
 
   // ---------- ส่ง ----------
   function scheduleRetry(retryAfterSec: number | null) {
+    if (stopped) return; // L-2: รอบที่ค้างอยู่ตอน stop() จบด้วย error (ฐานปิดแล้ว) — ไม่ตั้ง timer ลองใหม่
     failures += 1;
     const base = BACKOFF_MS[Math.min(failures - 1, BACKOFF_MS.length - 1)]!;
     const delay = Math.max(base, (retryAfterSec ?? 0) * 1000);
@@ -908,7 +955,7 @@ export function createSyncEngine(deps: SyncDeps) {
   }
 
   async function runOnce(): Promise<void> {
-    if (paused) return;
+    if (paused || stopped) return;
     try {
       if (!(await checkOwner())) return; // ก่อนเช็กเน็ต — ออฟไลน์ก็รู้ว่าเป็นคิวของคนอื่น
       // อ่านสถานะเน็ตไม่ได้ = ลองส่งจริง (ล้มก็ backoff) — ไม่ให้ outbox เปิดไม่ได้/หยุดส่งเพราะ OS ตอบผิด
@@ -933,6 +980,7 @@ export function createSyncEngine(deps: SyncDeps) {
 
   /** ส่งทันที (single-flight — เรียกซ้อนระหว่างส่ง = ส่งรอบใหม่อีกครั้งหลังรอบนี้จบ) */
   function syncNow(): Promise<void> {
+    if (stopped) return running ?? Promise.resolve();
     if (running) {
       again = true;
       return running;
@@ -949,7 +997,7 @@ export function createSyncEngine(deps: SyncDeps) {
               again = true;
             }
           }
-        } while (again && !paused && nextRetryAt === null);
+        } while (again && !paused && !stopped && nextRetryAt === null);
       } finally {
         running = null;
         notify();
@@ -1105,6 +1153,105 @@ export function createSyncEngine(deps: SyncDeps) {
     };
   }
 
+  /**
+   * DRV-069: ลบเที่ยวที่ปิดแล้ว ≥ 7 วัน และ sync ครบ (ทุกรายการ synced + ทุกไฟล์ uploaded) ออกจากเครื่อง
+   * เที่ยวที่หายจาก /today (นอกช่วง ±1 วัน) นาน ≥ 7 วัน นับเป็นปิด · รายการที่ค้าง/ส่งไม่ได้ ไม่ลบเด็ดขาด
+   * ตรวจซ้ำใน transaction เดียวกับการลบ และลบเฉพาะแถว synced / uploaded (event ที่บันทึกระหว่าง purge ไม่หาย)
+   */
+  async function purge(): Promise<{ trips: number; items: number; files: number }> {
+    const cutoff = clock.now() - PURGE_AFTER_MS;
+    const due = await db.getAllAsync<{ trip_id: string }>(
+      `SELECT trip_id FROM trip_seen t
+       WHERE (t.closed_ms IS NOT NULL AND t.closed_ms <= ?) OR t.last_seen_ms <= ?`,
+      [cutoff, cutoff],
+    );
+    const busySql = `SELECT (SELECT COUNT(*) FROM outbox WHERE trip_id = ? AND state != 'synced' AND discarded_ms IS NULL)
+                          + (SELECT COUNT(*) FROM files WHERE trip_id = ? AND state != 'uploaded')`;
+    let trips = 0;
+    let items = 0;
+    let files = 0;
+    const uris: string[] = [];
+    for (const { trip_id } of due) {
+      // ตรวจเร็วนอก lock — มีค้างก็ข้าม
+      const pre = await db.getFirstAsync<{ n: number }>(`${busySql} AS n`, [trip_id, trip_id]);
+      if ((pre?.n ?? 0) > 0) continue;
+      await serial(() =>
+        db.withTransactionAsync(async () => {
+          const busy = await db.getFirstAsync<{ busy: number }>(`${busySql} AS busy`, [
+            trip_id,
+            trip_id,
+          ]);
+          if ((busy?.busy ?? 0) > 0) return;
+          const fs = await db.getAllAsync<{ uri: string }>(
+            `SELECT uri FROM files WHERE trip_id = ? AND state = 'uploaded'`,
+            [trip_id],
+          );
+          uris.push(...fs.map((x) => x.uri));
+          files += (
+            await db.runAsync(`DELETE FROM files WHERE trip_id = ? AND state = 'uploaded'`, [
+              trip_id,
+            ])
+          ).changes;
+          items += (
+            await db.runAsync(
+              `DELETE FROM outbox WHERE trip_id = ? AND (state = 'synced' OR discarded_ms IS NOT NULL)`,
+              [trip_id],
+            )
+          ).changes;
+          await db.runAsync(`DELETE FROM trip_seen WHERE trip_id = ?`, [trip_id]);
+          trips += 1;
+        }),
+      );
+    }
+    // รายการที่ไม่ผูกเที่ยว (แจ้งปัญหา/ค่าใช้จ่าย/ตรวจรถ — lane mops): ส่งครบ ≥ 7 วัน และไฟล์ขึ้นครบแล้ว → ลบ
+    await serial(() =>
+      db.withTransactionAsync(async () => {
+        const idle = `SELECT client_event_id FROM outbox WHERE trip_id IS NULL AND COALESCE(discarded_ms, CASE WHEN state = 'synced' THEN synced_ms END) <= ?
+           AND client_event_id NOT IN (SELECT client_event_id FROM files WHERE state != 'uploaded')`;
+        const fs = await db.getAllAsync<{ uri: string }>(
+          `SELECT uri FROM files WHERE state = 'uploaded' AND client_event_id IN (${idle})`,
+          [cutoff],
+        );
+        uris.push(...fs.map((x) => x.uri));
+        files += (
+          await db.runAsync(
+            `DELETE FROM files WHERE state = 'uploaded' AND client_event_id IN (${idle})`,
+            [cutoff],
+          )
+        ).changes;
+        items += (
+          await db.runAsync(`DELETE FROM outbox WHERE client_event_id IN (${idle})`, [cutoff])
+        ).changes;
+      }),
+    );
+    await db.runAsync(`DELETE FROM today_cache WHERE fetched_ms <= ?`, [cutoff]);
+    await removeFiles(uris);
+    return { trips, items, files };
+  }
+
+  /**
+   * review 12 ธ.ค. M-1: เรียกหลังดึง /today สำเร็จทุกครั้ง — purge จริงไม่ถี่กว่า `PURGE_EVERY_MS` (จำเวลาล่าสุดในฐาน)
+   * นาฬิกาเครื่องถอยหลัง (เวลาล่าสุดอยู่ในอนาคต) = ทำเลย · คืน null เมื่อยังไม่ถึงรอบ
+   */
+  async function purgeIfDue(): Promise<{ trips: number; items: number; files: number } | null> {
+    if (stopped) return null;
+    const now = clock.now();
+    const last = Number((await getMeta(db, META_LAST_PURGE)) ?? NaN);
+    if (Number.isFinite(last) && last <= now && now - last < PURGE_EVERY_MS) return null;
+    await setMeta(db, META_LAST_PURGE, String(now));
+    return purge();
+  }
+
+  /**
+   * review 12 ธ.ค. M-1 (DRV-246): ก่อนลบฐานของ tenant ตอนออกจากระบบสำเร็จ — ลบไฟล์รูป/ลายเซ็น/ใบเสร็จในเครื่องที่ฐานนี้อ้างทั้งหมด
+   * (ผู้เรียกตรวจแล้วว่าไม่มีอะไรค้างส่ง — ฐานถูกลบต่อจากนี้ จึงไม่เหลือแถวที่ชี้ไฟล์)
+   */
+  async function removeLocalFiles(): Promise<number> {
+    const fs = await db.getAllAsync<{ uri: string }>(`SELECT uri FROM files`, []);
+    await removeFiles(fs.map((x) => x.uri));
+    return fs.length;
+  }
+
   return {
     recordStopEvent,
     recordOdometer,
@@ -1119,6 +1266,7 @@ export function createSyncEngine(deps: SyncDeps) {
      * แล้วฟังเครือข่าย: ออฟไลน์ → ออนไลน์ = ส่งทันที (ไม่ต้องรอ backoff)
      */
     async start(): Promise<void> {
+      stopped = false;
       await loadSettings();
       await db.runAsync(`UPDATE outbox SET state = 'pending' WHERE state = 'sending'`, []);
       await db.runAsync(`UPDATE files SET state = 'queued' WHERE state = 'uploading'`, []);
@@ -1141,6 +1289,7 @@ export function createSyncEngine(deps: SyncDeps) {
     },
 
     stop(): void {
+      stopped = true;
       unsubscribe?.();
       unsubscribe = null;
       if (timer !== null) scheduler.clearTimeout(timer);
@@ -1220,81 +1369,9 @@ export function createSyncEngine(deps: SyncDeps) {
       );
     },
 
-    /**
-     * DRV-069: ลบเที่ยวที่ปิดแล้ว ≥ 7 วัน และ sync ครบ (ทุกรายการ synced + ทุกไฟล์ uploaded) ออกจากเครื่อง
-     * เที่ยวที่หายจาก /today (นอกช่วง ±1 วัน) นาน ≥ 7 วัน นับเป็นปิด · รายการที่ค้าง/ส่งไม่ได้ ไม่ลบเด็ดขาด
-     * ตรวจซ้ำใน transaction เดียวกับการลบ และลบเฉพาะแถว synced / uploaded (event ที่บันทึกระหว่าง purge ไม่หาย)
-     */
-    async purge(): Promise<{ trips: number; items: number; files: number }> {
-      const cutoff = clock.now() - PURGE_AFTER_MS;
-      const due = await db.getAllAsync<{ trip_id: string }>(
-        `SELECT trip_id FROM trip_seen t
-         WHERE (t.closed_ms IS NOT NULL AND t.closed_ms <= ?) OR t.last_seen_ms <= ?`,
-        [cutoff, cutoff],
-      );
-      const busySql = `SELECT (SELECT COUNT(*) FROM outbox WHERE trip_id = ? AND state != 'synced' AND discarded_ms IS NULL)
-                            + (SELECT COUNT(*) FROM files WHERE trip_id = ? AND state != 'uploaded')`;
-      let trips = 0;
-      let items = 0;
-      let files = 0;
-      const uris: string[] = [];
-      for (const { trip_id } of due) {
-        // ตรวจเร็วนอก lock — มีค้างก็ข้าม
-        const pre = await db.getFirstAsync<{ n: number }>(`${busySql} AS n`, [trip_id, trip_id]);
-        if ((pre?.n ?? 0) > 0) continue;
-        await serial(() =>
-          db.withTransactionAsync(async () => {
-            const busy = await db.getFirstAsync<{ busy: number }>(`${busySql} AS busy`, [
-              trip_id,
-              trip_id,
-            ]);
-            if ((busy?.busy ?? 0) > 0) return;
-            const fs = await db.getAllAsync<{ uri: string }>(
-              `SELECT uri FROM files WHERE trip_id = ? AND state = 'uploaded'`,
-              [trip_id],
-            );
-            uris.push(...fs.map((x) => x.uri));
-            files += (
-              await db.runAsync(`DELETE FROM files WHERE trip_id = ? AND state = 'uploaded'`, [
-                trip_id,
-              ])
-            ).changes;
-            items += (
-              await db.runAsync(
-                `DELETE FROM outbox WHERE trip_id = ? AND (state = 'synced' OR discarded_ms IS NOT NULL)`,
-                [trip_id],
-              )
-            ).changes;
-            await db.runAsync(`DELETE FROM trip_seen WHERE trip_id = ?`, [trip_id]);
-            trips += 1;
-          }),
-        );
-      }
-      // รายการที่ไม่ผูกเที่ยว (แจ้งปัญหา/ค่าใช้จ่าย/ตรวจรถ — lane mops): ส่งครบ ≥ 7 วัน และไฟล์ขึ้นครบแล้ว → ลบ
-      await serial(() =>
-        db.withTransactionAsync(async () => {
-          const idle = `SELECT client_event_id FROM outbox WHERE trip_id IS NULL AND COALESCE(discarded_ms, CASE WHEN state = 'synced' THEN synced_ms END) <= ?
-             AND client_event_id NOT IN (SELECT client_event_id FROM files WHERE state != 'uploaded')`;
-          const fs = await db.getAllAsync<{ uri: string }>(
-            `SELECT uri FROM files WHERE state = 'uploaded' AND client_event_id IN (${idle})`,
-            [cutoff],
-          );
-          uris.push(...fs.map((x) => x.uri));
-          files += (
-            await db.runAsync(
-              `DELETE FROM files WHERE state = 'uploaded' AND client_event_id IN (${idle})`,
-              [cutoff],
-            )
-          ).changes;
-          items += (
-            await db.runAsync(`DELETE FROM outbox WHERE client_event_id IN (${idle})`, [cutoff])
-          ).changes;
-        }),
-      );
-      await db.runAsync(`DELETE FROM today_cache WHERE fetched_ms <= ?`, [cutoff]);
-      for (const u of uris) await deps.removeFile?.(u).catch(() => undefined);
-      return { trips, items, files };
-    },
+    purge,
+    purgeIfDue,
+    removeLocalFiles,
   };
 }
 

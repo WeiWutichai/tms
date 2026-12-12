@@ -150,6 +150,8 @@ export function createAppController(deps: AppDeps) {
     c.h.engine.stop();
     try {
       await c.h.gps?.stop(); // หยุดขอตำแหน่งก่อนปิดฐาน
+      // review 12 ธ.ค. M-1 (DRV-246): ลบฐานของ tenant = ลบไฟล์รูป/ลายเซ็น/ใบเสร็จในเครื่องที่ฐานอ้างด้วย (ก่อนปิดฐาน — ต้องอ่านรายการไฟล์)
+      if (o.wipe) await c.h.engine.removeLocalFiles().catch((e: unknown) => deps.onError?.(e));
       await c.h.close();
       if (o.wipe) await c.h.wipe();
     } catch (e) {

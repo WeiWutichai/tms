@@ -296,6 +296,8 @@ export interface DriverOdometerReading {
   readingKm: number;
   occurredAt: string;
   photoDocumentId?: string | null;
+  /** เวลาเครื่อง − เวลา server (ms) — นาฬิกาเครื่องเดินเร็ว: server ใช้รับรายการแทนการปฏิเสธ `future` (review 12 ธ.ค. M-4) */
+  deviceClockOffsetMs?: number | null;
 }
 
 export interface DriverSyncBatch {
@@ -484,6 +486,7 @@ export interface DriverExpenseItem {
   tripId?: string | null;
   note?: string | null;
   occurredAt: string;
+  deviceClockOffsetMs?: number | null;
 }
 
 /** `GET /v1/driver/expenses?month=` — M8 */
@@ -549,6 +552,7 @@ export interface DriverDvirItem {
     photoDocumentIds: FileRef[];
   }[];
   overrideReason?: string | null;
+  deviceClockOffsetMs?: number | null;
 }
 
 /** `dvirOverrides[]` — ออกรถทั้งที่ข้อวิกฤตไม่ผ่าน + เหตุผล (DR-04 "ไม่บล็อก" — override + audit) */

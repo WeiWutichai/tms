@@ -1,6 +1,6 @@
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useMemo, useState } from 'react';
+import { useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppBar } from '../../components/AppBar';
@@ -105,6 +105,8 @@ export function ExpScreen() {
   const { engine } = useOpsItems();
   const [f, setF] = useState<Form>(empty('FUEL'));
   const [busy, setBusy] = useState(false);
+  /** กันกดซ้ำก่อนจอ render ใหม่ (state `busy` ยังเป็นค่าเดิมในรอบ render เดียวกัน — review 12 ธ.ค. L-4) */
+  const lock = useRef(false);
   const set = (o: Partial<Form>) => setF((x) => ({ ...x, ...o }));
   const fuel = f.type === 'FUEL';
 
@@ -126,7 +128,8 @@ export function ExpScreen() {
   };
 
   const submit = async () => {
-    if (busy || c.why || !f.receipt || !c.amount) return;
+    if (lock.current || c.why || !f.receipt || !c.amount) return;
+    lock.current = true;
     setBusy(true);
     try {
       const rc = f.receipt;
@@ -154,6 +157,7 @@ export function ExpScreen() {
           tripId: ctx.tripId,
           note: f.note.trim() || null,
           occurredAt: x.occurredAt,
+          deviceClockOffsetMs: x.deviceClockOffsetMs,
         }),
       });
       nav.navigate('Adv', {
@@ -166,6 +170,7 @@ export function ExpScreen() {
       app.onError(e);
       say(t('job.recordFailed'));
     } finally {
+      lock.current = false;
       setBusy(false);
     }
   };

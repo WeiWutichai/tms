@@ -529,7 +529,7 @@ describe('M16 จบเที่ยว (P2D-ST4-T05)', () => {
   };
 
   it('เลขไมล์ปิดต่ำกว่าเริ่ม → ส่งไม่ได้ · ถูกต้อง → odometerReadings[] (+ รูปหน้าปัด) ใน outbox · ไม่มี event เปลี่ยนสถานะเที่ยว · กลับ M2 + toast', async () => {
-    const { t, srv } = await toEnd(finished());
+    const { t, srv, media } = await toEnd(finished());
     expect(within(screen.getByTestId('end-odo-start')).getByText('245,180 กม.')).toBeOnTheScreen();
     expect(within(screen.getByTestId('end-drops')).getByText('1/1 สำเร็จ')).toBeOnTheScreen();
     await fireEvent.changeText(screen.getByTestId('end-odo'), '245100');
@@ -541,6 +541,8 @@ describe('M16 จบเที่ยว (P2D-ST4-T05)', () => {
     await fireEvent.changeText(screen.getByTestId('end-odo'), '245366');
     expect(screen.getByTestId('end-dist')).toHaveTextContent('ระยะทาง 186 กม.');
     await shoot('end-odo-photo');
+    // review L-1: ต้นฉบับเต็มความละเอียดจากกล้อง (ไม่มีลายน้ำ) ถูกสั่งลบหลังประมวลผล
+    expect(media.discarded).toEqual(['file:///cache/raw-1.jpg']);
     await fireEvent.press(screen.getByTestId('end-primary'));
     await screen.findByTestId('screen-home');
     expect(screen.getByTestId('toast')).toHaveTextContent('ปิดใบคุมรถ TRP-t1 · 186 กม.', {
@@ -549,6 +551,8 @@ describe('M16 จบเที่ยว (P2D-ST4-T05)', () => {
     const items = await outbox(t);
     expect(items.map((i) => i.kind)).toEqual(['odometerReading']);
     expect(items[0]!.body).toMatchObject({ tripId: 't1', vehicleId: 'veh-1', readingKm: 245366 });
+    // review M-4: เลขไมล์ส่ง offset นาฬิกาเครื่องด้วย (server ใช้รับรายการเมื่อนาฬิกาเดินเร็ว)
+    expect(items[0]!.body).toHaveProperty('deviceClockOffsetMs');
     await run(() => t.app.engine()!.syncNow());
     await waitFor(async () => expect((await t.app.engine()!.status()).pendingFiles).toBe(0));
     expect(srv.state.odometers).toHaveLength(1);
@@ -606,5 +610,7 @@ describe('กล้องในแอป (P2D-ST4-T01 · DRV-166)', () => {
     expect(media.stamps[0]).toMatchObject({ width: 1200, height: 1600 });
     // คลังภาพ: ไม่ใส่พิกัดตอนนี้ + ป้าย "จากคลังภาพ" ในลายน้ำ (review MINOR 6)
     expect(media.stamps[0]!.lines).toEqual([expect.any(String), 'GPS —', 'จากคลังภาพ']);
+    // review L-1: สำเนาต้นฉบับที่ตัวเลือกคลังภาพวางไว้ ถูกสั่งลบหลังประมวลผล
+    expect(media.discarded).toEqual(['file:///gallery/1.jpg']);
   });
 });

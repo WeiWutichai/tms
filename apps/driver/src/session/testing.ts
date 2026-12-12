@@ -125,6 +125,8 @@ export function testApp(
   const network = fakeNetwork(true);
   const scheduler = fakeScheduler(clock);
   const opened: { tenantId: string; driverId: string; closed: boolean }[] = [];
+  /** ไฟล์รูปในเครื่องที่ engine สั่งลบ (purge / ออกจากระบบ / เปลี่ยนเจ้าของฐาน) */
+  const removedFiles: string[] = [];
   const errors: unknown[] = [];
   const location = o.location ?? fakeLocation();
   const urls: string[] = [];
@@ -174,9 +176,13 @@ export function testApp(
             const engine = createSyncEngine({
               db,
               transport: {
-                syncBatch: (b, k) => api.syncBatch(b, k),
+                // เหมือน session/device.ts: ทุกคำขอของคิวส่งในนามคนขับเจ้าของคิว
+                syncBatch: (b, k) => api.syncBatch(b, k, { tenantId, driverId }),
                 discardItem: (b) => api.discardItem(b, { tenantId, driverId }),
-                uploadFile: createUploader({ api, putFile }),
+                uploadFile: createUploader({ api, putFile, owner: { tenantId, driverId } }),
+              },
+              removeFile: async (uri) => {
+                removedFiles.push(uri);
               },
               clock,
               network,
@@ -193,11 +199,12 @@ export function testApp(
               clock,
               onTrips: (trips) => engine.observeTrips(trips),
               onSettings: (st) => engine.applySettings(st),
+              afterRefresh: () => engine.purgeIfDue(),
             });
             const gps = o.gps
               ? createGpsTracker({
                   db,
-                  transport: { positions: (b, k) => api.positions(b, k) },
+                  transport: { positions: (b, k) => api.positions(b, k, { tenantId, driverId }) },
                   location: o.gps,
                   clock,
                   network,
@@ -230,6 +237,7 @@ export function testApp(
     api,
     kv,
     dbs,
+    removedFiles,
     seen: f.seen,
     perms,
     clock,

@@ -82,7 +82,35 @@ const dvirs = (srv: ReturnType<typeof opsServer>) =>
 const responses = (srv: ReturnType<typeof opsServer>) =>
   srv.ops.batches.flatMap((b) => b.tripResponses ?? []) as DriverTripResponseItem[];
 
+/**
+ * กดปุ่มสองครั้งในรอบ render เดียวกัน (handler ตัวเดิม — state `busy` ยังไม่เปลี่ยน) — review 12 ธ.ค. L-4
+ * host ของ Pressable รับการกดทาง onClick → onPress ของปุ่ม
+ */
+async function pressTwice(testID: string) {
+  const click = screen.getByTestId(testID).props.onClick as (e: object) => void;
+  expect(typeof click).toBe('function');
+  await act(async () => {
+    click({ nativeEvent: {} });
+    click({ nativeEvent: {} });
+  });
+}
+
 describe('M6 แจ้งปัญหา (P2D-ST5-T03)', () => {
+  it('review L-4: กด "ส่ง" แจ้งปัญหา (ไม่มีรูป) สองครั้งติดกันก่อนจอ render ใหม่ → เข้าคิวเรื่องเดียว (ไม่เกิดเรื่องซ้ำที่ server กันไม่ได้)', async () => {
+    const x = await boot();
+    await fireEvent.press(screen.getByTestId('tab-issue'));
+    await screen.findByTestId('screen-issue');
+    offline(x);
+    await fireEvent.press(screen.getByTestId('issue-type-OTHER'));
+    await fireEvent.changeText(screen.getByTestId('issue-desc'), 'ทางเข้าปิดซ่อม');
+    await pressTwice('issue-send');
+    expect(await screen.findByTestId('issue-sent')).toBeOnTheScreen();
+    const items = (await x.t.app.engine()!.items({ includeSynced: true })).filter(
+      (i) => i.kind === 'issue',
+    );
+    expect(items).toHaveLength(1);
+  });
+
   it('แท็บ "แจ้งปัญหา" → 5 ประเภทตามต้นแบบ · รถเสีย/อุบัติเหตุ ไม่มีรูป → ส่งไม่ได้ ("ถ่ายรูปอย่างน้อย 1 รูป")', async () => {
     await boot();
     await fireEvent.press(screen.getByTestId('tab-issue'));
@@ -235,6 +263,30 @@ describe('M8 เบิกเงิน / M15 บันทึกค่าใช้
       2,
     );
     expect(screen.getByTestId('screen-exp')).toBeOnTheScreen();
+  });
+
+  it('review L-4: กด "บันทึก" ค่าใช้จ่ายสองครั้งติดกันก่อนจอ render ใหม่ → บันทึกรายการเดียว ไม่ขึ้น "บันทึกไม่สำเร็จ" · ส่ง offset นาฬิกา (M-4)', async () => {
+    const x = await boot(withTank());
+    await fireEvent.press(screen.getByTestId('tab-adv'));
+    await fireEvent.press(await screen.findByTestId('adv-add'));
+    await screen.findByTestId('screen-exp');
+    offline(x);
+    await shoot('exp-receipt-add');
+    await fireEvent.changeText(await screen.findByTestId('exp-liters'), '182.40');
+    await fireEvent.changeText(screen.getByTestId('exp-ppl'), '31.42');
+    await fireEvent.changeText(screen.getByTestId('exp-amount'), '5,731.01');
+    await fireEvent.changeText(screen.getByTestId('exp-odo'), '245,300');
+    await pressTwice('exp-send');
+    expect(await screen.findByTestId('screen-adv')).toBeOnTheScreen();
+    const items = (await x.t.app.engine()!.items({ includeSynced: true })).filter(
+      (i) => i.kind === 'expense',
+    );
+    expect(items).toHaveLength(1);
+    expect(items[0]!.body).toHaveProperty('deviceClockOffsetMs');
+    expect(await fileKinds(x.t)).toEqual(['RECEIPT']);
+    // ครั้งที่สองไม่ได้ไปชน id ไฟล์ใบเสร็จซ้ำในคิว (เดิม = error + toast บันทึกไม่สำเร็จ ทั้งที่บันทึกแล้ว)
+    // (server ปลอมตอบ 404 ให้ endpoint ที่ test นี้ไม่ได้จำลอง — ไม่เกี่ยว)
+    expect(x.t.errors.filter((e) => !String(e).includes('not_found'))).toEqual([]);
   });
 
   it('ออฟไลน์ → M8 "รอส่ง" → ต่อเน็ต → server ได้ expenses[] (เงิน/ลิตรเป็น string ไม่มี float) → อนุมัติในเว็บ → M8 "อนุมัติ"', async () => {

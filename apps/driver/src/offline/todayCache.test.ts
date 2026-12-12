@@ -57,6 +57,8 @@ async function setup(handler: Route) {
   const db = nodeSqlite();
   await migrate(db);
   const seenTrips: { id: string; status: string }[][] = [];
+  /** review M-1: งานเก็บกวาดหลังต่อ server ได้ */
+  const after = { n: 0, fail: false };
   const cache = createTodayCache({
     db,
     api,
@@ -64,11 +66,36 @@ async function setup(handler: Route) {
     onTrips: async (t) => {
       seenTrips.push(t);
     },
+    afterRefresh: async () => {
+      after.n += 1;
+      if (after.fail) throw new Error('purge failed');
+    },
   });
-  return { cache, db, clock, seen: f.seen, seenTrips };
+  return { cache, db, clock, seen: f.seen, seenTrips, after };
 }
 
 describe('cache งานวันนี้ + ETag', () => {
+  it('review M-1: afterRefresh (purge) เรียกทุกครั้งที่ต่อ server ได้ (200 และ 304) · ต่อไม่ได้ไม่เรียก · งานเก็บกวาดล้มไม่กระทบผล', async () => {
+    let mode: 'ok' | 'offline' = 'ok';
+    const { cache, after } = await setup((r) => {
+      if (mode === 'offline') throw new TypeError('offline');
+      if (r.headers.get('If-None-Match') === 'W/"v1"')
+        return new Response(null, { status: 304, headers: { ETag: 'W/"v1"' } });
+      return json(200, body(1), { ETag: 'W/"v1"' });
+    });
+    expect((await cache.refresh())?.source).toBe('network');
+    expect(after.n).toBe(1);
+    expect((await cache.refresh())?.source).toBe('notModified');
+    expect(after.n).toBe(2);
+    mode = 'offline';
+    expect((await cache.refresh())?.source).toBe('cache');
+    expect(after.n).toBe(2);
+    mode = 'ok';
+    after.fail = true;
+    expect((await cache.refresh())?.source).toBe('notModified');
+    expect(after.n).toBe(3);
+  });
+
   it('ครั้งแรกเก็บ body + ETag · ครั้งถัดไปส่ง If-None-Match → 304 ใช้ของเดิม', async () => {
     let n = 0;
     const { cache, seen, clock, seenTrips } = await setup((r) => {

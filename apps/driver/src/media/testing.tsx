@@ -43,6 +43,8 @@ export function fakeMedia(
     height: number;
   }[] = [];
   const resizes: number[] = [];
+  /** ต้นฉบับจากกล้อง/คลังภาพที่ถูกสั่งลบหลังประมวลผล */
+  const discarded: string[] = [];
   let shots = 0;
   let scanCb: ((code: string) => void) | null = null;
   const sizeFor =
@@ -78,6 +80,9 @@ export function fakeMedia(
     },
     async remove(uri) {
       files.delete(uri);
+    },
+    async discardOriginal(uri) {
+      discarded.push(uri);
     },
     async freeBytes() {
       return state.free;
@@ -121,6 +126,7 @@ export function fakeMedia(
     files,
     stamps,
     resizes,
+    discarded,
     state,
     /** จำลองกล้องอ่านบาร์โค้ดได้ (sheet สแกนต้องเปิดอยู่) */
     scan(code: string) {

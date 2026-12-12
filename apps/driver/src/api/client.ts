@@ -257,6 +257,7 @@ export function createDriverApi(opts: DriverApiOptions) {
     const started = now();
     let tries = 0;
     let followedRotation = false;
+    let retriedGrant = false;
     for (;;) {
       tries += 1;
       try {
@@ -303,7 +304,20 @@ export function createDriverApi(opts: DriverApiOptions) {
             continue;
           }
           if (epoch !== myEpoch) throw new SessionExpiredError(e.problem);
-          return expire(e);
+          // review 12 ธ.ค. M-5: ทิ้ง refresh token เฉพาะเมื่อ server ตอบชัดว่า session ตายแล้ว
+          if (e.code === 'driver_reauth_required') return expire(e);
+          if (e.code === 'invalid_grant') {
+            // server ตอบ invalid_grant เมื่อแพ้การแย่งหมุน token กับคำขอของเราเองที่มาก่อน (คำตอบแรกหาย/ช้า) — ไม่ได้เพิกถอน
+            // token ตัวเดิมยังใช้ได้ในช่วงผ่อนผัน → ลองอีกครั้งเดียว · ยังได้ invalid_grant = ใช้ไม่ได้จริง → S5
+            if (!retriedGrant && now() - started < REFRESH_GRACE_MS) {
+              retriedGrant = true;
+              continue;
+            }
+            return expire(e);
+          }
+          // 4xx อื่น (บริษัทถูกระงับชั่วคราว 403 / proxy ตอบ 403·404 ที่ไม่ใช่ problem / เวอร์ชัน API ไม่ตรง 400 ฯลฯ) ไม่ได้แปลว่า
+          // session ตาย → คง token ไว้ ส่ง error ให้ผู้เรียก (คิวหยุดแบบ `blocked` แล้วลองใหม่ตาม backoff)
+          throw e;
         }
         // ไม่มีสัญญาณ / 5xx / 429 → คง session ไว้ (ลองใหม่ภายหลัง)
         throw e;
@@ -534,11 +548,13 @@ export function createDriverApi(opts: DriverApiOptions) {
     async syncBatch(
       batch: DriverSyncBatch,
       idempotencyKey: string,
+      owner?: SessionOwner,
     ): Promise<DriverSyncBatchResult> {
       return (
         await call<DriverSyncBatchResult>('POST', '/v1/driver/events', {
           body: batch,
           idempotencyKey,
+          ...(owner ? { owner } : {}),
         })
       ).data;
     },
@@ -549,11 +565,13 @@ export function createDriverApi(opts: DriverApiOptions) {
     async positions(
       batch: DriverPositionBatch,
       idempotencyKey: string,
+      owner?: SessionOwner,
     ): Promise<DriverPositionBatchResult> {
       return (
         await call<DriverPositionBatchResult>('POST', '/v1/driver/positions', {
           body: batch,
           idempotencyKey,
+          ...(owner ? { owner } : {}),
         })
       ).data;
     },
@@ -561,11 +579,15 @@ export function createDriverApi(opts: DriverApiOptions) {
      * `POST /v1/documents` (P2D-ST2-T04) — จองไฟล์ด้วย `clientDocumentId` (ส่งซ้ำได้ ได้แถวเดิม) → `uploadUrl` สำหรับ PUT เนื้อไฟล์
      * (ลิงก์มีลายเซ็น อายุ 15 นาที — ไม่ใช้ token) · ไฟล์ที่อัปโหลดเสร็จแล้ว = status ready (ไม่ต้อง PUT ซ้ำ)
      */
-    async createDocument(body: DriverCreateDocument): Promise<DriverDocument> {
+    async createDocument(
+      body: DriverCreateDocument,
+      owner?: SessionOwner,
+    ): Promise<DriverDocument> {
       return (
         // Idempotency-Key ใหม่ทุกครั้ง (ค่าเริ่ม) — ตอบซ้ำจาก cache ของ key เดิมจะได้ uploadUrl ที่หมดอายุแล้ว
         // การกันซ้ำใช้ `clientDocumentId` (server คืนแถวเดิม + URL ใหม่)
-        (await call<DriverDocument>('POST', '/v1/documents', { body })).data
+        (await call<DriverDocument>('POST', '/v1/documents', { body, ...(owner ? { owner } : {}) }))
+          .data
       );
     },
     /** M10 รับทราบประกาศ — ส่งในนามคนขับที่กดเท่านั้น · server กันซ้ำด้วย clientAckId */
