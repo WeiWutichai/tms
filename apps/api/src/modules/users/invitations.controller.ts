@@ -32,6 +32,7 @@ import { requestContext } from '../../common/request-context';
 import { DbService, type Tx } from '../../db/db.service';
 import { EmailService } from '../email/email.service';
 import { EntitlementService } from '../entitlements/entitlement.service';
+import { assertRoleGrant } from './role-grant';
 import { ReasonDto } from './user-lifecycle.controller';
 import { iEquals } from '../../common/ilike';
 
@@ -92,6 +93,7 @@ export class InvitationListDto {
 /**
  * เชิญผู้ใช้ (ST1-T07; docs/04 A2; spec/01 §3 PLT-035) — เชิญ = สร้างผู้ใช้สถานะ INVITED พร้อม role + ส่งอีเมลลิงก์ 7 วัน
  * กำหนด role ตอนเชิญ = มอบสิทธิ์ → ต้อง step-up 2FA (เหมือนเปลี่ยน role — A3) · มอบ owner ได้เฉพาะ owner
+ * · ผู้ที่ไม่ใช่ owner เชิญได้เฉพาะบทบาทที่สิทธิ์รวมไม่เกินของตัวเอง (403 `role_grant_exceeds_own` — review 12 ธ.ค. 2569 M1)
  * นับ seat ตาม entitlement `users` ของแพ็กเกจ (limit null = ไม่จำกัด — plan/00b "user ไม่จำกัด")
  */
 @ApiTags('users')
@@ -132,6 +134,8 @@ export class InvitationsController {
       });
     const roles = await tx.role.findMany({ where: { code: { in: body.roles } } });
     await this.guardOwnerGrant(tx, roles);
+    // review 12 ธ.ค. M1: ผู้ที่ไม่ใช่ owner เชิญได้เฉพาะบทบาทที่สิทธิ์รวมไม่เกินสิทธิ์ของตัวเอง
+    await assertRoleGrant(tx, roles);
     const user = await tx.appUser.create({
       data: { tenantId, email: body.email, name: body.name, status: 'INVITED', locale: 'th' },
     });

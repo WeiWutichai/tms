@@ -142,6 +142,9 @@ export const PROBLEM_TH = {
   'problem.self_approval_forbidden':
     'ยืนยันหรือปฏิเสธรายการที่ตัวเองบันทึกไม่ได้ ต้องให้ผู้อื่นตรวจ',
   'problem.pdf_render_timeout': 'สร้าง PDF ไม่ทันเวลา กรุณาลองใหม่อีกครั้ง',
+  'problem.role_grant_exceeds_own':
+    'มอบบทบาทที่มีสิทธิ์มากกว่าสิทธิ์ของคุณไม่ได้ ให้เจ้าของบริษัทเป็นผู้กำหนด',
+  'problem.role_self_change_forbidden': 'แก้บทบาทของตัวเองไม่ได้ ให้เจ้าของบริษัทเป็นผู้กำหนด',
   'problem.connector_limit_reached': 'จำนวนการเชื่อมระบบบัญชีครบตามแพ็กเกจแล้ว',
   'problem.connector_scope_taken': 'นิติบุคคลนี้เชื่อมระบบบัญชีอยู่แล้ว ยกเลิกการเชื่อมเดิมก่อน',
   'problem.tax_document_owned_by_erp':

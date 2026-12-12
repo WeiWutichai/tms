@@ -2614,6 +2614,7 @@ export const th = {
   'con.aud.a.platform.staff_reinvited': 'เชิญทีมงานอีกครั้ง',
   'con.aud.a.platform.staff_joined': 'ทีมงานรับคำเชิญ',
   'con.aud.a.platform.staff_deactivated': 'ปิดการใช้งานทีมงาน',
+  'con.aud.a.platform.staff_unlocked': 'ปลดล็อกบัญชีทีมงาน',
   'con.aud.a.platform.audit_exported': 'ส่งออก audit log',
   'con.fin.title': 'การเงิน',
   'con.fin.baht': '฿{n}',
@@ -8053,6 +8054,10 @@ export const th = {
   'problem.self_approval_forbidden':
     'ยืนยันหรือปฏิเสธรายการที่ตัวเองบันทึกไม่ได้ ต้องให้ผู้อื่นตรวจ',
   'problem.pdf_render_timeout': 'สร้าง PDF ไม่ทันเวลา กรุณาลองใหม่อีกครั้ง',
+  // review 12 ธ.ค. 2569 M1: มอบบทบาทเกินสิทธิ์ของตัวเอง / แก้บทบาทตัวเอง (ผู้ที่ไม่ใช่เจ้าของ)
+  'problem.role_grant_exceeds_own':
+    'มอบบทบาทที่มีสิทธิ์มากกว่าสิทธิ์ของคุณไม่ได้ ให้เจ้าของบริษัทเป็นผู้กำหนด',
+  'problem.role_self_change_forbidden': 'แก้บทบาทของตัวเองไม่ได้ ให้เจ้าของบริษัทเป็นผู้กำหนด',
   'problem.connector_limit_reached': 'จำนวนการเชื่อมระบบบัญชีครบตามแพ็กเกจแล้ว',
   'problem.connector_scope_taken': 'นิติบุคคลนี้เชื่อมระบบบัญชีอยู่แล้ว ยกเลิกการเชื่อมเดิมก่อน',
   'problem.tax_document_owned_by_erp':
