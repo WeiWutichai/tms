@@ -27,12 +27,16 @@ export const GRANDFATHERED_UP_TO = 248;
 
 export const RULES = {
   'drop-table': 'DROP TABLE — ข้อมูลหาย และโค้ดรุ่นเก่าที่ยังรันอยู่/หลัง rollback จะพัง',
-  'drop-column': 'DROP COLUMN — ข้อมูลหาย และโค้ดรุ่นเก่ายัง SELECT/INSERT คอลัมน์นี้ (ลบใน release ถัดจากที่เลิกใช้)',
-  rename: 'RENAME ตาราง/คอลัมน์ — โค้ดรุ่นเก่ายังใช้ชื่อเดิม (เพิ่มของใหม่ → ย้ายข้อมูล → ลบของเก่าใน release ถัดไป)',
+  'drop-column':
+    'DROP COLUMN — ข้อมูลหาย และโค้ดรุ่นเก่ายัง SELECT/INSERT คอลัมน์นี้ (ลบใน release ถัดจากที่เลิกใช้)',
+  rename:
+    'RENAME ตาราง/คอลัมน์ — โค้ดรุ่นเก่ายังใช้ชื่อเดิม (เพิ่มของใหม่ → ย้ายข้อมูล → ลบของเก่าใน release ถัดไป)',
   truncate: 'TRUNCATE — ลบข้อมูลทั้งตาราง',
   'delete-without-where': 'DELETE ไม่มี WHERE — ลบข้อมูลทั้งตาราง',
-  'alter-column-type': 'ALTER COLUMN ... TYPE — เขียนตารางใหม่ทั้งตารางภายใต้ ACCESS EXCLUSIVE lock',
-  'set-not-null': 'SET NOT NULL — สแกนทั้งตารางภายใต้ ACCESS EXCLUSIVE lock (ใช้ CHECK ... NOT VALID แล้ว VALIDATE แยก)',
+  'alter-column-type':
+    'ALTER COLUMN ... TYPE — เขียนตารางใหม่ทั้งตารางภายใต้ ACCESS EXCLUSIVE lock',
+  'set-not-null':
+    'SET NOT NULL — สแกนทั้งตารางภายใต้ ACCESS EXCLUSIVE lock (ใช้ CHECK ... NOT VALID แล้ว VALIDATE แยก)',
   'add-not-null-no-default':
     'ADD COLUMN ... NOT NULL ไม่มี DEFAULT — ล้มทันทีถ้าตารางมีข้อมูล และโค้ดรุ่นเก่า INSERT ไม่ได้',
   'index-not-concurrent':
@@ -88,8 +92,17 @@ function mask(sql) {
       // เนื้อของ DO block รันตอน migrate จริง → ตรวจด้วย (คั่น ; ภายในกลายเป็น statement ย่อย) · เนื้อ function/trigger แค่ถูกนิยาม → ตัดทิ้ง
       const before = out.slice(Math.max(0, out.lastIndexOf(';') + 1));
       const isDo = /^\s*DO\b/i.test(before) && !/\bFUNCTION\b|\bPROCEDURE\b/i.test(before);
+      // ใน DO block: ; และคำเปิดบล็อก (BEGIN/THEN/ELSE/LOOP/DECLARE) = ขอบ statement (คงความยาวไว้)
+      //   ข้อจำกัด: SQL ที่ประกอบเป็น string แล้ว EXECUTE มองไม่เห็น (string ถูกตัดทิ้ง)
+      const doBody = (b) =>
+        mask(b)
+          .replace(/;/g, '\u0001')
+          .replace(
+            /\b(BEGIN|THEN|ELSE|LOOP|DECLARE)\b/gi,
+            (k) => '\u0001' + ' '.repeat(k.length - 1),
+          );
       out += isDo
-        ? ' '.repeat(tag.length) + mask(body).replace(/;/g, '\u0001') + ' '.repeat(end - i - tag.length - body.length)
+        ? ' '.repeat(tag.length) + doBody(body) + ' '.repeat(end - i - tag.length - body.length)
         : blank(sql.slice(i, end));
       i = end;
     } else out += sql[i++];
@@ -97,7 +110,11 @@ function mask(sql) {
   return out;
 }
 
-const ident = (s) => (s ?? '').replace(/"/g, '').replace(/^public\./i, '').toLowerCase();
+const ident = (s) =>
+  (s ?? '')
+    .replace(/"/g, '')
+    .replace(/^public\./i, '')
+    .toLowerCase();
 
 /** ตรวจ SQL ของ migration 1 ไฟล์ → [{ rule, line, statement }] (ยังไม่หักข้อยกเว้น) */
 export function lintSql(sql) {
@@ -114,7 +131,12 @@ export function lintSql(sql) {
     const line = sql.slice(0, start).split('\n').length;
     const add = (rule) => findings.push({ rule, line, statement: st.slice(0, 160) });
     let m;
-    if ((m = /^CREATE (?:UNLOGGED |TEMP(?:ORARY)? )?TABLE (?:IF NOT EXISTS )?("?[\w.]+"?(?:\."?\w+"?)?)/i.exec(st))) {
+    if (
+      (m =
+        /^CREATE (?:UNLOGGED |TEMP(?:ORARY)? )?TABLE (?:IF NOT EXISTS )?("?[\w.]+"?(?:\."?\w+"?)?)/i.exec(
+          st,
+        ))
+    ) {
       created.add(ident(m[1]));
       continue;
     }
@@ -123,9 +145,10 @@ export function lintSql(sql) {
     else if (/^DELETE FROM\b/i.test(st) && !/\bWHERE\b/i.test(st) && !/\bUSING\b/i.test(st))
       add('delete-without-where');
     else if (
-      (m = /^CREATE (UNIQUE )?INDEX (CONCURRENTLY )?(?:IF NOT EXISTS )?(?:"?[\w]+"? )?ON (?:ONLY )?("?[\w.]+"?(?:\."?\w+"?)?)/i.exec(
-        st,
-      ))
+      (m =
+        /^CREATE (UNIQUE )?INDEX (CONCURRENTLY )?(?:IF NOT EXISTS )?(?:"?[\w]+"? )?ON (?:ONLY )?("?[\w.]+"?(?:\."?\w+"?)?)/i.exec(
+          st,
+        ))
     ) {
       if (!m[2] && !created.has(ident(m[3]))) add('index-not-concurrent');
     } else if (
@@ -146,7 +169,10 @@ export function lintSql(sql) {
       }
       actions.push(cur.trim());
       for (const a of actions) {
-        if (/^DROP COLUMN\b/i.test(a) || /^DROP (?!CONSTRAINT|DEFAULT|NOT NULL|IDENTITY|EXPRESSION)/i.test(a))
+        if (
+          /^DROP COLUMN\b/i.test(a) ||
+          /^DROP (?!CONSTRAINT|DEFAULT|NOT NULL|IDENTITY|EXPRESSION)/i.test(a)
+        )
           add('drop-column');
         else if (/^RENAME\b/i.test(a)) add('rename');
         else if (/^ALTER (?:COLUMN )?"?\w+"? (?:SET DATA )?TYPE\b/i.test(a)) {
@@ -154,10 +180,17 @@ export function lintSql(sql) {
         } else if (/^ALTER (?:COLUMN )?"?\w+"? SET NOT NULL\b/i.test(a)) {
           if (!isNew) add('set-not-null');
         } else if (/^ADD (?:COLUMN )?(?:IF NOT EXISTS )?(?!CONSTRAINT\b)"?\w+"? /i.test(a)) {
-          if (!isNew && /\bNOT NULL\b/i.test(a) && !/\bDEFAULT\b/i.test(a) && !/\bGENERATED\b/i.test(a))
+          if (
+            !isNew &&
+            /\bNOT NULL\b/i.test(a) &&
+            !/\bDEFAULT\b/i.test(a) &&
+            !/\bGENERATED\b/i.test(a)
+          )
             add('add-not-null-no-default');
           if (!isNew && /\b(REFERENCES|UNIQUE|PRIMARY KEY)\b/i.test(a)) add('constraint-validates');
-        } else if (/^ADD (?:CONSTRAINT "?\w+"? )?(FOREIGN KEY|CHECK|UNIQUE|PRIMARY KEY|EXCLUDE)\b/i.test(a)) {
+        } else if (
+          /^ADD (?:CONSTRAINT "?\w+"? )?(FOREIGN KEY|CHECK|UNIQUE|PRIMARY KEY|EXCLUDE)\b/i.test(a)
+        ) {
           const usingIndex = /\bUSING INDEX\b/i.test(a);
           if (!isNew && !/\bNOT VALID\b/i.test(a) && !usingIndex) add('constraint-validates');
         }
@@ -177,7 +210,8 @@ export function allowances(sql) {
       .map((s) => s.trim().toLowerCase())
       .filter(Boolean);
     const reason = (m[2] ?? '').trim();
-    if (reason.length < 10) problems.push('migration-lint-allow ต้องมีเหตุผลอย่างน้อย 10 ตัวอักษรหลังเครื่องหมาย —');
+    if (reason.length < 10)
+      problems.push('migration-lint-allow ต้องมีเหตุผลอย่างน้อย 10 ตัวอักษรหลังเครื่องหมาย —');
     for (const r of names) {
       if (!(r in RULES)) problems.push(`migration-lint-allow: ไม่รู้จักกฎ '${r}'`);
       else if (reason.length >= 10) rules.add(r);
@@ -194,7 +228,8 @@ function main() {
   };
   const root = resolve(dirname(fileURLToPath(import.meta.url)), '..');
   const dir = resolve(opt('--dir') ?? join(root, 'apps/api/prisma/migrations'));
-  const baseline = opt('--baseline') !== undefined ? Number(opt('--baseline')) : GRANDFATHERED_UP_TO;
+  const baseline =
+    opt('--baseline') !== undefined ? Number(opt('--baseline')) : GRANDFATHERED_UP_TO;
   const all = args.includes('--all');
   if (!existsSync(dir)) {
     console.error(`lint-migrations: ไม่พบโฟลเดอร์ ${dir}`);
@@ -227,7 +262,9 @@ function main() {
     }
   }
   if (all) {
-    console.error(`lint-migrations --all: ${checked} ไฟล์ · พบ ${reported} จุด (ของเดิม ≤ ${String(baseline).padStart(4, '0')} ไม่นับเป็นแดง)`);
+    console.error(
+      `lint-migrations --all: ${checked} ไฟล์ · พบ ${reported} จุด (ของเดิม ≤ ${String(baseline).padStart(4, '0')} ไม่นับเป็นแดง)`,
+    );
   }
   if (bad) {
     console.error(
@@ -237,7 +274,10 @@ function main() {
     );
     process.exit(1);
   }
-  if (!all) console.log(`✔ migration lint: ตรวจ migration ใหม่ ${checked} ไฟล์ (เลข > ${String(baseline).padStart(4, '0')}) ไม่พบปัญหา`);
+  if (!all)
+    console.log(
+      `✔ migration lint: ตรวจ migration ใหม่ ${checked} ไฟล์ (เลข > ${String(baseline).padStart(4, '0')}) ไม่พบปัญหา`,
+    );
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) main();
