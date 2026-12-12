@@ -1,6 +1,6 @@
 import { RateLimitService } from '../src/http/rate-limit/rate-limit.service';
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { WEBHOOK_EVENT_TYPES } from '@tms/domain';
+import { WEBHOOK_EVENT_TYPES, WEBHOOK_MAX_ATTEMPTS } from '@tms/domain';
 import { createServer, type IncomingHttpHeaders, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { randomUUID } from 'node:crypto';
@@ -531,6 +531,111 @@ describe('webhook ops (ST7-T05)', () => {
       where: { entityId: ep(a.id), action: 'webhook_endpoint.event_redelivered' },
     });
     expect(audit).toBe(2);
+  });
+
+  it('review 12 ธ.ค. L2: เลขครั้งถึงเพดานเพราะการส่งซ้ำด้วยมือ → รอบอัตโนมัติจบที่ครั้งนั้น (FAILED_FINAL) นับเข้าการปิดอัตโนมัติครั้งเดียว', async () => {
+    const { h, ev } = await failedDelivery();
+    // จำลองการส่งซ้ำด้วยมือหลายครั้งที่ยังล้ม: เลขครั้งล่าสุดของ event นี้ = เพดาน − 1 → รอบอัตโนมัติถัดไปได้เลขครั้ง = เพดาน
+    await plat.webhookDelivery.updateMany({
+      where: { eventId: ev.id },
+      data: { attempt: WEBHOOK_MAX_ATTEMPTS - 1 },
+    });
+    rx.status = 500;
+    rx.hits = [];
+    await drain();
+    const cmd = async () =>
+      plat.integrationOutbox.findFirstOrThrow({
+        where: { targetId: ep(h.id), sink: 'webhook', eventId: ev.id },
+      });
+    expect((await cmd()).status).toBe('FAILED_FINAL'); // เดิม: FAILED_RETRYABLE (attempt ของคำสั่งเอง = 2)
+    const last = await plat.webhookDelivery.findFirstOrThrow({
+      where: { eventId: ev.id },
+      orderBy: { attempt: 'desc' },
+    });
+    expect(last).toMatchObject({ status: 'EXHAUSTED', attempt: WEBHOOK_MAX_ATTEMPTS });
+    const failures = async () =>
+      (await plat.webhookEndpoint.findUniqueOrThrow({ where: { id: ep(h.id) } }))
+        .consecutiveFailures;
+    expect(await failures()).toBe(1);
+    // รอบถัดไปไม่ส่ง event เดิมอีก และไม่นับซ้ำ
+    await drain();
+    await drain();
+    expect(rx.hits).toHaveLength(1);
+    expect(await failures()).toBe(1);
+  });
+
+  it('review 12 ธ.ค. L6: ถอดรหัส secret ไม่ได้ → บันทึก delivery invalid_request ครั้งเดียว (ไม่ยิง ไม่ลองใหม่ ไม่นับปิดอัตโนมัติ)', async () => {
+    const h = await createHook(['order.created']);
+    // secret ถูกเข้ารหัสด้วย key ที่ถูกถอดออกจาก FIELD_ENCRYPTION_KEYS แล้ว
+    await plat.webhookEndpoint.update({
+      where: { id: ep(h.id) },
+      data: { secretEnc: 'v1.retired-key.aXY.dGFn.Y3Q' },
+    });
+    const ev = await emit('order.created');
+    await drain();
+    await drain();
+    expect(rx.hits).toHaveLength(0);
+    const rows = await plat.webhookDelivery.findMany({ where: { eventId: ev.id } });
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      status: 'EXHAUSTED',
+      errorCode: 'invalid_request',
+      errorClass: 'VALIDATION',
+      responseStatus: null,
+      nextRetryAt: null,
+    });
+    expect(rows[0]!.errorMessage).toContain('cannot be decrypted');
+    expect(JSON.stringify(rows[0]!.requestHeaders)).not.toContain('X-TMS-Signature');
+    const cmd = await plat.integrationOutbox.findFirstOrThrow({
+      where: { targetId: ep(h.id), sink: 'webhook', eventId: ev.id },
+    });
+    expect(cmd.status).toBe('FAILED_FINAL');
+    const e = await plat.webhookEndpoint.findUniqueOrThrow({ where: { id: ep(h.id) } });
+    expect(e).toMatchObject({ status: 'ACTIVE', consecutiveFailures: 0 });
+    // ผู้ดูแลเห็นในประวัติการส่ง
+    const list = await api(app, token)
+      .get(`/v1/webhook-deliveries?eventId=${encodeId('event', ev.id)}`)
+      .expect(200);
+    expect(list.body.data[0]).toMatchObject({ status: 'exhausted', errorCode: 'invalid_request' });
+  });
+
+  it('review 12 ธ.ค. L5: GET /v1/events ตัด event ของข้อมูลตัวอย่างด้วย subquery — แบ่งหน้า/เรียง/กรองเวลาได้ผลเดิม', async () => {
+    const base = Date.now() - 3 * 3600_000;
+    const made: { id: string; occurredAt: Date }[] = [];
+    for (let i = 0; i < 7; i++) made.push(await emit('order.cancelled', new Date(base + i * 1000)));
+    const sample = [made[1]!, made[4]!];
+    await plat.sampleEvent.createMany({
+      data: sample.map((e) => ({ tenantId, eventId: e.id })),
+    });
+    const visible = made.filter((e) => !sample.includes(e)).map((e) => encodeId('event', e.id));
+    const page = async (qs: string) =>
+      (await api(app, token).get(`/v1/events?type=order.cancelled&${qs}`).expect(200)).body as {
+        data: { id: string }[];
+        nextCursor: string | null;
+        hasMore: boolean;
+      };
+    // ใหม่ → เก่า ทีละ 2 จนหมด
+    const seen: string[] = [];
+    let cursor: string | null = null;
+    for (let i = 0; i < 5; i++) {
+      const p = await page(`limit=2${cursor ? `&cursor=${cursor}` : ''}`);
+      seen.push(...p.data.map((x) => x.id));
+      cursor = p.nextCursor;
+      if (!p.hasMore) break;
+    }
+    expect(seen).toEqual([...visible].reverse());
+    // เก่า → ใหม่ + ช่วงเวลา
+    const asc = await page(
+      `sort=occurredAt&limit=50&occurredFrom=${new Date(base + 2000).toISOString()}&occurredTo=${new Date(base + 6000).toISOString()}`,
+    );
+    expect(asc.data.map((x) => x.id)).toEqual(
+      [made[2]!, made[3]!, made[5]!].map((e) => encodeId('event', e.id)),
+    );
+    expect(asc.hasMore).toBe(false);
+    // event ตัวอย่างเปิดรายตัวก็ไม่ได้ (เดิม)
+    await api(app, token)
+      .get(`/v1/events/${encodeId('event', sample[0]!.id)}`)
+      .expect(404);
   });
 
   it('แยกบริษัท: รายการของบริษัทอื่นไม่เห็น · redeliver event ของบริษัทอื่น → 404', async () => {

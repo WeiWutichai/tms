@@ -98,7 +98,9 @@ export class WebhookSink implements OutboxSink, OnModuleInit {
     if (r.outcome === 'ABORTED') throw new Error('aborted'); // ไม่ได้บันทึก/ไม่นับ — lease หาย/ปิด worker
     if (d.signal.aborted) throw new Error('aborted'); // lease หาย/ปิด worker — dispatcher ไม่เขียนทับ
     const msg = r.send.status ? `endpoint responded ${r.send.status}` : (r.errorCode ?? 'failed');
-    if (r.retryable && !manual)
+    // review 12 ธ.ค. L2: engine บันทึกครั้งนี้เป็น EXHAUSTED แล้ว (เลขครั้งรวมการส่งซ้ำด้วยมือถึงเพดาน — นับเข้าการปิดอัตโนมัติไปแล้ว 1 event)
+    // → คำสั่งต้องจบ (FAILED_FINAL) ไม่ตั้งรอบใหม่ ไม่งั้นรอบอัตโนมัติที่เหลือจะนับ event เดิมซ้ำทุกรอบ
+    if (r.retryable && !manual && r.outcome !== 'EXHAUSTED')
       throw new OutboxSinkError(
         msg,
         'TRANSIENT',

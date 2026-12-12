@@ -213,7 +213,6 @@ export class WebhookOpsService {
     const limit = q.limit ?? 50;
     const sort = q.sort ?? '-occurredAt';
     const desc = sort === '-occurredAt';
-    const op = desc ? 'lt' : 'gt';
     const readable = this.readableTypes();
     const asked = q.type ? q.type.split(',') : null;
     const unknown = asked?.filter((t) => !(WEBHOOK_EVENT_TYPES as readonly string[]).includes(t));
@@ -223,22 +222,37 @@ export class WebhookOpsService {
       ]);
     // ชนิดที่ขอแต่ไม่มีสิทธิ์อ่าน = ไม่มีรายการ (ไม่ใช่ 403 — เหมือนรายการที่กรองตามสิทธิ์)
     const types = asked ? asked.filter((t) => readable.includes(t)) : readable;
-    const and: Prisma.DomainEventWhereInput[] = [{ type: { in: types } }];
-    // P1-ST2-T09: event ของข้อมูลตัวอย่างไม่อยู่ใน feed
-    const sample = await this.db.tx.sampleEvent.findMany({ select: { eventId: true } });
-    if (sample.length) and.push({ id: { notIn: sample.map((x) => x.eventId) } });
+    // เลือก id ด้วย SQL (RLS ของ transaction คุม tenant เหมือน findMany): event ของข้อมูลตัวอย่าง (P1-ST2-T09) ตัดด้วย NOT EXISTS
+    // — เดิมโหลด id ของ sample_event ทั้งหมดมาใส่ NOT IN ทุกคำขอ (โตตามจำนวนครั้งที่โหลดข้อมูลตัวอย่าง จนชนเพดาน bind parameter · review 12 ธ.ค. L5)
+    const conds: Prisma.Sql[] = [
+      Prisma.sql`d.type = ANY(${types}::text[])`,
+      Prisma.sql`NOT EXISTS (SELECT 1 FROM sample_event s WHERE s.tenant_id = d.tenant_id AND s.event_id = d.id)`,
+    ];
     if (q.cursor) {
       const c = decodeCursor(q.cursor, sort);
-      and.push({ OR: [{ occurredAt: { [op]: c.u } }, { occurredAt: c.u, id: { [op]: c.i } }] });
+      conds.push(
+        desc
+          ? Prisma.sql`(d.occurred_at, d.id) < (${c.u}::timestamptz, ${c.i}::uuid)`
+          : Prisma.sql`(d.occurred_at, d.id) > (${c.u}::timestamptz, ${c.i}::uuid)`,
+      );
     }
-    if (q.occurredFrom) and.push({ occurredAt: { gte: new Date(q.occurredFrom) } });
-    if (q.occurredTo) and.push({ occurredAt: { lt: new Date(q.occurredTo) } });
-    const dir = desc ? 'desc' : 'asc';
-    const rows = await this.db.tx.domainEvent.findMany({
-      where: { AND: and },
-      orderBy: [{ occurredAt: dir }, { id: dir }],
-      take: limit + 1,
+    if (q.occurredFrom) conds.push(Prisma.sql`d.occurred_at >= ${new Date(q.occurredFrom)}`);
+    if (q.occurredTo) conds.push(Prisma.sql`d.occurred_at < ${new Date(q.occurredTo)}`);
+    const order = desc
+      ? Prisma.sql`d.occurred_at DESC, d.id DESC`
+      : Prisma.sql`d.occurred_at ASC, d.id ASC`;
+    const ids = types.length
+      ? await this.db.tx.$queryRaw<{ id: string }[]>`
+          SELECT d.id::text AS id FROM domain_event d
+           WHERE ${Prisma.join(conds, ' AND ')}
+           ORDER BY ${order}
+           LIMIT ${limit + 1}`
+      : [];
+    const found = await this.db.tx.domainEvent.findMany({
+      where: { id: { in: ids.map((x) => x.id) } },
     });
+    const byId = new Map(found.map((r) => [r.id, r]));
+    const rows = ids.flatMap((x) => byId.get(x.id) ?? []);
     const hasMore = rows.length > limit;
     const slice = hasMore ? rows.slice(0, limit) : rows;
     const last = slice[slice.length - 1];
