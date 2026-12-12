@@ -265,7 +265,7 @@ describe('M8 เบิกเงิน / M15 บันทึกค่าใช้
     expect(screen.getByTestId('screen-exp')).toBeOnTheScreen();
   });
 
-  it('review L-4: กด "บันทึก" ค่าใช้จ่ายสองครั้งติดกันก่อนจอ render ใหม่ → บันทึกรายการเดียว ไม่ขึ้น "บันทึกไม่สำเร็จ" · ส่ง offset นาฬิกา (M-4)', async () => {
+  it('review L-4: กด "บันทึก" ค่าใช้จ่ายสองครั้งติดกันก่อนจอ render ใหม่ → บันทึกรายการเดียว ไม่ขึ้น "บันทึกไม่สำเร็จ"', async () => {
     const x = await boot(withTank());
     await fireEvent.press(screen.getByTestId('tab-adv'));
     await fireEvent.press(await screen.findByTestId('adv-add'));
@@ -282,7 +282,6 @@ describe('M8 เบิกเงิน / M15 บันทึกค่าใช้
       (i) => i.kind === 'expense',
     );
     expect(items).toHaveLength(1);
-    expect(items[0]!.body).toHaveProperty('deviceClockOffsetMs');
     expect(await fileKinds(x.t)).toEqual(['RECEIPT']);
     // ครั้งที่สองไม่ได้ไปชน id ไฟล์ใบเสร็จซ้ำในคิว (เดิม = error + toast บันทึกไม่สำเร็จ ทั้งที่บันทึกแล้ว)
     // (server ปลอมตอบ 404 ให้ endpoint ที่ test นี้ไม่ได้จำลอง — ไม่เกี่ยว)

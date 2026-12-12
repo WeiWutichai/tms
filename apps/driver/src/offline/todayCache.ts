@@ -69,6 +69,8 @@ export function createTodayCache(deps: {
         if (!cached) return null; // 304 โดยไม่มี cache ไม่ควรเกิด (ไม่ได้ส่ง ETag)
         await db.runAsync('UPDATE today_cache SET fetched_ms = ? WHERE k = ?', [now, keyOf(date)]);
         if (cached.data.appSettings) await deps.onSettings?.(cached.data.appSettings);
+        // 304 = เที่ยวใน cache ยังเป็นของปัจจุบัน → บอก outbox ว่ายังเห็นอยู่ (ไม่ให้ purge นับว่าหายจาก /today ครบ 7 วัน)
+        await deps.onTrips?.(cached.data.trips.map((t) => ({ id: t.id, status: t.status })));
         await deps.afterRefresh?.().catch(() => undefined);
         return { ...cached, fetchedAt: now, source: 'notModified' };
       }

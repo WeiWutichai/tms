@@ -120,6 +120,11 @@ describe('cache งานวันนี้ + ETag', () => {
       fetchedAt: T0 + 60_000,
       data: { trips: [{ id: 'trip-1' }] },
     });
+    // review รอบ 2: 304 ก็แจ้งเที่ยวใน cache ว่ายังเห็นอยู่ (ไม่ให้ purge นับว่าหายจาก /today)
+    expect(seenTrips).toEqual([
+      [{ id: 'trip-1', status: 'IN_PROGRESS' }],
+      [{ id: 'trip-1', status: 'IN_PROGRESS' }],
+    ]);
     expect((await cache.get())!.fetchedAt).toBe(T0 + 60_000);
   });
 

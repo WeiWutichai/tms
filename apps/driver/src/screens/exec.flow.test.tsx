@@ -551,8 +551,6 @@ describe('M16 จบเที่ยว (P2D-ST4-T05)', () => {
     const items = await outbox(t);
     expect(items.map((i) => i.kind)).toEqual(['odometerReading']);
     expect(items[0]!.body).toMatchObject({ tripId: 't1', vehicleId: 'veh-1', readingKm: 245366 });
-    // review M-4: เลขไมล์ส่ง offset นาฬิกาเครื่องด้วย (server ใช้รับรายการเมื่อนาฬิกาเดินเร็ว)
-    expect(items[0]!.body).toHaveProperty('deviceClockOffsetMs');
     await run(() => t.app.engine()!.syncNow());
     await waitFor(async () => expect((await t.app.engine()!.status()).pendingFiles).toBe(0));
     expect(srv.state.odometers).toHaveLength(1);

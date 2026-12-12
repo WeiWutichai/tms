@@ -914,26 +914,16 @@ export class DriverSyncService {
       if (!ODOMETER_PHOTO_KINDS.includes(doc.kind) || !IMAGE_MIME.includes(doc.mimeType))
         throw field422('photoDocumentId', 'invalid_kind', 'document must be an odometer photo');
     }
-    // review 12 ธ.ค. M-4: นาฬิกาเครื่องเดินเร็ว + offset ที่แอปส่งอธิบายได้ → ใช้เวลาตาม server (ไม่ปฏิเสธ `future`)
-    const time = this.scope.acceptedTime(dto.occurredAt, dto.deviceClockOffsetMs);
     // DR-22: ค้างในคิวเกิน 72 ชม. → เก็บไว้รอผู้จัดรถยืนยัน (ไม่ตั้งเป็นเลขไมล์ปัจจุบันของรถ / ไม่ตรวจลำดับกับค่าอื่น)
-    const expired = this.scope.isQueueExpired(time.at.getTime());
+    const expired = this.scope.isQueueExpired(new Date(dto.occurredAt).getTime());
     const r = await this.vehicles.recordTripReading(vehicleId, {
       readingKm: dto.readingKm,
-      readAt: time.at,
+      readAt: new Date(dto.occurredAt),
       tripId: trip.id,
       clientEventId: dto.clientEventId,
       photoDocumentId: photo,
       pendingReview: expired,
     });
-    if (time.adjusted)
-      await this.ops.noteClockAdjusted({
-        kind: 'odometerReading',
-        clientEventId: dto.clientEventId,
-        deviceOccurredAt: dto.occurredAt,
-        deviceClockOffsetMs: dto.deviceClockOffsetMs,
-        usedAt: time.at,
-      });
     return {
       ...base,
       status: expired ? 'conflict' : 'applied',

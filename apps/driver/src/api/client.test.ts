@@ -6,6 +6,7 @@ import { __catalogs } from '../i18n';
 import { assertV1Path, createDriverApi, parseRetryAfter, type ApiState } from './client';
 import {
   ApiProblemError,
+  RefreshRefusedError,
   NetworkError,
   SessionExpiredError,
   UpgradeRequiredError,
@@ -387,6 +388,7 @@ describe('401 → refresh → S5', () => {
       );
       const e = await api.today().catch((x: unknown) => x);
       expect(e).toBeInstanceOf(ApiProblemError);
+      expect(e).toBeInstanceOf(RefreshRefusedError); // คิวแยกจาก 400/422 ของรายการได้
       expect(e).not.toBeInstanceOf(SessionExpiredError);
       expect((e as ApiProblemError).status).toBe(status);
       expect(states).toEqual([]);

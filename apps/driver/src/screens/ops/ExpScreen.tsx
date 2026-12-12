@@ -157,7 +157,6 @@ export function ExpScreen() {
           tripId: ctx.tripId,
           note: f.note.trim() || null,
           occurredAt: x.occurredAt,
-          deviceClockOffsetMs: x.deviceClockOffsetMs,
         }),
       });
       nav.navigate('Adv', {

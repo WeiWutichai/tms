@@ -1038,147 +1038,58 @@ describe('lane mops: แจ้งปัญหา / ค่าใช้จ่า�
   // ---------------------------------------------------------------------------------------------
   // รับ/ปฏิเสธงาน
 
-  it('review 12 ธ.ค. M-4 + M-3: นาฬิกาเครื่องเดินเร็ว 40 นาที — มี offset ที่อธิบายได้ = รับด้วยเวลาตาม server + audit (แจ้งปัญหา / ตรวจรถ / ค่าใช้จ่าย / เลขไมล์) · ไม่มี offset / offset เชื่อไม่ได้ / หักแล้วยังล้ำหน้า = future ตามเดิม · รูปหน้าปัดที่ตามมาผูกกับเลขไมล์', async () => {
+  it('review 12 ธ.ค. M-3: รูปหน้าปัดส่งหลังเลขไมล์ปิดเที่ยว (อ้าง clientEventId ของเลขไมล์) → ผูกกับเลขไมล์เมื่ออัปโหลดเสร็จ + audit · รูปชนิดอื่นไม่ผูก · รูปที่สองไม่ทับ', async () => {
     const s = await setup();
-    const FAST = 40 * 60_000;
-    const near = (d: Date) => Math.abs(d.getTime() - Date.now()) < 2 * 60_000;
-    const codes = (r: { body: { results: { error?: { errors?: { code: string }[] } }[] } }) =>
-      r.body.results.map((x) => x.error?.errors?.[0]?.code ?? null);
-    // ---- แจ้งปัญหา ----
-    const iss = (extra: object) => issue({ category: 'OTHER', occurredAt: at(40), ...extra });
-    const okIssue = iss({ deviceClockOffsetMs: FAST });
-    const r1 = await sync(s.token, {
-      issues: [
-        iss({}), // ไม่มี offset
-        iss({ deviceClockOffsetMs: 10 * 60_000 }), // หักแล้วยังล้ำหน้า 30 นาที
-        issue({ category: 'OTHER', occurredAt: at(80 * 60), deviceClockOffsetMs: 80 * 3_600_000 }), // offset เกิน 72 ชม.
-        okIssue,
-      ],
-    }).expect(207);
-    expect(codes(r1)).toEqual(['future', 'future', 'future', null]);
-    expect(r1.body.results[3]).toMatchObject({ status: 'applied' });
-    const issueRow = await db.driverIssue.findFirstOrThrow({
-      where: { tenantId, clientEventId: okIssue.clientEventId },
-    });
-    expect(near(issueRow.occurredAt)).toBe(true);
-    const audits = () =>
-      db.auditLog.findMany({
-        where: {
-          tenantId,
-          action: 'driver.clock_adjusted',
-          entityType: 'driver_clock_item',
-          actorId: `driver:${uuid('driver', s.driver.id)}`,
-        },
-        orderBy: { seq: 'asc' },
-      });
-    expect((await audits())[0]!.entityId).toBe(okIssue.clientEventId);
-    expect((await audits()).map((a) => a.after)).toEqual([
-      expect.objectContaining({
-        kind: 'issue',
-        clientEventId: okIssue.clientEventId,
-        deviceOccurredAt: okIssue.occurredAt,
-        deviceClockOffsetMs: FAST,
-      }),
-    ]);
-    // ส่งซ้ำ = duplicate ไม่บันทึก audit ซ้ำ
-    expect((await sync(s.token, { issues: [okIssue] }).expect(207)).body.results[0].status).toBe(
-      'duplicate',
-    );
-    expect(await audits()).toHaveLength(1);
-    // เวลาเครื่องไม่ล้ำหน้า = เก็บตามที่ส่ง (ไม่หัก offset — พฤติกรรมเดิม)
-    const normal = issue({ category: 'OTHER', deviceClockOffsetMs: -FAST });
-    await sync(s.token, { issues: [normal] }).expect(207);
-    expect(
-      (
-        await db.driverIssue.findFirstOrThrow({
-          where: { tenantId, clientEventId: normal.clientEventId },
-        })
-      ).occurredAt.toISOString(),
-    ).toBe(new Date(normal.occurredAt).toISOString());
-    // ---- ตรวจรถ ----
-    const dvir = (extra: object) => ({
-      clientEventId: randomUUID(),
-      vehicleId: s.vehicle.id,
-      inspectedAt: at(40),
-      odometerKm: 5000,
-      items: DVIR_DEFAULT_TEMPLATE.map((x) => ({ itemCode: x.code, status: 'PASS' })),
-      ...extra,
-    });
-    const okDvir = dvir({ deviceClockOffsetMs: FAST });
-    const r2 = await sync(s.token, { dvirReports: [dvir({}), okDvir] }).expect(207);
-    expect(codes(r2)).toEqual(['future', null]);
-    expect(r2.body.results[1], JSON.stringify(r2.body.results[1])).toMatchObject({
-      status: 'applied',
-    });
-    expect(
-      near(
-        (
-          await db.dvirReport.findFirstOrThrow({
-            where: { tenantId, clientEventId: okDvir.clientEventId },
-          })
-        ).inspectedAt,
-      ),
-    ).toBe(true);
-    // ---- ค่าใช้จ่าย ----
-    const toll = (extra: object) => ({
-      clientEventId: randomUUID(),
-      occurredAt: at(40),
-      entryType: 'TOLL',
-      amount: '85.00',
-      receiptDocumentId: randomUUID(),
-      ...extra,
-    });
-    const okToll = toll({ deviceClockOffsetMs: FAST });
-    const r3 = await sync(s.token, { expenses: [toll({}), okToll] }).expect(207);
-    expect(codes(r3)).toEqual(['in_future', null]);
-    expect(r3.body.results[1], JSON.stringify(r3.body.results[1])).toMatchObject({
-      status: 'applied',
-    });
-    expect(
-      near(
-        (
-          await db.fuelLog.findFirstOrThrow({
-            where: { tenantId, clientEventId: okToll.clientEventId },
-          })
-        ).filledAt,
-      ),
-    ).toBe(true);
-    // ---- เลขไมล์ปิดเที่ยว ----
-    const odo = (extra: object) => ({
+    const odo = {
       clientEventId: randomUUID(),
       vehicleId: s.vehicle.id,
       tripId: s.tripId,
       readingKm: 5200,
-      occurredAt: at(40),
-      ...extra,
-    });
-    const okOdo = odo({ deviceClockOffsetMs: FAST });
-    const r4 = await sync(s.token, { odometerReadings: [odo({}), okOdo] }).expect(207);
-    expect(codes(r4)).toEqual(['future', null]);
-    expect(r4.body.results[1], JSON.stringify(r4.body.results[1])).toMatchObject({
+      occurredAt: at(-2),
+    };
+    const r = await sync(s.token, { odometerReadings: [odo] }).expect(207);
+    expect(r.body.results[0], JSON.stringify(r.body.results[0])).toMatchObject({
       status: 'applied',
     });
     const reading = () =>
       db.vehicleOdometerReading.findFirstOrThrow({
-        where: { tenantId, clientEventId: okOdo.clientEventId },
+        where: { tenantId, clientEventId: odo.clientEventId },
       });
-    expect(near((await reading()).readAt)).toBe(true);
-    expect((await audits()).map((a) => (a.after as { kind: string }).kind)).toEqual([
-      'issue',
-      'dvirReport',
-      'expense',
-      'odometerReading',
-    ]);
-    // ---- M-3: รูปหน้าปัดส่งหลังเลขไมล์ (อ้าง clientEventId ของเลขไมล์) → ผูกเมื่ออัปโหลดเสร็จ ----
+    // เวลาเครื่องเก็บตามที่ส่ง (ไม่แก้ — DR-13)
+    expect((await reading()).readAt.toISOString()).toBe(new Date(odo.occurredAt).toISOString());
     expect((await reading()).photoDocumentId).toBeNull();
     // รูปชนิดอื่นของรายการเดียวกันไม่ผูก
-    await upload(s.token, 'ISSUE_PHOTO', randomUUID(), okOdo.clientEventId);
+    await upload(s.token, 'ISSUE_PHOTO', randomUUID(), odo.clientEventId);
     expect((await reading()).photoDocumentId).toBeNull();
-    const photo = await upload(s.token, 'ODOMETER_PHOTO', randomUUID(), okOdo.clientEventId);
+    const photo = await upload(s.token, 'ODOMETER_PHOTO', randomUUID(), odo.clientEventId);
+    const row = await reading();
+    expect(row.photoDocumentId).toBe(photo.uuid);
+    // ไฟล์ผูกกับเลขไมล์ (entity) + audit ของรถ (ผู้กระทำ = คนขับ)
+    expect(await db.storedDocument.findUniqueOrThrow({ where: { id: photo.uuid } })).toMatchObject({
+      entityType: 'vehicle_odometer_reading',
+      entityId: row.id,
+    });
+    const audits = () =>
+      db.auditLog.findMany({
+        where: { tenantId, action: 'vehicle.odometer_photo_attached', entityId: row.vehicleId },
+      });
+    expect(await audits()).toHaveLength(1);
+    expect((await audits())[0]).toMatchObject({
+      entityType: 'vehicle',
+      actorId: `driver:${uuid('driver', s.driver.id)}`,
+      after: { readingId: encodeId('odometerReading', row.id), tripId: s.tripId },
+    });
+    // รูปที่สองของรายการเดียวกันไม่ทับรูปแรก (ไม่มี audit เพิ่ม)
+    await upload(s.token, 'ODOMETER_PHOTO', randomUUID(), odo.clientEventId);
     expect((await reading()).photoDocumentId).toBe(photo.uuid);
-    // รูปที่สองของรายการเดียวกันไม่ทับรูปแรก
-    await upload(s.token, 'ODOMETER_PHOTO', randomUUID(), okOdo.clientEventId);
-    expect((await reading()).photoDocumentId).toBe(photo.uuid);
+    expect(await audits()).toHaveLength(1);
+    // นาฬิกาเครื่องล้ำหน้า: ยังปฏิเสธ `future` ตามเดิม (M-4 ยังเปิด — รอ PO · spec/12 §3)
+    const ahead = await sync(s.token, {
+      odometerReadings: [
+        { ...odo, clientEventId: randomUUID(), readingKm: 5300, occurredAt: at(40) },
+      ],
+    }).expect(207);
+    expect(ahead.body.results[0].error.errors[0]).toMatchObject({ code: 'future' });
   }, 120_000);
 
   it('รับ/ปฏิเสธงาน: ค่าตั้งปิด = ไม่ต้องตอบ + rejected acceptance_disabled · เปิด = PENDING + ตอบภายใน 30 นาที · ปฏิเสธต้องมีเหตุผล + แจ้งผู้จ่ายงาน · ตอบซ้ำต่างจากเดิม = conflict', async () => {

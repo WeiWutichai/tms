@@ -43,8 +43,6 @@ export const DRIVER_WRITABLE_TRIP_STATUSES = [
  * ซึ่ง DR-22 ให้เป็นแถบเตือนในแอปเท่านั้น [OPEN — lead/PO: ให้ตามค่าตั้งหรือไม่]
  */
 export const DRIVER_OFFLINE_MAX_HOURS = 72;
-/** เวลาเครื่องล้ำหน้าเวลา server ได้ไม่เกินนี้ (เท่ากับที่ service ปลายทางตรวจ `future`) */
-export const DRIVER_FUTURE_TOLERANCE_MS = 5 * 60_000;
 
 export interface DriverScopeOpts {
   /** true = เฉพาะเที่ยวที่บันทึกหน้างานได้ (`DRIVER_WRITABLE_TRIP_STATUSES`) — นอกนั้น 404 เหมือนไม่มี */
@@ -210,25 +208,6 @@ export class DriverScope {
     if (offsetMs == null) return { at: t, distrustClock: false };
     if (Math.abs(offsetMs) > limit) return { at: t, distrustClock: true };
     return { at: t - offsetMs, distrustClock: false };
-  }
-
-  /**
-   * review 12 ธ.ค. M-4 เวลาเกิดของรายการที่**ไม่มีธงเวลาเพี้ยน** (แจ้งปัญหา / ตรวจรถ / ค่าใช้จ่าย / เลขไมล์ปิดเที่ยว — ต่างจาก stop_event
-   * ที่เก็บเวลาเครื่องเดิม + ธง CLOCK_SKEW ตาม DR-13): เวลาเครื่องอยู่ในอนาคต (เกิน 5 นาที) เพราะนาฬิกาเครื่องเดินเร็ว
-   * และ offset ที่แอปวัดไว้ (เชื่อได้ — |offset| ≤ 72 ชม.) อธิบายได้ → ใช้ `occurredAt − offset` (เวลาตาม server) แทนการปฏิเสธ
-   * · ไม่มี offset / เชื่อไม่ได้ / หักแล้วยังอยู่ในอนาคต = คืนเวลาเดิม (service ปลายทางปฏิเสธ `future` ตามเดิม — ไม่รับเวลาที่อธิบายไม่ได้)
-   * · เวลาเครื่องไม่อยู่ในอนาคต = ใช้ตามที่ส่ง (พฤติกรรมเดิม) [DECISION — lead 12 ธ.ค. 2569, ย้อนได้ · spec/12 §3]
-   */
-  acceptedTime(
-    occurredAt: string,
-    offsetMs: number | null | undefined,
-  ): { at: Date; adjusted: boolean } {
-    const raw = new Date(occurredAt);
-    const limit = this.clock.now().getTime() + DRIVER_FUTURE_TOLERANCE_MS;
-    if (!(raw.getTime() > limit) || offsetMs == null) return { at: raw, adjusted: false };
-    const eff = this.effectiveTime(occurredAt, offsetMs);
-    if (eff.distrustClock || eff.at > limit) return { at: raw, adjusted: false };
-    return { at: new Date(eff.at), adjusted: true };
   }
 
   /** ค้างในคิวเกิน 72 ชม. (DR-22) — เตือน ไม่ทิ้ง: ผู้เรียกติด LATE `QUEUE_EXPIRED` */

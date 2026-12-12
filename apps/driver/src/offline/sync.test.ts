@@ -1,6 +1,7 @@
 import {
   ApiProblemError,
   NetworkError,
+  RefreshRefusedError,
   SessionExpiredError,
   UpgradeRequiredError,
 } from '../api/errors';
@@ -261,13 +262,7 @@ describe('ส่งเมื่อออนไลน์', () => {
     network.set(true);
     await engine.syncNow();
     expect(server.batches[0]!.batch.odometerReadings).toEqual([
-      // review M-4: เลขไมล์ส่ง offset นาฬิกาด้วย (ยังไม่เคยวัด = null)
-      expect.objectContaining({
-        clientEventId: odo,
-        vehicleId: 'veh-1',
-        readingKm: 120500,
-        deviceClockOffsetMs: null,
-      }),
+      expect.objectContaining({ clientEventId: odo, vehicleId: 'veh-1', readingKm: 120500 }),
     ]);
     const items = await engine.items({ includeSynced: true });
     expect(items.every((x) => x.state === 'synced')).toBe(true);
@@ -404,6 +399,66 @@ describe('ส่งเมื่อออนไลน์', () => {
       });
     },
   );
+
+  it('review รอบ 2: ต่ออายุ token ถูกปฏิเสธด้วย 400/422 ที่ไม่ใช่ session ตาย (RefreshRefusedError) ขณะมีคิว + ไฟล์ → หยุดแบบ blocked ไม่มีรายการ/ไฟล์ failed · ลองใหม่ตาม backoff แล้วส่งได้', async () => {
+    const { engine, server, scheduler, clock, db } = await setup({ online: true });
+    const refused = () =>
+      new RefreshRefusedError({
+        type: 'about:blank',
+        title: 'invalid_api_version',
+        status: 400,
+        code: 'invalid_api_version',
+      });
+    const origSync = server.transport.syncBatch;
+    const origUpload = server.transport.uploadFile;
+    let mode: 'sync' | 'upload' | 'ok' = 'sync';
+    server.transport.syncBatch = async (b, k) => {
+      if (mode === 'sync') throw refused();
+      return origSync(b, k);
+    };
+    server.transport.uploadFile = async (f) => {
+      if (mode === 'upload') throw refused();
+      return origUpload(f);
+    };
+    for (let i = 0; i < 3; i++)
+      await engine.recordStopEvent({
+        ...ev(`s${i}`, { occurredAt: T0 + i }),
+        files: [{ kind: 'POD_PHOTO', uri: `file://r${i}.jpg`, mime: 'image/jpeg', bytes: 10 }],
+      });
+    await settle();
+    // ทั้ง batch ถูกคืนเข้าคิว (ไม่แยกส่งทีละรายการ ไม่ failed)
+    expect(await engine.status()).toMatchObject({
+      pending: 3,
+      failed: 0,
+      pendingFiles: 3,
+      failedFiles: 0,
+      paused: 'blocked',
+      pauseError: { code: 'invalid_api_version', status: 400 },
+    });
+    expect(scheduler.pending()).toEqual([5_000]);
+    expect((await engine.signOutCheck()).failed).toBe(0);
+    // รายการส่งได้แล้ว แต่ refresh ล้มตอนอัปโหลดไฟล์ → ไฟล์ยังอยู่ในคิว (ไม่ failed)
+    mode = 'upload';
+    clock.advance(5_000);
+    await scheduler.tick();
+    await settle();
+    expect(await engine.status()).toMatchObject({
+      pending: 0,
+      failed: 0,
+      pendingFiles: 3,
+      failedFiles: 0,
+      paused: 'blocked',
+    });
+    expect(await db.getAllAsync<{ state: string }>('SELECT DISTINCT state FROM files', [])).toEqual(
+      [{ state: 'queued' }],
+    );
+    mode = 'ok';
+    await engine.retryFailed();
+    await settle();
+    expect(await engine.status()).toMatchObject({ pendingFiles: 0, failedFiles: 0, paused: null });
+    server.transport.syncBatch = origSync;
+    server.transport.uploadFile = origUpload;
+  });
 
   it('blocked (403) → เน็ตหลุดแล้วกลับมา → ลองใหม่ทันที (ไม่ค้าง blocked ถาวร) → server รับแล้วส่งได้', async () => {
     const { engine, server, network, scheduler } = await setup({ online: true });

@@ -1,6 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { ModuleRef } from '@nestjs/core';
 import type { StoredDocument } from '@prisma/client';
+import { AuditService } from '../../audit/audit.service';
+import { encodeId } from '../../common/ids';
 import type { Tx } from '../../db/db.service';
 import { StopProjectionService } from '../stops/stop-projection.service';
 import type { DriverOpsService } from './driver-ops.service';
@@ -13,6 +15,9 @@ import { DRIVER_ACTOR_PREFIX, DRIVER_OPS, docEventOf, pendingFilesOf } from './d
  * · ทำใน transaction ของการอัปโหลด (ผล "ครบ" เห็นทันทีที่แอปได้ 200) · ถือ `lockTrip` ของเที่ยว — ไฟล์สองไฟล์ของ event
  *   เดียวกันอัปโหลดพร้อมกัน ตัวหลังเห็นตัวแรกที่ commit แล้ว (นับไม่ค้าง)
  */
+/** `stored_document.entity_type` ของรูปหน้าปัดที่ผูกกับเลขไมล์ปิดเที่ยว (review 12 ธ.ค. M-3) */
+export const ODOMETER_READING_ENTITY = 'vehicle_odometer_reading';
+
 @Injectable()
 export class DriverFilesService {
   /**
@@ -24,6 +29,7 @@ export class DriverFilesService {
   constructor(
     private readonly projection: StopProjectionService,
     private readonly moduleRef: ModuleRef,
+    private readonly audit: AuditService,
   ) {}
 
   private get ops(): DriverOpsService {
@@ -75,9 +81,31 @@ export class DriverFilesService {
     if (!doc.id || doc.kind !== 'ODOMETER_PHOTO' || !doc.mimeType?.startsWith('image/')) return;
     const clientEventId = docEventOf({ metadata: doc.metadata ?? null });
     if (!clientEventId) return;
-    await tx.vehicleOdometerReading.updateMany({
+    const reading = await tx.vehicleOdometerReading.findFirst({
       where: { clientEventId, createdBy: actor, photoDocumentId: null },
+      select: { id: true, vehicleId: true, tripId: true },
+    });
+    if (!reading) return;
+    // มีรูปแล้ว (คำขออื่นผูกไปก่อน) = ไม่ทับ
+    const bound = await tx.vehicleOdometerReading.updateMany({
+      where: { id: reading.id, photoDocumentId: null },
       data: { photoDocumentId: doc.id },
+    });
+    if (bound.count !== 1) return;
+    // ไฟล์เป็นของเลขไมล์นี้ (ยังไม่ผูกกับเอกสารอื่น) — เลขไมล์ไม่ถูกลบ/แก้ทับ (แก้ = แถวใหม่) จึงผูกถาวรได้
+    await tx.storedDocument.updateMany({
+      where: { id: doc.id, entityId: null },
+      data: { entityType: ODOMETER_READING_ENTITY, entityId: reading.id },
+    });
+    await this.audit.record({
+      action: 'vehicle.odometer_photo_attached',
+      entityType: 'vehicle',
+      entityId: reading.vehicleId,
+      after: {
+        readingId: encodeId('odometerReading', reading.id),
+        tripId: reading.tripId ? encodeId('trip', reading.tripId) : null,
+        documentId: encodeId('document', doc.id),
+      },
     });
   }
 }

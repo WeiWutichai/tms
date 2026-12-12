@@ -23,13 +23,7 @@ import { StopEventsService } from '../stops/stop-events.service';
 import { bangkokToday } from '../vehicle-documents/expiry';
 import { WorkOrdersService } from '../work-orders/work-orders.service';
 import { driverAppConfig } from './driver-app-settings';
-import {
-  DRIVER_ACTOR_PREFIX,
-  DRIVER_CLOCK_ITEM,
-  driverActor,
-  loadRefDocs,
-  type RefDoc,
-} from './driver-files';
+import { DRIVER_ACTOR_PREFIX, driverActor, loadRefDocs, type RefDoc } from './driver-files';
 import {
   DRIVER_ISSUE_PHOTO_REQUIRED,
   DRIVER_RESPONSE_WINDOW_MS,
@@ -45,7 +39,7 @@ import {
   type DriverTripAcceptanceDto,
   type DriverTripResponseItemDto,
 } from './driver-ops.dto';
-import { DRIVER_FUTURE_TOLERANCE_MS, DriverScope } from './driver-scope';
+import { DriverScope } from './driver-scope';
 import { DRIVER_DEFAULT_TEXT } from './driver-texts';
 
 const field422 = (field: string, code: string, message: string) =>
@@ -87,32 +81,6 @@ export class DriverOpsService {
 
   private me() {
     return this.scope.who();
-  }
-
-  /**
-   * review 12 ธ.ค. M-4: รายการที่รับด้วยเวลาที่หัก offset นาฬิกาเครื่องแล้ว (`DriverScope.acceptedTime`) — เก็บเวลาเครื่องเดิม + offset ไว้ใน audit
-   * (ตารางของรายการเหล่านี้ไม่มีธงเวลาเพี้ยนแบบ stop_event) · เรียกเมื่อรายการถูกสร้างจริงเท่านั้น (ส่งซ้ำไม่บันทึกซ้ำ)
-   */
-  async noteClockAdjusted(x: {
-    kind: 'issue' | 'expense' | 'dvirReport' | 'odometerReading';
-    clientEventId: string;
-    deviceOccurredAt: string;
-    deviceClockOffsetMs: number | null | undefined;
-    usedAt: Date;
-  }): Promise<void> {
-    // entityType แยกจาก `driver` — ไม่ขึ้นในแท็บประวัติของคนขับในเว็บ (ยังไม่มีข้อความ/หน้าตาสำหรับรายการนี้) · ผู้กระทำ = คนขับ (actorId)
-    await this.audit.record({
-      action: 'driver.clock_adjusted',
-      entityType: DRIVER_CLOCK_ITEM,
-      entityId: x.clientEventId.toLowerCase(),
-      after: {
-        kind: x.kind,
-        clientEventId: x.clientEventId,
-        deviceOccurredAt: x.deviceOccurredAt,
-        deviceClockOffsetMs: x.deviceClockOffsetMs ?? null,
-        usedAt: x.usedAt.toISOString(),
-      },
-    });
   }
 
   /** ไฟล์ที่คนขับอ้าง: ของตัวเอง (ไม่ใช่ = 404 ของช่อง) · พร้อม (READY ชนิดตรง) / ยังไม่มา */
@@ -241,11 +209,9 @@ export class DriverOpsService {
         })
       : null;
     const company = vehicle && vehicle.ownership === 'OWN' && vehicle.status !== 'RETIRED';
-    // review 12 ธ.ค. M-4: นาฬิกาเครื่องเดินเร็ว + offset ที่แอปส่งอธิบายได้ → ใช้เวลาตาม server (ไม่ปฏิเสธ)
-    const time = this.scope.acceptedTime(dto.occurredAt, dto.deviceClockOffsetMs);
-    const occurredAt = time.at;
+    const occurredAt = new Date(dto.occurredAt);
     const now = this.clock.now();
-    if (occurredAt.getTime() > now.getTime() + DRIVER_FUTURE_TOLERANCE_MS)
+    if (occurredAt.getTime() > now.getTime() + 5 * 60_000)
       throw field422('occurredAt', 'future', 'occurredAt must not be in the future');
     const text = dto.description?.trim() || null;
 
@@ -345,14 +311,6 @@ export class DriverOpsService {
         attachmentsPending: photos.pending.length,
       },
     });
-    if (time.adjusted)
-      await this.noteClockAdjusted({
-        kind: 'issue',
-        clientEventId: dto.clientEventId,
-        deviceOccurredAt: dto.occurredAt,
-        deviceClockOffsetMs: dto.deviceClockOffsetMs,
-        usedAt: occurredAt,
-      });
     // รถเสียที่เปิดใบสั่งซ่อมแล้ว = แจ้งผ่าน `work_order.reported` (ไม่แจ้งซ้ำ)
     if (!workOrderId) {
       const drv = await tx.driver.findUnique({ where: { id: me.id }, select: { name: true } });
@@ -426,7 +384,6 @@ export class DriverOpsService {
     dto: DriverExpenseItemDto,
   ): Promise<ApplyOut<{ logNo: string; status: string; receiptPending: boolean }>> {
     const out: { created?: boolean } = {};
-    const time = this.scope.acceptedTime(dto.occurredAt, dto.deviceClockOffsetMs);
     const id = await this.fuelLogs.recordFromDriverId(
       this.me().id,
       {
@@ -441,19 +398,11 @@ export class DriverOpsService {
         gps: dto.lat != null && dto.lng != null ? { lat: dto.lat, lng: dto.lng } : null,
         receiptDocumentId: dto.receiptDocumentId,
         tripId: dto.tripId ?? null,
-        occurredAt: time.adjusted ? time.at.toISOString() : dto.occurredAt,
+        occurredAt: dto.occurredAt,
         note: dto.note ?? null,
       },
       out,
     );
-    if (time.adjusted && out.created !== false)
-      await this.noteClockAdjusted({
-        kind: 'expense',
-        clientEventId: dto.clientEventId,
-        deviceOccurredAt: dto.occurredAt,
-        deviceClockOffsetMs: dto.deviceClockOffsetMs,
-        usedAt: time.at,
-      });
     const f = await this.db.tx.fuelLog.findUniqueOrThrow({ where: { id } });
     return {
       created: out.created !== false,
@@ -686,7 +635,6 @@ export class DriverOpsService {
         pendingClientDocumentIds: p.pending.filter((r) => !docs.get(r)),
       });
     }
-    const time = this.scope.acceptedTime(dto.inspectedAt, dto.deviceClockOffsetMs);
     const { row, created } = await this.dvir.submit({
       clientEventId: dto.clientEventId,
       vehicleId: vid,
@@ -694,7 +642,7 @@ export class DriverOpsService {
       driverDeviceId: me.deviceId,
       tripId,
       inspectionType: dto.inspectionType ?? 'PRE_TRIP',
-      inspectedAt: time.at,
+      inspectedAt: new Date(dto.inspectedAt),
       odometerKm: dto.odometerKm,
       lat: dto.lat ?? null,
       lng: dto.lng ?? null,
@@ -702,14 +650,6 @@ export class DriverOpsService {
       overrideReason: dto.overrideReason ?? null,
       via: 'APP',
     });
-    if (time.adjusted && created)
-      await this.noteClockAdjusted({
-        kind: 'dvirReport',
-        clientEventId: dto.clientEventId,
-        deviceOccurredAt: dto.inspectedAt,
-        deviceClockOffsetMs: dto.deviceClockOffsetMs,
-        usedAt: time.at,
-      });
     return {
       created,
       serverId: encodeId('dvirReport', row.id),

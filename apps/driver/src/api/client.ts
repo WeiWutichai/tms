@@ -3,6 +3,7 @@ import { resolveApiBaseUrl } from '../config';
 import {
   ApiProblemError,
   NetworkError,
+  RefreshRefusedError,
   SessionExpiredError,
   SessionOwnerError,
   UpgradeRequiredError,
@@ -316,8 +317,9 @@ export function createDriverApi(opts: DriverApiOptions) {
             return expire(e);
           }
           // 4xx อื่น (บริษัทถูกระงับชั่วคราว 403 / proxy ตอบ 403·404 ที่ไม่ใช่ problem / เวอร์ชัน API ไม่ตรง 400 ฯลฯ) ไม่ได้แปลว่า
-          // session ตาย → คง token ไว้ ส่ง error ให้ผู้เรียก (คิวหยุดแบบ `blocked` แล้วลองใหม่ตาม backoff)
-          throw e;
+          // session ตาย → คง token ไว้ ส่ง error ชนิดเฉพาะให้ผู้เรียก (คิวหยุดแบบ `blocked` แล้วลองใหม่ตาม backoff —
+          // ไม่ตีความ status 400/413/422 ของคำตอบ refresh เป็นความผิดของรายการที่กำลังส่ง)
+          throw new RefreshRefusedError(e.problem, e.retryAfterSec);
         }
         // ไม่มีสัญญาณ / 5xx / 429 → คง session ไว้ (ลองใหม่ภายหลัง)
         throw e;

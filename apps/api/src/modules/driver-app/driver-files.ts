@@ -20,8 +20,6 @@ export const driverActor = (driverId: string) => `${DRIVER_ACTOR_PREFIX}${driver
 
 /** entityType ของ audit ที่เก็บใบตรวจรถเดิมทั้งก้อนซึ่ง server ไม่รับและคนขับยืนยันไม่ส่ง (entityId = clientEventId · มี index) */
 export const DRIVER_QUEUE_ITEM = 'driver_queue_item';
-/** entityType ของ audit `driver.clock_adjusted` (review 12 ธ.ค. M-4 — entityId = clientEventId ของรายการที่รับด้วยเวลาที่หัก offset นาฬิกาเครื่อง) */
-export const DRIVER_CLOCK_ITEM = 'driver_clock_item';
 /** `metadata.attachType` ของรูปใบตรวจรถที่ไม่ส่ง — แสดงในเอกสารแนบของคนขับ (เอาออกไม่ได้) */
 export const DVIR_DISCARDED_PHOTO = 'DVIR_DISCARDED';
 

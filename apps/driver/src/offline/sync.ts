@@ -1,6 +1,7 @@
 import {
   ApiProblemError,
   NetworkError,
+  RefreshRefusedError,
   SessionExpiredError,
   UpgradeRequiredError,
 } from '../api/errors';
@@ -621,8 +622,6 @@ export function createSyncEngine(deps: SyncDeps) {
       tripId: input.tripId,
       readingKm: input.readingKm,
       occurredAt: new Date(at).toISOString(),
-      // review 12 ธ.ค. M-4: นาฬิกาเครื่องเดินเร็ว → server ใช้ offset นี้รับรายการแทนการปฏิเสธ `future`
-      deviceClockOffsetMs: offset,
     };
     await serial(() =>
       db.withTransactionAsync(async () => {
@@ -764,6 +763,13 @@ export function createSyncEngine(deps: SyncDeps) {
       if (e instanceof UpgradeRequiredError || e instanceof SessionExpiredError) {
         await backToPending(rows, e);
         pause(e instanceof UpgradeRequiredError ? 'upgradeRequired' : 'sessionExpired', errOf(e));
+        return 'paused';
+      }
+      if (e instanceof RefreshRefusedError) {
+        // ต่ออายุ token ไม่ผ่านด้วยเหตุที่ไม่ใช่ session ตาย — ไม่เกี่ยวกับรายการ (แม้ status เป็น 400/422) → หยุดทั้งคิว ไม่ failed
+        await backToPending(rows, e);
+        pause('blocked', errOf(e));
+        scheduleRetry(e.retryAfterSec);
         return 'paused';
       }
       if (e instanceof ApiProblemError && e.permanent && ITEM_LEVEL_4XX.has(e.status)) {
@@ -915,8 +921,13 @@ export function createSyncEngine(deps: SyncDeps) {
         // 426 / S5 ก่อน — ไม่ใช่ความผิดของไฟล์ (ไม่ failed) หยุดรอ
         const stop = e instanceof UpgradeRequiredError || e instanceof SessionExpiredError;
         // 400/413/415/422 ของไฟล์นี้เอง = failed · 401/403/404/409 ระดับคำขอ = หยุดทั้งคิว
+        // ต่ออายุ token ไม่ผ่าน (ไม่ใช่ session ตาย) ไม่ใช่ความผิดของไฟล์ แม้ status เป็น 400/422 → ระดับคำขอ
         const fileFailed =
-          !stop && e instanceof ApiProblemError && e.permanent && FILE_LEVEL_4XX.has(e.status);
+          !stop &&
+          !(e instanceof RefreshRefusedError) &&
+          e instanceof ApiProblemError &&
+          e.permanent &&
+          FILE_LEVEL_4XX.has(e.status);
         const requestLevel = !stop && !fileFailed && e instanceof ApiProblemError && e.permanent;
         await db.runAsync(
           `UPDATE files SET state = ?, attempts = attempts + 1, last_error = ? WHERE client_document_id = ?`,

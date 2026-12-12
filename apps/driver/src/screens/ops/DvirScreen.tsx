@@ -144,7 +144,6 @@ export function DvirScreen() {
           tripId: startTripId ?? null,
           inspectionType: 'PRE_TRIP',
           inspectedAt: x.occurredAt,
-          deviceClockOffsetMs: x.deviceClockOffsetMs,
           odometerKm: km,
           lat: x.gps?.lat ?? null,
           lng: x.gps?.lng ?? null,

@@ -308,20 +308,6 @@ export class DriverOdometerReadingDto {
   @IsNullable()
   @Matches(/^doc_[0-9a-f]{32}$/)
   photoDocumentId?: string | null;
-
-  @ApiPropertyOptional({
-    type: Number,
-    nullable: true,
-    example: 2400000,
-    description:
-      'เวลาเครื่อง − เวลา server (มิลลิวินาที) ตอน sync ล่าสุด · `occurredAt` อยู่ในอนาคตเกิน 5 นาทีและ offset นี้อธิบายได้ (|offset| ≤ 72 ชม.) → server เก็บเวลาที่หัก offset แล้ว (ไม่ปฏิเสธ `future`) + audit `driver.clock_adjusted` · กรณีอื่นไม่ใช้แก้เวลา',
-  })
-  @IsOptional()
-  @IsNullable()
-  @IsInt()
-  @Min(-1e13)
-  @Max(1e13)
-  deviceClockOffsetMs?: number | null;
 }
 
 /**
