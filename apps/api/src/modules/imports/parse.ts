@@ -135,9 +135,7 @@ export async function assertXlsxInflatedWithin(
         if (total > maxBytes) finish(tooBig());
       });
       // ขนาดจริงไม่ตรงกับที่ประกาศ / ข้อมูลบีบอัดเสีย = อ่านไม่ได้ (exceljs ก็จะอ่านไม่ได้เช่นกัน)
-      stream.on('error', () =>
-        finish(new ImportFileError('unreadable', 'อ่านไฟล์ Excel ไม่ได้')),
-      );
+      stream.on('error', () => finish(new ImportFileError('unreadable', 'อ่านไฟล์ Excel ไม่ได้')));
       stream.on('end', () => finish());
     });
   }

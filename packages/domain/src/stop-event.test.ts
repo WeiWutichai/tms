@@ -5,6 +5,7 @@ import {
   TRIP_EXECUTION_STATUSES,
   effectiveStopSequence,
   isClockSkewed,
+  stopEventClockSkew,
   isTripExecutable,
   stopEventAdmission,
   stopEventFlagsOf,
@@ -269,6 +270,25 @@ describe('ST4-T02 นาฬิกาเพี้ยน / การรับ even
     expect(isClockSkewed(new Date('2026-11-17T12:05:01Z'), recv)).toBe(true);
     expect(isClockSkewed(new Date('2026-11-16T12:00:00Z'), recv)).toBe(false);
     expect(isClockSkewed(new Date('2026-11-16T11:59:59Z'), recv)).toBe(true);
+  });
+
+  it('review 12 ธ.ค. M2: ลิงก์งานรถร่วมเชื่อเวลาผู้ส่งแค่ ±5 นาที · แอป/เว็บ/API ใช้ค่าเผื่อ 24 ชม. เดิม', () => {
+    const receivedAt = new Date('2026-11-17T12:00:00Z');
+    const at = (iso: string, source: 'LINK' | 'APP' | 'WEB' | 'API') =>
+      stopEventClockSkew(source, new Date(iso), receivedAt);
+    // ลิงก์: ย้อน 5 ชม. = ธง · ภายใน 5 นาที = ปกติ · ล่วงหน้าเกิน 5 นาที = ธง (กฎเดิม)
+    expect(at('2026-11-17T07:00:00Z', 'LINK')).toBe(true);
+    expect(at('2026-11-17T11:55:00Z', 'LINK')).toBe(false);
+    expect(at('2026-11-17T11:54:59Z', 'LINK')).toBe(true);
+    expect(at('2026-11-17T12:05:00Z', 'LINK')).toBe(false);
+    expect(at('2026-11-17T12:05:01Z', 'LINK')).toBe(true);
+    // แอปคนขับ/เว็บ/API: ค่าเผื่อ 24 ชม. เดิม (docs/01 §3.9) — คิวออฟไลน์ของแอป และการบันทึกย้อนเวลาบนเว็บ ไม่กระทบ
+    for (const source of ['APP', 'WEB', 'API'] as const) {
+      expect(at('2026-11-17T07:00:00Z', source)).toBe(false);
+      expect(at('2026-11-16T12:00:00Z', source)).toBe(false);
+      expect(at('2026-11-16T11:59:59Z', source)).toBe(true);
+      expect(at('2026-11-17T12:05:01Z', source)).toBe(true);
+    }
   });
   it('เที่ยวยกเลิก/จบแล้ว/จุดถูกถอด = รับ + ธง · ยังไม่เคยปล่อยรถ = ปฏิเสธ', () => {
     expect(stopEventAdmission('IN_PROGRESS', false, true)).toEqual({ kind: 'ok' });

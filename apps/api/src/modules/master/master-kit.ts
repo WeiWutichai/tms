@@ -295,6 +295,29 @@ export async function lockKey(tx: Tx, key: string): Promise<void> {
   await tx.$executeRaw`SELECT pg_advisory_xact_lock(7, hashtext(${`${tenantId}:${key}`}))`;
 }
 
+/**
+ * review 12 ธ.ค. 2569 (L3): ล็อกรถ/หาง/คนขับ/ผู้รับเหมา "ที่กำลังถูกจัดลงเที่ยว หรือกำลังถูกลบ/ปลดระวาง/ปิดใช้/ระงับ"
+ * — ทั้งสองฝั่งถือล็อกชุดเดียวกัน (advisory namespace 12 = ล็อกรถของเที่ยวเดิม ST3-T11; uuid ไม่ซ้ำข้าม tenant)
+ * ฝั่งจัดรถล็อกก่อนอ่านสถานะข้อมูลหลัก · ฝั่งข้อมูลหลักล็อกก่อนนับเที่ยว → ไม่มีทาง commit ทั้งคู่จนได้เที่ยวที่ใช้รถ/คนขับที่ลบหรือปิดแล้ว
+ * เรียงตาม id (กัน deadlock เมื่อสองคำขอล็อกหลายรายการสลับลำดับ)
+ */
+export async function lockAssignable(
+  tx: Tx,
+  ids: readonly (string | null | undefined)[],
+): Promise<void> {
+  const keys = [...new Set(ids.filter((x): x is string => !!x))].sort();
+  for (const id of keys) await tx.$executeRaw`SELECT pg_advisory_xact_lock(12, hashtext(${id}))`;
+}
+
+/** เที่ยวที่ยังไม่จบ/ไม่ยกเลิก — รถ/หาง/คนขับ/ผู้รับเหมาที่อยู่บนเที่ยวเหล่านี้ ปลดระวาง/ปิดใช้/ระงับไม่ได้ (409 `in_use_active`) */
+export const OPEN_TRIP_STATUSES = [
+  'PLANNING',
+  'OFFERED',
+  'ASSIGNED',
+  'DISPATCHED',
+  'IN_PROGRESS',
+] as const;
+
 /** ตารางข้อมูลหลักที่มีคอลัมน์ `code` — whitelist กัน SQL injection ใน nextCode */
 const CODE_TABLES = [
   'customer',

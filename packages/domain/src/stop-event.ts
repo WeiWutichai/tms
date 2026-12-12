@@ -280,6 +280,26 @@ export function isClockSkewed(occurredAt: Date, receivedAt: Date): boolean {
 }
 
 /**
+ * review 12 ธ.ค. 2569 (M2) [DECISION — lead 12 ธ.ค. 2569, ย้อนได้ · spec/12 §3]: เวลาที่ผู้ส่งบอกมาเชื่อได้แค่ไหน ตามช่องทาง
+ * - ลิงก์งานรถร่วม (`LINK`) เป็นช่องทางออนไลน์อย่างเดียว (ไม่มีคิวออฟไลน์) และผู้ส่งเป็นคนนอกที่ได้ประโยชน์จากเวลา
+ *   → `occurredAt` ต่างจากเวลาที่ server รับเกิน 5 นาที (ย้อนหลังหรือล่วงหน้า) = ธง CLOCK_SKEW (เก็บค่าที่ส่งมาไว้ ไม่แก้)
+ *   event ที่ติดธงไม่นับ/ไม่ขับสถานะจนผู้จัดรถกด "ใช้" ในศูนย์ข้อยกเว้น (docs/01 §3.9 D68-34)
+ * - ช่องทางอื่น (แอปคนขับ / เว็บ / API): กฎ docs/01 §3.9 เดิม (`isClockSkewed` — ย้อนหลัง > 24 ชม. หรือล่วงหน้า > 5 นาที) ไม่เปลี่ยน
+ */
+export const LINK_CLOCK_TOLERANCE_MS = 5 * 60_000;
+export function stopEventClockSkew(
+  source: StopEventSource,
+  occurredAt: Date,
+  receivedAt: Date,
+): boolean {
+  if (isClockSkewed(occurredAt, receivedAt)) return true;
+  return (
+    source === 'LINK' &&
+    Math.abs(occurredAt.getTime() - receivedAt.getTime()) > LINK_CLOCK_TOLERANCE_MS
+  );
+}
+
+/**
  * ธงที่ dispatcher ต้องตัดสิน (หน้า ศูนย์ข้อยกเว้น) — event หนึ่งมีได้หลายธง เรียงตามความสำคัญ
  * ST4-T03: `PICKUP_NOT_DONE` = ปิดงานส่งสำเร็จ/บางส่วนที่จุดส่ง ขณะจุดรับของ DO ที่ส่งที่นี่ยังไม่ปิดสำเร็จ (ไม่นับจนกว่ารับของเสร็จหรือ "ใช้")
  * · `OUTCOME_MISMATCH` = ผลปิดจุดที่มีผลขัดกับสถานะ DO ที่ไล่ไปแล้ว (DO ไม่ถอยหลัง) — **ธงแจ้งเท่านั้น** ไม่กระทบการนับ ตัดสินได้แค่ "รับทราบ" (ACCEPT)

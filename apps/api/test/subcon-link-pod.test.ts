@@ -334,10 +334,10 @@ describe('subcon link POD (ST4-T09)', () => {
     const a = await accepted();
     await dispatch(a.t.id);
     const m = (await view(a.podToken, a.doNo).expect(200)).body.match;
-    await press(a.podToken, m.pickup.id, { type: 'ARRIVE', occurredAt: bkk(30) }).expect(201);
-    await press(a.podToken, m.pickup.id, { type: 'LOADED', occurredAt: bkk(25) }).expect(201);
-    await press(a.podToken, m.delivery.id, { type: 'DEPART', occurredAt: bkk(25) }).expect(201);
-    await press(a.podToken, m.delivery.id, { type: 'ARRIVE', occurredAt: bkk(5) }).expect(201);
+    await press(a.podToken, m.pickup.id, { type: 'ARRIVE', occurredAt: bkk(3) }).expect(201);
+    await press(a.podToken, m.pickup.id, { type: 'LOADED', occurredAt: bkk(2) }).expect(201);
+    await press(a.podToken, m.delivery.id, { type: 'DEPART', occurredAt: bkk(2) }).expect(201);
+    await press(a.podToken, m.delivery.id, { type: 'ARRIVE', occurredAt: bkk(1) }).expect(201);
     return {
       ...a,
       m,
@@ -780,7 +780,7 @@ describe('subcon link POD (ST4-T09)', () => {
     const a = await accepted();
     await dispatch(a.t.id);
     const m = (await view(a.podToken, a.doNo).expect(200)).body.match;
-    await press(a.podToken, m.delivery.id, { type: 'ARRIVE', occurredAt: bkk(5) }).expect(201);
+    await press(a.podToken, m.delivery.id, { type: 'ARRIVE', occurredAt: bkk(1) }).expect(201);
     const p1 = await upload(a.podToken, a.doNo);
     const sig = await upload(a.podToken, a.doNo, 'POD_SIGNATURE');
     const pod = { doNo: a.doNo, photoDocumentIds: [p1], signatureDocumentId: sig };
@@ -874,9 +874,9 @@ describe('subcon link POD (ST4-T09)', () => {
     const [x, y] = dos as { id: string; doNo: string }[];
     await dispatch(a.t.id);
     const m = (await view(a.podToken, x!.doNo).expect(200)).body.match;
-    await press(a.podToken, m.pickup.id, { type: 'ARRIVE', occurredAt: bkk(30) }).expect(201);
-    await press(a.podToken, m.pickup.id, { type: 'LOADED', occurredAt: bkk(25) }).expect(201);
-    await press(a.podToken, m.delivery.id, { type: 'ARRIVE', occurredAt: bkk(5) }).expect(201);
+    await press(a.podToken, m.pickup.id, { type: 'ARRIVE', occurredAt: bkk(3) }).expect(201);
+    await press(a.podToken, m.pickup.id, { type: 'LOADED', occurredAt: bkk(2) }).expect(201);
+    await press(a.podToken, m.delivery.id, { type: 'ARRIVE', occurredAt: bkk(1) }).expect(201);
     const p1 = await upload(a.podToken, x!.doNo);
     const s1 = await upload(a.podToken, x!.doNo, 'POD_SIGNATURE');
     await close(a.podToken, m.delivery.id, {

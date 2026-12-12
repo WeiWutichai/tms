@@ -50,7 +50,7 @@ import {
 } from '../../common/decorators';
 import { decodeIdOr404, encodeId, tryDecodeId } from '../../common/ids';
 import { PROBLEMS, ProblemException, type ProblemCode } from '../../common/problem';
-import { assertAttachmentAccess } from '../attachments/attachment-access';
+import { assertAttachmentAccess, assertFinanceFileAccess } from '../attachments/attachment-access';
 import { ApiProblems } from '../../common/problem.dto';
 import { requestContext } from '../../common/request-context';
 import { DbService, type Tx } from '../../db/db.service';
@@ -615,7 +615,7 @@ export class DocumentsController {
   @ApiOkResponse({
     type: DocumentDto,
     description:
-      'ไฟล์ส่งออก (EXPORT) เห็นเฉพาะผู้สั่ง · ไฟล์นำเข้า (IMPORT) เห็นเฉพาะผู้อัปโหลด (API key เห็นเฉพาะไฟล์ที่ key นั้นอัปโหลด) หรือผู้ใช้ที่มีสิทธิ์จัดการการนำเข้าทุกชนิดที่ใช้ไฟล์นั้น; การเข้าใช้งานแทนไม่เห็น; `downloadUrl` ของไฟล์นำเข้าหมดอายุ 60 วินาที — ไม่มีสิทธิ์ = 404',
+      'ไฟล์ส่งออก (EXPORT) เห็นเฉพาะผู้สั่ง · ไฟล์นำเข้า (IMPORT) เห็นเฉพาะผู้อัปโหลด (API key เห็นเฉพาะไฟล์ที่ key นั้นอัปโหลด) หรือผู้ใช้ที่มีสิทธิ์จัดการการนำเข้าทุกชนิดที่ใช้ไฟล์นั้น; การเข้าใช้งานแทนไม่เห็น; `downloadUrl` ของไฟล์นำเข้าหมดอายุ 60 วินาที · ไฟล์ของเอกสารการเงิน (ใบแจ้งหนี้/ใบวางบิล/การรับชำระ → `invoices:read` · ใบสรุปจ่ายผู้รับเหมา → `settlements:read` · เงินทดรอง → `cash-advances:read` · บันทึกน้ำมัน → `fuel-logs:read` · เอกสารจากผู้ให้บริการระบบ → `billing:read` · 50 ทวิ → `invoices:read` หรือ `settlements:read`) ต้องมีสิทธิ์อ่านของโมดูลนั้นด้วย — ไม่มีสิทธิ์ = 404',
   })
   async get(@Param('id') id: string, @Req() req: Request): Promise<DocumentDto> {
     const doc = await this.db.tx.storedDocument.findUnique({
@@ -630,6 +630,8 @@ export class DocumentsController {
       throw new ProblemException('not_found');
     // ไฟล์แนบที่เป็นข้อมูลส่วนบุคคล (คนขับ/ผู้รับเหมา — PO 24 พ.ย. 2569): ต้องผ่านด่านเดียวกับการดูค่าเต็ม
     assertAttachmentAccess(doc);
+    // ไฟล์ของเอกสารการเงิน (ใบแจ้งหนี้/ใบวางบิล/ใบสรุปจ่าย/เงินทดรอง/ใบเสร็จน้ำมัน/50 ทวิ): ต้องมีสิทธิ์อ่านของโมดูลเจ้าของ (review 12 ธ.ค. L1)
+    assertFinanceFileAccess(doc);
     return this.withUrl(doc, req);
   }
 

@@ -329,14 +329,23 @@ describe('entity attachments (driver / carrier)', () => {
       .send({ documentId: bank, attachType: 'BANK_BOOK' })
       .expect(200);
     const retype = (token: string, attachType: string, doc = bank) =>
-      api(app, token).post(`/v1/carriers/${carrierId}/attachments`).send({ documentId: doc, attachType });
+      api(app, token)
+        .post(`/v1/carriers/${carrierId}/attachments`)
+        .send({ documentId: doc, attachType });
     const typeOf = async (doc: string) =>
       (
-        (await db.storedDocument.findUniqueOrThrow({ where: { id: tryDecodeId('document', doc)! } }))
-          .metadata as { attachType?: string }
+        (
+          await db.storedDocument.findUniqueOrThrow({
+            where: { id: tryDecodeId('document', doc)! },
+          })
+        ).metadata as { attachType?: string }
       ).attachType;
     // ผู้วางแผน (master:write แต่ไม่มี settlements:pay): เปลี่ยน BANK_BOOK → CONTRACT ไม่ได้ (404 เหมือนเปิดไฟล์) · ไฟล์ยังติดด่าน
-    const planner = await tokenFor(tenantId, 'master:read master:write documents:read', 'user-planner');
+    const planner = await tokenFor(
+      tenantId,
+      'master:read master:write documents:read',
+      'user-planner',
+    );
     await retype(planner, 'CONTRACT').expect(404);
     expect(await typeOf(bank)).toBe('BANK_BOOK');
     await api(app, planner).get(`/v1/documents/${bank}`).expect(404);
@@ -404,10 +413,14 @@ describe('entity attachments (driver / carrier)', () => {
       .send({ documentId: idc, attachType: 'ID_CARD' })
       .expect(200);
     const dRetype = (token: string) =>
-      api(app, token).post(`/v1/drivers/${driverId}/attachments`).send({ documentId: idc, attachType: 'OTHER' });
+      api(app, token)
+        .post(`/v1/drivers/${driverId}/attachments`)
+        .send({ documentId: idc, attachType: 'OTHER' });
     await dRetype(planner).expect(404);
     await api(app, planner).get(`/v1/documents/${idc}`).expect(404);
-    await dRetype(await tokenFor(tenantId, 'master:write pii.national_id:read', 'user-pii2')).expect(200);
+    await dRetype(
+      await tokenFor(tenantId, 'master:write pii.national_id:read', 'user-pii2'),
+    ).expect(200);
     expect(await typeOf(idc)).toBe('OTHER');
   });
 });

@@ -3,7 +3,7 @@ import { Injectable } from '@nestjs/common';
 import { Prisma, type StopEvent, type StopEventResolution } from '@prisma/client';
 import {
   effectiveStopSequence,
-  isClockSkewed,
+  stopEventClockSkew,
   isTripExecutable,
   stopEventAdmission,
   stopEventFlagsOf,
@@ -335,7 +335,8 @@ export class StopEventsService {
         accuracyM: input.accuracyM ?? null,
         occurredAt,
         receivedAt,
-        clockSkew: isClockSkewed(occurredAt, receivedAt) || !!input.forceClockSkew,
+        // review 12 ธ.ค. M2: ลิงก์งานรถร่วม (ออนไลน์อย่างเดียว) เชื่อเวลาผู้ส่งแค่ ±5 นาที · ช่องทางอื่นตาม docs/01 §3.9 เดิม
+        clockSkew: stopEventClockSkew(source, occurredAt, receivedAt) || !!input.forceClockSkew,
         lateReason: admission.kind === 'late' ? admission.reason : null,
         payload: payload as Prisma.InputJsonValue,
         ...this.appColumns(source, input.app),

@@ -51,7 +51,7 @@ import {
   DeliveryOrderService,
   type DeliveryOrderRecord,
 } from '../delivery-orders/delivery-order.service';
-import { cleanLine } from '../master/master-kit';
+import { cleanLine, lockAssignable } from '../master/master-kit';
 import { bangkokToday } from '../vehicle-documents/expiry';
 import { OrderStateService } from '../orders/order-state.service';
 import { issueNumber } from '../sequences/sequences.service';
@@ -495,8 +495,9 @@ export class TripService {
     const dos = await this.dos.lockForTrip(tx, input.deliveryOrderIds);
     let vehicle = {};
     if (input.vehicleId) {
-      vehicle = await this.plannedVehicle(tx, input.vehicleId);
+      // ล็อกก่อนอ่านสถานะรถ (review 12 ธ.ค. L3 — ไม่ชนกับปลดระวาง/ลบรถพร้อมกัน)
       await this.lockVehicle(tx, input.vehicleId);
+      vehicle = await this.plannedVehicle(tx, input.vehicleId);
     }
     const trip = await tx.trip.create({
       data: {
@@ -732,8 +733,8 @@ export class TripService {
       });
     let vehicle: Prisma.TripUncheckedUpdateManyInput = {};
     if (vehicleChange && !reassign && input.vehicleId) {
+      await this.lockVehicle(tx, input.vehicleId); // ล็อกก่อนอ่านสถานะรถ (review 12 ธ.ค. L3)
       vehicle = await this.plannedVehicle(tx, input.vehicleId);
-      await this.lockVehicle(tx, input.vehicleId);
     } else if (vehicleChange && !reassign)
       vehicle = {
         vehicleId: null,
@@ -929,8 +930,31 @@ export class TripService {
     const event: TripEvent =
       trip.status === 'OFFERED' ? 'accept' : trip.status === 'ASSIGNED' ? 'reassign' : 'assign';
     this.assertCan(trip, event);
+    // review 12 ธ.ค. 2569 (L5) [DECISION — lead 12 ธ.ค. 2569 · spec/12 §3]: ผู้จัดรถบันทึก "รับงานแทน" หลังข้อเสนอหมดเวลาตอบ
+    // (งานหมดเวลายังไม่ทันปิดข้อเสนอ) → ปฏิเสธแบบเดียวกับที่รถร่วมกดรับเองทางลิงก์ (409 `offer_closed`) — เสนองานใหม่แทน
+    if (event === 'accept' && via === 'USER') {
+      const o = trip.subconOffers[0];
+      if (
+        o?.status === 'OFFERED' &&
+        o.expiresAt &&
+        o.expiresAt.getTime() <= this.clock.now().getTime()
+      )
+        throw new ProblemException('offer_closed');
+    }
     if (!dos.length) throw new ProblemException('trip_empty');
+    // review 12 ธ.ค. 2569 (L3): อ่านชุดรถ/หาง/คนขับ/รถร่วม → ล็อกทั้งชุด (ล็อกเดียวกับ ลบ/ปลดระวาง/ปิดใช้/ระงับ ของข้อมูลหลัก)
+    // → อ่านซ้ำหลังล็อก: รายการที่เพิ่งถูกปลดระวาง/ปิดใช้/ลบ = 422 ตามเดิม · ชุดเปลี่ยนระหว่างนั้น (คนขับประจำของรถ) = ลองใหม่
+    const ids = (x: {
+      vehicleId: string;
+      trailerId: string | null;
+      driverId: string | null;
+      reliefDriverId: string | null;
+      carrierId: string | null;
+    }) => [x.vehicleId, x.trailerId, x.driverId, x.reliefDriverId, x.carrierId];
+    const first = await this.assignmentSnapshot(tx, trip, input);
+    await lockAssignable(tx, ids(first));
     const snap = await this.assignmentSnapshot(tx, trip, input);
+    if (ids(snap).join() !== ids(first).join()) throw new ProblemException('concurrent_update');
     // รถร่วมเข้าทาง /offer ก่อนเสมอ (docs/01 §4.2 PLANNING → OFFERED → ASSIGNED) · เปลี่ยนรถร่วม = ยกเลิกการจ้างเดิม (ST3-T25)
     if (event === 'assign' && snap.carrierId !== null)
       throw new ProblemException('offer_required', undefined, undefined, {
@@ -1208,6 +1232,7 @@ export class TripService {
       where: { tripId: trip.id, status: { not: 'CANCELLED' } },
     });
     if (!on) throw new ProblemException('trip_empty');
+    await lockAssignable(tx, [carrierId]); // ล็อกก่อนอ่านสถานะผู้รับเหมา (review 12 ธ.ค. L3 — ไม่ชนกับระงับ/ลบพร้อมกัน)
     const carrier = await tx.carrier.findFirst({ where: { id: carrierId, deletedAt: null } });
     if (!carrier) throw field422('carrierId', 'invalid_reference', 'carrier not found');
     if (carrier.status !== 'ACTIVE')
@@ -1261,7 +1286,8 @@ export class TripService {
       trip.status !== 'OFFERED' ||
       o?.id !== offerId ||
       o.status !== 'OFFERED' ||
-      (o.expiresAt && o.expiresAt.getTime() <= Date.now())
+      // review 12 ธ.ค. L4: นาฬิกาเดียวกับการรับงาน/หมดเวลา (Clock ที่ฉีดเข้ามา)
+      (o.expiresAt && o.expiresAt.getTime() <= this.clock.now().getTime())
     )
       throw new ProblemException('offer_closed');
     this.assertCan(trip, 'reject');

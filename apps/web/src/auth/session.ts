@@ -63,6 +63,7 @@ function jwtClaim(token: string, key: string): unknown {
 }
 
 function set(token: string | null, expiresIn = 0) {
+  clearBackoff();
   access = token ? { token, exp: Date.now() + expiresIn * 1000 } : null;
   const tid = token ? jwtClaim(token, 'tid') : null;
   if (typeof tid === 'string') {
@@ -84,7 +85,46 @@ export const sessionStore = {
   get: (): SessionStatus => status,
 };
 
-/** access token ที่ยังใช้ได้ (ต่ออายุด้วย refresh cookie เมื่อเหลือ < 60 วินาที) — null = ต้อง login */
+/**
+ * review 12 ธ.ค. 2569 (C-2) [DECISION — lead 12 ธ.ค. 2569 · spec/12 §3]: ออกจากระบบเฉพาะเมื่อ endpoint ต่ออายุ**ตอบชัดเจน**ว่าไม่ได้
+ * (400 หลังลองซ้ำ / 401 / 403 / 4xx อื่น) · เน็ตหลุด, 5xx, 429, 408 = ชั่วคราว → คง session + หน้าเดิมไว้ (ไม่เด้งไปหน้าเข้าสู่ระบบ
+ * ฟอร์มที่กรอกค้างไม่หาย) คำขอนั้นล้มด้วย `SessionUnavailableError` แล้วลองต่ออายุใหม่แบบเว้นระยะ (2 → 30 วินาที)
+ */
+export class SessionUnavailableError extends Error {
+  constructor() {
+    super('session_unavailable');
+  }
+}
+const isTransient = (httpStatus: number) =>
+  httpStatus >= 500 || httpStatus === 429 || httpStatus === 408;
+const BACKOFF_MS = [2000, 4000, 8000, 16000, 30000];
+/** ต่ออายุล้มแบบชั่วคราวติดกันกี่รอบ + ห้ามลองใหม่ก่อนเวลานี้ (กันยิงซ้ำรัว ๆ ตอน API ล่ม/ติด rate limit) */
+let transientFails = 0;
+let nextAttemptAt = 0;
+let retryTimer: ReturnType<typeof setTimeout> | null = null;
+/** ผลการต่ออายุรอบล่าสุดเป็นความล้มเหลวชั่วคราว (ยังไม่รู้ว่า session ใช้ได้ไหม) */
+let unavailable = false;
+function clearBackoff() {
+  transientFails = 0;
+  nextAttemptAt = 0;
+  unavailable = false;
+  if (retryTimer) clearTimeout(retryTimer);
+  retryTimer = null;
+}
+function scheduleBackoff() {
+  const ms = BACKOFF_MS[Math.min(transientFails, BACKOFF_MS.length - 1)]!;
+  transientFails++;
+  nextAttemptAt = Date.now() + ms;
+  unavailable = true;
+  // ยังไม่รู้สถานะตั้งแต่โหลดหน้า (โครง shell ค้างอยู่) → ลองใหม่เองจนได้คำตอบ · เข้าระบบอยู่แล้ว = คำขอถัดไปลองเอง
+  if (status === 'unknown' && !retryTimer)
+    retryTimer = setTimeout(() => {
+      retryTimer = null;
+      void getAccessToken();
+    }, ms);
+}
+
+/** access token ที่ยังใช้ได้ (ต่ออายุด้วย refresh cookie เมื่อเหลือ < 60 วินาที) — null = ต้อง login หรือต่ออายุไม่ได้ชั่วคราว */
 export async function getAccessToken(): Promise<string | null> {
   if (impersonating) {
     if (access && access.exp > Date.now()) return access.token;
@@ -92,27 +132,38 @@ export async function getAccessToken(): Promise<string | null> {
     return null;
   }
   if (access && access.exp - Date.now() > 60_000) return access.token;
+  /** token เดิมที่ยังไม่หมดอายุ (เหลือ < 60 วินาที) — ใช้ต่อได้ระหว่างที่ต่ออายุไม่ได้ชั่วคราว */
+  const stillValid = () => (access && access.exp > Date.now() ? access.token : null);
+  if (!inflight && Date.now() < nextAttemptAt) return stillValid();
+  type Res = Awaited<ReturnType<typeof once>>;
   const once = () => raw.POST('/v1/oauth/token', { body: { grantType: 'refresh_token' } });
-  inflight ??= once()
-    // อีกแท็บ/หน้าก่อนเพิ่งหมุน refresh token (อาจยังทำไม่เสร็จ) → ลองซ้ำสูงสุด 3 ครั้ง (API ให้ grace 30 วินาที)
+  /** null = เรียกไม่ถึง server (เน็ตหลุด) */
+  const attempt = (): Promise<Res | null> => once().catch(() => null);
+  inflight ??= attempt()
+    // 400: อีกแท็บ/หน้าก่อนเพิ่งหมุน refresh token (อาจยังทำไม่เสร็จ — API ให้ grace 30 วินาที) · ชั่วคราว: เน็ต/5xx/429
+    // → ลองซ้ำสูงสุด 3 ครั้ง
     .then(async (r) => {
       for (const ms of [400, 1000, 2000]) {
-        if (r.data || r.response.status !== 400) break;
+        if (r?.data) break;
+        if (r && r.response.status !== 400 && !isTransient(r.response.status)) break;
         await wait(ms);
-        r = await once();
+        r = await attempt();
       }
       return r;
     })
-    .then(({ data, error }) => {
+    .then((r) => {
+      if (!r?.data && (!r || isTransient(r.response.status))) {
+        // ชั่วคราว: ไม่แตะสถานะ session (ไม่ออกจากระบบ) — เว้นระยะแล้วลองใหม่
+        scheduleBackoff();
+        return stillValid();
+      }
+      clearBackoff();
+      const { data, error } = r;
       // P1-ST3-T09 ต่ออายุ session ไม่ได้เพราะบริษัทเลยวันใช้งานได้ถึง → หน้าเข้าสู่ระบบบอกเหตุ
       if ((error as { code?: string } | undefined)?.code === 'tenant_service_expired')
         loginNotice = 'tenant_service_expired';
       set(data?.accessToken ?? null, data?.expiresIn);
       return data?.accessToken ?? null;
-    })
-    .catch(() => {
-      set(null);
-      return null;
     })
     .finally(() => {
       inflight = null;
@@ -123,10 +174,13 @@ export async function getAccessToken(): Promise<string | null> {
 /**
  * token สำหรับคำขอของแอป: ต่ออายุแล้วได้ token ของบริษัทอื่นจากที่จอแสดงอยู่ (อีกแท็บสลับบริษัท) → โยน TenantChangedError
  * แทนการส่งคำขอนั้นด้วยบริษัทใหม่ (AppShell ล้าง cache แล้วโหลดใหม่ด้วยบริษัทใหม่เอง)
+ * ต่ออายุไม่ได้ชั่วคราวและไม่มี token ที่ยังใช้ได้ → โยน SessionUnavailableError (ไม่ส่งคำขอแบบไม่มี token — ไม่งั้น API ตอบ 401
+ * แล้วหน้าเว็บออกจากระบบเอง)
  */
 export async function getRequestToken(): Promise<string | null> {
   const before = uiTid;
   const t = await getAccessToken();
+  if (!t && unavailable && status !== 'out') throw new SessionUnavailableError();
   if (t && before !== null && jwtClaim(t, 'tid') !== before) throw new TenantChangedError();
   return t;
 }

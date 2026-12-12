@@ -518,7 +518,11 @@ describe('imports (ST1-T19)', () => {
     await expect(assertXlsxInflatedWithin(two, 1200)).resolves.toBeUndefined();
     // จำนวนไฟล์ย่อย
     const many = zipOf(
-      Array.from({ length: 12 }, (_, i) => ({ name: `f${i}.xml`, data: Buffer.from('x'), declared: 1 })),
+      Array.from({ length: 12 }, (_, i) => ({
+        name: `f${i}.xml`,
+        data: Buffer.from('x'),
+        declared: 1,
+      })),
     );
     await expect(assertXlsxInflatedWithin(many, 1000, 10)).rejects.toThrow(/มากเกินไป/);
     // ไฟล์ Excel จริงยังอ่านได้

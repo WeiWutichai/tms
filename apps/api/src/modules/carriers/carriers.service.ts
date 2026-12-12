@@ -14,15 +14,18 @@ import { DbService } from '../../db/db.service';
 import { StateService } from '../../state/state.service';
 import { EXPORT_MAX_ROWS, exportFetchArgs, overSyncCap, type ExportPage } from '../master/export';
 import {
+  assertNotActivelyUsed,
   assertNotReferenced,
   lockForRemoval,
   deletedFilter,
   emitMasterEvent,
   isNoopUpdate,
   likeEscape,
+  lockAssignable,
   lockKey,
   masterKeyset,
   nextCode,
+  OPEN_TRIP_STATUSES,
   statusFilter,
   upsertByExternalId,
 } from '../master/master-kit';
@@ -724,6 +727,20 @@ export class CarriersService {
     const current = await this.get(id);
     if (expected !== undefined && expected !== current.version)
       throw new ProblemException('precondition_failed');
+    // review 12 ธ.ค. L2/L3 [DECISION — lead 12 ธ.ค. 2569 · spec/12 §3]: ระงับผู้รับเหมาที่ยังมีเที่ยวยังไม่จบ (รอตอบ/รับงานแล้ว/กำลังวิ่ง)
+    // ไม่ได้ → 409 `in_use_active` (ถอนข้อเสนอ/เปลี่ยนรถร่วมของเที่ยวก่อน) · ล็อกชุดเดียวกับการเสนองาน/จัดรถ
+    if (event === 'deactivate' && current.status === 'ACTIVE') {
+      await lockAssignable(tx, [id]);
+      await assertNotActivelyUsed([
+        {
+          name: 'trips',
+          count: () =>
+            tx.trip.count({
+              where: { carrierId: id, status: { in: [...OPEN_TRIP_STATUSES] } },
+            }),
+        },
+      ]);
+    }
     const parent = await this.parentOf(current);
     let updated!: Carrier;
     await this.state.transition(tx, {
@@ -759,6 +776,7 @@ export class CarriersService {
     await lockKey(tx, 'carrier.tree'); // กันมี carrier ลูกเพิ่มระหว่างตรวจ
     // กันสร้าง rate card ขาซื้อที่อ้างรถร่วมนี้ระหว่างลบ (rate card ล็อก FOR SHARE — lockReferenced) — ST2-T14
     await lockForRemoval(tx, 'carrier', id);
+    await lockAssignable(tx, [id]); // review 12 ธ.ค. L3: ไม่ชนกับการเสนองาน/จัดรถของผู้รับเหมารายนี้พร้อมกัน
     await assertNotReferenced(
       [
         {

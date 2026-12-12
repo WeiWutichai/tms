@@ -361,7 +361,7 @@ describe('subcon link status (ST4-T08)', () => {
     expect((await view(podToken).expect(200)).body.recordable).toBe(true);
 
     const cid = randomUUID();
-    const at = bkk(5);
+    const at = bkk(2);
     const first = await press(podToken, m0.pickup.id, {
       type: 'ARRIVE',
       clientEventId: cid,
@@ -766,6 +766,54 @@ describe('subcon link status (ST4-T08)', () => {
     expect((await view(podToken, doNo).expect(200)).body.match.retries).toEqual([
       { stopId: m0.delivery.id, type: 'DEPART', n: 1 },
     ]);
+  });
+
+  it('review 12 ธ.ค. M2: เวลาที่ส่งผ่านลิงก์ต่างจากเวลาที่ server รับเกิน 5 นาที → เก็บค่าที่ส่งมา + ธง CLOCK_SKEW ไม่นับจนผู้จัดรถกด "ใช้"', async () => {
+    const { t, podToken, doNo } = await accepted();
+    await dispatch(t.id);
+    const m0 = (await view(podToken, doNo).expect(200)).body.match;
+    // รถร่วมถึงช้า 5 ชม. แต่ส่งเวลาย้อนหลัง (เวลานัด) — ลิงก์เป็นช่องทางออนไลน์ ไม่มีคิวออฟไลน์
+    const backdated = bkk(300);
+    const r = await press(podToken, m0.pickup.id, { type: 'ARRIVE', occurredAt: backdated }).expect(
+      201,
+    );
+    expect(r.body).toMatchObject({ seqStatus: 'SKEWED', counted: false });
+    // เก็บค่าที่ผู้ส่งบอกไว้ตามเดิม (ไม่แก้) + เวลาที่ server รับ
+    expect(new Date(r.body.occurredAt).toISOString()).toBe(new Date(backdated).toISOString());
+    const row = await db.stopEvent.findFirstOrThrow({
+      where: { tripStopId: uuid('tripStop', m0.pickup.id) },
+    });
+    expect(row.clockSkew).toBe(true);
+    expect(row.receivedAt.getTime() - row.occurredAt.getTime()).toBeGreaterThan(4 * 3600_000);
+    // ยังไม่นับ: จุดยังไม่ถึง — ไม่ถูกนับเป็น "ถึงตรงเวลา" เงียบ ๆ
+    let tr = (await api(app, admin).get(`/v1/trips/${t.id}`).expect(200)).body;
+    expect(tr.stops[0]).toMatchObject({ status: 'PENDING', arrivedAt: null });
+    // ขึ้นศูนย์ข้อยกเว้น (ธงเวลาเพี้ยน) ให้ผู้จัดรถตัดสิน
+    const open = (
+      await api(app, admin).get('/v1/stop-event-flags?status=open&flag=CLOCK_SKEW').expect(200)
+    ).body;
+    expect(open.data.map((x: { id: string }) => x.id)).toContain(r.body.id);
+    // ผู้จัดรถกด "ใช้" → นับด้วยเวลาที่ผู้ส่งบอก
+    await api(app, admin)
+      .post(`/v1/stop-event-flags/${r.body.id}/resolve`)
+      .send({ decision: 'ACCEPT', reason: 'ตรวจกับ GPS แล้ว รถถึงตามเวลานี้จริง' })
+      .expect(200);
+    tr = (await api(app, admin).get(`/v1/trips/${t.id}`).expect(200)).body;
+    expect(tr.stops[0].status).toBe('ARRIVED');
+    expect(new Date(tr.stops[0].arrivedAt).toISOString()).toBe(new Date(backdated).toISOString());
+    // เวลาล่วงหน้าเกิน 5 นาทีก็ติดธง (กฎเดิม) · ภายใน 5 นาที (นาฬิกาเครื่องคลาดเล็กน้อย) = นับปกติ
+    const b = await accepted();
+    await dispatch(b.t.id);
+    const mb = (await view(b.podToken, b.doNo).expect(200)).body.match;
+    const ok = await press(b.podToken, mb.pickup.id, { type: 'ARRIVE', occurredAt: bkk(4) }).expect(
+      201,
+    );
+    expect(ok.body).toMatchObject({ seqStatus: 'APPLIED', counted: true });
+    const fut = await press(b.podToken, mb.delivery.id, {
+      type: 'ARRIVE',
+      occurredAt: bkk(-10),
+    }).expect(201);
+    expect(fut.body).toMatchObject({ seqStatus: 'SKEWED', counted: false });
   });
 
   it('rate limit ต่อลิงก์: 30 คำขอเขียน/นาที แล้ว 429 (ลิงก์อื่นไม่กระทบ)', async () => {

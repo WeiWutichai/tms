@@ -3319,3 +3319,15 @@
 - **deploy (ST9):** token อยู่ใน path — ต้องปิดบัง `/link/*` และ `/v1/public/*` ใน access log ของ proxy/LB/CDN (API redact log แล้ว แต่ proxy หน้า API ไม่ผ่านตัวนี้)
 
 - FACT (merge origin/main เข้า p2a2, 1 ธ.ค. 2569 — lead ตัดสินทาง A): แอปคนขับไม่มี key `problem.*` ใน `apps/driver/src/i18n/th.ts` แล้ว — `problem.<code>` มาจาก `problem.gen.ts` (เว็บ) อย่างเดียว; ข้อความกลางที่แอปมีเองย้ายเป็น `apiErr.generic/network/server/upgrade_required/driver_event_expired` (ข้อความไทยเดิม) · `problemMessageKey` = problemKey() → `apiErr.<code>` → ข้อความกลางตาม status · driver jest 187/187
+
+### 12 ธ.ค. 2569 (lane fxd — แก้ผล code review 12 ธ.ค.: ปฏิบัติการ H1/M1/M2/L1–L5 + เว็บ C-2 · branch `fix/review-ops`)
+
+- **H1** เปลี่ยนชนิดไฟล์แนบที่ผูกแล้ว (ชนิดเดิมหรือใหม่เป็น `BANK_BOOK`/`ID_CARD`) ต้องผ่านด่านเดียวกับการเปิดไฟล์ + audit `*.attachment_retyped` — `attachments/attachments.controller.ts`
+- **M1** นำเข้า Excel นับ byte ที่แตกจริง (JSZip stream) ก่อนส่ง exceljs + จำกัด 1,000 ไฟล์ย่อย — `imports/parse.ts` (`jszip` ย้ายจาก devDependencies เป็น dependencies ของ `@tms/api`)
+- **M2** event จากลิงก์งานรถร่วมที่เวลาต่างจากเวลารับเกิน 5 นาที → ธง `CLOCK_SKEW` — `packages/domain/src/stop-event.ts` (`stopEventClockSkew`) · **ค้าง:** ส่วน "ก่อนเวลาปล่อยรถ → ธง ทุกช่องทาง" ยังไม่ทำ (ขัด docs/04 E2 · ST4-T04 บันทึกย้อนเวลาบนเว็บ) — รอ lead/PO ตัดสิน (spec/12 §3)
+- **L1** `GET /v1/documents/{id}`: ไฟล์ของเอกสารการเงินต้องมีสิทธิ์อ่านของโมดูลเจ้าของ (404) — `attachments/attachment-access.ts`
+- **L2/L3** นับคนขับสำรอง/หาง · ปิดใช้งานคนขับ/ระงับผู้รับเหมาที่มีเที่ยวยังไม่จบ → 409 `in_use_active` · จัดรถกับลบ/ปลดระวาง/ปิดใช้/ระงับ ถือล็อกชุดเดียวกัน (`lockAssignable`)
+- **L4/L5** `rejectOffer` ใช้ Clock · รับงานแทนหลังข้อเสนอหมดเวลา → 409 `offer_closed`
+- **C-2** เว็บ: ต่ออายุ token ล้มชั่วคราว (เน็ต/5xx/429) ไม่ออกจากระบบ ลองใหม่แบบเว้นระยะ — `apps/web/src/auth/session.ts`
+- ไม่มี migration · OpenAPI เปลี่ยนเฉพาะคำอธิบายของ `GET /v1/documents/{id}` · การตัดสินใจอยู่ใน spec/12 §3 (แถว "review 12 ธ.ค.")
+- **ค้างตรวจ:** ระหว่างทำ Docker ของเครื่องค้าง (ฐาน test ใช้ไม่ได้) — test ของ API ที่ต้องใช้ฐานข้อมูลรันได้บางไฟล์เท่านั้น ดูรายการใน PR (`.claude/lead-state/review-12dec/pr-fxd.md`)
