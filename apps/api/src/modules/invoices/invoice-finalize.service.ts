@@ -25,6 +25,7 @@ import {
   customerParty,
   issuerParty,
   type InvoicePrintOptions,
+  invoiceVehiclePlates,
 } from './invoice-pdf.service';
 import { INVOICE_TEMPLATE_VERSION, invoiceDocument } from './invoice.template';
 import type { InvoiceDto } from './invoice.dto';
@@ -257,6 +258,24 @@ export class InvoiceFinalizeService implements OnModuleInit {
     // P1-ST6-T04 ตรึงโลโก้ ณ วันออก (สำเนา/ฉบับยกเลิกที่ render ภายหลังได้ภาพเดียวกับต้นฉบับ)
     const logoId = await usableLogoId(tx, ctx.tenantId!);
     if (logoId) print.logoDocumentId = logoId;
+    // review 12 ธ.ค. L4: ตรึงทะเบียนรถต่อ DO ณ วันออก (PDF ที่ render ภายหลังไม่อ่านทะเบียนปัจจุบันของรถ)
+    print.vehiclePlates = Object.fromEntries(
+      invoiceVehiclePlates(
+        await tx.invoiceLine.findMany({
+          where: { invoiceId: id, active: true, deliveryOrderId: { not: null } },
+          select: {
+            deliveryOrder: {
+              select: {
+                doNo: true,
+                trip: {
+                  select: { vehiclePlateSnapshot: true, vehicle: { select: { plate: true } } },
+                },
+              },
+            },
+          },
+        }),
+      ),
+    );
     const before = await this.invoices.get(id, tx);
     await tx.invoice.update({
       where: { id },

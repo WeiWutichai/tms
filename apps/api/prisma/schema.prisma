@@ -5023,44 +5023,48 @@ enum PaymentSource {
 /// ยอด: เงินรับ + WHT ที่ลูกค้าหัก + ค่าธรรมเนียมที่ลูกค้าหัก + ส่วนต่าง = Σ allocation.amount (BIL-051 — ไม่มียอดรับเกิน/เครดิตลูกค้าในเฟสนี้)
 /// แก้/ลบไม่ได้ (trigger) — กลับรายการ (REVERSED) พร้อมเหตุผล · เช็คคืน = กลับรายการ + cheque_status BOUNCED
 model Payment {
-  id               String        @id @default(uuid()) @db.Uuid
-  tenantId         String        @map("tenant_id") @db.Uuid
+  id                  String        @id @default(uuid()) @db.Uuid
+  tenantId            String        @map("tenant_id") @db.Uuid
   /// เลขภายใน series PAY (ไม่ใช่ใบเสร็จ)
-  paymentNo        String        @map("payment_no")
+  paymentNo           String        @map("payment_no")
   /// D-81 · D68-45 เลขของระบบต้นทาง (ERP) — unique ต่อ tenant · ตั้งได้ตอนบันทึกเท่านั้น (trigger 0162 กันเปลี่ยน)
-  externalId       String?       @map("external_id")
-  customerId       String        @map("customer_id") @db.Uuid
-  customer         Customer      @relation(fields: [customerId], references: [id], onDelete: Restrict)
+  externalId          String?       @map("external_id")
+  customerId          String        @map("customer_id") @db.Uuid
+  customer            Customer      @relation(fields: [customerId], references: [id], onDelete: Restrict)
   /// วันที่รับ (เวลาไทย) ≤ วันนี้
-  receivedDate     DateTime      @map("received_date") @db.Date
-  method           PaymentMethod
+  receivedDate        DateTime      @map("received_date") @db.Date
+  method              PaymentMethod
   /// เลขอ้างอิงการโอน / หักกลบ
-  reference        String?
-  chequeNo         String?       @map("cheque_no")
-  chequeBank       String?       @map("cheque_bank")
-  chequeDate       DateTime?     @map("cheque_date") @db.Date
-  chequeStatus     ChequeStatus? @map("cheque_status")
+  reference           String?
+  chequeNo            String?       @map("cheque_no")
+  chequeBank          String?       @map("cheque_bank")
+  chequeDate          DateTime?     @map("cheque_date") @db.Date
+  chequeStatus        ChequeStatus? @map("cheque_status")
   /// เงินเข้าจริง
-  amountReceived   Decimal       @map("amount_received") @db.Decimal(14, 2)
+  amountReceived      Decimal       @map("amount_received") @db.Decimal(14, 2)
   /// WHT ที่ลูกค้าหักไว้ (บันทึกยอดอย่างเดียว — รับ/ตรวจ 50 ทวิ ที่ AccountSystem D-54)
-  whtAmount        Decimal       @default(0) @map("wht_amount") @db.Decimal(14, 2)
+  whtAmount           Decimal       @default(0) @map("wht_amount") @db.Decimal(14, 2)
   /// เลขที่หนังสือรับรอง 50 ทวิ ที่ลูกค้าแจ้ง (ข้อความ — ต้นแบบ)
-  whtCertificateNo String?       @map("wht_certificate_no")
+  whtCertificateNo    String?       @map("wht_certificate_no")
   /// ค่าธรรมเนียมโอนที่ลูกค้าหัก
-  feeAmount        Decimal       @default(0) @map("fee_amount") @db.Decimal(14, 2)
+  feeAmount           Decimal       @default(0) @map("fee_amount") @db.Decimal(14, 2)
   /// ส่วนต่างที่ยอมตัดยอด (ลูกค้าจ่ายขาด) — ต้องมีเหตุผล
-  differenceAmount Decimal       @default(0) @map("difference_amount") @db.Decimal(14, 2)
-  differenceReason String?       @map("difference_reason")
-  note             String?
-  source           PaymentSource @default(MANUAL)
-  status           PaymentStatus @default(RECORDED)
-  reversedAt       DateTime?     @map("reversed_at") @db.Timestamptz(6)
-  reversedBy       String?       @map("reversed_by")
-  reverseReason    String?       @map("reverse_reason")
-  createdBy        String?       @map("created_by")
-  version          Int           @default(1)
-  createdAt        DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
-  updatedAt        DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
+  differenceAmount    Decimal       @default(0) @map("difference_amount") @db.Decimal(14, 2)
+  differenceReason    String?       @map("difference_reason")
+  /// review 12 ธ.ค. M1: เหตุผลของค่าธรรมเนียมที่เกินวงเงิน `payments.maxDifferenceAmount`
+  feeReason           String?       @map("fee_reason")
+  /// spec/05 BIL-052: เหตุผลที่ WHT ที่ลูกค้าหักต่างจากที่คาดของใบที่ตัดเกิน 1.00 บาท
+  whtDifferenceReason String?       @map("wht_difference_reason")
+  note                String?
+  source              PaymentSource @default(MANUAL)
+  status              PaymentStatus @default(RECORDED)
+  reversedAt          DateTime?     @map("reversed_at") @db.Timestamptz(6)
+  reversedBy          String?       @map("reversed_by")
+  reverseReason       String?       @map("reverse_reason")
+  createdBy           String?       @map("created_by")
+  version             Int           @default(1)
+  createdAt           DateTime      @default(now()) @map("created_at") @db.Timestamptz(6)
+  updatedAt           DateTime      @default(now()) @updatedAt @map("updated_at") @db.Timestamptz(3)
 
   allocations PaymentAllocation[]
 

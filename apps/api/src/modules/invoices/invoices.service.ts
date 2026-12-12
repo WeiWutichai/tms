@@ -424,24 +424,59 @@ export class InvoicesService {
       ]);
     const doIds = this.decodeDos(body.deliveryOrderIds);
     const nos = await this.doNos(tx, doIds);
+    // review 12 ธ.ค. L1: ส่วนลดของบรรทัด (ใส่พร้อมเหตุผล — `updateLine`) ต้องตามบรรทัดไปร่างปลายทาง — เดิม `pull` สร้างบรรทัดใหม่จาก
+    // บรรทัดรายได้ ส่วนลดหายเงียบ ๆ (ราคาที่วางบิลเปลี่ยนโดยไม่มีใครสั่ง)
+    const discounted = await tx.invoiceLine.findMany({
+      where: {
+        invoiceId: id,
+        active: true,
+        deliveryOrderId: { in: doIds },
+        discount: { gt: 0 },
+      },
+      select: { lineNo: true, revenueLineId: true, discount: true, amount: true },
+      orderBy: { lineNo: 'asc' },
+    });
     await this.guard.detach(id, doIds, tx, `moved:${encodeId('invoice', targetId)}`);
     await this.pull(tx, targetId, doIds);
+    const discounts: { lineNo: number; sellDiscount: string; carried: boolean }[] = [];
+    for (const d of discounted) {
+      // บรรทัดใหม่ของบรรทัดรายได้เดียวกัน และยอดก่อนส่วนลดเท่าเดิม (DO ในร่างแก้ราคาไม่ได้) — ไม่ตรง = ไม่ยกส่วนลด แต่บันทึกไว้ใน audit
+      const fresh = d.revenueLineId
+        ? await tx.invoiceLine.findFirst({
+            where: { invoiceId: targetId, active: true, revenueLineId: d.revenueLineId },
+          })
+        : null;
+      const carried =
+        !!fresh && fresh.discount.isZero() && fresh.amount.eq(d.amount.add(d.discount));
+      if (carried)
+        await tx.invoiceLine.update({
+          where: { id: fresh.id },
+          data: { discount: d.discount, amount: d.amount },
+        });
+      discounts.push({ lineNo: d.lineNo, sellDiscount: money(d.discount), carried });
+    }
     await this.recompute(tx, id, true);
     await this.recompute(tx, targetId, true);
     const source = await this.get(id);
     const target = await this.get(targetId);
+    const moved = discounts.length ? { discounts } : {};
     await this.audit.record({
       action: 'invoice.delivery_orders_moved',
       entityType: ENTITY,
       entityId: id,
       before: { deliveryOrders: nos },
-      after: { targetInvoiceId: target.id, total: source.sellTotal },
+      after: { targetInvoiceId: target.id, total: source.sellTotal, ...moved },
     });
     await this.audit.record({
       action: 'invoice.delivery_orders_moved_in',
       entityType: ENTITY,
       entityId: targetId,
-      after: { sourceInvoiceId: source.id, deliveryOrders: nos, total: target.sellTotal },
+      after: {
+        sourceInvoiceId: source.id,
+        deliveryOrders: nos,
+        total: target.sellTotal,
+        ...moved,
+      },
     });
     return { source, target };
   }

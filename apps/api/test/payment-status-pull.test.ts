@@ -132,6 +132,7 @@ describe('Payment status pull (ST7-T21)', { timeout: 600_000 }, () => {
         receivedDate: today,
         method: 'TRANSFER',
         amountReceived: amount,
+        whtDifferenceReason: 'ลูกค้ายังไม่หัก ณ ที่จ่ายในงวดนี้',
         allocations: [{ invoiceId, amount }],
       });
     expect(r.status, JSON.stringify(r.body)).toBe(201);

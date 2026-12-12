@@ -761,6 +761,7 @@ describe('invoice finalize (ST5-T09)', { timeout: 900_000 }, () => {
         receivedDate: today,
         method: 'TRANSFER',
         amountReceived: '100.00',
+        whtDifferenceReason: 'ลูกค้ายังไม่หัก ณ ที่จ่ายในงวดนี้',
         allocations: [{ invoiceId: sid, amount: '100.00' }],
       });
     expect(pay.status, JSON.stringify(pay.body)).toBe(201);

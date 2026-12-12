@@ -1,6 +1,6 @@
 import type { Schemas } from '@tms/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, unwrap } from '../../api';
+import { api, idempotent, unwrap } from '../../api';
 import { useCursorList } from '../master/useCursorList';
 import type { InvoiceSummary } from './useInvoices';
 
@@ -53,12 +53,39 @@ export function useInvoicePayments(invoiceId: string | null | undefined) {
   });
 }
 
+/**
+ * บันทึกรับชำระ — ส่ง `Idempotency-Key` (review 12 ธ.ค. C-1): server บันทึกแล้วแต่คำตอบหาย แล้วผู้ใช้กดบันทึกซ้ำ = ได้รายการเดิม
+ * ไม่ตัดยอดซ้ำ (รับบางส่วนไม่มีด่าน "เกินคงค้าง" ช่วย) · ผู้เรียกคง key เดิมตราบที่ข้อมูลไม่เปลี่ยน และเปลี่ยน key หลังบันทึกสำเร็จ
+ */
 export function useRecordPayment() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: PaymentInput) => unwrap(api.POST('/v1/payments', { body })),
+    mutationFn: (v: { body: PaymentInput; idempotencyKey: string }) =>
+      idempotent(() =>
+        api.POST('/v1/payments', {
+          body: v.body,
+          headers: { 'Idempotency-Key': v.idempotencyKey },
+        }),
+      ),
     onSettled: () => qc.invalidateQueries({ queryKey: [KEY] }),
   });
+}
+
+/** key ของการบันทึกรับชำระ 1 ครั้ง: ข้อมูลเดิม = key เดิม (กดซ้ำ/ส่งใหม่หลังเน็ตหลุด) · ข้อมูลเปลี่ยน = key ใหม่ */
+export function paymentIdempotencyKey(
+  held: { sig: string; key: string },
+  body: PaymentInput,
+  newKey: () => string = () => crypto.randomUUID(),
+): { sig: string; key: string } {
+  const sig = JSON.stringify(body);
+  return held.sig === sig && held.key ? held : { sig, key: newKey() };
+}
+
+/** 1.00 บาท — spec/05 BIL-052: WHT ต่างจากที่คาดเกินค่านี้ต้องมีเหตุผล (server ตรวจซ้ำ) */
+export const WHT_TOLERANCE_SATANG = 100;
+/** WHT ที่บันทึก (สตางค์) ต่างจากที่คาดของใบ (คาด − ที่หักไปแล้ว) เกิน 1.00 บาท → ต้องมีเหตุผล */
+export function whtNeedsReason(whtSatang: number, expectedLeftSatang: number): boolean {
+  return Math.abs(whtSatang - expectedLeftSatang) > WHT_TOLERANCE_SATANG;
 }
 
 /** กลับรายการ / เช็คคืน (เหตุผล + If-Match) · เช็คผ่าน (If-Match) */

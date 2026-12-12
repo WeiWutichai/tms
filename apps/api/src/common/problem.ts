@@ -668,11 +668,11 @@ export const PROBLEMS = {
     th: 'ใบสำคัญจ่ายยังไม่มีรายการเที่ยว อนุมัติไม่ได้',
     en: 'The settlement has no trip lines',
   },
-  /** ST6-T07 (spec/05 BIL-133): ยอดสุทธิติดลบ — ยกยอดหักส่วนเกินไปงวดถัดไปก่อนอนุมัติ */
+  /** ST6-T07 (spec/05 BIL-133): ยอดสุทธิติดลบ — ยกยอดหักส่วนเกินไปงวดถัดไปก่อนอนุมัติ · review 12 ธ.ค. M3: รวมกรณียอดหลังหัก ณ ที่จ่ายติดลบ */
   settlement_net_negative: {
     status: 409,
-    th: 'ยอดสุทธิติดลบ อนุมัติไม่ได้ — นำรายการหักส่วนเกินออกแล้วยกไปงวดถัดไป',
-    en: 'Net payable is negative — move the excess deductions to the next period',
+    th: 'ยอดสุทธิ (หรือยอดจ่ายหลังหัก ณ ที่จ่าย) ติดลบ อนุมัติไม่ได้ — นำรายการหักส่วนเกินออกแล้วยกไปงวดถัดไป',
+    en: 'Net payable (or the amount payable after withholding tax) is negative — move the excess deductions to the next period',
   },
   /** ST6-T05/T06 (docs/01 §4.5 "dispute ใด ๆ บล็อก approve", spec/05 BIL-136): มีรายการโต้แย้งค้าง (รถร่วมโต้แย้ง/บัญชีติด dispute ที่ยังไม่เคลียร์) ในรอบตรวจปัจจุบัน — extension `disputedCount` */
   settlement_disputed: {
@@ -842,11 +842,11 @@ export const PROBLEMS = {
     th: 'ยอดตัดหนี้เกินยอดคงค้าง',
     en: 'The amount applied exceeds the outstanding balance',
   },
-  /** ST5-T13 review M1 (spec/05 BIL-059): ส่วนต่างที่ตัดยอดเกิน `payments.maxDifferenceAmount` ต้องมีสิทธิ์ `payments:reverse` (ผู้จัดการ) */
+  /** ST5-T13 review M1 (spec/05 BIL-059) + review 12 ธ.ค. M1: ยอดตัดจำหน่าย (ส่วนต่าง + ค่าธรรมเนียม + WHT ส่วนที่เกินจากที่คาด) เกิน `payments.maxDifferenceAmount` ต้องมีสิทธิ์ `payments:reverse` (ผู้จัดการ) */
   payment_difference_over_limit: {
     status: 403,
-    th: 'ส่วนต่างเกินวงเงินที่ตั้งไว้ ต้องให้ผู้จัดการบันทึก',
-    en: 'The write-off difference exceeds the limit — a manager must record it',
+    th: 'ยอดตัดจำหน่าย (ส่วนต่าง + ค่าธรรมเนียม + หัก ณ ที่จ่ายส่วนที่เกินจากที่คาด) เกินวงเงินที่ตั้งไว้ ต้องให้ผู้จัดการบันทึก',
+    en: 'The write-off (difference + fee + withholding tax above the expected amount) exceeds the limit — a manager must record it',
   },
   /** D-61 (21 พ.ย. 2569): **ไม่ถูกส่งแล้ว** — sandbox ออกใบแจ้งหนี้ได้ (เลข `TEST-` + ลายน้ำ) · คงไว้เพื่อสัญญา API ไม่เปลี่ยนแบบ breaking */
   sandbox_finalize_disabled: {

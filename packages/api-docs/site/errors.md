@@ -36,7 +36,7 @@
 | [`impersonation_read_only`](#impersonation_read_only) | 403 | กำลังเข้าใช้งานแทนแบบอ่านอย่างเดียว — แก้ไขข้อมูลไม่ได้ |
 | [`invoice_self_finalize`](#invoice_self_finalize) | 403 | ผู้สร้างหรือผู้แก้ร่างใบแจ้งหนี้ ออกเอกสารใบนั้นเองไม่ได้ ต้องให้ผู้อื่นออก |
 | [`ip_not_allowed`](#ip_not_allowed) | 403 | IP นี้ไม่ได้รับอนุญาตให้ใช้ API key นี้ |
-| [`payment_difference_over_limit`](#payment_difference_over_limit) | 403 | ส่วนต่างเกินวงเงินที่ตั้งไว้ ต้องให้ผู้จัดการบันทึก |
+| [`payment_difference_over_limit`](#payment_difference_over_limit) | 403 | ยอดตัดจำหน่าย (ส่วนต่าง + ค่าธรรมเนียม + หัก ณ ที่จ่ายส่วนที่เกินจากที่คาด) เกินวงเงินที่ตั้งไว้ ต้องให้ผู้จัดการบันทึก |
 | [`permission_denied`](#permission_denied) | 403 | ไม่มีสิทธิ์ทำรายการนี้ |
 | [`sandbox_only`](#sandbox_only) | 403 | ใช้ได้เฉพาะโหมด Sandbox (key tk_test_ หรือสลับเป็น Sandbox) |
 | [`sandbox_unsupported`](#sandbox_unsupported) | 403 | ใช้ใน Sandbox ไม่ได้ (เชื่อมระบบภายนอกจริง) |
@@ -121,7 +121,7 @@
 | [`settlement_disputed`](#settlement_disputed) | 409 | มีรายการโต้แย้งที่ยังไม่เคลียร์ อนุมัติไม่ได้ — ยืนยันยอดเดิมพร้อมเหตุผล หรือเรียกใบกลับมาแก้รายการ |
 | [`settlement_empty`](#settlement_empty) | 409 | ใบสำคัญจ่ายยังไม่มีรายการเที่ยว อนุมัติไม่ได้ |
 | [`settlement_line_resolved`](#settlement_line_resolved) | 409 | บริษัทยืนยันยอดของรายการนี้แล้ว ตอบรายการนี้ไม่ได้อีก |
-| [`settlement_net_negative`](#settlement_net_negative) | 409 | ยอดสุทธิติดลบ อนุมัติไม่ได้ — นำรายการหักส่วนเกินออกแล้วยกไปงวดถัดไป |
+| [`settlement_net_negative`](#settlement_net_negative) | 409 | ยอดสุทธิ (หรือยอดจ่ายหลังหัก ณ ที่จ่าย) ติดลบ อนุมัติไม่ได้ — นำรายการหักส่วนเกินออกแล้วยกไปงวดถัดไป |
 | [`settlement_review_required`](#settlement_review_required) | 409 | ต้องส่งให้รถร่วมตรวจก่อนอนุมัติ (ตั้งค่าบริษัท) |
 | [`signup_in_progress`](#signup_in_progress) | 409 | อีเมลนี้กำลังสมัครอยู่ เข้าสู่ระบบเพื่อทำต่อจากขั้นที่ค้างไว้ |
 | [`signup_incomplete`](#signup_incomplete) | 409 | การสมัครยังไม่เสร็จ ทำต่อจากขั้นที่ค้างไว้ |
@@ -377,7 +377,7 @@ HTTP `403` · IP นี้ไม่ได้รับอนุญาตให้
 
 ## payment_difference_over_limit {#payment_difference_over_limit}
 
-HTTP `403` · ส่วนต่างเกินวงเงินที่ตั้งไว้ ต้องให้ผู้จัดการบันทึก
+HTTP `403` · ยอดตัดจำหน่าย (ส่วนต่าง + ค่าธรรมเนียม + หัก ณ ที่จ่ายส่วนที่เกินจากที่คาด) เกินวงเงินที่ตั้งไว้ ต้องให้ผู้จัดการบันทึก
 
 พบใน: [`POST /v1/payments`](ref-payments.md#post-payments)
 
@@ -887,7 +887,7 @@ HTTP `409` · บริษัทยืนยันยอดของรายก
 
 ## settlement_net_negative {#settlement_net_negative}
 
-HTTP `409` · ยอดสุทธิติดลบ อนุมัติไม่ได้ — นำรายการหักส่วนเกินออกแล้วยกไปงวดถัดไป
+HTTP `409` · ยอดสุทธิ (หรือยอดจ่ายหลังหัก ณ ที่จ่าย) ติดลบ อนุมัติไม่ได้ — นำรายการหักส่วนเกินออกแล้วยกไปงวดถัดไป
 
 พบใน: [`POST /v1/settlements/{id}/send-to-carrier`](ref-settlements.md#post-settlements-id-send-to-carrier)
 

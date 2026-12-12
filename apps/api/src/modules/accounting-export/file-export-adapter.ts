@@ -30,7 +30,11 @@ import type { ExportColumn } from '../master/export';
 export const ACCOUNTING_DATASETS = ['sales', 'receipts', 'settlements', 'wht'] as const;
 export type AccountingDataset = (typeof ACCOUNTING_DATASETS)[number];
 
-export type AccountingRowLevel = 'document' | 'line';
+/**
+ * `document` / `line` = แถวเอกสาร / แถวรายการ · `cancellation` / `cancellation-line` (review 12 ธ.ค. M2) = เอกสารของ**งวดก่อน**ที่ยกเลิก/กลับรายการ
+ * ในงวดนี้ — ทุกรูปแบบไฟล์ต้องแสดงยอดของแถวนี้**ติดลบ**ในคอลัมน์ยอดปกติ (หักออกจากยอดของงวดที่ยกเลิก) และระบุชนิดแถวให้ชัด
+ */
+export type AccountingRowLevel = 'document' | 'line' | 'cancellation' | 'cancellation-line';
 
 /**
  * D-73 เอกสารที่ยกเลิก/กลับรายการ — แถวเอกสาร 1 แถว (ไม่มีแถวรายการ) ยอดตามที่ออกอยู่ในคอลัมน์ "…ที่ยกเลิก/กลับรายการ (ไม่นับรวม)"
@@ -52,8 +56,13 @@ export interface AccountingSalesRow {
   line: CanonicalInvoiceLine | null;
   /** สถานะใบ ณ ตอนส่งออก (ISSUED / PARTIALLY_PAID / PAID / ADJUSTED · ยกเลิก = CANCELLED / VOIDED) */
   status: string;
-  /** D-73: ใบที่ยกเลิกแล้ว (null = ใบที่ยังใช้ — นับในยอดรวม) */
+  /**
+   * D-73: ใบที่ยกเลิก**ในงวดนี้** (null = นับในยอดรวมของงวด) — `level` document = ออกและยกเลิกในงวดเดียวกัน (ไม่นับรวม) ·
+   * `level` cancellation* = ใบของงวดก่อน (ยอดติดลบ)
+   */
   cancelled: AccountingCancellation | null;
+  /** review 12 ธ.ค. M2: ใบที่นับในงวดนี้แต่ถูกยกเลิก**หลังสิ้นงวด** (ข้อมูลประกอบ — ยอดยังนับ; แถวยกเลิกอยู่ในไฟล์ของงวดที่ยกเลิก) */
+  cancelledLater: AccountingCancellation | null;
   /** ชื่อนิติบุคคลผู้ออก */
   issuerName: string | null;
   /** ใบนี้ออกแทนใบเลขที่ (ยกเลิกแล้วออกใหม่ — ST5-T10) */
@@ -99,8 +108,13 @@ export interface AccountingReceiptRow {
   allocation: AccountingPaymentAllocation | null;
   /** RECORDED / REVERSED */
   status: string;
-  /** D-73: กลับรายการแล้ว (null = ยังใช้ — นับในยอดรวม) */
+  /**
+   * D-73: กลับรายการ**ในงวดนี้** (null = นับในยอดรวมของงวด) — `level` document = รับและกลับรายการในงวดเดียวกัน (ไม่นับรวม) ·
+   * `level` cancellation* = รับชำระของงวดก่อน (ยอดติดลบ)
+   */
   reversed: AccountingCancellation | null;
+  /** review 12 ธ.ค. M2: นับในงวดนี้แต่ถูกกลับรายการ**หลังสิ้นงวด** (ข้อมูลประกอบ — ยอดยังนับ) */
+  reversedLater: AccountingCancellation | null;
 }
 
 /** แถวของชุด "จ่ายรถร่วม" — ใบสำคัญจ่ายที่บันทึกจ่ายแล้ว (PAID) */
@@ -133,12 +147,15 @@ export type AccountingWhtSide = 'carrier' | 'customer';
  *   `baseAmount` = Σ ฐานของอัตรา > 0 จากผลประมาณการ ST6-T08 ชุดเดียวกับ canonical/ERP (`whtEstimate.byRate` — คำนวณจาก
  *   ข้อมูลที่ตรึงไว้ ไม่ใช่คอลัมน์ที่เก็บ; Σ WHT ของผลประมาณการ ≠ `wht_amount` ที่ตรึง หรือไม่มีผล = null) ·
  *   `forms` = แบบที่ ST6-T08 จัดไว้ (PND3/PND53)
- * - ลูกค้า: `whtAmount` = Σ `payment.wht_amount` ของรับชำระ RECORDED ในงวดและ > 0 · ฐาน/แบบยื่นของฝั่งลูกค้าไม่ได้เก็บในระบบ = null
+ * - ลูกค้า: `whtAmount` = Σ `payment.wht_amount` ของรับชำระที่นับในงวดและ > 0 (RECORDED หรือกลับรายการหลังสิ้นงวด) · แถว `reversal` =
+ *   − Σ ของรับชำระงวดก่อนที่กลับรายการในงวดนี้ (review 12 ธ.ค. M2) · ฐาน/แบบยื่นของฝั่งลูกค้าไม่ได้เก็บในระบบ = null
  *   ([OPEN] spec/12 §3 แถว ST7-T23)
  */
 export interface AccountingWhtRow {
   id: string;
   side: AccountingWhtSide;
+  /** review 12 ธ.ค. M2: แถวกลับรายการของงวดก่อน (ฝั่งลูกค้า) — `whtAmount` ติดลบ · ไม่ระบุ = แถวปกติ */
+  reversal?: boolean;
   code: string | null;
   name: string;
   /** null = ไม่รู้ประเภท (snapshot ไม่มี) หรือฝั่งลูกค้า */

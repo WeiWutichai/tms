@@ -129,6 +129,8 @@ export class PaymentsController {
       'ยอดตัดต่อใบ ≤ คงค้าง (ตรวจใต้ล็อกใบ — พร้อมกันก็ตัดเกินไม่ได้) → 409 `payment_exceeds_outstanding` · ' +
       'ใบไม่อยู่ในสถานะรับชำระ → 409 `invoice_not_payable` · วันที่รับ ≤ วันนี้ (เวลาไทย) · ' +
       '`CHEQUE` ต้องมี `chequeNo` `chequeBank` `chequeDate` (สถานะเช็คเริ่ม PENDING) · ส่วนต่าง > 0 ต้องมี `differenceReason` · ' +
+      'ค่าธรรมเนียมเกิน `payments.maxDifferenceAmount` ต้องมี `feeReason` · WHT ต่างจากที่คาดของใบที่ตัดเกิน 1.00 บาท ต้องมี `whtDifferenceReason` ' +
+      'และคำตอบมี `warnings` (BIL-052 — เตือน ไม่บล็อก) · ส่วนต่าง + ค่าธรรมเนียม + WHT ส่วนที่เกินจากที่คาด รวมกันเกินวงเงิน ต้องมีสิทธิ์ `payments:reverse` (BIL-059) · ' +
       'WHT ที่ถูกหัก = บันทึกยอด (+ เลขที่ 50 ทวิ) — รับ/ตรวจ 50 ทวิ ที่ระบบบัญชี (D-54) · ' +
       'สถานะใบ: ตัดครบ → PAID · บางส่วน → PARTIALLY_PAID · เลขภายใน PAY · audit + webhook `payment.recorded` (transaction เดียว) · ' +
       'แก้/ลบไม่ได้ — กลับรายการด้วย `POST /payments/{id}/reverse`',
@@ -137,7 +139,7 @@ export class PaymentsController {
     {
       ...T403('payments:record'),
       description:
-        'ไม่มีสิทธิ์ `payments:record` / ส่วนต่างเกิน `payments.maxDifferenceAmount` โดยไม่มี `payments:reverse` (`payment_difference_over_limit`)',
+        'ไม่มีสิทธิ์ `payments:record` / ยอดตัดจำหน่าย (ส่วนต่าง + ค่าธรรมเนียม + WHT ส่วนที่เกินจากที่คาด) เกิน `payments.maxDifferenceAmount` โดยไม่มี `payments:reverse` (`payment_difference_over_limit`)',
       examples: {
         ...T403('payments:record').examples,
         payment_difference_over_limit: {

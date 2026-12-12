@@ -424,6 +424,8 @@ async function main() {
       amountReceived: '4950.00',
       whtAmount: '50.00',
       whtCertificateNo: 'WHT-ตัวอย่าง-0001',
+      // BIL-052: รับบางส่วน หักตามสัดส่วน (50) ต่างจากที่คาดทั้งใบ → ต้องมีเหตุผล
+      whtDifferenceReason: 'รับบางส่วน ลูกค้าหักตามยอดที่จ่ายงวดนี้ (ตัวอย่าง)',
       allocations: [{ invoiceId: inv1.id, amount: '5000.00', whtAmount: '50.00' }],
     },
     'payment partial',
@@ -491,6 +493,8 @@ async function main() {
     {
       method: 'CASH',
       amountReceived: '900.00',
+      // BIL-052: ใบคาดว่าจะถูกหัก (ขั้นต่ำ WHT ของ tenant = 0) แต่ลูกค้าไม่หัก → ต้องมีเหตุผล (ไม่จำเป็น = ระบบเก็บไว้เฉย ๆ)
+      whtDifferenceReason: 'ยอดต่ำกว่า 1,000 บาท ลูกค้าไม่หัก ณ ที่จ่าย (ตัวอย่าง)',
       allocations: [{ invoiceId: inv3.id, amount: '900.00' }],
     },
     'payment cash',

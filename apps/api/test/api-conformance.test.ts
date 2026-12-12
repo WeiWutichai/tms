@@ -1047,6 +1047,8 @@ describe(
           receivedDate: today,
           method: 'TRANSFER',
           amountReceived: fin.body.sellTotal,
+          // BIL-052: ใบคาดว่าจะถูกหัก ณ ที่จ่าย แต่รับเงินเต็ม → ต้องมีเหตุผล (คำตอบมี warnings)
+          whtDifferenceReason: 'ลูกค้ายังไม่หัก ณ ที่จ่ายในงวดนี้',
           allocations: [{ invoiceId: draft.id, amount: fin.body.sellTotal }],
         },
         expect: 201,
@@ -1075,6 +1077,7 @@ describe(
         receivedDate: today,
         method: 'TRANSFER',
         amountReceived: fin.body.sellTotal,
+        whtDifferenceReason: 'ลูกค้ายังไม่หัก ณ ที่จ่ายในงวดนี้',
         allocations: [{ invoiceId: draft.id, amount: fin.body.sellTotal }],
       };
       const extPay = await call(full, 'put', '/v1/payments/external/{externalId}', {

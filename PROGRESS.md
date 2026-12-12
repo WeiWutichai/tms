@@ -3319,3 +3319,16 @@
 - **deploy (ST9):** token อยู่ใน path — ต้องปิดบัง `/link/*` และ `/v1/public/*` ใน access log ของ proxy/LB/CDN (API redact log แล้ว แต่ proxy หน้า API ไม่ผ่านตัวนี้)
 
 - FACT (merge origin/main เข้า p2a2, 1 ธ.ค. 2569 — lead ตัดสินทาง A): แอปคนขับไม่มี key `problem.*` ใน `apps/driver/src/i18n/th.ts` แล้ว — `problem.<code>` มาจาก `problem.gen.ts` (เว็บ) อย่างเดียว; ข้อความกลางที่แอปมีเองย้ายเป็น `apiErr.generic/network/server/upgrade_required/driver_event_expired` (ข้อความไทยเดิม) · `problemMessageKey` = problemKey() → `apiErr.<code>` → ข้อความกลางตาม status · driver jest 187/187
+
+### 12 ธ.ค. 2569 (แก้ผล review เงิน/ภาษี — branch `fix/review-money`, lane fxb)
+
+- ที่มา: `review-12dec/02-money-tax.md` (M1–M3, L1–L4) + `05-clients.md` C-1 · การตัดสินของ lead อยู่ใน spec/12 §3 (6 แถว "review 12 ธ.ค. …" — **[DECISION — lead 12 ธ.ค. 2569, ย้อนได้; รอ PO/นักบัญชียืนยัน]**)
+- **M1 รับชำระ** (`payments.service.ts` `writeOffCheck`, `payment.dto.ts`, migration `0244_review_money`): ค่าธรรมเนียมเกินวงเงิน `payments.maxDifferenceAmount` ต้องมี `feeReason` · WHT ต่างจากที่คาดของใบ > 1.00 บาท ต้องมี `whtDifferenceReason` + คำตอบมี `warnings` (BIL-052 เตือน ไม่บล็อก) · ส่วนต่าง + ค่าธรรมเนียม + WHT ส่วนเกิน รวมกันเกินวงเงิน = ต้องมีสิทธิ์ `payments:reverse` (403 `payment_difference_over_limit`) · คอลัมน์ใหม่ `payment.fee_reason` / `wht_difference_reason` (แก้ไม่ได้) · เว็บ `PayDrawer.tsx` เพิ่มช่องเหตุผล 2 ช่องแบบเดียวกับเหตุผลของส่วนต่าง
+- **M2 ส่งออกให้นักบัญชี** (`accounting-export.service.ts` `accountingEffect`, `generic-file-export.ts`): ยกเลิก/กลับรายการหลังสิ้นงวด = งวดเดิมยังนับ (ส่งออกซ้ำยอดเดิม) + งวดที่ยกเลิกมีแถวยอดติดลบ ("ยกเลิกใบของงวดก่อน" / "กลับรายการของงวดก่อน") · สรุป WHT ฝั่งลูกค้ามีแถวกลับรายการของงวดก่อน · ยกเลิกในงวดเดียวกัน = แบบเดิม (D-73)
+- **M3 ใบสำคัญจ่าย** (`settlements.service.ts` `assertPayableAfterWht`, migration 0244): ยอดสุทธิ − หัก ณ ที่จ่าย < 0 → 409 `settlement_net_negative` ที่ ส่งให้รถร่วมตรวจ / อนุมัติ / บันทึกจ่ายใบเก่า + CHECK `carrier_settlement_net_after_wht_check` (NOT VALID → VALIDATE เมื่อแถวเดิมสะอาด)
+- **L1** ย้าย DO ระหว่างร่าง: ส่วนลดของบรรทัดตามไปร่างปลายทาง + audit `discounts` · **L3** `issueNumber` ล็อกชุดเลขก่อนอ่าน · **L4** ตรึงทะเบียนรถต่อ DO ใน `print_options.vehiclePlates` ตอนออกเลข (PDF ใบที่ออกแล้วไม่อ่านทะเบียนปัจจุบัน)
+- **L2 ยังไม่แก้** (เลขใบแจ้งหนี้ซ้ำข้ามนิติบุคคลที่ใช้รหัสสาขาเดียวกัน) — รูปแบบเลขอยู่ใน docs/01 §3.5 ต้องให้ PO ตัดสิน (spec/12 §3 แถว L2 [OPEN]) · L5/L6 ไม่แตะ (คำถามนักบัญชี / ตรงเอกสาร)
+- **C-1** เว็บ: บันทึกรับชำระส่ง `Idempotency-Key` (key เดิมตราบที่ข้อมูลเดิม · เปลี่ยนหลังบันทึกสำเร็จ) — `usePayments.ts`, `PayDrawer.tsx`
+- test ใหม่/แก้: `payments.test.ts` · `accounting-export.test.ts` (ข้ามงวด 2 ข้อ) · `settlements.test.ts` (M3) · `invoices-draft.test.ts` (L1) · `org.test.ts` (L3) · เว็บ `PayDrawer.test.tsx` · test อื่นที่รับเงินเต็มโดยไม่ส่ง WHT เพิ่ม `whtDifferenceReason` · E2E `payments.spec.ts` / `invoice-overdue.spec.ts` + สคริปต์ UAT `ar-ap-sample-set.ts` แก้ตามกติกาใหม่ (ยังไม่ได้รัน Playwright — lead รัน CI เต็ม)
+- **ผลต่อผู้เรียก API (ไม่ breaking ตาม OpenAPI diff แต่พฤติกรรมเปลี่ยน):** `POST /v1/payments` / `PUT /v1/payments/external/{externalId}` ที่ WHT ต่างจากที่คาดของใบ > 1.00 บาท (รวมกรณีรับเงินเต็มโดยไม่หัก) ได้ 422 จนกว่าจะส่ง `whtDifferenceReason`
+- ค้างถามนักบัญชี/PO: ดู [OPEN] ในแถว M1/M2/M3/L2 ของ spec/12 §3

@@ -8,7 +8,7 @@ import {
   ReasonDialog,
   statusOf,
 } from '@tms/ui';
-import { useState, type ReactNode } from 'react';
+import { useRef, useState, type ReactNode } from 'react';
 import { formatDateTime, useI18n, type T } from '../../i18n';
 import { fieldErrors, problemText } from '../master/problems';
 import { bangkokToday, money, useDateText } from '../rate-cards/rateFormat';
@@ -16,9 +16,11 @@ import { invoiceDisplayStatus, methodLabel, overdueDays } from './billing';
 import { invoiceStatusLabel } from './InvoiceDrawer';
 import { openIssuedPdf, useInvoice } from './useInvoices';
 import {
+  paymentIdempotencyKey,
   useInvoicePayments,
   usePaymentAction,
   useRecordPayment,
+  whtNeedsReason,
   type Payment,
 } from './usePayments';
 
@@ -56,6 +58,15 @@ const SEC = {
 } as const;
 const SEC_T = { fontSize: 12.5, fontWeight: 600, color: '#3B424C' } as const;
 const box = { border: '1px solid #D9DCD4', borderRadius: 8, overflow: 'hidden' } as const;
+/** ช่องเหตุผล (แบบเดียวกับเหตุผลของส่วนต่าง) */
+const reasonBox = {
+  border: '1px solid #C9CDC3',
+  borderRadius: 8,
+  padding: '8px 10px',
+  color: '#101418',
+  resize: 'vertical',
+} as const;
+const short = (v: string) => [...v.trim()].length < 10;
 
 function F({ label, span, children }: { label: ReactNode; span?: boolean; children: ReactNode }) {
   return (
@@ -181,6 +192,11 @@ export function PayDrawer({
   const [fee, setFee] = useState('');
   const [diff, setDiff] = useState('');
   const [diffReason, setDiffReason] = useState('');
+  // review 12 ธ.ค. M1: เหตุผลของค่าธรรมเนียม (server บังคับเมื่อเกินวงเงิน) · เหตุผลที่ WHT ต่างจากที่คาด (BIL-052)
+  const [feeReason, setFeeReason] = useState('');
+  const [whtReason, setWhtReason] = useState('');
+  // review 12 ธ.ค. C-1: Idempotency-Key เดิมตราบที่ข้อมูลเดิม — กดบันทึกซ้ำหลังคำตอบหาย = ไม่ตัดยอดซ้ำ
+  const idem = useRef({ sig: '', key: '' });
   const [dlg, setDlg] = useState<{ p: Payment; action: 'reverse' | 'bounce' } | null>(null);
   const labels = { close: t('drawer.close'), more: t('drawer.more') };
   const inv = q.data;
@@ -209,7 +225,8 @@ export function PayDrawer({
     const al = p.allocations.find((x) => x.invoiceId === inv.id);
     return a + toSatang(al?.sellWhtAmount);
   }, 0);
-  const whtDefault = Math.min(out, Math.max(0, toSatang(inv.sellWhtExpected) - whtDone));
+  const whtLeft = Math.max(0, toSatang(inv.sellWhtExpected) - whtDone);
+  const whtDefault = Math.min(out, whtLeft);
   const whtChecked = whtOn ?? whtDefault > 0;
   const whtV = whtChecked ? (wht !== null ? toSatang(wht) : whtDefault) : 0;
   const feeV = toSatang(fee);
@@ -219,6 +236,8 @@ export function PayDrawer({
   const cutV = amtV + whtV + feeV + diffV;
   const rest = Math.max(0, out - cutV);
   const cheque = method === 'CHEQUE';
+  // BIL-052: ยอดที่หักต่างจากที่คาดของใบเกิน 1.00 บาท → เตือน + ต้องมีเหตุผล (ไม่บล็อก)
+  const whtOff = whtNeedsReason(whtV, whtLeft);
   const rates = [
     ...new Set(inv.lines.filter((l) => l.active).map((l) => Number(l.whtRate))),
   ].filter((r) => r > 0);
@@ -230,33 +249,43 @@ export function PayDrawer({
         ? t('pay.over')
         : cheque && (!ref.trim() || !bank.trim() || !chqDate)
           ? t('pay.need.cheque')
-          : diffV > 0 && [...diffReason.trim()].length < 10
+          : diffV > 0 && short(diffReason)
             ? t('pay.need.diffReason')
-            : '';
+            : feeV > 0 && feeReason.trim() && short(feeReason)
+              ? t('pay.need.feeReason')
+              : whtOff && short(whtReason)
+                ? t('pay.need.whtReason')
+                : '';
   const save = () => {
     if (missing) {
       onToast(missing);
       return;
     }
+    const body = {
+      receivedDate: date,
+      method,
+      ...(cheque
+        ? { chequeNo: ref.trim(), chequeBank: bank.trim(), chequeDate: chqDate }
+        : ref.trim()
+          ? { reference: ref.trim() }
+          : {}),
+      amountReceived: fromSatang(amtV),
+      whtAmount: fromSatang(whtV),
+      ...(whtChecked && cert.trim() ? { whtCertificateNo: cert.trim() } : {}),
+      feeAmount: fromSatang(feeV),
+      differenceAmount: fromSatang(diffV),
+      ...(diffV > 0 ? { differenceReason: diffReason.trim() } : {}),
+      ...(feeV > 0 && feeReason.trim() ? { feeReason: feeReason.trim() } : {}),
+      ...(whtOff ? { whtDifferenceReason: whtReason.trim() } : {}),
+      allocations: [{ invoiceId: inv.id, amount: fromSatang(cutV) }],
+    };
+    idem.current = paymentIdempotencyKey(idem.current, body);
     record.mutate(
-      {
-        receivedDate: date,
-        method,
-        ...(cheque
-          ? { chequeNo: ref.trim(), chequeBank: bank.trim(), chequeDate: chqDate }
-          : ref.trim()
-            ? { reference: ref.trim() }
-            : {}),
-        amountReceived: fromSatang(amtV),
-        whtAmount: fromSatang(whtV),
-        ...(whtChecked && cert.trim() ? { whtCertificateNo: cert.trim() } : {}),
-        feeAmount: fromSatang(feeV),
-        differenceAmount: fromSatang(diffV),
-        ...(diffV > 0 ? { differenceReason: diffReason.trim() } : {}),
-        allocations: [{ invoiceId: inv.id, amount: fromSatang(cutV) }],
-      },
+      { body, idempotencyKey: idem.current.key },
       {
         onSuccess: () => {
+          // บันทึกแล้ว: การรับครั้งถัดไป (แม้ยอดเท่าเดิม) = รายการใหม่ ใช้ key ใหม่
+          idem.current = { sig: '', key: '' };
           onToast(
             t('pay.toast.saved', { no: inv.invoiceNo ?? '' }) +
               (rest > 0 ? t('pay.toast.rest', { n: money(fromSatang(rest)) }) : ''),
@@ -270,9 +299,19 @@ export function PayDrawer({
           setFee('');
           setDiff('');
           setDiffReason('');
+          setFeeReason('');
+          setWhtReason('');
         },
-        onError: (e) =>
-          onToast(Object.values(fieldErrors(e, t))[0] ?? problemText(e, t) ?? t('pay.fail')),
+        onError: (e) => {
+          const fe = fieldErrors(e, t);
+          onToast(
+            fe.feeReason
+              ? t('pay.need.feeReason')
+              : fe.whtDifferenceReason
+                ? t('pay.need.whtReason')
+                : (Object.values(fe)[0] ?? problemText(e, t) ?? t('pay.fail')),
+          );
+        },
       },
     );
   };
@@ -523,19 +562,23 @@ export function PayDrawer({
                     style={{ ...input, ...mono, textAlign: 'right' }}
                   />
                 </F>
+                {feeV > 0 && (
+                  <F label={t('pay.f.feeReason')} span>
+                    <textarea
+                      value={feeReason}
+                      onChange={(e) => setFeeReason(e.target.value)}
+                      rows={3}
+                      style={reasonBox}
+                    />
+                  </F>
+                )}
                 {diffV > 0 && (
                   <F label={t('pay.f.diffReason')} span>
                     <textarea
                       value={diffReason}
                       onChange={(e) => setDiffReason(e.target.value)}
                       rows={3}
-                      style={{
-                        border: '1px solid #C9CDC3',
-                        borderRadius: 8,
-                        padding: '8px 10px',
-                        color: '#101418',
-                        resize: 'vertical',
-                      }}
+                      style={reasonBox}
                     />
                   </F>
                 )}
@@ -586,6 +629,16 @@ export function PayDrawer({
                       />
                     </F>
                   </div>
+                )}
+                {whtOff && (
+                  <F label={t('pay.wht.reason', { n: money(fromSatang(whtLeft)) })}>
+                    <textarea
+                      value={whtReason}
+                      onChange={(e) => setWhtReason(e.target.value)}
+                      rows={3}
+                      style={reasonBox}
+                    />
+                  </F>
                 )}
               </div>
               <div style={box}>

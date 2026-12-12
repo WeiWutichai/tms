@@ -137,15 +137,12 @@ export class InvoicePdfService {
       : ((await readSettings(tx, requestContext.require().tenantId!, ['tax.whtMinimumAmount']))[
           'tax.whtMinimumAmount'
         ] as number);
-    const plate = new Map<string, string | null>();
-    for (const l of row.lines)
-      if (l.deliveryOrder?.doNo)
-        plate.set(
-          l.deliveryOrder.doNo,
-          l.deliveryOrder.trip?.vehiclePlateSnapshot ??
-            l.deliveryOrder.trip?.vehicle?.plate ??
-            null,
-        );
+    // review 12 ธ.ค. L4: ใบที่ออกแล้ว = ทะเบียนที่ตรึงตอนออกเลข (`printOptions.vehiclePlates`) — ไม่อ่านทะเบียนปัจจุบันของรถ
+    // (ใบที่ออกก่อนมีช่องนี้ = ทางเดิม: snapshot ของเที่ยว → ทะเบียนปัจจุบัน)
+    const frozen = snap?.print.vehiclePlates;
+    const plate = frozen
+      ? new Map<string, string | null>(Object.entries(frozen))
+      : invoiceVehiclePlates(row.lines);
     // P1-ST6-T04 โลโก้: ใบที่ออกแล้ว = ที่ตรึงไว้ตอนออกเลข · ร่าง = ค่าตั้งปัจจุบัน
     const logo = await loadLogo(
       tx,
@@ -269,6 +266,30 @@ export interface InvoicePrintOptions {
    * ไม่มี = ไม่มีโลโก้ (ใบที่ออกก่อนมีฟีเจอร์ — ผลพิมพ์เดิม ST9-T15)
    */
   logoDocumentId?: string;
+  /**
+   * review 12 ธ.ค. L4: ทะเบียนรถต่อเลข DO ณ วันออก (`invoiceVehiclePlates`) — สำเนา/ฉบับยกเลิกที่ render ภายหลังพิมพ์ทะเบียนเดิม
+   * แม้รถเปลี่ยนทะเบียน · ไม่มี = ใบที่ออกก่อนมีช่องนี้
+   */
+  vehiclePlates?: Record<string, string | null>;
+}
+
+/** ทะเบียนรถต่อเลข DO ของบรรทัดใบแจ้งหนี้ — snapshot ของเที่ยว (ตรึงตอนปล่อยรถ) → ไม่มี = ทะเบียนปัจจุบันของรถ */
+export function invoiceVehiclePlates(
+  lines: readonly {
+    deliveryOrder: {
+      doNo: string | null;
+      trip: { vehiclePlateSnapshot: string | null; vehicle: { plate: string } | null } | null;
+    } | null;
+  }[],
+): Map<string, string | null> {
+  const plate = new Map<string, string | null>();
+  for (const l of lines)
+    if (l.deliveryOrder?.doNo)
+      plate.set(
+        l.deliveryOrder.doNo,
+        l.deliveryOrder.trip?.vehiclePlateSnapshot ?? l.deliveryOrder.trip?.vehicle?.plate ?? null,
+      );
+  return plate;
 }
 
 function issuedSnapshot(row: {

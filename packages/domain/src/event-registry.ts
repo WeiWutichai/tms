@@ -149,7 +149,17 @@ const INVOICE = shape('InvoiceDto', {
  * ยอด `sell*` ตัดอัตโนมัติ (ดูยอดผ่าน REST ด้วย `prices.sell:read`)
  */
 const PAYMENT = shape('PaymentDto', {
-  omit: ['createdBy', 'reversedBy', 'reverseReason', 'differenceReason', 'note'],
+  omit: [
+    'createdBy',
+    'reversedBy',
+    'reverseReason',
+    'differenceReason',
+    // review 12 ธ.ค. M1: เหตุผล (ข้อความภายใน) + คำเตือนของคำตอบการบันทึก ไม่อยู่ใน event
+    'feeReason',
+    'whtDifferenceReason',
+    'warnings',
+    'note',
+  ],
 });
 
 const active = (

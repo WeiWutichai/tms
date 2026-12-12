@@ -78,7 +78,10 @@ describe('payments (ST5-T13)', { timeout: 300_000 }, () => {
   });
 
   /** ใบแจ้งหนี้ที่ออกแล้ว (ข้อมูล ณ วันออกครบตาม CHECK 0140) */
-  const issued = async (total: string, opts: { cust?: string; due?: string } = {}) => {
+  const issued = async (
+    total: string,
+    opts: { cust?: string; due?: string; wht?: string } = {},
+  ) => {
     const n = ++seq;
     const inv = await db.invoice.create({
       data: {
@@ -89,6 +92,8 @@ describe('payments (ST5-T13)', { timeout: 300_000 }, () => {
         status: 'ISSUED',
         totalAmount: total,
         subtotalExempt: total,
+        // WHT ที่คาดว่าลูกค้าจะหัก (BIL-052 เทียบกับยอดนี้)
+        ...(opts.wht ? { whtExpectedAmount: opts.wht } : {}),
         ...issuedTestFields(`INV-PAY-${n}`),
         ...(opts.due
           ? {
@@ -111,7 +116,7 @@ describe('payments (ST5-T13)', { timeout: 300_000 }, () => {
     (await api(app, admin).get(`/v1/invoices/${id}`).expect(200)).body;
 
   it('รับ 99% + WHT 1% → ใบเป็น PAID · ยอดคงค้าง 0 · audit + event payment.recorded', async () => {
-    const id = await issued('25000.00');
+    const id = await issued('25000.00', { wht: '250.00' });
     const r = await pay(
       accounting,
       one(id, '25000.00', {
@@ -162,10 +167,27 @@ describe('payments (ST5-T13)', { timeout: 300_000 }, () => {
   });
 
   it('รับบางส่วน → PARTIALLY_PAID · รับส่วนที่เหลือ → PAID · reverse แล้วยอดค้างกลับมา', async () => {
-    const id = await issued('10000.00');
+    const id = await issued('10000.00', { wht: '60.00' });
+    // BIL-052: งวดแรกลูกค้ายังไม่หัก (ที่คาด 60.00) → ต้องมีเหตุผล · บันทึกได้พร้อมคำเตือน
+    await pay(accounting, one(id, '4000.00', { amountReceived: '4000.00' }))
+      .expect(422)
+      .expect((x) =>
+        expect(x.body.errors).toEqual([
+          expect.objectContaining({ field: 'whtDifferenceReason', code: 'required' }),
+        ]),
+      );
     const p1 = (
-      await pay(accounting, one(id, '4000.00', { amountReceived: '4000.00' })).expect(201)
+      await pay(
+        accounting,
+        one(id, '4000.00', {
+          amountReceived: '4000.00',
+          whtDifferenceReason: 'ลูกค้ายังไม่หัก ณ ที่จ่ายในงวดนี้',
+        }),
+      ).expect(201)
     ).body;
+    expect(p1.warnings).toEqual([
+      { code: 'wht_differs_from_expected', sellWhtExpected: '60.00', sellWhtAmount: '0.00' },
+    ]);
     expect(await inv(id)).toMatchObject({
       status: 'PARTIALLY_PAID',
       sellPaidAmount: '4000.00',
@@ -257,7 +279,7 @@ describe('payments (ST5-T13)', { timeout: 300_000 }, () => {
   });
 
   it('เช็ค: เลขเช็ค/ธนาคาร/วันที่เช็ค บังคับ · รอเคลียร์ → ผ่าน · เช็คคืน = กลับรายการ ยอดค้างกลับมา', async () => {
-    const id = await issued('5000.00');
+    const id = await issued('5000.00', { wht: '50.00' });
     const bad = await pay(
       accounting,
       one(id, '5000.00', { method: 'CHEQUE', amountReceived: '5000.00' }),
@@ -314,8 +336,15 @@ describe('payments (ST5-T13)', { timeout: 300_000 }, () => {
     expect(ev?.snapshot).toMatchObject({ chequeStatus: 'BOUNCED', status: 'REVERSED' });
     expect(ev?.previousAttributes).toMatchObject({ status: 'RECORDED', chequeStatus: 'CLEARED' });
     // โอนเงิน → เช็คคืนไม่ได้
-    const t = (await pay(accounting, one(id, '100.00', { amountReceived: '100.00' })).expect(201))
-      .body;
+    const t = (
+      await pay(
+        accounting,
+        one(id, '100.00', {
+          amountReceived: '100.00',
+          whtDifferenceReason: 'ลูกค้ายังไม่หัก ณ ที่จ่ายในงวดนี้',
+        }),
+      ).expect(201)
+    ).body;
     await api(app, manager)
       .post(`/v1/payments/${t.id}/bounce`)
       .set('If-Match', '"1"')
@@ -372,8 +401,8 @@ describe('payments (ST5-T13)', { timeout: 300_000 }, () => {
       .expect((x) => expect(x.body.code).toBe('invoice_not_payable'));
 
     // หลายใบของลูกค้าเดียว: WHT ต่อใบต้องส่ง และรวม = whtAmount
-    const a = await issued('2000.00');
-    const b = await issued('1000.00');
+    const a = await issued('2000.00', { wht: '20.00' });
+    const b = await issued('1000.00', { wht: '10.00' });
     await pay(accounting, {
       receivedDate: today,
       method: 'CASH',
@@ -453,6 +482,138 @@ describe('payments (ST5-T13)', { timeout: 300_000 }, () => {
     )
       .expect(422)
       .expect((x) => expect(x.body.errors[0].code).toBe('before_invoice_issue'));
+  });
+
+  it('review 12 ธ.ค. M1: ค่าธรรมเนียม / WHT ใช้ตัดหนี้หลบวงเงินไม่ได้ · BIL-052 WHT ต่างจากที่คาด > 1.00 = เหตุผล + คำเตือน (ไม่บล็อก)', async () => {
+    const feeReason = 'ธนาคารต่างประเทศหักค่าธรรมเนียมโอน';
+    const whtDifferenceReason = 'ลูกค้าหักอัตราอื่น ตามหนังสือรับรอง';
+    const over = (x: { body: Record<string, unknown> }, writeOffAmount: string) =>
+      expect(x.body).toMatchObject({
+        code: 'payment_difference_over_limit',
+        maxDifferenceAmount: '10.00',
+        requiredScope: 'payments:reverse',
+        writeOffAmount,
+      });
+    // (1) ค่าธรรมเนียมเกินวงเงิน: ต้องมีเหตุผล (422) และสิทธิ์ผู้จัดการ (403) — ใบ 100,000 ลูกค้าจ่าย 89,000 + WHT 1,000
+    const id = await issued('100000.00', { wht: '1000.00' });
+    const fee = { amountReceived: '89000.00', whtAmount: '1000.00', feeAmount: '10000.00' };
+    await pay(accounting, one(id, '100000.00', fee))
+      .expect(422)
+      .expect((x) =>
+        expect(x.body.errors).toEqual([
+          expect.objectContaining({ field: 'feeReason', code: 'required' }),
+        ]),
+      );
+    await pay(accounting, one(id, '100000.00', { ...fee, feeReason: 'สั้น' })).expect(422);
+    await pay(accounting, one(id, '100000.00', { ...fee, feeReason }))
+      .expect(403)
+      .expect((x) => over(x, '10000.00'));
+    // (2) WHT ทั้งใบ (เงินเข้า 0): ต้องมีเหตุผล · ส่วนที่เกินจากที่คาด (99,000) นับเข้าวงเงิน
+    const allWht = { amountReceived: '0.00', whtAmount: '100000.00' };
+    await pay(accounting, one(id, '100000.00', allWht))
+      .expect(422)
+      .expect((x) =>
+        expect(x.body.errors).toEqual([
+          expect.objectContaining({ field: 'whtDifferenceReason', code: 'required' }),
+        ]),
+      );
+    await pay(accounting, one(id, '100000.00', { ...allWht, whtDifferenceReason }))
+      .expect(403)
+      .expect((x) => over(x, '99000.00'));
+    expect((await inv(id)).status).toBe('ISSUED');
+    // ผู้จัดการ + เหตุผล → บันทึกได้ · audit มีเหตุผล + ยอดตัดจำหน่าย
+    const ok = (await pay(manager, one(id, '100000.00', { ...fee, feeReason })).expect(201)).body;
+    expect(ok).toMatchObject({ sellFeeAmount: '10000.00', feeReason, whtDifferenceReason: null });
+    expect(ok.warnings).toBeUndefined();
+    const audit = await db.auditLog.findFirst({
+      where: { tenantId, action: 'payment.recorded', entityId: uuid(ok.id) },
+    });
+    expect(audit?.reason).toBe(feeReason);
+    expect(audit?.after).toMatchObject({
+      feeReason,
+      overLimit: true,
+      sellWriteOffAmount: '10000.00',
+      sellWhtExpected: '1000.00',
+    });
+
+    // (3) ลูกค้าหัก 3% แทน 1%: เตือน + เหตุผล · ส่วนเกิน 200 > วงเงิน → ผู้จัดการ
+    const id2 = await issued('10000.00', { wht: '100.00' });
+    const more = { amountReceived: '9700.00', whtAmount: '300.00' };
+    await pay(accounting, one(id2, '10000.00', more)).expect(422);
+    await pay(accounting, one(id2, '10000.00', { ...more, whtDifferenceReason }))
+      .expect(403)
+      .expect((x) => over(x, '200.00'));
+    const w = (
+      await pay(manager, one(id2, '10000.00', { ...more, whtDifferenceReason })).expect(201)
+    ).body;
+    expect(w.whtDifferenceReason).toBe(whtDifferenceReason);
+    expect(w.warnings).toEqual([
+      { code: 'wht_differs_from_expected', sellWhtExpected: '100.00', sellWhtAmount: '300.00' },
+    ]);
+    // คำเตือนอยู่ในคำตอบของการบันทึกเท่านั้น
+    const got = (await api(app, admin).get(`/v1/payments/${w.id}`).expect(200)).body;
+    expect(got.warnings).toBeUndefined();
+    expect(got.whtDifferenceReason).toBe(whtDifferenceReason);
+    // เนื้อหา (รวมเหตุผล) แก้ไม่ได้
+    await expect(
+      db.payment.update({ where: { id: uuid(w.id) }, data: { whtDifferenceReason: 'แก้ทีหลัง' } }),
+    ).rejects.toThrow(/content cannot change/);
+
+    // (4) ลูกค้าไม่หักเลย (จ่ายเงินเต็ม): ไม่ใช่การตัดจำหน่าย — เตือน + เหตุผล แล้วบัญชีบันทึกเองได้
+    const id3 = await issued('10000.00', { wht: '100.00' });
+    await pay(accounting, one(id3, '10000.00', { amountReceived: '10000.00' })).expect(422);
+    const none = (
+      await pay(
+        accounting,
+        one(id3, '10000.00', {
+          amountReceived: '10000.00',
+          whtDifferenceReason: 'ลูกค้ายังไม่หัก ณ ที่จ่าย',
+        }),
+      ).expect(201)
+    ).body;
+    expect(none.warnings).toEqual([
+      { code: 'wht_differs_from_expected', sellWhtExpected: '100.00', sellWhtAmount: '0.00' },
+    ]);
+    // (5) ต่างไม่เกิน 1.00 บาท = ไม่เตือน ไม่ต้องมีเหตุผล
+    const id4 = await issued('10000.00', { wht: '100.00' });
+    const near = (
+      await pay(
+        accounting,
+        one(id4, '10000.00', { amountReceived: '9899.50', whtAmount: '100.50' }),
+      ).expect(201)
+    ).body;
+    expect(near.warnings).toBeUndefined();
+    // (6) แบ่งยอดหลบวงเงินไม่ได้: ส่วนต่าง 6 + ค่าธรรมเนียม 6 = 12 > 10
+    const id5 = await issued('1000.00');
+    const split = {
+      amountReceived: '988.00',
+      feeAmount: '6.00',
+      differenceAmount: '6.00',
+      differenceReason: 'ลูกค้าโอนขาด ยอมตัดส่วนต่างเศษ',
+    };
+    await pay(accounting, one(id5, '1000.00', split))
+      .expect(422)
+      .expect((x) => expect(x.body.errors[0]).toMatchObject({ field: 'feeReason' }));
+    await pay(accounting, one(id5, '1000.00', { ...split, feeReason }))
+      .expect(403)
+      .expect((x) => over(x, '12.00'));
+    // ค่าธรรมเนียมไม่เกินวงเงิน (รวมแล้วไม่เกิน) = ไม่ต้องมีเหตุผล
+    await pay(
+      accounting,
+      one(id5, '1000.00', { amountReceived: '990.00', feeAmount: '10.00' }),
+    ).expect(201);
+    // (7) WHT ที่บันทึกไปแล้วของใบถูกหักออกจากที่คาด: ใบคาด 100 หักครบแล้ว → งวดถัดไปหักอีก = ส่วนเกิน
+    const id6 = await issued('10000.00', { wht: '100.00' });
+    await pay(
+      accounting,
+      one(id6, '5000.00', { amountReceived: '4900.00', whtAmount: '100.00' }),
+    ).expect(201);
+    await pay(
+      accounting,
+      one(id6, '5000.00', { amountReceived: '4900.00', whtAmount: '100.00', whtDifferenceReason }),
+    )
+      .expect(403)
+      .expect((x) => over(x, '100.00'));
   });
 
   it('พร้อมกัน: 2 การรับชำระตัดใบเดียวกันเกินคงค้าง → สำเร็จ 1 อีก 1 ได้ 409', async () => {

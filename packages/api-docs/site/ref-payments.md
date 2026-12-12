@@ -62,7 +62,7 @@ const { data, error } = await tms.GET('/v1/payments');
 
 scope: `payments:record` · operationId: `Payments_record`
 
-ใบแจ้งหนี้ที่ออกแล้ว (ISSUED / PARTIALLY_PAID) ของลูกค้ารายเดียว หลายใบได้ (BIL-050) · **เงินรับ + WHT + ค่าธรรมเนียม + ส่วนต่าง = Σ `allocations.amount`** (BIL-051 — ไม่มีเงินรับเกิน/เครดิตลูกค้าในเฟสนี้) ไม่ตรง → 422 `payment_unbalanced` · ยอดตัดต่อใบ ≤ คงค้าง (ตรวจใต้ล็อกใบ — พร้อมกันก็ตัดเกินไม่ได้) → 409 `payment_exceeds_outstanding` · ใบไม่อยู่ในสถานะรับชำระ → 409 `invoice_not_payable` · วันที่รับ ≤ วันนี้ (เวลาไทย) · `CHEQUE` ต้องมี `chequeNo` `chequeBank` `chequeDate` (สถานะเช็คเริ่ม PENDING) · ส่วนต่าง > 0 ต้องมี `differenceReason` · WHT ที่ถูกหัก = บันทึกยอด (+ เลขที่ 50 ทวิ) — รับ/ตรวจ 50 ทวิ ที่ระบบบัญชี · สถานะใบ: ตัดครบ → PAID · บางส่วน → PARTIALLY_PAID · เลขภายใน PAY · audit + webhook `payment.recorded` (transaction เดียว) · แก้/ลบไม่ได้ — กลับรายการด้วย `POST /payments/{id}/reverse`
+ใบแจ้งหนี้ที่ออกแล้ว (ISSUED / PARTIALLY_PAID) ของลูกค้ารายเดียว หลายใบได้ (BIL-050) · **เงินรับ + WHT + ค่าธรรมเนียม + ส่วนต่าง = Σ `allocations.amount`** (BIL-051 — ไม่มีเงินรับเกิน/เครดิตลูกค้าในเฟสนี้) ไม่ตรง → 422 `payment_unbalanced` · ยอดตัดต่อใบ ≤ คงค้าง (ตรวจใต้ล็อกใบ — พร้อมกันก็ตัดเกินไม่ได้) → 409 `payment_exceeds_outstanding` · ใบไม่อยู่ในสถานะรับชำระ → 409 `invoice_not_payable` · วันที่รับ ≤ วันนี้ (เวลาไทย) · `CHEQUE` ต้องมี `chequeNo` `chequeBank` `chequeDate` (สถานะเช็คเริ่ม PENDING) · ส่วนต่าง > 0 ต้องมี `differenceReason` · ค่าธรรมเนียมเกิน `payments.maxDifferenceAmount` ต้องมี `feeReason` · WHT ต่างจากที่คาดของใบที่ตัดเกิน 1.00 บาท ต้องมี `whtDifferenceReason` และคำตอบมี `warnings` (BIL-052 — เตือน ไม่บล็อก) · ส่วนต่าง + ค่าธรรมเนียม + WHT ส่วนที่เกินจากที่คาด รวมกันเกินวงเงิน ต้องมีสิทธิ์ `payments:reverse` (BIL-059) · WHT ที่ถูกหัก = บันทึกยอด (+ เลขที่ 50 ทวิ) — รับ/ตรวจ 50 ทวิ ที่ระบบบัญชี · สถานะใบ: ตัดครบ → PAID · บางส่วน → PARTIALLY_PAID · เลขภายใน PAY · audit + webhook `payment.recorded` (transaction เดียว) · แก้/ลบไม่ได้ — กลับรายการด้วย `POST /payments/{id}/reverse`
 
 **Parameters**
 
@@ -83,8 +83,10 @@ scope: `payments:record` · operationId: `Payments_record`
 | `amountReceived` | ใช่ | `string` |   | เงินเข้าจริง ≥ 0 | `24750.00` |
 | `whtAmount` |   | `string` |   | WHT ที่ลูกค้าหักไว้ | `250.00` |
 | `whtCertificateNo` |   | `string` | ยาว ≤ 40 | เลขที่หนังสือรับรอง 50 ทวิ ที่ลูกค้าแจ้ง |   |
-| `feeAmount` |   | `string` |   | ค่าธรรมเนียมโอนที่ลูกค้าหัก | `0.00` |
-| `differenceAmount` |   | `string` |   | ส่วนต่างที่ยอมตัดยอด (ลูกค้าจ่ายขาด) — > 0 ต้องมี `differenceReason` · เกินค่าตั้ง `payments.maxDifferenceAmount` (ค่าเริ่ม 10 บาท) ต้องมีสิทธิ์ `payments:reverse` ไม่มี = 403 `payment_difference_over_limit` (BIL-059) | `0.00` |
+| `feeAmount` |   | `string` |   | ค่าธรรมเนียมโอนที่ลูกค้าหัก — เกินค่าตั้ง `payments.maxDifferenceAmount` ต้องมี `feeReason` (422) · นับรวมในยอดตัดจำหน่าย (ดู `differenceAmount`) | `0.00` |
+| `feeReason` |   | `string` | ยาว ≤ 500 · ยาว ≥ 10 | เหตุผลของค่าธรรมเนียม — **บังคับเมื่อ** `feeAmount` > `payments.maxDifferenceAmount` หรือยอดตัดจำหน่ายรวมเกินวงเงินและมีค่าธรรมเนียม |   |
+| `whtDifferenceReason` |   | `string` | ยาว ≤ 500 · ยาว ≥ 10 | เหตุผลที่ WHT ต่างจากที่คาด — **บังคับเมื่อ** `whtAmount` ต่างจาก WHT ที่คาดของใบที่ตัด (Σ `sellWhtExpected` ของใบ − WHT ที่บันทึกแล้ว) เกิน 1.00 บาท (422) · คำตอบมี `warnings` รหัส `wht_differs_from_expected` (เตือน ไม่บล็อก) |   |
+| `differenceAmount` |   | `string` |   | ส่วนต่างที่ยอมตัดยอด (ลูกค้าจ่ายขาด) — > 0 ต้องมี `differenceReason` · **ยอดตัดจำหน่าย = ส่วนต่าง + ค่าธรรมเนียม + WHT ส่วนที่เกินจากที่คาดของใบ** รวมกันเกินค่าตั้ง `payments.maxDifferenceAmount` (ค่าเริ่ม 10 บาท) ต้องมีสิทธิ์ `payments:reverse` ไม่มี = 403 `payment_difference_over_limit` (BIL-059) | `0.00` |
 | `differenceReason` |   | `string` | ยาว ≤ 500 · ยาว ≥ 10 | เหตุผลของส่วนต่าง |   |
 | `note` |   | `string` | ยาว ≤ 500 |   |   |
 | `allocations` | ใช่ | `array<PaymentAllocationInputDto>` | ≤ 50 รายการ |   |   |
@@ -98,7 +100,7 @@ scope: `payments:record` · operationId: `Payments_record`
 |---|---|---|
 | `201` |   | `PaymentDto` |
 | `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
-| `403` | ไม่มีสิทธิ์ `payments:record` / ส่วนต่างเกิน `payments.maxDifferenceAmount` โดยไม่มี `payments:reverse` (`payment_difference_over_limit`) — [permission_denied](errors.md#permission_denied), [payment_difference_over_limit](errors.md#payment_difference_over_limit) | `ProblemDto` |
+| `403` | ไม่มีสิทธิ์ `payments:record` / ยอดตัดจำหน่าย (ส่วนต่าง + ค่าธรรมเนียม + WHT ส่วนที่เกินจากที่คาด) เกิน `payments.maxDifferenceAmount` โดยไม่มี `payments:reverse` (`payment_difference_over_limit`) — [permission_denied](errors.md#permission_denied), [payment_difference_over_limit](errors.md#payment_difference_over_limit) | `ProblemDto` |
 | `409` | `invoice_not_payable` · `payment_exceeds_outstanding` (`outstanding`) — [invalid_state_transition](errors.md#invalid_state_transition), [concurrent_update](errors.md#concurrent_update), [idempotency_in_progress](errors.md#idempotency_in_progress), [invoice_not_payable](errors.md#invoice_not_payable), [payment_exceeds_outstanding](errors.md#payment_exceeds_outstanding) | `ProblemDto` |
 | `422` | ข้อมูลไม่ถูกต้อง — `errors[]` รายช่อง — [validation_failed](errors.md#validation_failed), [idempotency_mismatch](errors.md#idempotency_mismatch) | `ProblemDto` |
 | `429` | rate_limited — เรียกถี่เกินเพดาน (problem+json มี `scope`: tenant \| key \| user \| endpoint \| ip \| link และ `retryAfter`) รอตาม Retry-After | `ProblemDto` |
@@ -262,8 +264,10 @@ scope: `payments:record` · operationId: `Payments_upsertExternal`
 | `amountReceived` | ใช่ | `string` |   | เงินเข้าจริง ≥ 0 | `24750.00` |
 | `whtAmount` |   | `string` |   | WHT ที่ลูกค้าหักไว้ | `250.00` |
 | `whtCertificateNo` |   | `string` | ยาว ≤ 40 | เลขที่หนังสือรับรอง 50 ทวิ ที่ลูกค้าแจ้ง |   |
-| `feeAmount` |   | `string` |   | ค่าธรรมเนียมโอนที่ลูกค้าหัก | `0.00` |
-| `differenceAmount` |   | `string` |   | ส่วนต่างที่ยอมตัดยอด (ลูกค้าจ่ายขาด) — > 0 ต้องมี `differenceReason` · เกินค่าตั้ง `payments.maxDifferenceAmount` (ค่าเริ่ม 10 บาท) ต้องมีสิทธิ์ `payments:reverse` ไม่มี = 403 `payment_difference_over_limit` (BIL-059) | `0.00` |
+| `feeAmount` |   | `string` |   | ค่าธรรมเนียมโอนที่ลูกค้าหัก — เกินค่าตั้ง `payments.maxDifferenceAmount` ต้องมี `feeReason` (422) · นับรวมในยอดตัดจำหน่าย (ดู `differenceAmount`) | `0.00` |
+| `feeReason` |   | `string` | ยาว ≤ 500 · ยาว ≥ 10 | เหตุผลของค่าธรรมเนียม — **บังคับเมื่อ** `feeAmount` > `payments.maxDifferenceAmount` หรือยอดตัดจำหน่ายรวมเกินวงเงินและมีค่าธรรมเนียม |   |
+| `whtDifferenceReason` |   | `string` | ยาว ≤ 500 · ยาว ≥ 10 | เหตุผลที่ WHT ต่างจากที่คาด — **บังคับเมื่อ** `whtAmount` ต่างจาก WHT ที่คาดของใบที่ตัด (Σ `sellWhtExpected` ของใบ − WHT ที่บันทึกแล้ว) เกิน 1.00 บาท (422) · คำตอบมี `warnings` รหัส `wht_differs_from_expected` (เตือน ไม่บล็อก) |   |
+| `differenceAmount` |   | `string` |   | ส่วนต่างที่ยอมตัดยอด (ลูกค้าจ่ายขาด) — > 0 ต้องมี `differenceReason` · **ยอดตัดจำหน่าย = ส่วนต่าง + ค่าธรรมเนียม + WHT ส่วนที่เกินจากที่คาดของใบ** รวมกันเกินค่าตั้ง `payments.maxDifferenceAmount` (ค่าเริ่ม 10 บาท) ต้องมีสิทธิ์ `payments:reverse` ไม่มี = 403 `payment_difference_over_limit` (BIL-059) | `0.00` |
 | `differenceReason` |   | `string` | ยาว ≤ 500 · ยาว ≥ 10 | เหตุผลของส่วนต่าง |   |
 | `note` |   | `string` | ยาว ≤ 500 |   |   |
 | `allocations` | ใช่ | `array<PaymentAllocationInputDto>` | ≤ 50 รายการ |   |   |
@@ -503,6 +507,9 @@ const { data, error } = await tms.POST('/v1/payments/{id}/clear', {
 | `sellDifferenceAmount` |   | `string` |   | ส่วนต่างที่ยอมตัดยอด — `prices.sell:read` |   |
 | `sellAppliedTotal` |   | `string` |   | ยอดตัดหนี้รวม (= Σ allocations) — `prices.sell:read` |   |
 | `differenceReason` | ใช่ | `string` | null ได้ |   |   |
+| `feeReason` | ใช่ | `string` | null ได้ | เหตุผลของค่าธรรมเนียมที่เกินวงเงิน |   |
+| `whtDifferenceReason` | ใช่ | `string` | null ได้ | เหตุผลที่ WHT ต่างจากที่คาด (BIL-052) |   |
+| `warnings` |   | `array<PaymentWarningDto>` |   | คำเตือน (ไม่บล็อก) — มีเฉพาะในคำตอบของการบันทึก (`POST /payments`, `PUT /payments/external/{externalId}` ที่สร้างใหม่) |   |
 | `whtCertificateNo` | ใช่ | `string` | null ได้ | เลขที่ 50 ทวิ ที่ลูกค้าแจ้ง |   |
 | `note` | ใช่ | `string` | null ได้ |   |   |
 | `source` | ใช่ | `string` | ค่า: `MANUAL`, `CONNECTOR` |   |   |

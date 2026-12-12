@@ -753,6 +753,7 @@ describe('event registry contract (ST7-T06)', () => {
           receivedDate: today,
           method: 'TRANSFER',
           amountReceived: issuedInv.sellTotal,
+          whtDifferenceReason: 'ลูกค้ายังไม่หัก ณ ที่จ่ายในงวดนี้',
           allocations: [{ invoiceId: draft.id, amount: issuedInv.sellTotal }],
         })
         .expect(201)
