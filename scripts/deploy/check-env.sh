@@ -59,7 +59,8 @@ fi
 [ "$(val "$app" RATE_LIMIT)" = off ] && need "RATE_LIMIT=off ปิดตัวจำกัดอัตราทั้งระบบ"
 [ "$(val "$app" MONITOR)" = off ] && need "MONITOR=off ปิด heartbeat / self-probe / alert ทั้งหมด"
 [ "$(val "$app" HIBP_ENABLED)" = false ] && need "HIBP_ENABLED=false ปิดการตรวจรหัสผ่านรั่ว"
-if [ "$(val "$app" SIGNUP_ENABLED)" = true ] && ! has "$app" BOT_PROTECTION_PROVIDER; then
+bp=$(val "$app" BOT_PROTECTION_PROVIDER)
+if [ "$(val "$app" SIGNUP_ENABLED)" = true ] && { [ -z "$bp" ] || [ "$bp" = none ]; }; then
   need "SIGNUP_ENABLED=true แต่ไม่ได้ตั้ง BOT_PROTECTION_PROVIDER (หน้าสมัครสาธารณะไม่มีตัวกัน bot)"
 fi
 
