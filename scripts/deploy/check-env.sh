@@ -45,6 +45,9 @@ for k in AUTH_DEV_SECRET WEBHOOK_ALLOW_PRIVATE_TARGETS; do has "$app" "$k" && fa
 [ "$(val "$app" TRIP_COSTING_ENABLED)" = 0 ] && fail "TRIP_COSTING_ENABLED=0 (ปิดต้นทุนเที่ยว) — G-14 ห้ามปิดใน production"
 [ "$(val "$app" EMAIL_TRANSPORT)" = log ] && fail "EMAIL_TRANSPORT=log ใช้ได้เฉพาะ dev/test"
 [ "$(val "$app" GEO_PROVIDER)" = mock ] && fail "GEO_PROVIDER=mock ใช้ได้เฉพาะ dev/test"
+# review 12 ธ.ค. 2569 M2: OTP สมัครต้องส่งทางอีเมล (พิสูจน์อีเมลของ owner) — ตั้ง sms แล้ว API ไม่ยอมเริ่ม จับให้ได้ก่อน deploy
+su=$(val "$app" SIGNUP_OTP_CHANNEL); [ -n "$su" ] || su=$(val "$app" OTP_CHANNEL)
+[ "$(printf %s "$su" | tr '[:upper:]' '[:lower:]' | tr -d '[:space:]')" = sms ] && fail "OTP สมัครส่งทาง SMS ไม่ได้ — ตั้ง SIGNUP_OTP_CHANNEL=email และใช้ DRIVER_OTP_CHANNEL=sms สำหรับแอปคนขับ (อย่าตั้ง OTP_CHANNEL=sms)"
 if [ "$node_env" = production ]; then
   has "$app" ERP_DEMO_ADAPTERS && fail "production ห้ามตั้ง ERP_DEMO_ADAPTERS (G-14)"
   has "$app" DRIVER_OTP_LOG && fail "production ห้ามตั้ง DRIVER_OTP_LOG (เขียนรหัส OTP คนขับลง log — staging เท่านั้น, G-14)"

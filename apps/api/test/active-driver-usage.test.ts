@@ -77,7 +77,7 @@ describe('P2-ST2-T07 คนขับ active + add-on Driver app', () => {
     process.env.DRIVER_OTP_RATE_LIMIT_PER_PHONE_10MIN = '50';
     process.env.DRIVER_OTP_RATE_LIMIT_PER_PHONE_HOUR = '50';
     app = await createApp(ProbeModule);
-    app.get(OtpChannelService).channel = {
+    app.get(OtpChannelService).driver = {
       kind: 'sms',
       destination: (a) => a.mobile,
       send: async (_tx, m) => {

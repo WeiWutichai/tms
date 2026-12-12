@@ -308,7 +308,7 @@ export class SignupService {
               resumeTokenHash: null,
             },
           });
-        const channel = this.otp.channel;
+        const channel = this.otp.signup;
         const created = await tx.signupSession.create({
           data: {
             fullName: name,
@@ -422,7 +422,7 @@ export class SignupService {
           });
         // เพดาน OTP ต่อผู้รับ (P1-ST2-T08 PLT-026) — ตัวนับเดียวกับ @OtpSendLimit ของขั้น 1
         await this.limiter.assert(otpRecipientBuckets([s.email!, s.mobile!]), res);
-        const channel = this.otp.channel;
+        const channel = this.otp.signup;
         const lockExpired = !!s.otpLockedUntil;
         const u = await tx.signupSession.update({
           where: { id: s.id },

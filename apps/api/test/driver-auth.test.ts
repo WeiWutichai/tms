@@ -50,7 +50,7 @@ describe('P2-ST2-T01 login คนขับ OTP + driver_device', () => {
     await truncateAll();
     app = await bootApp();
     // ช่องทาง SMS ปลอม (X-04 ยังไม่มีผู้ให้บริการ)
-    app.get(OtpChannelService).channel = {
+    app.get(OtpChannelService).driver = {
       kind: 'sms',
       destination: (a) => a.mobile,
       send: async (_tx, m) => {
@@ -966,8 +966,8 @@ describe('P2-ST2-T01 login คนขับ OTP + driver_device', () => {
     const phone = newPhone();
     await driver(t.id, phone);
     const svc = app.get(OtpChannelService);
-    const orig = svc.channel;
-    svc.channel = {
+    const orig = svc.driver;
+    svc.driver = {
       kind: 'sms',
       destination: (a) => a.mobile,
       send: async () => {
@@ -988,7 +988,7 @@ describe('P2-ST2-T01 login คนขับ OTP + driver_device', () => {
       expect(logs[0]).toContain('code=E_PROVIDER status=502');
       expect(logs[0]).not.toContain(phone.slice(1));
     } finally {
-      svc.channel = orig;
+      svc.driver = orig;
       svcAuth.log.error = origErr;
     }
   });
@@ -1028,9 +1028,9 @@ describe('P2-ST2-T01 login คนขับ OTP + driver_device', () => {
     /** ช่องทางอีเมล (ค่าเริ่มของ staging — ไม่ถึงคนขับ) + ดัก log ของ DriverAuth */
     async function withEmailChannel(otpLog: boolean, fn: (logs: string[]) => Promise<void>) {
       const svc = app.get(OtpChannelService);
-      const orig = svc.channel;
+      const orig = svc.driver;
       const emailSent: OtpMessage[] = [];
-      svc.channel = {
+      svc.driver = {
         kind: 'email',
         destination: (a) => a.email,
         send: async (_tx, m) => {
@@ -1051,7 +1051,7 @@ describe('P2-ST2-T01 login คนขับ OTP + driver_device', () => {
         await fn(logs);
         expect(emailSent).toHaveLength(0);
       } finally {
-        svc.channel = orig;
+        svc.driver = orig;
         auth.otpLog = origFlag;
         Object.assign(auth.log, origLog);
       }

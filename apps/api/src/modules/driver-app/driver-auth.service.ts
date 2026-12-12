@@ -300,7 +300,7 @@ export class DriverAuthService {
 
   /** ช่องทาง OTP กลาง (P1-ST2-T03) — SMS เท่านั้นที่ถึงคนขับ (คนขับไม่มีอีเมล) */
   private async deliver(e164: string, code: string) {
-    const ch = this.otp.channel;
+    const ch = this.otp.driver;
     if (ch.kind === 'sms') {
       await ch.send(this.db, {
         to: e164,
@@ -317,7 +317,9 @@ export class DriverAuthService {
     else if (process.env.NODE_ENV === 'development')
       this.log.log(`[dev] รหัส OTP แอปคนขับของ ${e164.slice(0, 5)}•••${e164.slice(-3)}: ${code}`);
     else if (!isLocalEnv())
-      this.log.warn('ส่ง OTP แอปคนขับไม่ได้ — ยังไม่มีผู้ให้บริการ SMS (OTP_CHANNEL=sms, X-04)');
+      this.log.warn(
+        'ส่ง OTP แอปคนขับไม่ได้ — ยังไม่มีผู้ให้บริการ SMS (DRIVER_OTP_CHANNEL=sms, X-04)',
+      );
   }
 
   /** คนขับที่ไม่ลบ/ไม่ปิด ของเบอร์นี้ในบริษัทจริง (ไม่รวม sandbox) — ยังไม่กรองรถร่วม/สถานะบริษัท */
