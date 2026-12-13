@@ -1,5 +1,5 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { Prisma } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import { ISSUED_INVOICE_STATUSES, SYSTEM_ROLES } from '@tms/domain';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
@@ -1169,6 +1169,20 @@ describe('ส่งออกให้นักบัญชี (ST7-T23)', { time
         })
         .expect(201)
     ).body as Row;
+
+    // รับชำระนี้ "บันทึกไว้ตั้งแต่เดือนก่อน" (อยู่ในไฟล์เดือนก่อนที่ส่งออกไปแล้ว) — API ใช้เวลาปัจจุบันเป็นเวลาบันทึกเสมอ
+    // จึงย้อน created_at ด้วยเจ้าของตาราง (ปิด trigger กันแก้ชั่วคราว) · ไม่ย้อน = รายการลงวันที่ย้อนหลังที่บันทึกเดือนนี้
+    // ซึ่งกลับรายการในเดือนเดียวกันแล้วต้องไม่มีแถวติดลบ (กรณี `back` ด้านล่าง)
+    const owner = new PrismaClient({ datasources: { db: { url: process.env.DATABASE_URL } } });
+    try {
+      await owner.$transaction([
+        owner.$executeRawUnsafe('ALTER TABLE payment DISABLE TRIGGER USER'),
+        owner.$executeRaw`UPDATE payment SET created_at = ${new Date(`${pm}-20T05:00:00Z`)} WHERE id = ${uuid('payment', pay.id)}::uuid`,
+        owner.$executeRawUnsafe('ALTER TABLE payment ENABLE TRIGGER USER'),
+      ]);
+    } finally {
+      await owner.$disconnect();
+    }
 
     const files = async (f: Record<string, string>) => ({
       sales: csvRows((await runExport('accounting-sales', f)).file),
