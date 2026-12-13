@@ -11,6 +11,8 @@ import { getMeta, setMeta, type SqlDb } from '../offline/db';
  */
 export interface AccountSnapshot {
   me: DriverMe | null;
+  /** `me` มาจาก server ในรอบล่าสุดของ session นี้ (false = ค่าจากเครื่อง / ดึงรอบล่าสุดไม่สำเร็จ — อย่าใช้ตัดสินแทน server) */
+  meFresh: boolean;
   items: DriverNotification[];
   unread: number;
   /** ดึงรายการข้อความครั้งแรกเสร็จแล้ว (ก่อนนี้ไม่แสดงจอว่าง) */
@@ -35,7 +37,7 @@ function quiet(e: unknown): boolean {
 }
 
 export function createAccountStore(deps: AccountDeps) {
-  let snap: AccountSnapshot = { me: null, items: [], unread: 0, loaded: false };
+  let snap: AccountSnapshot = { me: null, meFresh: false, items: [], unread: 0, loaded: false };
   const listeners = new Set<() => void>();
   let stopped = false;
   const set = (p: Partial<AccountSnapshot>) => {
@@ -101,9 +103,10 @@ export function createAccountStore(deps: AccountDeps) {
     try {
       const me = await deps.api.me();
       if (stopped) return;
-      set({ me });
+      set({ me, meFresh: true });
       await writeMeta(ME_KEY, me);
     } catch (e) {
+      if (!stopped) set({ meFresh: false });
       fail(e);
     }
   }

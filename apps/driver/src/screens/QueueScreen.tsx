@@ -14,6 +14,7 @@ import { Toast, useToast } from '../components/Toast';
 import { useT } from '../i18n';
 import { useJobs } from '../jobs/context';
 import type { RootStackParamList } from '../navigation/types';
+import { syncErrorKey } from '../offline/errorText';
 import { queueRows, type QueueRow } from '../offline/queueView';
 import type { SyncStatus } from '../offline/sync';
 import { useApp } from '../session/context';
@@ -108,7 +109,7 @@ export function QueueScreen() {
     }
   };
 
-  /** ใบตรวจรถที่ระบบไม่รับถาวร → คนขับยืนยันไม่ส่ง + เหตุผล (server เก็บรายการเดิมก่อน จึงเอาออกจากคิว) */
+  /** ใบตรวจรถ / รายการค่าใช้จ่ายที่ระบบไม่รับถาวร → คนขับยืนยันไม่ส่ง + เหตุผล (server เก็บรายการเดิมก่อน จึงเอาออกจากคิว) */
   const discard = async (r: QueueRow, reason: string) => {
     if (!engine || busy) return;
     setBusy(true);
@@ -134,11 +135,7 @@ export function QueueScreen() {
     r.state !== 'failed'
       ? ''
       : [
-          t(
-            r.kind === 'dvirReport' && r.canDiscard
-              ? 'queue.dvirRefused'
-              : (r.error?.messageKey ?? 'apiErr.generic'),
-          ),
+          t(r.kind === 'dvirReport' && r.canDiscard ? 'queue.dvirRefused' : syncErrorKey(r.error)),
           r.attempts > 0 ? t('queue.tries', { n: r.attempts }) : '',
         ]
           .filter(Boolean)

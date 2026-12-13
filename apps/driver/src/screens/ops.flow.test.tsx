@@ -8,7 +8,8 @@ import type {
   DriverTripResponseItem,
 } from '../api/types';
 import { fakeLocation } from '../jobs/location';
-import { AT_A, notification, today, trip } from '../jobs/testing';
+import { json, type Seen } from '../api/testing';
+import { AT_A, driverMe, notification, today, trip } from '../jobs/testing';
 import { fakeMedia } from '../media/testing';
 import { opsServer } from '../ops/testing';
 import { session, testApp } from '../session/testing';
@@ -341,6 +342,222 @@ describe('M8 เบิกเงิน / M15 บันทึกค่าใช้
       expect(within(screen.getByTestId('exp-row-fl-9')).getByText('อนุมัติ')).toBeOnTheScreen(),
     );
     expect(screen.queryByText('รอส่ง')).toBeNull();
+  });
+});
+
+describe('M15 คนขับไม่มีรถประจำและไม่มีเที่ยว (UAT 13 ธ.ค. — ส่งไม่ได้และไม่บอกเหตุผล)', () => {
+  const NO_VEH = 'ยังไม่มีรถที่ผูกกับคุณ แจ้งฝ่ายจัดรถให้กำหนดรถประจำ หรือบันทึกระหว่างมีเที่ยว';
+  const noVehicle = () => today({ trips: [], defaultVehicle: null });
+  /** server จริงตอบแบบนี้ (apps/api test/driver-ops.test.ts): 207 rejected + errors[{ field, code }] */
+  async function bootNoVeh(
+    data = noVehicle(),
+    o: { plate?: string | null; refuse?: boolean } = {},
+  ) {
+    const srv = opsServer(data);
+    const me = driverMe();
+    srv.state.me = { ...me, driver: { ...me.driver, defaultVehiclePlate: o.plate ?? null } };
+    const st = { refuse: o.refuse !== false, status: 422 };
+    const handler = (r: Seen) => {
+      const ex = (r.body as { expenses?: { clientEventId: string }[] } | null)?.expenses;
+      if (!srv.state.offline && st.refuse && r.path === '/v1/driver/events' && ex?.length)
+        return json(207, {
+          results: ex.map((x, i) => ({
+            kind: 'expense',
+            clientEventId: x.clientEventId,
+            status: 'rejected',
+            serverId: null,
+            error: {
+              code: st.status === 422 ? 'validation_failed' : 'driver_tenant_unavailable',
+              status: st.status,
+              title: 'x',
+              ...(st.status === 422
+                ? {
+                    errors: [
+                      { field: `expenses.${i}.vehicleId`, code: 'vehicle_required', message: 'x' },
+                    ],
+                  }
+                : {}),
+            },
+          })),
+          serverTime: '2026-12-01T01:00:00.000Z',
+        });
+      return srv.handler(r);
+    };
+    const media = fakeMedia();
+    const t = testApp(handler, {
+      session: session(),
+      permDone: true,
+      withEngine: true,
+      perms: { cam: 'granted' },
+      location: fakeLocation({ status: 'on', at: AT_A }),
+      media,
+    });
+    await render(<App app={t.app} />);
+    await screen.findByTestId('screen-home');
+    return { t, srv, st };
+  }
+  const toExp = async () => {
+    await fireEvent.press(screen.getByTestId('tab-adv'));
+    await fireEvent.press(await screen.findByTestId('adv-add'));
+    await screen.findByTestId('screen-exp');
+  };
+  /** กดส่ง (ออนไลน์) แล้วรอรอบส่งของคิวจบ */
+  const send = async (x: { t: ReturnType<typeof testApp> }) => {
+    await fireEvent.press(screen.getByTestId('exp-send'));
+    await run(() => x.t.app.engine()!.syncNow());
+  };
+  const fillToll = async () => {
+    await fireEvent.press(screen.getByTestId('exp-type-TOLL'));
+    await shoot('exp-receipt-add');
+    await fireEvent.changeText(await screen.findByTestId('exp-amount'), '85');
+  };
+
+  it('ออนไลน์และรู้ว่าไม่มีรถ → บอกก่อนกรอก (callout) + ปุ่มส่งกดไม่ได้พร้อมเหตุผล · ไม่มีอะไรเข้าคิว', async () => {
+    const x = await bootNoVeh();
+    await toExp();
+    expect(await screen.findByText('ยังไม่มีรถที่ผูกกับคุณ')).toBeOnTheScreen();
+    expect(
+      screen.getByText('แจ้งฝ่ายจัดรถให้กำหนดรถประจำ หรือบันทึกค่าใช้จ่ายระหว่างมีเที่ยว'),
+    ).toBeOnTheScreen();
+    await fillToll();
+    await fireEvent.press(screen.getByTestId('exp-send'));
+    expect(await screen.findByText(NO_VEH)).toBeOnTheScreen();
+    expect(screen.getByTestId('screen-exp')).toBeOnTheScreen();
+    expect(await x.t.app.engine()!.items({ includeSynced: true })).toEqual([]);
+  });
+
+  it('มีรถประจำ / มีเที่ยวที่กำลังทำซึ่งมีรถ → ไม่เตือน ส่งได้ตามเดิม', async () => {
+    const x = await bootNoVeh(noVehicle(), { plate: '70-1234', refuse: false });
+    await toExp();
+    await fillToll();
+    expect(screen.queryByText('ยังไม่มีรถที่ผูกกับคุณ')).toBeNull();
+    await send(x);
+    expect(await screen.findByTestId('screen-adv')).toBeOnTheScreen();
+  });
+
+  it('ไม่มีรถประจำแต่มีเที่ยวที่กำลังทำ (รถของเที่ยว) → ไม่เตือน ส่งได้ (ผูกกับเที่ยว)', async () => {
+    const x = await bootNoVeh(
+      today({
+        defaultVehicle: null,
+        trips: [
+          trip({
+            id: 't1',
+            status: 'IN_PROGRESS',
+            vehicle: { id: 'veh-1', plate: '70-1234', vehicleType: '10W', tankCapacityL: null },
+          }),
+        ],
+      }),
+      { refuse: false },
+    );
+    await toExp();
+    await fillToll();
+    expect(screen.queryByText('ยังไม่มีรถที่ผูกกับคุณ')).toBeNull();
+    await send(x);
+    expect(await screen.findByTestId('screen-adv')).toBeOnTheScreen();
+    await waitFor(() => expect(expenses(x.srv)).toHaveLength(1));
+    expect(expenses(x.srv)[0]).toMatchObject({ tripId: 't1' });
+  });
+
+  it('ออฟไลน์ (ไม่รู้) → บันทึกได้ตามเดิม → server ปฏิเสธ `vehicle_required` → แท็บเบิกเงิน + คิวส่งข้อมูลบอกเหตุผลเจาะจง (รวมแถวรูป) → "ไม่ส่งรายการนี้" + ยืนยัน → server เก็บรายการ + ใบเสร็จขึ้น → คิวว่าง', async () => {
+    const x = await bootNoVeh();
+    await toExp();
+    offline(x);
+    // โปรไฟล์ล่าสุดดึงไม่ได้ (ออฟไลน์) → ไม่เดา: ไม่เตือน ไม่บล็อก
+    await run(async () => {
+      await fireEvent.press(screen.getByTestId('app-bar-back'));
+    });
+    await fireEvent.press(await screen.findByTestId('adv-add'));
+    await screen.findByTestId('screen-exp');
+    expect(screen.queryByText('ยังไม่มีรถที่ผูกกับคุณ')).toBeNull();
+    await fillToll();
+    await fireEvent.press(screen.getByTestId('exp-send'));
+    expect(await screen.findByTestId('screen-adv')).toBeOnTheScreen();
+    const engine = x.t.app.engine()!;
+    const [item] = await engine.items({ includeSynced: true });
+    const id = item!.clientEventId;
+    await online(x);
+    await waitFor(async () => expect((await engine.status()).failed).toBe(1));
+    // เหตุผลที่ server ปฏิเสธถูกเก็บกับรายการ (ช่อง + รหัส ไม่เก็บข้อความ)
+    expect((await engine.items())[0]!.error).toMatchObject({
+      code: 'validation_failed',
+      status: 422,
+      errors: [{ field: 'expenses.0.vehicleId', code: 'vehicle_required' }],
+    });
+    // แท็บเบิกเงิน: ป้าย "ส่งไม่ได้" + เหตุผล
+    const advRow = await screen.findByTestId(`exp-row-${id}`);
+    expect(within(advRow).getByText('ส่งไม่ได้')).toBeOnTheScreen();
+    expect(within(advRow).getByTestId(`exp-row-why-${id}`)).toHaveTextContent(NO_VEH);
+    // คิวส่งข้อมูล: รายการ + แถวรูปใบเสร็จ บอกเหตุผลเดียวกัน (ไม่ใช่ "ข้อมูลไม่ถูกต้อง" / "ทำรายการไม่สำเร็จ")
+    await fireEvent.press(screen.getByTestId('app-bar-sync'));
+    await screen.findByTestId('screen-queue');
+    const row = await screen.findByTestId(`queue-row-${id}`);
+    expect(within(row).getByText(new RegExp(`^${NO_VEH} · ลองแล้ว \\d+ ครั้ง$`))).toBeOnTheScreen();
+    const fileRow = screen.getByTestId(`queue-row-files:${id}`);
+    expect(within(fileRow).getByText(new RegExp(`^${NO_VEH}`))).toBeOnTheScreen();
+    expect(screen.queryByText(/ทำรายการไม่สำเร็จ/)).toBeNull();
+    expect(screen.queryByTestId(`queue-discard-files:${id}`)).toBeNull();
+    expect(await run(() => x.t.app.signOut())).toMatchObject({
+      ok: false,
+      check: { failed: 1 },
+    });
+    // ทิ้ง: ต้องยืนยัน + เหตุผล
+    await fireEvent.press(screen.getByTestId(`queue-discard-${id}`));
+    await fireEvent.press(await screen.findByText('ยืนยันไม่ส่ง'));
+    expect(x.srv.state.discarded).toHaveLength(0);
+    await fireEvent.changeText(screen.getByTestId('reason-note'), 'จะบันทึกใหม่ตอนมีเที่ยว');
+    await fireEvent.press(screen.getByText('ยืนยันไม่ส่ง'));
+    expect(await screen.findByText('นำออกจากคิวแล้ว')).toBeOnTheScreen();
+    await run(() => engine.syncNow());
+    expect(x.srv.state.discarded).toMatchObject([
+      {
+        kind: 'expense',
+        clientEventId: id,
+        reason: 'จะบันทึกใหม่ตอนมีเที่ยว',
+        errorCode: 'validation_failed',
+        errorStatus: 422,
+        item: { clientEventId: id, entryType: 'TOLL', amount: '85' },
+      },
+    ]);
+    // ใบเสร็จที่ผูกกับรายการ: อัปโหลดเป็นหลักฐานแล้วออกจากคิว (ไม่ค้าง "ส่งไม่ได้")
+    await waitFor(async () =>
+      expect(await engine.status()).toMatchObject({
+        failed: 0,
+        pending: 0,
+        pendingFiles: 0,
+        failedFiles: 0,
+      }),
+    );
+    expect([...x.srv.state.documents.values()]).toMatchObject([
+      { status: 'ready', body: { kind: 'RECEIPT', clientEventId: id } },
+    ]);
+    expect(await engine.items({ includeSynced: true })).toEqual([]);
+    expect(await run(() => x.t.app.signOut())).toEqual({ ok: true });
+  });
+
+  it('ฝ่ายจัดรถกำหนดรถประจำแล้ว → "ส่งซ้ำ" ผ่าน (ไม่ต้องทิ้ง) · ปฏิเสธด้วยเรื่องบัญชี (403) = ไม่มีปุ่มทิ้ง', async () => {
+    const x = await bootNoVeh(noVehicle(), { plate: '70-1234' });
+    x.st.status = 403;
+    await toExp();
+    await fillToll();
+    await send(x);
+    await screen.findByTestId('screen-adv');
+    const engine = x.t.app.engine()!;
+    await waitFor(async () => expect((await engine.status()).failed).toBe(1));
+    const id = (await engine.items())[0]!.clientEventId;
+    await fireEvent.press(screen.getByTestId('app-bar-sync'));
+    await screen.findByTestId(`queue-retry-${id}`);
+    expect(screen.queryByTestId(`queue-discard-${id}`)).toBeNull();
+    expect(await run(() => engine.discardFailed({ clientEventId: id, reason: 'abc' }))).toBe(
+      'pending',
+    );
+    expect(x.srv.state.discarded).toHaveLength(0);
+    x.st.refuse = false;
+    await fireEvent.press(screen.getByTestId(`queue-retry-${id}`));
+    await run(() => engine.syncNow());
+    await waitFor(() => expect(expenses(x.srv)).toHaveLength(1));
+    await waitFor(async () =>
+      expect(await engine.status()).toMatchObject({ failed: 0, pending: 0, failedFiles: 0 }),
+    );
   });
 });
 

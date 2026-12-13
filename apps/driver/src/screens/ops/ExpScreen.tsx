@@ -1,16 +1,18 @@
-import { useNavigation } from '@react-navigation/native';
+import { useFocusEffect, useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useMemo, useRef, useState } from 'react';
+import { useCallback, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppBar } from '../../components/AppBar';
 import { BottomBar, toastBottom } from '../../components/BottomBar';
+import { Callout } from '../../components/Callout';
 import { SheetOption, SheetOptions } from '../../components/BottomSheet';
 import { TextField } from '../../components/TextField';
 import { Toast, useToast } from '../../components/Toast';
 import type { ExpenseEntryType } from '../../api/types';
 import { useT } from '../../i18n';
 import { useJobs } from '../../jobs/context';
+import { useAccount } from '../../me/context';
 import { deriveTrip } from '../../jobs/derive';
 import type { RootStackParamList } from '../../navigation/types';
 import {
@@ -117,9 +119,29 @@ export function ExpScreen() {
       .map((x) => deriveTrip(x, jobs.events))
       .find((x) => x.phase === 'active' || x.phase === 'waitStart');
     const veh = v?.trip.vehicle ?? data?.defaultVehicle ?? null;
-    return { tripId: v?.trip.id ?? null, tank: veh?.tankCapacityL ?? null };
+    return {
+      tripId: v?.trip.id ?? null,
+      tank: veh?.tankCapacityL ?? null,
+      tripVehicle: !!v?.trip.vehicle,
+    };
   }, [jobs.data, jobs.events]);
   const c = checkExpense(f, ctx.tank);
+
+  // UAT 13 ธ.ค. 2569: server ผูกค่าใช้จ่ายกับรถของเที่ยวที่ส่งไป ไม่งั้นรถประจำ — ไม่มีทั้งคู่ = 422 `vehicle_required`
+  // บอกก่อนกรอกและไม่ให้ส่ง **เฉพาะเมื่อรู้จริง**: ออนไลน์ + โปรไฟล์ (/driver/me) เพิ่งมาจาก server ว่าไม่มีรถประจำ + ไม่มีเที่ยวที่มีรถ
+  // ออฟไลน์ / ดึงโปรไฟล์ไม่ได้ = ไม่รู้ → บันทึกได้ตามเดิม (server ตัดสิน เหตุผลขึ้นที่คิวส่งข้อมูล)
+  const { store: account, acc } = useAccount();
+  useFocusEffect(
+    useCallback(() => {
+      void account.refreshMe();
+    }, [account]),
+  );
+  const noVehicle =
+    jobs.online &&
+    acc.meFresh &&
+    !!acc.me &&
+    acc.me.driver.defaultVehiclePlate === null &&
+    !ctx.tripVehicle;
 
   const shoot = async () => {
     // docs/01 §5.5 `receiptDocumentId` = 1 ใบ → ถ่ายใหม่ = แทนใบเดิม
@@ -128,7 +150,7 @@ export function ExpScreen() {
   };
 
   const submit = async () => {
-    if (lock.current || c.why || !f.receipt || !c.amount) return;
+    if (lock.current || noVehicle || c.why || !f.receipt || !c.amount) return;
     lock.current = true;
     setBusy(true);
     try {
@@ -186,6 +208,9 @@ export function ExpScreen() {
         }}
       />
       <ScrollView style={s.scroll} keyboardShouldPersistTaps="handled">
+        {noVehicle ? (
+          <Callout tone="warn" title={t('exp.noVehTitle')} desc={t('exp.noVehDesc')} />
+        ) : null}
         <SectionHead label={t('exp.type')} />
         <SheetOptions>
           {EXP_TYPES.map((k) => (
@@ -319,9 +344,10 @@ export function ExpScreen() {
           testID: 'exp-send',
           label: t('exp.send'),
           icon: 'send',
-          ok: c.why === null && !busy,
-          why:
-            c.why === 'exp.mis' && c.liters && c.ppl
+          ok: !noVehicle && c.why === null && !busy,
+          why: noVehicle
+            ? t('itemErr.vehicle_required')
+            : c.why === 'exp.mis' && c.liters && c.ppl
               ? t('exp.mis', { v: baht(t, litersTimesPrice(c.liters, c.ppl)) })
               : c.why === 'exp.overTank'
                 ? t('exp.overTank', { cap: ctx.tank ?? '' })

@@ -155,15 +155,23 @@ const ITEM_LEVEL_4XX = new Set([400, 413, 422]);
 /** ไฟล์: 415 (ชนิดไฟล์) ก็เป็นปัญหาของไฟล์นั้นเอง */
 const FILE_LEVEL_4XX = new Set([400, 413, 415, 422]);
 
+/** 4xx ที่ไม่ใช่ความผิดของรายการ (สิทธิ์/บัญชี/ชั่วคราว) — ทิ้งไม่ได้ ต้องส่งใหม่ */
+const NEVER_DISCARD_4XX = new Set([401, 403, 408, 429]);
+
 /**
- * รายการที่คนขับยืนยันไม่ส่งได้ (ข้อยกเว้นแคบของ DRV-220): ใบตรวจรถที่ server ไม่รับ และคำขอออกรถที่อ้างใบซึ่งไม่ส่งแล้ว
- * 404 = ใบเก่าที่รถ/เที่ยวไม่ใช่ของคนขับแล้ว · server ตรวจซ้ำก่อนรับ · ชนิดอื่น/ไฟล์ = ไม่มีทางทิ้ง
+ * รายการที่คนขับยืนยันไม่ส่งได้ (ข้อยกเว้นแคบของ DRV-220):
+ * - ใบตรวจรถที่ server ไม่รับ (404 = ใบเก่าที่รถ/เที่ยวไม่ใช่ของคนขับแล้ว · 422) และคำขอออกรถที่อ้างใบซึ่งไม่ส่งแล้ว
+ * - รายการค่าใช้จ่ายที่ server ปฏิเสธถาวร (4xx ที่ไม่ใช่ 401/403/408/429 — UAT 13 ธ.ค. 2569 เช่น `vehicle_required`)
+ * server ตรวจซ้ำก่อนรับ · ชนิดอื่น (event หน้างาน / เลขไมล์ / แจ้งปัญหา / รับงาน) และไฟล์ = ไม่มีทางทิ้ง
  */
 export function canDiscard(
   r: { kind: string; state: string; error: SyncError | null },
   dvirGone: boolean,
 ): boolean {
-  if (r.state !== 'failed' || (r.error?.status !== 422 && r.error?.status !== 404)) return false;
+  const status = r.error?.status;
+  if (r.state !== 'failed' || typeof status !== 'number') return false;
+  if (r.kind === 'expense') return status >= 400 && status < 500 && !NEVER_DISCARD_4XX.has(status);
+  if (status !== 422 && status !== 404) return false;
   return r.kind === 'dvirReport' || (r.kind === 'dvirOverride' && dvirGone);
 }
 
@@ -210,6 +218,22 @@ export interface SyncError {
   code: string;
   status: number | null;
   messageKey: MessageKey;
+  /** ช่อง + รหัสที่ server ปฏิเสธ (ผลต่อรายการของ 207 / problem ของทั้งคำขอ) — ใช้บอกเหตุผลเจาะจง (`itemErr.<code>`) · ไม่เก็บข้อความ */
+  errors?: { field: string; code: string }[];
+}
+
+/** เก็บไม่เกินนี้ต่อรายการ (กันแถวในฐานบวม) */
+const MAX_ERROR_FIELDS = 5;
+function fieldErrors(p: { errors?: unknown }): Pick<SyncError, 'errors'> {
+  if (!Array.isArray(p.errors)) return {};
+  const errors = p.errors
+    .filter(
+      (x): x is { field: string; code: string } =>
+        !!x && typeof x === 'object' && typeof x.field === 'string' && typeof x.code === 'string',
+    )
+    .slice(0, MAX_ERROR_FIELDS)
+    .map((x) => ({ field: x.field.slice(0, 120), code: x.code.slice(0, 64) }));
+  return errors.length ? { errors } : {};
 }
 
 /** รายการชนิดใหม่ของ outbox (lane mops — DR-24) → ชื่อ array ใน body ของ `POST /v1/driver/events` */
@@ -344,7 +368,12 @@ type Outcome = 'ok' | 'transient' | 'paused';
 
 function errOf(e: unknown): SyncError {
   if (e instanceof ApiProblemError)
-    return { code: e.code, status: e.status, messageKey: e.messageKey };
+    return {
+      code: e.code,
+      status: e.status,
+      messageKey: e.messageKey,
+      ...fieldErrors(e.problem),
+    };
   if (e instanceof NetworkError) return { code: 'network', status: null, messageKey: e.messageKey };
   return { code: 'client_error', status: null, messageKey: 'apiErr.generic' };
 }
@@ -821,7 +850,13 @@ export function createSyncEngine(deps: SyncDeps) {
           } else if (x.status === 'rejected') {
             const code = x.error?.code ?? 'rejected';
             const status = x.error?.status ?? 422;
-            const e = new ApiProblemError({ type: 'about:blank', title: code, status, code });
+            const e = new ApiProblemError({
+              type: 'about:blank',
+              title: code,
+              status,
+              code,
+              ...(x.error?.errors ? { errors: x.error.errors } : {}),
+            });
             await markFailed(r.seq, errOf(e));
           } else {
             synced += 1;
@@ -1044,6 +1079,7 @@ export function createSyncEngine(deps: SyncDeps) {
 
   /**
    * M17 "ไม่ส่งรายการนี้": ทางออกของใบตรวจรถที่ server ไม่รับถาวร (แอป 0.0.2 — `critical_na`) ซึ่งขวางการออกจากระบบ
+   * และรายการค่าใช้จ่ายที่ server ปฏิเสธถาวร (UAT 13 ธ.ค. 2569 — `vehicle_required`) · รูปใบเสร็จ/รูปของใบอัปโหลดต่อเป็นหลักฐานแล้วออกจากคิว
    * ลองส่งอีกครั้งก่อนเสมอ → ยังถูกปฏิเสธ จึงส่งใบเดิมทั้งก้อน + เหตุผลให้ server เก็บ แล้วค่อยเอาออกจากคิว (server ไม่รับ = ไม่เอาออก)
    * รูปของใบยังอยู่ในคิวและต้องอัปโหลดให้ครบ · `sent` = รอบนี้ส่งได้ · `pending` = ไม่เข้าเงื่อนไข ไม่เอาออก
    */
@@ -1059,12 +1095,13 @@ export function createSyncEngine(deps: SyncDeps) {
         [id],
       );
     const kind = (await read())?.kind;
-    if (kind !== 'dvirReport' && kind !== 'dvirOverride') return 'pending';
+    if (kind !== 'dvirReport' && kind !== 'dvirOverride' && kind !== 'expense') return 'pending';
     await retryFailed([id]);
     const row = await read();
     if (!row) return 'pending';
     if (row.state === 'synced') return 'sent';
-    const body = JSON.parse(row.body) as DriverDvirItem | DriverDvirOverrideItem;
+    const body = JSON.parse(row.body) as
+      DriverDvirItem | DriverDvirOverrideItem | DriverExpenseItem;
     const ref =
       'dvirClientEventId' in body
         ? await db.getFirstAsync(
