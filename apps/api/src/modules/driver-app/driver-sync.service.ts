@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import type { StopEvent } from '@prisma/client';
 import {
   isOutsideGeofence,
@@ -68,6 +68,12 @@ import {
 
 const field422 = (field: string, code: string, message: string) =>
   new ProblemException('validation_failed', undefined, [{ field, code, message }]);
+
+/** ค่าใน log: ตัวอักษรของรหัส/ชื่อช่องเท่านั้น (ชื่อช่องมาจาก body ของแอป — กันแทรกบรรทัด/ข้อความยาว) */
+const logToken = (v: unknown) =>
+  String(v ?? '-')
+    .replace(/[^A-Za-z0-9_.[\]-]/g, '?')
+    .slice(0, 80);
 
 /** ปัญหาชั่วคราว (ลองใหม่แล้วอาจผ่าน) — ไม่ตอบ `rejected` (แอปจะลบออกจากคิว) แต่ให้ทั้งคำขอล้มเพื่อส่งใหม่ (idempotent) */
 const RETRYABLE = new Set(['concurrent_update', 'rate_limited', 'idempotency_in_progress']);
@@ -160,6 +166,7 @@ function podEvidence(p: DriverPodDto, cipher: () => FieldCipher): Record<string,
  */
 @Injectable()
 export class DriverSyncService {
+  private readonly log = new Logger('DriverSync');
   private cipherInstance?: FieldCipher;
   constructor(
     private readonly db: DbService,
@@ -174,6 +181,25 @@ export class DriverSyncService {
   ) {}
 
   private cipher = (): FieldCipher => (this.cipherInstance ??= new FieldCipher());
+
+  /**
+   * UAT 13 ธ.ค. 2569: รายการที่ถูกปฏิเสธต้องไล่จาก log ได้ — เฉพาะ ชนิด / รหัส / ช่อง / คนขับ / clientEventId
+   * (ไม่มีค่าที่คนขับกรอก ข้อความ error รูป หรือข้อมูลส่วนบุคคล)
+   */
+  private logRejected(results: DriverSyncResultDto[]): void {
+    const driverId = encodeId('driver', this.scope.who().id);
+    for (const r of results) {
+      if (r.status !== 'rejected') continue;
+      const fields = (r.error?.errors ?? [])
+        .slice(0, 5)
+        .map((x) => `${logToken(x.field)}:${logToken(x.code)}`)
+        .join(',');
+      this.log.warn(
+        `driver event rejected kind=${r.kind} code=${logToken(r.error?.code)} status=${r.error?.status ?? '-'} ` +
+          `fields=${fields || '-'} driverId=${driverId} clientEventId=${r.clientEventId ?? '-'}`,
+      );
+    }
+  }
 
   /** เวอร์ชันแอปของเครื่องนี้ (snapshot ลง event) — header `X-App-Version` ก่อน แล้วค่าที่เครื่องลงทะเบียนไว้ */
   private async appVersion(header: string | undefined): Promise<string | null> {
@@ -279,6 +305,7 @@ export class DriverSyncService {
           }).catch((e: unknown) => rejected(kind, raw, e, `${key}.${i}.`)),
         );
     const ms = Date.now() - started;
+    this.logRejected(results);
     await this.count(results, ms);
     await this.audit.record({
       action: 'driver.events_synced',

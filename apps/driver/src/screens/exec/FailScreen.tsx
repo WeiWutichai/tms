@@ -117,6 +117,8 @@ export function FailScreen() {
   const [barcodes, setBarcodes] = useState<string[]>([]);
   const [scanning, setScanning] = useState(false);
   const pad = useRef<SignaturePadHandle | null>(null);
+  // นิ้วอยู่ในช่องลายเซ็น = จอไม่เลื่อน (UAT 13 ธ.ค. — ลากเฉียง/แนวตั้งแล้วจอแย่งนิ้ว เส้นขาด)
+  const [signing, setSigning] = useState(false);
   const days = useMemo(() => nextDays(new Date()), []);
   const failRules = useMemo(
     () => podRules(stop ? stop.deliveryOrders.map((d) => d.podRequirements?.failure) : []),
@@ -310,7 +312,12 @@ export function FailScreen() {
         onBack={() => x.nav.goBack()}
         sync={x.sync}
       />
-      <ScrollView style={s.scroll} keyboardShouldPersistTaps="handled" testID="fail-scroll">
+      <ScrollView
+        style={s.scroll}
+        keyboardShouldPersistTaps="handled"
+        scrollEnabled={!signing}
+        testID="fail-scroll"
+      >
         {cam.denied ? <CamCallout onFix={() => void cam.fix()} /> : null}
         <HeadBlock title={stop.site.name}>
           {isPickup ? null : (
@@ -385,7 +392,12 @@ export function FailScreen() {
           <>
             <SectionLabel>{t('pod.proof')}</SectionLabel>
             <Block>
-              <SignaturePad ref={pad} onChange={setHasSig} testID="fail-sig" />
+              <SignaturePad
+                ref={pad}
+                onChange={setHasSig}
+                onSigning={setSigning}
+                testID="fail-sig"
+              />
               <TextField
                 label={t('pod.name')}
                 placeholder={t('pod.namePh')}

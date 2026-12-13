@@ -382,6 +382,87 @@ describe('M4 ยืนยันการส่ง + M5 สรุป (P2D-ST4-T03
   });
 });
 
+describe('ช่องลายเซ็นล็อกการเลื่อนจอระหว่างเซ็น (UAT 13 ธ.ค. — ลากเฉียง/แนวตั้งแล้วเส้นขาด)', () => {
+  const ev = (x: number, y: number, touches = 0) => ({
+    nativeEvent: { locationX: x, locationY: y, touches: Array(touches).fill({}) },
+  });
+  const scrollOn = (id: string) => screen.getByTestId(id).props.scrollEnabled !== false;
+
+  it('M4: แตะในกรอบ → ScrollView แม่เลื่อนไม่ได้ · ลากแนวตั้ง/เฉียงยังเก็บเส้น · ยกนิ้ว → เลื่อนได้อีก + เซ็นแล้ว', async () => {
+    await boot(data({ at: 'drop', success: PROFILE_A }));
+    await toPod();
+    const pad = screen.getByTestId('pod-sig');
+    expect(scrollOn('pod-scroll')).toBe(true);
+    await fireEvent(pad, 'touchStart', ev(10, 10, 1));
+    expect(scrollOn('pod-scroll')).toBe(false);
+    // Android: grant คืน true = กัน view ของ native (ScrollView) แย่งนิ้ว
+    let blocksNative: unknown;
+    await run(async () => {
+      blocksNative = pad.props.onResponderGrant(ev(10, 10, 1));
+    });
+    expect(blocksNative).toBe(true);
+    expect(pad.props.onResponderTerminationRequest()).toBe(false);
+    await fireEvent(pad, 'responderMove', ev(12, 80, 1)); // แนวตั้ง
+    await fireEvent(pad, 'responderMove', ev(60, 140, 1)); // เฉียง
+    expect(scrollOn('pod-scroll')).toBe(false);
+    await fireEvent(pad, 'responderRelease', ev(60, 140));
+    await fireEvent(pad, 'touchEnd', ev(60, 140, 0));
+    expect(scrollOn('pod-scroll')).toBe(true);
+    expect(screen.getByTestId('pod-sig-clear')).toBeOnTheScreen();
+  });
+
+  it('M4: ถูกแย่งนิ้ว (responderTerminate / touchCancel) → ปลดล็อกเสมอ + เก็บเส้นที่ลากแล้ว · ยังมีนิ้วอื่นค้าง = ยังล็อก', async () => {
+    await boot(data({ at: 'drop', success: PROFILE_A }));
+    await toPod();
+    const pad = screen.getByTestId('pod-sig');
+    await fireEvent(pad, 'touchStart', ev(10, 10, 1));
+    await fireEvent(pad, 'responderGrant', ev(10, 10, 1));
+    await fireEvent(pad, 'responderMove', ev(20, 90, 1));
+    expect(scrollOn('pod-scroll')).toBe(false);
+    await fireEvent(pad, 'responderTerminate', ev(20, 90));
+    expect(scrollOn('pod-scroll')).toBe(true);
+    expect(screen.getByTestId('pod-sig-clear')).toBeOnTheScreen();
+    // touchCancel อย่างเดียว (ไม่เคยได้ responder) ก็ปลด
+    await fireEvent(pad, 'touchStart', ev(10, 10, 1));
+    expect(scrollOn('pod-scroll')).toBe(false);
+    await fireEvent(pad, 'touchCancel', ev(10, 10));
+    expect(scrollOn('pod-scroll')).toBe(true);
+    // สองนิ้ว: ยกนิ้วแรก (ยังเหลือ 1) = ยังล็อก · ยกนิ้วสุดท้าย = ปลด
+    await fireEvent(pad, 'touchStart', ev(10, 10, 2));
+    await fireEvent(pad, 'touchEnd', ev(10, 10, 1));
+    expect(scrollOn('pod-scroll')).toBe(false);
+    await fireEvent(pad, 'touchEnd', ev(10, 10, 0));
+    expect(scrollOn('pod-scroll')).toBe(true);
+  });
+
+  it('M4: สลับเป็น "รูปใบส่งของ" ระหว่างล็อกค้าง (กรอบถูกถอด) → ปลดล็อก', async () => {
+    await boot(data({ at: 'drop' }));
+    await toPod();
+    await fireEvent(screen.getByTestId('pod-sig'), 'touchStart', ev(10, 10, 1));
+    expect(scrollOn('pod-scroll')).toBe(false);
+    await fireEvent.press(screen.getByTestId('pod-proof-paper'));
+    expect(screen.queryByTestId('pod-sig')).toBeNull();
+    expect(scrollOn('pod-scroll')).toBe(true);
+  });
+
+  it('M13: ช่องลายเซ็นของชุดไม่สำเร็จล็อก/ปลด ScrollView ของจอเหมือนกัน', async () => {
+    await boot(
+      data({ at: 'drop', failure: [{ key: 'signature', type: 'SIGNATURE', level: 'REQUIRED' }] }),
+    );
+    await toPod();
+    await fireEvent.press(screen.getByTestId('bottom-bar-secondary'));
+    await screen.findByTestId('screen-fail');
+    const pad = screen.getByTestId('fail-sig');
+    expect(scrollOn('fail-scroll')).toBe(true);
+    await fireEvent(pad, 'touchStart', ev(10, 10, 1));
+    expect(scrollOn('fail-scroll')).toBe(false);
+    await fireEvent(pad, 'responderGrant', ev(10, 10, 1));
+    await fireEvent(pad, 'responderMove', ev(30, 120, 1));
+    await fireEvent(pad, 'responderTerminate', ev(30, 120));
+    expect(scrollOn('fail-scroll')).toBe(true);
+  });
+});
+
 describe('M13 ส่งไม่สำเร็จ / บางส่วน (P2D-ST4-T04)', () => {
   it('ส่ง 80/100 → M4 "บันทึกส่งบางส่วน" → M13 เหตุผลปฏิเสธรับ → COMPLETE PARTIAL + บรรทัดส่งได้ 80 (คืน 20) + เหตุผลต่อบรรทัด', async () => {
     const { t } = await boot(data({ at: 'drop' }));
@@ -540,7 +621,14 @@ describe('M16 จบเที่ยว (P2D-ST4-T05)', () => {
     expect(await outbox(t)).toHaveLength(0);
     await fireEvent.changeText(screen.getByTestId('end-odo'), '245366');
     expect(screen.getByTestId('end-dist')).toHaveTextContent('ระยะทาง 186 กม.');
+    expect(screen.queryByTestId('end-odo-photo-done')).toBeNull();
     await shoot('end-odo-photo');
+    // UAT 13 ธ.ค.: ถ่ายแล้วเห็นรูปย่อ + เวลา + "ถ่ายรูปหน้าปัดแล้ว" ค้างบนจอ (ไม่ใช่แค่ toast) · ปุ่มกล้องยังกดถ่ายใหม่ได้
+    expect(
+      within(screen.getByTestId('end-odo-photo-done')).getByText('ถ่ายรูปหน้าปัดแล้ว'),
+    ).toBeOnTheScreen();
+    expect(screen.getAllByTestId('end-odo-photo-thumb')).toHaveLength(1);
+    expect(screen.getByTestId('end-odo-photo')).toBeEnabled();
     // review L-1: ต้นฉบับเต็มความละเอียดจากกล้อง (ไม่มีลายน้ำ) ถูกสั่งลบหลังประมวลผล
     expect(media.discarded).toEqual(['file:///cache/raw-1.jpg']);
     await fireEvent.press(screen.getByTestId('end-primary'));

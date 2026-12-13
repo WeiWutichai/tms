@@ -75,3 +75,18 @@ it('ไม่ส่งผลตรวจรถ: หัวรายการ + �
   expect(screen.queryByText('สำเร็จ')).toBeNull();
   expect(container.textContent).not.toContain('{');
 });
+
+it('ไม่ส่งรายการค่าใช้จ่าย: หัวรายการ + ประเภท/ยอด + ป้าย "ไม่เข้าระบบ"', () => {
+  const t = (k: string, v?: Record<string, string | number>) =>
+    k === 'fuel.type.TOLL' ? 'ทางด่วน' : `${k}${v ? JSON.stringify(v) : ''}`;
+  const d = describeDriverEvent(t as never, (x) => x, {
+    action: 'driver.expense_discarded',
+    after: { kind: 'expense', entryType: 'TOLL', amount: '85.00', errorCode: 'validation_failed' },
+  });
+  expect(d).toMatchObject({
+    title: 'drv.hist.expenseDiscarded',
+    badge: 'drv.hist.notRecorded',
+    tone: 'warn',
+    lines: ['drv.hist.expenseLine{"type":"ทางด่วน","amt":"85.00"}'],
+  });
+});

@@ -76,6 +76,16 @@ export function Block({ children, testID }: { children: ReactNode; testID?: stri
   );
 }
 
+/** รูปย่อ 72 มุม 10 + เวลาที่ถ่าย 12px มุมล่าง (ชิ้นเดียวกับใน `photos()` — ใช้เดี่ยวได้ เช่น รูปหน้าปัดของ M16) */
+export function PhotoThumb({ shot, testID }: { shot: Shot; testID?: string }) {
+  return (
+    <View style={s.thumb} testID={testID}>
+      <Image source={{ uri: shot.uri }} style={StyleSheet.absoluteFill} />
+      <Text style={s.thumbTime}>{hhmm(shot.takenAt)}</Text>
+    </View>
+  );
+}
+
 /** แถบรูป (`photos()`): รูปย่อ 72 มุม 10 + เวลาที่ถ่าย 12px มุมล่าง · ปุ่มขอบ "ถ่ายรูป" */
 export function PhotoStrip({
   shots,
@@ -97,10 +107,7 @@ export function PhotoStrip({
       keyboardShouldPersistTaps="handled"
     >
       {shots.map((p) => (
-        <View key={p.clientDocumentId} style={s.thumb} testID={`${testID ?? 'photo'}-thumb`}>
-          <Image source={{ uri: p.uri }} style={StyleSheet.absoluteFill} />
-          <Text style={s.thumbTime}>{hhmm(p.takenAt)}</Text>
-        </View>
+        <PhotoThumb key={p.clientDocumentId} shot={p} testID={`${testID ?? 'photo'}-thumb`} />
       ))}
       <OutlineButton
         icon="camera"

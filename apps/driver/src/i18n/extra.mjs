@@ -114,6 +114,15 @@ export const EXTRA = {
   'end.failed': { zh: '送货失败' },
   'done.items': { en: 'Items' },
   'end.drops': { en: 'Drops', zh: '送货点' },
+  'exp.noVehTitle': { en: 'No vehicle is linked to you yet', zh: '尚未为您绑定车辆' },
+  'exp.noVehDesc': {
+    en: 'Ask your dispatcher to assign your regular vehicle, or record expenses during a trip',
+    zh: '请联系调度为您指定固定车辆，或在行程中记录费用',
+  },
+  'itemErr.vehicle_required': {
+    en: 'No vehicle is linked to you yet. Ask your dispatcher to assign your regular vehicle, or record this during a trip',
+    zh: '尚未为您绑定车辆。请联系调度为您指定固定车辆，或在行程中记录',
+  },
   'date.months': {
     en: 'Jan,Feb,Mar,Apr,May,Jun,Jul,Aug,Sep,Oct,Nov,Dec',
     zh: '1月,2月,3月,4月,5月,6月,7月,8月,9月,10月,11月,12月',

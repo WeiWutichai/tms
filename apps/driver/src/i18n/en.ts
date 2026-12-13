@@ -246,6 +246,9 @@ export const en: Partial<Record<MessageKey, string>> = {
   'exp.odo': 'Odometer (km)',
   'exp.notePh': 'Optional',
   'exp.send': 'Send to accounting for review',
+  'exp.noVehTitle': 'No vehicle is linked to you yet',
+  'exp.noVehDesc':
+    'Ask your dispatcher to assign your regular vehicle, or record expenses during a trip',
   'dvir.title': 'Pre-trip check',
   'dvir.allOk': 'All OK',
   'dvir.ok': 'OK',
@@ -355,4 +358,6 @@ export const en: Partial<Record<MessageKey, string>> = {
   'sess.title': 'Session expired',
   'sess.body': 'Sign in again to continue. Saved data is still on this device.',
   'sess.login': 'Sign in',
+  'itemErr.vehicle_required':
+    'No vehicle is linked to you yet. Ask your dispatcher to assign your regular vehicle, or record this during a trip',
 };

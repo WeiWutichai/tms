@@ -13,10 +13,11 @@ import { StatusBadge, type BadgeKey } from '../../components/StatusBadge';
 import { Toast, useToast } from '../../components/Toast';
 import { NetworkError, SessionExpiredError } from '../../api/errors';
 import type { DriverExpenses, ExpenseEntryType, ExpenseStatus } from '../../api/types';
-import { useT, type T } from '../../i18n';
+import { useT, type MessageKey, type T } from '../../i18n';
 import { useJobs } from '../../jobs/context';
 import type { RootStackParamList } from '../../navigation/types';
 import { getMeta, setMeta } from '../../offline/db';
+import { syncErrorKey } from '../../offline/errorText';
 import { moneyNum } from '../../ops/money';
 import { expensesOf, useOpsItems } from '../../ops/outbox';
 import { useApp } from '../../session/context';
@@ -49,6 +50,8 @@ export interface ExpRow {
   liters: string | null;
   odometerKm: number | null;
   note: string | null;
+  /** รายการในเครื่องที่ server ไม่รับ: เหตุผล (เจาะจงถ้า server บอกรหัส — UAT 13 ธ.ค. 2569) · แก้/นำออกที่คิวส่งข้อมูล */
+  why: MessageKey | null;
 }
 
 /**
@@ -78,6 +81,7 @@ export function expenseRows(
       liters: x.body.liters ?? null,
       odometerKm: x.body.odometerKm ?? null,
       note: x.body.note ?? null,
+      why: x.state === 'failed' ? syncErrorKey(x.error) : null,
     });
   }
   for (const x of server?.expenses ?? [])
@@ -90,6 +94,7 @@ export function expenseRows(
       liters: x.liters,
       odometerKm: x.odometerKm,
       note: x.status === 'REJECTED' ? x.rejectReason : null,
+      why: null,
     });
   return rows.sort((a, b) => b.occurredAt.localeCompare(a.occurredAt));
 }
@@ -192,6 +197,11 @@ export function AdvScreen() {
                       .filter(Boolean)
                       .join(' · ')}
                   </Text>
+                  {r.why ? (
+                    <Text style={s.rowErr} testID={`exp-row-why-${r.key}`}>
+                      {t(r.why)}
+                    </Text>
+                  ) : null}
                 </View>
                 <View style={s.right}>
                   <Text style={s.amt}>{baht(t, r.amount)}</Text>
@@ -262,6 +272,8 @@ const s = StyleSheet.create({
   mid: { flex: 1, minWidth: 0 },
   rowTitle: { ...text.rowTitle, color: color.text },
   rowSub: { ...text.rowSub, color: color.text2, fontVariant: ['tabular-nums'] },
+  // เหตุผลที่ส่งไม่ได้ — แบบเดียวกับแถวคิวส่งข้อมูล (qu.pend: บรรทัดรองสีแดง)
+  rowErr: { ...text.rowSub, color: color.err },
   right: { alignItems: 'flex-end', gap: space[4] },
   amt: { ...text.button, color: color.text, fontVariant: ['tabular-nums'] },
   empty: {

@@ -1,5 +1,5 @@
 import type { Schemas } from '@tms/contracts';
-import type { MessageKey } from '../../i18n/th';
+import { th, type MessageKey } from '../../i18n/th';
 
 type T = (k: MessageKey, v?: Record<string, string | number>) => string;
 interface Discarded {
@@ -27,6 +27,25 @@ export function describeDriverEvent(
     return { title: t('drv.hist.ack'), tone: 'ok' as const, icon: 'check' };
   if (r.action === 'driver.events_synced')
     return { title: t('drv.hist.synced'), tone: 'info' as const, icon: 'refresh-cw' };
+  if (r.action === 'driver.expense_discarded') {
+    // รายการค่าใช้จ่ายที่ระบบไม่รับและคนขับยืนยันไม่ส่ง (UAT 13 ธ.ค. 2569) — ไม่มีรายการในน้ำมัน/ค่าใช้จ่าย
+    const e = (r.after ?? {}) as { entryType?: string | null; amount?: string | null };
+    const typeKey = `fuel.type.${e.entryType ?? ''}`;
+    return {
+      title: t('drv.hist.expenseDiscarded'),
+      tone: 'warn' as const,
+      icon: 'triangle-alert',
+      badge: t('drv.hist.notRecorded'),
+      lines: e.amount
+        ? [
+            t('drv.hist.expenseLine', {
+              type: typeKey in th ? t(typeKey as MessageKey) : (e.entryType ?? '—'),
+              amt: e.amount,
+            }),
+          ]
+        : [],
+    };
+  }
   if (r.action !== 'driver.dvir_discarded') return undefined;
   const a = (r.after ?? {}) as Discarded;
   if (a.kind === 'dvirOverride')

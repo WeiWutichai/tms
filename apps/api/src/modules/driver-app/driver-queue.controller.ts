@@ -21,15 +21,24 @@ import { DvirService } from '../dvir/dvir.service';
 import { lockKey } from '../master/master-kit';
 import { NotificationEvents } from '../notifications/notification-events';
 import { DRIVER_QUEUE_ITEM, driverActor, lockDriverFiles } from './driver-files';
-import { DriverDvirReportDto } from './driver-ops.dto';
+import { DriverDvirReportDto, DriverExpenseItemDto } from './driver-ops.dto';
 import { DriverOpsService } from './driver-ops.service';
-import { DriverDiscardItemDto, DriverDiscardResultDto } from './driver-queue.dto';
+import {
+  DISCARD_STATUSES,
+  DriverDiscardItemDto,
+  DriverDiscardResultDto,
+  isExpenseDiscardStatus,
+} from './driver-queue.dto';
 import { DriverScope } from './driver-scope';
 
 const MAX_ITEM_BYTES = 64 * 1024;
 /** คนขับหนึ่งคนยืนยันไม่ส่งได้ต่อ 24 ชม. (กันใช้เป็นช่องเขียนขยะ) */
 export const DISCARD_PER_DAY = 20;
 const ACTION = 'driver.dvir_discarded';
+/** ค่าใช้จ่ายที่ server ไม่รับและคนขับยืนยันไม่ส่ง (UAT 13 ธ.ค. 2569) — ไม่แจ้งผู้จ่ายงาน (ไม่ใช่เรื่องความปลอดภัยของรถ) */
+const EXPENSE_ACTION = 'driver.expense_discarded';
+/** ปัญหาชั่วคราว (ชุดเดียวกับ sync) — ไม่ถือว่ารายการถูกปฏิเสธ */
+const RETRYABLE = new Set(['concurrent_update', 'rate_limited', 'idempotency_in_progress']);
 
 const bad = (field: string, code: string, message: string) =>
   new ProblemException('validation_failed', undefined, [{ field, code, message }]);
@@ -56,6 +65,7 @@ let probeSeq = 0;
 
 /**
  * ใบตรวจรถที่ server ไม่รับถาวร (เช่น แอป 0.0.2 ส่งข้อวิกฤตเป็น NA) — คนขับยืนยันไม่ส่ง + เหตุผล (ข้อยกเว้นแคบของ DRV-220)
+ * + รายการค่าใช้จ่ายที่ server ไม่รับถาวร (UAT 13 ธ.ค. 2569 เช่น `vehicle_required`): เก็บรายการเดิม + เหตุผล ไม่สร้างค่าใช้จ่าย ไม่แจ้งเตือน
  * server ลองบันทึกจริงแล้วย้อนทิ้งก่อน (ใบที่ยังส่งได้ = 409) · เก็บใบเดิมทั้งก้อน (audit append-only) · แจ้งผู้จ่ายงาน (ใบเดิมอาจมีข้อผิดปกติจริง) ·
  * สรุปให้คนอ่านอยู่ในประวัติของคนขับ · ไม่สร้าง/ไม่แก้ใบตรวจรถ
  */
@@ -78,9 +88,10 @@ export class DriverQueueController {
   @AllowReadOnlyTenant() // บันทึกหลักฐานอย่างเดียว
   @DriverApp()
   @ApiOperation({
-    summary: 'คนขับยืนยันไม่ส่งผลตรวจรถที่ระบบไม่รับ (+ เหตุผล)',
+    summary: 'คนขับยืนยันไม่ส่งผลตรวจรถ / รายการค่าใช้จ่ายที่ระบบไม่รับ (+ เหตุผล)',
     description:
-      'เฉพาะใบตรวจรถที่ระบบยังไม่รับ (404/422 เช่น ข้อวิกฤตเป็น NA · รถของเที่ยวเปลี่ยนแล้ว — server ลองซ้ำเองก่อน) และคำขอออกรถที่อ้างใบนั้น · เก็บใบเดิมและเหตุผลเป็นหลักฐาน แจ้งผู้จ่ายงาน ไม่นับว่าตรวจรถแล้ว · ' +
+      'รายการค่าใช้จ่าย (`kind = expense`) ที่ระบบยังไม่รับด้วย 4xx ถาวร (เช่น `vehicle_required` — server ลองซ้ำเองก่อน): เก็บรายการเดิมและเหตุผลเป็นหลักฐาน ไม่บันทึกเป็นค่าใช้จ่าย ไม่แจ้งผู้จ่ายงาน · รูปใบเสร็จอัปโหลดต่อได้ด้วย clientEventId เดิม · ' +
+      'ใบตรวจรถ: เฉพาะใบตรวจรถที่ระบบยังไม่รับ (404/422 เช่น ข้อวิกฤตเป็น NA · รถของเที่ยวเปลี่ยนแล้ว — server ลองซ้ำเองก่อน) และคำขอออกรถที่อ้างใบนั้น · เก็บใบเดิมและเหตุผลเป็นหลักฐาน แจ้งผู้จ่ายงาน ไม่นับว่าตรวจรถแล้ว · ' +
       'ส่งซ้ำ (clientEventId เดิม) = 200 ไม่บันทึก/แจ้งซ้ำ · รูปของใบอัปโหลดต่อได้ที่ `POST /v1/documents` ด้วย clientEventId เดิม',
   })
   @ApiOkResponse({ type: DriverDiscardResultDto })
@@ -97,14 +108,25 @@ export class DriverQueueController {
       throw bad('item', 'mismatch', 'item.clientEventId must match clientEventId');
     const raw = body.item;
     const isReport = body.kind === 'dvirReport';
-    if (!isReport && !isUUID(raw.dvirClientEventId))
+    const isExpense = body.kind === 'expense';
+    if (
+      isExpense
+        ? !isExpenseDiscardStatus(body.errorStatus)
+        : !DISCARD_STATUSES.includes(body.errorStatus)
+    )
+      throw bad('errorStatus', 'invalid', 'this status cannot be discarded');
+    if (body.kind === 'dvirOverride' && !isUUID(raw.dvirClientEventId))
       throw bad('item', 'invalid', 'item.dvirClientEventId must be a UUID');
     const tx = this.db.tx;
     const tenantId = requestContext.require().tenantId!;
     const me = this.scope.who();
-    const reportId = (isReport ? clientEventId : String(raw.dvirClientEventId)).toLowerCase();
+    const reportId = (
+      body.kind === 'dvirOverride' ? String(raw.dvirClientEventId) : clientEventId
+    ).toLowerCase();
     await lockDriverFiles(tx, tenantId, me.id);
-    await lockKey(tx, `dvir.client:${reportId}`); // ตัวเดียวกับ DvirService.submit
+    // ตัวเดียวกับ DvirService.submit / FuelLogsService.recordFromDriverId
+    const rawCev = String(raw.clientEventId).trim();
+    await lockKey(tx, isExpense ? `fuel_log.cev:${me.id}:${rawCev}` : `dvir.client:${reportId}`);
 
     const stored = (id: string) =>
       tx.auditLog.findFirst({
@@ -117,14 +139,23 @@ export class DriverQueueController {
         throw conflict('client_event_id_conflict', 'clientEventId belongs to another driver');
       return { recordedAt: prior.at.toISOString() };
     }
-    if (await tx.dvirReport.count({ where: { clientEventId: reportId } }))
-      throw conflict('already_accepted', 'this inspection was already accepted');
+    if (
+      isExpense
+        ? await tx.fuelLog.count({
+            where: { driverId: me.id, clientEventId: { in: [rawCev, clientEventId] } },
+          })
+        : await tx.dvirReport.count({ where: { clientEventId: reportId } })
+    )
+      throw conflict(
+        'already_accepted',
+        isExpense ? 'this expense was already accepted' : 'this inspection was already accepted',
+      );
     const recent = await tx.auditLog.count({
       where: {
         tenantId,
         entityType: 'driver',
         entityId: me.id,
-        action: ACTION,
+        action: { in: [ACTION, EXPENSE_ACTION] },
         at: { gt: new Date(Date.now() - 86_400_000) },
       },
     });
@@ -135,9 +166,28 @@ export class DriverQueueController {
 
     const reason = body.reason.trim();
     let summary: Record<string, unknown>;
-    if (isReport) {
+    if (isExpense) {
+      const dto = await parse(DriverExpenseItemDto, raw);
+      if (dto && !(await this.refused(() => this.ops.applyExpense(dto), isExpenseDiscardStatus)))
+        throw conflict('not_refused', 'this expense can still be sent');
+      // สรุปให้คนอ่านในประวัติคนขับ — ค่าดิบที่ผ่านรูปแบบเท่านั้น (รายการเต็มอยู่ใน audit ของ driver_queue_item)
+      summary = {
+        entryType: typeof raw.entryType === 'string' ? raw.entryType.slice(0, 20) : null,
+        amount:
+          typeof raw.amount === 'string' && /^\d{1,12}(\.\d{1,2})?$/.test(raw.amount)
+            ? raw.amount
+            : null,
+        errorCode: body.errorCode,
+      };
+    } else if (isReport) {
       const dto = await parse(DriverDvirReportDto, raw);
-      if (dto && !(await this.refused(dto)))
+      if (
+        dto &&
+        !(await this.refused(
+          () => this.ops.applyDvir(dto),
+          (st) => DISCARD_STATUSES.includes(st),
+        ))
+      )
         throw conflict('not_refused', 'this inspection can still be sent');
       const x = await this.dvir.describeRaw(
         typeof raw.vehicleId === 'string' ? tryDecodeId('vehicle', raw.vehicleId) : null,
@@ -178,7 +228,7 @@ export class DriverQueueController {
       reason,
     });
     await this.audit.record({
-      action: ACTION,
+      action: isExpense ? EXPENSE_ACTION : ACTION,
       entityType: 'driver',
       entityId: me.id,
       after: { kind, clientEventId, occurredAt, discardedAt, ...summary },
@@ -188,10 +238,13 @@ export class DriverQueueController {
   }
 
   /**
-   * ใบนี้ยังถูกปฏิเสธไหม — เรียก `applyDvir` ตัวจริงใน SAVEPOINT ที่**ย้อนทิ้งเสมอ** (ใบสั่งซ่อม/แจ้งเตือน/เลขเอกสาร/audit ไม่เหลือ)
-   * 404 / 422 = ปฏิเสธ · เวลาในอนาคต (นาฬิกาเครื่อง) = ยังส่งได้ภายหลัง · problem อื่น = ไม่ถือว่าปฏิเสธ · error ผิดคาด = โยนต่อ
+   * รายการนี้ยังถูกปฏิเสธไหม — เรียกตัวบันทึกจริง (`applyDvir` / `applyExpense`) ใน SAVEPOINT ที่**ย้อนทิ้งเสมอ** (ใบสั่งซ่อม/แจ้งเตือน/เลขเอกสาร/audit ไม่เหลือ)
+   * สถานะที่ `isRefusal` รับ (ใบตรวจรถ 404/422 · ค่าใช้จ่าย 4xx ถาวรของรายการ) = ปฏิเสธ · เวลาในอนาคต (นาฬิกาเครื่อง) = ยังส่งได้ภายหลัง · problem อื่น = ไม่ถือว่าปฏิเสธ · error ผิดคาด = โยนต่อ
    */
-  private async refused(dto: DriverDvirReportDto): Promise<boolean> {
+  private async refused(
+    apply: () => Promise<unknown>,
+    isRefusal: (status: number) => boolean,
+  ): Promise<boolean> {
     const tx = this.db.tx;
     const sp = `tms_dvir_probe_${++probeSeq}`;
     await tx.$executeRawUnsafe(`SAVEPOINT ${sp}`);
@@ -205,7 +258,7 @@ export class DriverQueueController {
           readMemo: undefined,
           importDryRun: true,
         },
-        () => this.ops.applyDvir(dto),
+        apply,
       );
     } catch (e) {
       err = e;
@@ -216,6 +269,10 @@ export class DriverQueueController {
     if (err === null) return false;
     if (!(err instanceof ProblemException)) throw err;
     const status = PROBLEMS[err.code].status;
-    return (status === 404 || status === 422) && !err.errors?.some((x) => x.code === 'future');
+    return (
+      isRefusal(status) &&
+      !RETRYABLE.has(err.code) &&
+      !err.errors?.some((x) => x.code === 'future' || x.code === 'in_future')
+    );
   }
 }

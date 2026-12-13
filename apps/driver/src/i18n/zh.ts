@@ -243,6 +243,8 @@ export const zh: Partial<Record<MessageKey, string>> = {
   'exp.odo': '里程（公里）',
   'exp.notePh': '可选',
   'exp.send': '提交财务审核',
+  'exp.noVehTitle': '尚未为您绑定车辆',
+  'exp.noVehDesc': '请联系调度为您指定固定车辆，或在行程中记录费用',
   'dvir.title': '出车检查',
   'dvir.allOk': '全部正常',
   'dvir.ok': '正常',
@@ -351,4 +353,5 @@ export const zh: Partial<Record<MessageKey, string>> = {
   'sess.title': '会话已过期',
   'sess.body': '请重新登录以继续，已保存的数据仍在设备上',
   'sess.login': '登录',
+  'itemErr.vehicle_required': '尚未为您绑定车辆。请联系调度为您指定固定车辆，或在行程中记录',
 };

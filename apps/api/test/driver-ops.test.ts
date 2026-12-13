@@ -2,6 +2,7 @@ import { randomUUID } from 'node:crypto';
 import type { NestExpressApplication } from '@nestjs/platform-express';
 import { DVIR_DEFAULT_TEMPLATE, SYSTEM_ROLES } from '@tms/domain';
 import request from 'supertest';
+import { Logger } from '@nestjs/common';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { encodeId, tryDecodeId } from '../src/common/ids';
 import { ProblemException } from '../src/common/problem';
@@ -568,6 +569,140 @@ describe('lane mops: แจ้งปัญหา / ค่าใช้จ่า�
     await api(app, s.token).get('/v1/driver/expenses?month=2026-13').expect(422);
   }, 120_000);
 
+  it('UAT 13 ธ.ค.: คนขับไม่มีรถประจำ/ไม่มีเที่ยว → ค่าใช้จ่าย rejected `vehicle_required` (บอกช่อง) + log เหตุผลแบบไม่มีข้อมูลที่กรอก · ยืนยันไม่ส่งได้ (เก็บหลักฐาน ไม่สร้างค่าใช้จ่าย) · ใบเสร็จอัปโหลดตามได้ · รายการที่ยังส่งได้/รับแล้ว ไม่รับ', async () => {
+    const URL_ = '/v1/driver/discarded-items';
+    const d = await newDriver(admin); // ไม่มีรถประจำ ไม่มีเที่ยว
+    const { token } = await driverTokenFor(db, tenantId, uuid('driver', d.id));
+    app.get(EntitlementService).invalidate();
+    const o = await setup();
+    const toll = (extra: object = {}) => ({
+      clientEventId: randomUUID(),
+      occurredAt: at(-8),
+      entryType: 'TOLL',
+      amount: '85.00',
+      stationName: 'ด่านลับสุดยอด',
+      note: 'หมายเหตุของคนขับ',
+      receiptDocumentId: randomUUID(),
+      ...extra,
+    });
+    const stuck = toll();
+    const warn = vi.spyOn(Logger.prototype, 'warn').mockImplementation(() => undefined);
+    let logged: string[];
+    try {
+      const r = await sync(token, { expenses: [stuck] }).expect(207);
+      expect(r.body.results[0]).toMatchObject({
+        kind: 'expense',
+        clientEventId: stuck.clientEventId,
+        status: 'rejected',
+        error: {
+          code: 'validation_failed',
+          status: 422,
+          errors: [{ field: 'expenses.0.vehicleId', code: 'vehicle_required' }],
+        },
+      });
+      logged = warn.mock.calls.map((c) => String(c[0])).filter((m) => m.includes('rejected'));
+    } finally {
+      warn.mockRestore();
+    }
+    // log: ชนิด / รหัส / ช่อง / คนขับ / clientEventId เท่านั้น
+    expect(logged).toHaveLength(1);
+    for (const x of [
+      'kind=expense',
+      'code=validation_failed',
+      'status=422',
+      'fields=expenses.0.vehicleId:vehicle_required',
+      `driverId=${d.id}`,
+      `clientEventId=${stuck.clientEventId}`,
+    ])
+      expect(logged[0]).toContain(x);
+    for (const x of ['85.00', 'ด่านลับสุดยอด', 'หมายเหตุของคนขับ', d.name, stuck.receiptDocumentId])
+      expect(logged[0]).not.toContain(x);
+
+    const of = (item: { clientEventId: string }, extra: object = {}) => ({
+      kind: 'expense',
+      clientEventId: item.clientEventId,
+      occurredAt: at(-8),
+      discardedAt: at(0),
+      reason: 'บันทึกใหม่ตอนมีเที่ยว',
+      errorCode: 'validation_failed',
+      errorStatus: 422,
+      item,
+      ...extra,
+    });
+    const code = async (body: object, tk = token) => {
+      const r = await api(app, tk).post(URL_).send(body);
+      return [r.status, r.body.errors?.[0]?.code ?? r.body.code];
+    };
+    const reserve = (tk: string, cid: string, kind = 'RECEIPT') =>
+      api(app, tk).post('/v1/documents').send({
+        clientDocumentId: randomUUID(),
+        kind,
+        mime: 'image/jpeg',
+        bytes: JPEG.length,
+        clientEventId: cid,
+      });
+    // สถานะที่ไม่ใช่ความผิดของรายการ = ไม่รับ · ยังไม่ทิ้ง = แนบใบเสร็จไม่ได้
+    for (const errorStatus of [401, 403, 408, 429, 500, 200])
+      expect((await code(of(stuck, { errorStatus })))[0], String(errorStatus)).toBe(422);
+    await reserve(token, stuck.clientEventId).expect(404);
+    // รายการที่ยังส่งได้ (คนขับมีรถ) / รับเข้าระบบแล้ว = 409
+    const fine = toll();
+    expect(await code(of(fine), o.token)).toEqual([409, 'not_refused']);
+    expect(await db.fuelLog.count({ where: { clientEventId: fine.clientEventId } })).toBe(0); // ลองแล้วย้อนทิ้ง
+    await sync(o.token, { expenses: [fine] }).expect(207);
+    expect(await code(of(fine), o.token)).toEqual([409, 'already_accepted']);
+
+    expect(await code(of(stuck))).toEqual([200, undefined]);
+    expect(await code(of(stuck))).toEqual([200, undefined]); // ส่งซ้ำ
+    expect(await code(of(stuck), o.token)).toEqual([409, 'client_event_id_conflict']);
+    expect(await db.fuelLog.count({ where: { clientEventId: stuck.clientEventId } })).toBe(0);
+    const kept = await db.auditLog.findMany({
+      where: { entityType: 'driver_queue_item', entityId: stuck.clientEventId },
+    });
+    expect(kept).toHaveLength(1);
+    expect(kept[0]!.after).toMatchObject({ kind: 'expense', errorStatus: 422, item: stuck });
+    const h = await api(app, admin).get(`/v1/drivers/${d.id}/history`).expect(200);
+    const rows = (h.body.data as { action: string; after: unknown; reason: string }[]).filter(
+      (x) => x.action === 'driver.expense_discarded',
+    );
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({
+      reason: 'บันทึกใหม่ตอนมีเที่ยว',
+      after: {
+        kind: 'expense',
+        clientEventId: stuck.clientEventId,
+        entryType: 'TOLL',
+        amount: '85.00',
+        errorCode: 'validation_failed',
+      },
+    });
+    // ไม่แจ้งผู้จ่ายงาน (ต่างจากใบตรวจรถ)
+    expect(await db.notification.count({ where: { tenantId, body: { contains: d.name } } })).toBe(
+      0,
+    );
+    // ใบเสร็จของรายการที่ไม่ส่ง: เจ้าของอัปโหลดตามได้ (เก็บเป็นหลักฐาน) · คนอื่น/ชนิดอื่น ไม่ได้
+    await reserve(o.token, stuck.clientEventId).expect(404);
+    await reserve(token, stuck.clientEventId, 'DVIR_PHOTO').expect(404);
+    const doc = await upload(token, 'RECEIPT', stuck.receiptDocumentId, stuck.clientEventId);
+    expect(
+      (await db.storedDocument.findUniqueOrThrow({ where: { id: doc.uuid } })).metadata,
+    ).toMatchObject({ clientEventId: stuck.clientEventId, discardedQueueItem: true });
+
+    // ทางปกติ: ฝ่ายจัดรถกำหนดรถประจำ → รายการที่ค้างอีกใบ "ส่งซ้ำ" ผ่าน (ไม่ต้องทิ้ง)
+    const later = toll();
+    expect((await sync(token, { expenses: [later] }).expect(207)).body.results[0].status).toBe(
+      'rejected',
+    );
+    await db.driver.update({
+      where: { id: uuid('driver', d.id) },
+      data: { defaultVehicleId: uuid('vehicle', o.vehicle.id) },
+    });
+    expect(await code(of(later))).toEqual([409, 'not_refused']);
+    expect((await sync(token, { expenses: [later] }).expect(207)).body.results[0].status).toBe(
+      'applied',
+    );
+  });
+
   // ---------------------------------------------------------------------------------------------
   // DVIR
 
@@ -620,7 +755,7 @@ describe('lane mops: แจ้งปัญหา / ค่าใช้จ่า�
 
     // ไม่รับ: ชนิดอื่น · ไม่มีเหตุผล · สถานะที่ยังส่งได้ · NUL · รูปแบบผิด · token ผู้ใช้
     const bad = report();
-    for (const kind of ['event', 'files', 'expense', 'issue', 'odometerReading', 'tripResponse'])
+    for (const kind of ['event', 'files', 'issue', 'odometerReading', 'tripResponse'])
       expect((await send(of(bad, { kind }))).status, kind).toBe(422);
     for (const x of [
       { reason: '  ' },

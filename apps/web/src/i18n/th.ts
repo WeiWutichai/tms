@@ -2845,6 +2845,8 @@ export const th = {
   'drv.hist.synced': 'ส่งข้อมูลจากแอปคนขับ',
   'drv.hist.dvirDiscarded': 'ไม่ส่งผลตรวจรถ {p} ที่ระบบไม่รับ (ไม่นับว่าตรวจแล้ว)',
   'drv.hist.overrideDiscarded': 'ไม่ส่งคำขอออกรถของผลตรวจที่ระบบไม่รับ',
+  'drv.hist.expenseDiscarded': 'ไม่ส่งรายการค่าใช้จ่ายที่ระบบไม่รับ (ไม่บันทึกเป็นค่าใช้จ่าย)',
+  'drv.hist.expenseLine': '{type} · {amt} บาท',
   'drv.hist.overrideReason': 'เหตุผลที่ขอออกรถ: {r}',
   'drv.hist.inspected': 'ตรวจเมื่อ {d} · เลขไมล์ {km} กม.',
   'drv.hist.notRecorded': 'ไม่เข้าระบบ',
