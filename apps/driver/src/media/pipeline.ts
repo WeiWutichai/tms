@@ -36,6 +36,11 @@ export interface PhotoCodec {
   /** เขียนลงที่เก็บถาวรของแอป (ไม่ใช่ cache — ระบบไม่ลบเอง) → uri */
   write(name: string, bytes: Uint8Array): Promise<string>;
   remove(uri: string): Promise<void>;
+  /**
+   * ลบต้นฉบับเต็มความละเอียดที่กล้อง/ตัวเลือกคลังภาพวางไว้ใน cache ของแอปหลังประมวลผลเสร็จ (review 12 ธ.ค. L-1)
+   * ของจริงลบเฉพาะไฟล์ที่อยู่ใน cache ของแอป (ไม่แตะไฟล์ในคลังภาพของผู้ใช้) · ไม่มี = ไม่ลบ
+   */
+  discardOriginal?(uri: string): Promise<void>;
   /** พื้นที่ว่างของเครื่อง (byte) — อ่านไม่ได้ = null */
   freeBytes(): Promise<number | null>;
 }
@@ -184,6 +189,25 @@ export function toNewFile(s: Shot): NewFile {
       ...(s.fromGallery ? { source: 'gallery' } : {}),
     },
   };
+}
+
+/**
+ * ไฟล์อยู่ในโฟลเดอร์ cache ของแอปหรือไม่ (เทียบ path หลังตัด scheme `file://` และ `/` ซ้ำ) — ใช้ตัดสินก่อนลบต้นฉบับรูป (L-1)
+ * path ที่มี `..` = ไม่ใช่ (ไม่เสี่ยงลบนอก cache)
+ */
+export function isInAppCache(uri: string, cacheUri: string): boolean {
+  const norm = (u: string) => decodeURI(u.replace(/^file:\/\//, '')).replace(/\/+/g, '/');
+  let file: string;
+  let dir: string;
+  try {
+    file = norm(uri);
+    dir = norm(cacheUri).replace(/\/$/, '');
+  } catch {
+    return false;
+  }
+  if (!uri.startsWith('file://') && !uri.startsWith('/')) return false;
+  if (!dir || dir === '/' || file.split('/').includes('..')) return false;
+  return file.startsWith(`${dir}/`);
 }
 
 /** base64 → byte (ลายเซ็นจาก `toDataURL` ของ react-native-svg) — ไม่พึ่ง atob */

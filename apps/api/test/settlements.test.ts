@@ -16,6 +16,7 @@ import { bangkokToday } from '../src/modules/vehicle-documents/expiry';
 import { signStepUpToken } from '../src/auth/tokens';
 import { ERP_SINK } from '../src/modules/erp/erp-adapter.sink';
 import { SandboxService } from '../src/modules/sandbox/sandbox.service';
+import { SettlementsService } from '../src/modules/settlements/settlements.service';
 import {
   SETTLEMENT_PDF_TEMPLATE_VERSION,
   SettlementPdfService,
@@ -1296,6 +1297,120 @@ describe('settlements (ST6-T03)', () => {
       expect(row).toMatchObject({ status: 'DRAFT', settlementNo: null });
     });
 
+    it('review 12 ธ.ค. M3: ยอดสุทธิเป็นบวกแต่ยอดจ่ายหลังหัก ณ ที่จ่ายติดลบ → 409 settlement_net_negative (อนุมัติ + ส่งให้รถร่วมตรวจ) · เท่ากับ 0 ผ่าน · CHECK ใน DB', async () => {
+      // ค่าขนส่ง 3,000 (WHT 1% = 30 จากยอดก่อนหัก) · รายการหัก 2,990 → สุทธิ 10.00 · จ่ายจริง 10 − 30 = −20
+      const { C, trips } = await setup(2, '3000');
+      const neg = (
+        await create(
+          {
+            carrierId: C.id,
+            tripIds: [trips[0]!.id],
+            deductions: [{ ...ADV, amount: '-2990.00' }],
+          },
+          accounting,
+        ).expect(201)
+      ).body;
+      expect(neg).toMatchObject({
+        buyNetPayable: '10.00',
+        buyWhtAmount: '30.00',
+        buyNetAfterWht: '-20.00',
+      });
+      const before = await db.documentSequence.findFirst({
+        where: { tenantId, docType: 'STL' },
+        orderBy: { updatedAt: 'desc' },
+      });
+      const bad = await approve(neg.id).expect(409);
+      expect(bad.body.code).toBe('settlement_net_negative');
+      const sent = await api(app, accounting)
+        .post(`/v1/settlements/${neg.id}/send-to-carrier`)
+        .set('If-Match', `"${neg.version}"`)
+        .expect(409);
+      expect(sent.body.code).toBe('settlement_net_negative');
+      const row = await db.carrierSettlement.findUniqueOrThrow({
+        where: { id: uuid('settlement', neg.id) },
+      });
+      expect(row).toMatchObject({ status: 'DRAFT', settlementNo: null, whtAmount: null });
+      // ไม่กินเลข STL
+      const after = await db.documentSequence.findFirst({
+        where: { tenantId, docType: 'STL' },
+        orderBy: { updatedAt: 'desc' },
+      });
+      expect(after?.nextValue).toBe(before?.nextValue);
+
+      // ขอบ: สุทธิ 30.00 − WHT 30.00 = 0.00 → อนุมัติได้
+      const zero = (
+        await create(
+          {
+            carrierId: C.id,
+            tripIds: [trips[1]!.id],
+            deductions: [{ ...ADV, amount: '-2970.00' }],
+          },
+          accounting,
+        ).expect(201)
+      ).body;
+      const ok = await approve(zero.id).expect(200);
+      expect(ok.body).toMatchObject({
+        status: 'APPROVED',
+        buyNetPayable: '30.00',
+        buyWhtAmount: '30.00',
+        buyNetAfterWht: '0.00',
+      });
+
+      // ด่านสุดท้ายใน DB: constraint มีอยู่และ validate แล้ว (ฐาน test ไม่มีแถวเก่าที่ผิด)
+      const con = await db.$queryRaw<{ convalidated: boolean; def: string }[]>`
+        SELECT convalidated, pg_get_constraintdef(oid) AS def FROM pg_constraint
+         WHERE conname = 'carrier_settlement_net_after_wht_check'`;
+      expect(con).toHaveLength(1);
+      expect(con[0]!.convalidated).toBe(true);
+      expect(con[0]!.def).toMatch(/net_payable - wht_amount\) >= \(?0/);
+
+      // review รอบ 2: ใบเก่าที่ตรึง WHT แล้วและยอดจ่ายจริงติดลบ (ฐานที่ CHECK ยัง NOT VALID) → บันทึกจ่าย = 409 ไม่ใช่ error ของ constraint
+      // จำลองแถวเก่า: ถอด CHECK + ปิด trigger ชั่วคราวใน transaction ที่ย้อนกลับ
+      const okId = uuid('settlement', zero.id);
+      const version = (await db.carrierSettlement.findUniqueOrThrow({ where: { id: okId } }))
+        .version;
+      const owner = new PrismaClient({ datasources: { db: { url: process.env.DATABASE_URL } } });
+      let paid: string;
+      try {
+        paid = await owner
+          .$transaction(async (tx) => {
+            await tx.$executeRawUnsafe(
+              'ALTER TABLE carrier_settlement DROP CONSTRAINT carrier_settlement_net_after_wht_check',
+            );
+            await tx.$executeRawUnsafe('ALTER TABLE carrier_settlement DISABLE TRIGGER USER');
+            await tx.$executeRawUnsafe(
+              `UPDATE carrier_settlement SET wht_amount = 50 WHERE id = '${okId}'::uuid`,
+            );
+            await tx.$executeRawUnsafe('ALTER TABLE carrier_settlement ENABLE TRIGGER USER');
+            const result = await requestContext.run(
+              {
+                requestId: randomUUID(),
+                tenantId,
+                actorId: 'u-pay',
+                locale: 'th',
+                tx: tx as unknown as Tx,
+              },
+              () =>
+                app
+                  .get(SettlementsService)
+                  .markPaid(okId, { paidDate: today, method: 'CASH' } as never, version)
+                  .then(
+                    () => 'paid',
+                    (e: { code?: string }) => e.code ?? String(e),
+                  ),
+            );
+            throw Object.assign(new Error('rollback'), { result });
+          })
+          .catch((e: { result?: string; message: string }) => e.result ?? e.message);
+      } finally {
+        await owner.$disconnect();
+      }
+      expect(paid).toBe('settlement_net_negative');
+      expect((await db.carrierSettlement.findUniqueOrThrow({ where: { id: okId } })).status).toBe(
+        'APPROVED',
+      );
+    });
+
     it('สิทธิ์ settlements:approve (ผู้จ่ายงาน/viewer 403) · เหตุผล < 10 → 422 · If-Match ไม่ตรง → 412 · แยก tenant 404 · พร้อมกัน → 200 + 409', async () => {
       const { C, trips } = await setup(1, '800');
       const s = (await create({ carrierId: C.id, tripIds: [trips[0]!.id] }, accounting).expect(201))
@@ -1496,15 +1611,26 @@ describe('settlements (ST6-T03)', () => {
       expect(zero.buyNetPayable).toBe('0.00');
       const miss = await approve(zero.id, approver, { 'If-Match': null }).expect(422);
       expect(miss.body.errors[0]).toMatchObject({ field: 'If-Match', code: 'if_match_required' });
+      // review 12 ธ.ค. M3: ยอดสุทธิ 0.00 อนุมัติได้เฉพาะเมื่อไม่มีหัก ณ ที่จ่าย (ไม่งั้นยอดจ่ายจริงติดลบ) — ตั้งขั้นต่ำ WHT ให้ใบนี้ไม่ถูกหัก
+      const whtMin = { tenantId_key: { tenantId, key: 'tax.whtMinimumAmount' } };
       try {
         await setLimit(0);
+        expect((await approve(zero.id).expect(409)).body.code).toBe('settlement_net_negative');
+        await db.tenantSetting.upsert({
+          where: whtMin,
+          create: { tenantId, key: 'tax.whtMinimumAmount', value: 5000 as never },
+          update: { value: 5000 as never },
+        });
         expect((await approve(zero.id).expect(403)).body.code).toBe('step_up_required');
         await approve(zero.id, approver, {
           'X-Step-Up': await signStepUpToken('u-appr', tenantId),
         }).expect(200);
       } finally {
         await db.tenantSetting.deleteMany({
-          where: { tenantId, key: 'settlement.approvalStepUpAmount' },
+          where: {
+            tenantId,
+            key: { in: ['settlement.approvalStepUpAmount', 'tax.whtMinimumAmount'] },
+          },
         });
       }
       // เที่ยวที่มีค่าทางด่วน (SURCHARGE) — นำค่าขนส่ง (FREIGHT) ออก เหลือ SURCHARGE อย่างเดียว

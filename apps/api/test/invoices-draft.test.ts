@@ -522,13 +522,34 @@ describe('invoice drafts (ST5-T07)', { timeout: 600_000 }, () => {
     ).body;
     expect(added.deliveryOrderCount).toBe(2);
     expect((await firstOf(d2.uuid))?.toISOString()).toBe(first2!.toISOString());
+    // review 12 ธ.ค. L1: บรรทัดของ d1 มีส่วนลด (ใส่พร้อมเหตุผล) — ย้ายร่างแล้วส่วนลดต้องตามไป ไม่หายเงียบ ๆ
+    const d1Line = rem.lines.find((l: { active: boolean }) => l.active).id;
+    await api(app, invoicer)
+      .patch(`/v1/invoices/${a.id}/lines/${d1Line}`)
+      .send({ sellDiscount: '50.00', reason: 'ส่วนลดพิเศษลูกค้าประจำ' })
+      .expect(200);
     // ย้าย d1 จาก a → b (ETag = ต้นทาง)
     const mv = await api(app, invoicer)
       .post(`/v1/invoices/${a.id}/delivery-orders/move`)
       .send({ deliveryOrderIds: [d1.doId], targetInvoiceId: b.id })
       .expect(200);
     expect(mv.body.source).toMatchObject({ deliveryOrderCount: 0, sellTotal: '0.00' });
-    expect(mv.body.target).toMatchObject({ deliveryOrderCount: 3, sellTotal: '5250.00' });
+    expect(mv.body.target).toMatchObject({
+      deliveryOrderCount: 3,
+      sellTotal: '5200.00',
+      sellDiscountTotal: '50.00',
+    });
+    expect(
+      mv.body.target.lines.filter(
+        (l: { active: boolean; sellDiscount: string }) => l.active && l.sellDiscount === '50.00',
+      ),
+    ).toEqual([expect.objectContaining({ deliveryOrderId: d1.doId, sellAmount: '1700.00' })]);
+    for (const action of ['invoice.delivery_orders_moved', 'invoice.delivery_orders_moved_in']) {
+      const au = await db.auditLog.findFirst({ where: { action }, orderBy: { at: 'desc' } });
+      expect(au?.after, action).toMatchObject({
+        discounts: [{ sellDiscount: '50.00', carried: true }],
+      });
+    }
     expect(mv.headers.etag).toBe(`"${mv.body.source.version}"`);
     expect((await getDo(d1.doId)).billingStatus).toBe('IN_DRAFT');
     expect((await firstOf(d1.uuid))?.toISOString()).toBe(first1!.toISOString());

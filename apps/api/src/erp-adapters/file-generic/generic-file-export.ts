@@ -19,14 +19,33 @@ import type { ExportColumn } from '../../modules/master/export';
  * - ภาษี (VAT/WHT) เป็นยอดประมาณการของ TMS (D-54: เอกสารภาษีออกที่ระบบบัญชี) — ตามที่อยู่ใน canonical (`taxEstimated`)
  * - เงินเฉพาะผู้มีสิทธิ์: ขาย/รับชำระ = `money.sell` · จ่ายรถร่วม = `money.buy` — ทุกคอลัมน์เงินติด `price`
  *   (core ตัดซ้ำด้วย `dropUnpricedColumns` แม้ adapter กรองพลาด)
- * - D-73 ใบที่ยกเลิก / รับชำระที่กลับรายการ: แถวเอกสารพร้อมสถานะ วันที่ เหตุผล — คอลัมน์ยอดปกติเว้นว่าง ยอดตามที่ออกอยู่ในคอลัมน์
- *   "…ที่ยกเลิก/กลับรายการ (ไม่นับรวม)" → ผลรวมคอลัมน์ยอดปกติ = เอกสารที่ยังใช้ (ตรงรายงาน)
+ * - D-73 ใบที่ยกเลิก / รับชำระที่กลับรายการ**ในงวดเดียวกัน**: แถวเอกสารพร้อมสถานะ วันที่ เหตุผล — คอลัมน์ยอดปกติเว้นว่าง ยอดตามที่ออกอยู่ในคอลัมน์
+ *   "…ที่ยกเลิก/กลับรายการ (ไม่นับรวม)" → ผลรวมคอลัมน์ยอดปกติ = เอกสารที่นับในงวด
+ * - review 12 ธ.ค. M2 ยกเลิก/กลับรายการ**ข้ามงวด**: งวดของเอกสารยังนับยอด (สถานะ "…หลังสิ้นงวด (ยอดนับในงวดนี้)" + วันที่/เหตุผล) ·
+ *   งวดที่ยกเลิกมีแถว "ยกเลิกใบของงวดก่อน" / "กลับรายการของงวดก่อน" ยอด**ติดลบ**ในคอลัมน์ยอดปกติ → Σ ทุกงวด = ยอดเอกสารที่ยังใช้
  * - D-73 เลขบัตรประชาชนรถร่วมบุคคล: พิมพ์ค่าที่ core ให้มา (`carrierTaxId` — เต็มหรือ `•••• 1234` ตามสิทธิ์ผู้สั่ง)
  */
 
 const num = (s: string | null | undefined) =>
   s === null || s === undefined || s === '' ? null : Number(s);
 const LEVEL = { document: 'เอกสาร', line: 'รายการ' } as const;
+/** review 12 ธ.ค. M2: แถวของเอกสารงวดก่อนที่ยกเลิก/กลับรายการในงวดนี้ — ยอดติดลบ */
+const SALES_LEVEL = {
+  ...LEVEL,
+  cancellation: 'ยกเลิกใบของงวดก่อน — เอกสาร',
+  'cancellation-line': 'ยกเลิกใบของงวดก่อน — รายการ',
+} as const;
+const RECEIPT_LEVEL = {
+  ...LEVEL,
+  cancellation: 'กลับรายการของงวดก่อน — เอกสาร',
+  'cancellation-line': 'กลับรายการของงวดก่อน — รายการ',
+} as const;
+const LATER = {
+  cancelled: 'ยกเลิกหลังสิ้นงวด (ยอดนับในงวดนี้)',
+  reversed: 'กลับรายการหลังสิ้นงวด (ยอดนับในงวดนี้)',
+};
+/** ติดลบ (0 คง 0 — ไม่ออก -0) */
+const neg = (v: string | number | null | undefined) => (typeof v === 'number' && v !== 0 ? -v : v);
 
 const INVOICE_STATUS: Record<string, string> = {
   ISSUED: 'ออกแล้ว',
@@ -74,15 +93,27 @@ const label = (map: Record<string, string>, v: string | null | undefined) =>
 const head =
   <R extends { level: string }>(f: (r: R) => string | number | null | undefined) =>
   (r: R) =>
-    r.level === 'document' ? f(r) : null;
+    r.level === 'document' || r.level === 'cancellation' ? f(r) : null;
 
-/** ยอดหัวของเอกสารที่ยังใช้ (ยกเลิก/กลับรายการ = ว่าง — ยอดไปอยู่คอลัมน์ยกเลิก) */
+/**
+ * ยอดหัวของเอกสารที่นับในงวด (ยกเลิก/กลับรายการในงวดเดียวกัน = ว่าง — ยอดไปอยู่คอลัมน์ยกเลิก) ·
+ * แถวยกเลิก/กลับรายการของงวดก่อน = ยอดติดลบ (review 12 ธ.ค. M2)
+ */
 const live =
   <R extends { level: string; cancelled?: unknown; reversed?: unknown }>(
     f: (r: R) => string | number | null | undefined,
   ) =>
   (r: R) =>
-    r.level === 'document' && !r.cancelled && !r.reversed ? f(r) : null;
+    r.level === 'cancellation'
+      ? neg(f(r))
+      : r.level === 'document' && !r.cancelled && !r.reversed
+        ? f(r)
+        : null;
+/** ยอดของแถวรายการ — แถวรายการของเอกสารงวดก่อนที่ยกเลิก/กลับรายการ = ติดลบ */
+const item =
+  <R extends { level: string }>(f: (r: R) => number | null | undefined) =>
+  (r: R) =>
+    r.level === 'cancellation-line' ? neg(f(r)) : f(r);
 /** ยอดตามที่ออกของเอกสารที่ยกเลิก/กลับรายการ (ไม่นับรวม) */
 const dead =
   <R extends { level: string; cancelled?: unknown; reversed?: unknown }>(
@@ -94,13 +125,16 @@ const dead =
 function sales(money: FileExportMoneyAccess): ExportColumn<AccountingSalesRow>[] {
   const L = (r: AccountingSalesRow) => r.line;
   const cols: ExportColumn<AccountingSalesRow>[] = [
-    { header: 'ระดับ', value: (r) => LEVEL[r.level] },
+    { header: 'ระดับ', value: (r) => SALES_LEVEL[r.level] },
     { header: 'เลขที่ใบแจ้งหนี้', value: (r) => r.doc.number },
     { header: 'วันที่', value: (r) => r.doc.issueDate },
     { header: 'ครบกำหนด', value: (r) => r.doc.dueDate },
-    { header: 'สถานะ', value: (r) => label(INVOICE_STATUS, r.status) },
-    { header: 'วันที่ยกเลิก', value: (r) => r.cancelled?.date },
-    { header: 'เหตุผลยกเลิก', value: (r) => r.cancelled?.reason },
+    {
+      header: 'สถานะ',
+      value: (r) => (r.cancelledLater ? LATER.cancelled : label(INVOICE_STATUS, r.status)),
+    },
+    { header: 'วันที่ยกเลิก', value: (r) => (r.cancelled ?? r.cancelledLater)?.date },
+    { header: 'เหตุผลยกเลิก', value: (r) => (r.cancelled ?? r.cancelledLater)?.reason },
     { header: 'นิติบุคคลผู้ออก', value: (r) => r.issuerName },
     { header: 'สาขาผู้ออก', value: (r) => r.doc.issuer.branchCode },
     { header: 'รหัสลูกค้า', value: (r) => r.doc.customer.code },
@@ -118,12 +152,20 @@ function sales(money: FileExportMoneyAccess): ExportColumn<AccountingSalesRow>[]
   if (money.sell)
     cols.push(
       { price: 'sell', header: 'ราคาต่อหน่วย', value: (r) => num(L(r)?.unitPrice) },
-      { price: 'sell', header: 'ส่วนลด', value: (r) => num(L(r)?.discount) },
-      { price: 'sell', header: 'มูลค่ารายการ (ก่อน VAT)', value: (r) => num(L(r)?.amount) },
+      { price: 'sell', header: 'ส่วนลด', value: item((r) => num(L(r)?.discount)) },
+      {
+        price: 'sell',
+        header: 'มูลค่ารายการ (ก่อน VAT)',
+        value: item((r) => num(L(r)?.amount)),
+      },
     );
   cols.push({ header: 'ประเภท VAT', value: (r) => label(VAT_TYPE, L(r)?.vatType) });
   if (money.sell)
-    cols.push({ price: 'sell', header: 'VAT ของรายการ', value: (r) => num(L(r)?.vatAmount) });
+    cols.push({
+      price: 'sell',
+      header: 'VAT ของรายการ',
+      value: item((r) => num(L(r)?.vatAmount)),
+    });
   cols.push({ header: 'อัตราหัก ณ ที่จ่าย (%)', value: (r) => num(L(r)?.whtRate) });
   if (money.sell)
     cols.push(
@@ -166,12 +208,15 @@ function sales(money: FileExportMoneyAccess): ExportColumn<AccountingSalesRow>[]
 function receipts(money: FileExportMoneyAccess): ExportColumn<AccountingReceiptRow>[] {
   const P = (r: AccountingReceiptRow) => r.payment;
   const cols: ExportColumn<AccountingReceiptRow>[] = [
-    { header: 'ระดับ', value: (r) => LEVEL[r.level] },
+    { header: 'ระดับ', value: (r) => RECEIPT_LEVEL[r.level] },
     { header: 'เลขที่รับชำระ', value: (r) => P(r).number },
     { header: 'วันที่รับ', value: (r) => P(r).receivedDate },
-    { header: 'สถานะ', value: (r) => label(PAYMENT_STATUS, r.status) },
-    { header: 'วันที่กลับรายการ', value: (r) => r.reversed?.date },
-    { header: 'เหตุผลกลับรายการ', value: (r) => r.reversed?.reason },
+    {
+      header: 'สถานะ',
+      value: (r) => (r.reversedLater ? LATER.reversed : label(PAYMENT_STATUS, r.status)),
+    },
+    { header: 'วันที่กลับรายการ', value: (r) => (r.reversed ?? r.reversedLater)?.date },
+    { header: 'เหตุผลกลับรายการ', value: (r) => (r.reversed ?? r.reversedLater)?.reason },
     { header: 'รหัสลูกค้า', value: (r) => P(r).customer.code },
     { header: 'ลูกค้า', value: (r) => P(r).customer.legalName },
     { header: 'วิธีรับ', value: (r) => label(PAY_METHOD, P(r).method) },
@@ -214,8 +259,16 @@ function receipts(money: FileExportMoneyAccess): ExportColumn<AccountingReceiptR
   );
   if (money.sell)
     cols.push(
-      { price: 'sell', header: 'ยอดตัดหนี้ของใบ', value: (r) => num(r.allocation?.amount) },
-      { price: 'sell', header: 'หัก ณ ที่จ่ายของใบ', value: (r) => num(r.allocation?.whtAmount) },
+      {
+        price: 'sell',
+        header: 'ยอดตัดหนี้ของใบ',
+        value: item((r) => num(r.allocation?.amount)),
+      },
+      {
+        price: 'sell',
+        header: 'หัก ณ ที่จ่ายของใบ',
+        value: item((r) => num(r.allocation?.whtAmount)),
+      },
     );
   return cols;
 }
@@ -224,7 +277,8 @@ function settlements(money: FileExportMoneyAccess): ExportColumn<AccountingSettl
   const D = (r: AccountingSettlementRow) => r.doc;
   const L = (r: AccountingSettlementRow) => r.line;
   const cols: ExportColumn<AccountingSettlementRow>[] = [
-    { header: 'ระดับ', value: (r) => LEVEL[r.level] },
+    // ใบสำคัญจ่าย PAID กลับรายการไม่ได้ (trigger 0139) — ไม่มีแถวยกเลิก
+    { header: 'ระดับ', value: (r) => LEVEL[r.level === 'line' ? 'line' : 'document'] },
     { header: 'เลขที่ใบสำคัญจ่าย', value: (r) => D(r).number },
     { header: 'วันที่จ่าย', value: (r) => D(r).paidDate },
     { header: 'งวดตั้งแต่', value: (r) => D(r).period.from },
@@ -282,7 +336,11 @@ function wht(money: FileExportMoneyAccess): ExportColumn<AccountingWhtRow>[] {
   const C = (r: AccountingWhtRow) => r.side === 'carrier';
   const cols: ExportColumn<AccountingWhtRow>[] = [
     { header: 'ประเภทข้อมูล', value: () => ACCOUNTING_WHT_ESTIMATE_NOTE },
-    { header: 'ฝั่ง', value: (r) => label(WHT_SIDE, r.side) },
+    {
+      header: 'ฝั่ง',
+      value: (r) =>
+        r.reversal ? `${WHT_SIDE[r.side]} — กลับรายการของงวดก่อน` : label(WHT_SIDE, r.side),
+    },
     { header: 'รหัสคู่ค้า', value: (r) => r.code },
     { header: 'คู่ค้า', value: (r) => r.name },
     { header: 'ประเภทคู่ค้า', value: (r) => label(ENTITY, r.entityType) },

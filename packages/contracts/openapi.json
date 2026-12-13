@@ -3420,7 +3420,7 @@
         ],
         "responses": {
           "200": {
-            "description": "งานส่งออกของผู้เรียกเท่านั้น (ของคนอื่น = 404)",
+            "description": "งานส่งออกของผู้เรียกเท่านั้น (ของคนอื่น = 404) · งานส่งออกข้อมูลทั้งบริษัท: ผู้สั่งต้องยังเป็น owner ณ ตอนขอ (ถูกถอดบทบาทแล้ว = 403 `permission_denied`)",
             "content": {
               "application/json": {
                 "schema": {
@@ -9729,6 +9729,102 @@
                       "status": 403,
                       "code": "step_up_required",
                       "instance": "/v1/platform/team/3f2a…/deactivate",
+                      "requestId": "b6a1c2d3-…"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "404": {
+            "$ref": "#/components/responses/NotFound"
+          },
+          "422": {
+            "$ref": "#/components/responses/ValidationFailed"
+          }
+        },
+        "security": [
+          {
+            "bearer": []
+          }
+        ],
+        "tags": [
+          "platform-console"
+        ],
+        "x-step-up": {
+          "mode": "platform"
+        }
+      }
+    },
+    "/v1/platform/team/{id}/unlock": {
+      "post": {
+        "operationId": "PlatformTeam_unlock",
+        "parameters": [
+          {
+            "name": "id",
+            "required": true,
+            "in": "path",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "name": "X-Step-Up",
+            "in": "header",
+            "description": "stepUpToken จาก POST /v1/platform/auth/step-up",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "$ref": "#/components/parameters/ApiVersion"
+          }
+        ],
+        "requestBody": {
+          "required": true,
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/UnlockStaffDto"
+              }
+            }
+          }
+        },
+        "responses": {
+          "200": {
+            "description": "",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PlatformStaffDto"
+                }
+              }
+            },
+            "headers": {
+              "X-Api-Version": {
+                "$ref": "#/components/headers/X-Api-Version"
+              }
+            }
+          },
+          "401": {
+            "$ref": "#/components/responses/Unauthorized"
+          },
+          "403": {
+            "description": "ต้องยืนยัน 2FA ซ้ำ (`step_up_required`)",
+            "content": {
+              "application/problem+json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDto"
+                },
+                "examples": {
+                  "step_up_required": {
+                    "value": {
+                      "type": "https://docs.tms.example/problems/step_up_required",
+                      "title": "ยืนยันตัวตน 2 ชั้นอีกครั้งก่อนทำรายการนี้",
+                      "status": 403,
+                      "code": "step_up_required",
+                      "instance": "/v1/platform/team/3f2a…/unlock",
                       "requestId": "b6a1c2d3-…"
                     }
                   }
@@ -55570,7 +55666,7 @@
                   "settlement_net_negative": {
                     "value": {
                       "type": "https://docs.tms.example/problems/settlement_net_negative",
-                      "title": "ยอดสุทธิติดลบ อนุมัติไม่ได้ — นำรายการหักส่วนเกินออกแล้วยกไปงวดถัดไป",
+                      "title": "ยอดสุทธิ (หรือยอดจ่ายหลังหัก ณ ที่จ่าย) ติดลบ อนุมัติไม่ได้ — นำรายการหักส่วนเกินออกแล้วยกไปงวดถัดไป",
                       "status": 409,
                       "code": "settlement_net_negative",
                       "instance": "/v1/trips/trp_3f2a…",
@@ -56744,7 +56840,7 @@
                   "settlement_net_negative": {
                     "value": {
                       "type": "https://docs.tms.example/problems/settlement_net_negative",
-                      "title": "ยอดสุทธิติดลบ อนุมัติไม่ได้ — นำรายการหักส่วนเกินออกแล้วยกไปงวดถัดไป",
+                      "title": "ยอดสุทธิ (หรือยอดจ่ายหลังหัก ณ ที่จ่าย) ติดลบ อนุมัติไม่ได้ — นำรายการหักส่วนเกินออกแล้วยกไปงวดถัดไป",
                       "status": 409,
                       "code": "settlement_net_negative",
                       "instance": "/v1/trips/trp_3f2a…",
@@ -63164,7 +63260,7 @@
         ]
       },
       "post": {
-        "description": "ใบแจ้งหนี้ที่ออกแล้ว (ISSUED / PARTIALLY_PAID) ของลูกค้ารายเดียว หลายใบได้ (BIL-050) · **เงินรับ + WHT + ค่าธรรมเนียม + ส่วนต่าง = Σ `allocations.amount`** (BIL-051 — ไม่มีเงินรับเกิน/เครดิตลูกค้าในเฟสนี้) ไม่ตรง → 422 `payment_unbalanced` · ยอดตัดต่อใบ ≤ คงค้าง (ตรวจใต้ล็อกใบ — พร้อมกันก็ตัดเกินไม่ได้) → 409 `payment_exceeds_outstanding` · ใบไม่อยู่ในสถานะรับชำระ → 409 `invoice_not_payable` · วันที่รับ ≤ วันนี้ (เวลาไทย) · `CHEQUE` ต้องมี `chequeNo` `chequeBank` `chequeDate` (สถานะเช็คเริ่ม PENDING) · ส่วนต่าง > 0 ต้องมี `differenceReason` · WHT ที่ถูกหัก = บันทึกยอด (+ เลขที่ 50 ทวิ) — รับ/ตรวจ 50 ทวิ ที่ระบบบัญชี (D-54) · สถานะใบ: ตัดครบ → PAID · บางส่วน → PARTIALLY_PAID · เลขภายใน PAY · audit + webhook `payment.recorded` (transaction เดียว) · แก้/ลบไม่ได้ — กลับรายการด้วย `POST /payments/{id}/reverse`",
+        "description": "ใบแจ้งหนี้ที่ออกแล้ว (ISSUED / PARTIALLY_PAID) ของลูกค้ารายเดียว หลายใบได้ (BIL-050) · **เงินรับ + WHT + ค่าธรรมเนียม + ส่วนต่าง = Σ `allocations.amount`** (BIL-051 — ไม่มีเงินรับเกิน/เครดิตลูกค้าในเฟสนี้) ไม่ตรง → 422 `payment_unbalanced` · ยอดตัดต่อใบ ≤ คงค้าง (ตรวจใต้ล็อกใบ — พร้อมกันก็ตัดเกินไม่ได้) → 409 `payment_exceeds_outstanding` · ใบไม่อยู่ในสถานะรับชำระ → 409 `invoice_not_payable` · วันที่รับ ≤ วันนี้ (เวลาไทย) · `CHEQUE` ต้องมี `chequeNo` `chequeBank` `chequeDate` (สถานะเช็คเริ่ม PENDING) · ส่วนต่าง > 0 ต้องมี `differenceReason` · ค่าธรรมเนียมเกิน `payments.maxDifferenceAmount` ต้องมี `feeReason` · WHT ต่างจากที่คาดของใบที่ตัดเกิน 1.00 บาท ต้องมี `whtDifferenceReason` และคำตอบมี `warnings` (BIL-052 — เตือน ไม่บล็อก) · ส่วนต่าง + ค่าธรรมเนียม + WHT ส่วนที่เกินจากที่คาด รวมกันเกินวงเงิน ต้องมีสิทธิ์ `payments:reverse` (BIL-059) · WHT ที่ถูกหัก = บันทึกยอด (+ เลขที่ 50 ทวิ) — รับ/ตรวจ 50 ทวิ ที่ระบบบัญชี (D-54) · สถานะใบ: ตัดครบ → PAID · บางส่วน → PARTIALLY_PAID · เลขภายใน PAY · audit + webhook `payment.recorded` (transaction เดียว) · แก้/ลบไม่ได้ — กลับรายการด้วย `POST /payments/{id}/reverse`",
         "operationId": "Payments_record",
         "parameters": [
           {
@@ -63219,7 +63315,7 @@
             "$ref": "#/components/responses/Unauthorized"
           },
           "403": {
-            "description": "ไม่มีสิทธิ์ `payments:record` / ส่วนต่างเกิน `payments.maxDifferenceAmount` โดยไม่มี `payments:reverse` (`payment_difference_over_limit`)",
+            "description": "ไม่มีสิทธิ์ `payments:record` / ยอดตัดจำหน่าย (ส่วนต่าง + ค่าธรรมเนียม + WHT ส่วนที่เกินจากที่คาด) เกิน `payments.maxDifferenceAmount` โดยไม่มี `payments:reverse` (`payment_difference_over_limit`)",
             "content": {
               "application/problem+json": {
                 "schema": {
@@ -63244,7 +63340,7 @@
                   "payment_difference_over_limit": {
                     "value": {
                       "type": "https://docs.tms.example/problems/payment_difference_over_limit",
-                      "title": "ส่วนต่างเกินวงเงินที่ตั้งไว้ ต้องให้ผู้จัดการบันทึก",
+                      "title": "ยอดตัดจำหน่าย (ส่วนต่าง + ค่าธรรมเนียม + หัก ณ ที่จ่ายส่วนที่เกินจากที่คาด) เกินวงเงินที่ตั้งไว้ ต้องให้ผู้จัดการบันทึก",
                       "status": 403,
                       "code": "payment_difference_over_limit",
                       "maxDifferenceAmount": "10.00",
@@ -71691,7 +71787,7 @@
         ],
         "responses": {
           "200": {
-            "description": "ลิงก์ข้อเสนองานที่ใช้ได้ของการจ้างปัจจุบัน (รอตอบ/รับแล้ว) — `link: null` เมื่อไม่มี · ห้าม cache (มี token)",
+            "description": "ลิงก์ข้อเสนองานที่ใช้ได้ของการจ้างปัจจุบัน (รอตอบ/รับแล้ว) — `link: null` เมื่อไม่มี · ห้าม cache (มี token) · ทีมงานที่เข้าใช้งานแทน (อ่านอย่างเดียว) ได้ `link` / `podLink` เป็น null เสมอ",
             "content": {
               "application/json": {
                 "schema": {
@@ -107021,6 +107117,19 @@
           "reason"
         ]
       },
+      "UnlockStaffDto": {
+        "type": "object",
+        "properties": {
+          "reason": {
+            "type": "string",
+            "example": "ย้ายไปทีมอื่น ไม่ต้องใช้ Console แล้ว",
+            "minLength": 10
+          }
+        },
+        "required": [
+          "reason"
+        ]
+      },
       "StaffInviteTokenDto": {
         "type": "object",
         "properties": {
@@ -133570,6 +133679,29 @@
           "legalName"
         ]
       },
+      "PaymentWarningDto": {
+        "type": "object",
+        "properties": {
+          "code": {
+            "type": "string",
+            "enum": [
+              "wht_differs_from_expected"
+            ],
+            "description": "`wht_differs_from_expected` = WHT ที่ลูกค้าหักต่างจากที่คาดของใบที่ตัดเกิน 1.00 บาท"
+          },
+          "sellWhtExpected": {
+            "type": "string",
+            "description": "WHT ที่คาดของการรับครั้งนี้ — `prices.sell:read`"
+          },
+          "sellWhtAmount": {
+            "type": "string",
+            "description": "WHT ที่บันทึก — `prices.sell:read`"
+          }
+        },
+        "required": [
+          "code"
+        ]
+      },
       "PaymentAllocationDto": {
         "type": "object",
         "properties": {
@@ -133679,6 +133811,23 @@
             "type": "string",
             "nullable": true
           },
+          "feeReason": {
+            "type": "string",
+            "nullable": true,
+            "description": "เหตุผลของค่าธรรมเนียมที่เกินวงเงิน"
+          },
+          "whtDifferenceReason": {
+            "type": "string",
+            "nullable": true,
+            "description": "เหตุผลที่ WHT ต่างจากที่คาด (BIL-052)"
+          },
+          "warnings": {
+            "description": "คำเตือน (ไม่บล็อก) — มีเฉพาะในคำตอบของการบันทึก (`POST /payments`, `PUT /payments/external/{externalId}` ที่สร้างใหม่)",
+            "type": "array",
+            "items": {
+              "$ref": "#/components/schemas/PaymentWarningDto"
+            }
+          },
           "whtCertificateNo": {
             "type": "string",
             "nullable": true,
@@ -133748,6 +133897,8 @@
           "chequeDate",
           "chequeStatus",
           "differenceReason",
+          "feeReason",
+          "whtDifferenceReason",
           "whtCertificateNo",
           "note",
           "source",
@@ -134069,12 +134220,24 @@
           "feeAmount": {
             "type": "string",
             "example": "0.00",
-            "description": "ค่าธรรมเนียมโอนที่ลูกค้าหัก"
+            "description": "ค่าธรรมเนียมโอนที่ลูกค้าหัก — เกินค่าตั้ง `payments.maxDifferenceAmount` ต้องมี `feeReason` (422) · นับรวมในยอดตัดจำหน่าย (ดู `differenceAmount`)"
+          },
+          "feeReason": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 500,
+            "description": "เหตุผลของค่าธรรมเนียม — **บังคับเมื่อ** `feeAmount` > `payments.maxDifferenceAmount` หรือยอดตัดจำหน่ายรวมเกินวงเงินและมีค่าธรรมเนียม"
+          },
+          "whtDifferenceReason": {
+            "type": "string",
+            "minLength": 10,
+            "maxLength": 500,
+            "description": "เหตุผลที่ WHT ต่างจากที่คาด (spec/05 BIL-052 — ลูกค้าหักอัตราอื่น / ยังไม่หัก / อื่น ๆ) — **บังคับเมื่อ** `whtAmount` ต่างจาก WHT ที่คาดของใบที่ตัด (Σ `sellWhtExpected` ของใบ − WHT ที่บันทึกแล้ว) เกิน 1.00 บาท (422) · คำตอบมี `warnings` รหัส `wht_differs_from_expected` (เตือน ไม่บล็อก)"
           },
           "differenceAmount": {
             "type": "string",
             "example": "0.00",
-            "description": "ส่วนต่างที่ยอมตัดยอด (ลูกค้าจ่ายขาด) — > 0 ต้องมี `differenceReason` · เกินค่าตั้ง `payments.maxDifferenceAmount` (ค่าเริ่ม 10 บาท) ต้องมีสิทธิ์ `payments:reverse` ไม่มี = 403 `payment_difference_over_limit` (BIL-059)"
+            "description": "ส่วนต่างที่ยอมตัดยอด (ลูกค้าจ่ายขาด) — > 0 ต้องมี `differenceReason` · **ยอดตัดจำหน่าย = ส่วนต่าง + ค่าธรรมเนียม + WHT ส่วนที่เกินจากที่คาดของใบ** รวมกันเกินค่าตั้ง `payments.maxDifferenceAmount` (ค่าเริ่ม 10 บาท) ต้องมีสิทธิ์ `payments:reverse` ไม่มี = 403 `payment_difference_over_limit` (BIL-059)"
           },
           "differenceReason": {
             "type": "string",
@@ -146204,7 +146367,7 @@
           },
           "pods": {
             "maxItems": 20,
-            "description": "หลักฐานส่งต่อ DO ที่จุดนี้ — ใช้กับ COMPLETE / FAIL ของจุดส่ง · เก็บใน event และบันทึกลง DO เมื่อการปิดงานมีผล (ทันที หรือภายหลังเมื่อ event มาครบลำดับ/ผู้จัดรถ \"ใช้\")",
+            "description": "หลักฐานส่งต่อ DO ที่จุดนี้ — ใช้กับ COMPLETE / FAIL ของจุดส่ง · เก็บใน event และบันทึกลง DO เมื่อการปิดงานมีผล (ทันที หรือภายหลังเมื่อ event มาครบลำดับ/ผู้จัดรถ \"ใช้\") · หลาย DO ที่จุดเดียวใช้รูป/ลายเซ็นชุดเดียวกันได้ (อ้างไฟล์เดียวกันในหลาย `pods[]` ของ event เดียวกัน — DRV-160) แต่ไฟล์เดียวซ้ำในหลักฐานของ DO เดียวกัน หรือไฟล์ของ event อื่น ไม่รับ",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/DriverPodDto"
@@ -146253,7 +146416,7 @@
             "type": "string",
             "nullable": true,
             "example": "doc_0123456789abcdef0123456789abcdef",
-            "description": "รูปหน้าปัด (ถ้าบริษัทตั้งให้ถ่าย)"
+            "description": "รูปหน้าปัดที่อัปโหลดแล้ว (ถ้าบริษัทตั้งให้ถ่าย) · แอปส่งเลขไมล์ก่อนไฟล์: ไม่ต้องส่งช่องนี้ — รูป `ODOMETER_PHOTO` ที่จองด้วย `clientEventId` ของรายการนี้จะผูกให้อัตโนมัติเมื่ออัปโหลดเสร็จ"
           }
         },
         "required": [
@@ -147104,7 +147267,7 @@
           },
           "pods": {
             "maxItems": 20,
-            "description": "หลักฐานส่งต่อ DO ที่จุดนี้ — ใช้กับ COMPLETE / FAIL ของจุดส่ง · เก็บใน event และบันทึกลง DO เมื่อการปิดงานมีผล (ทันที หรือภายหลังเมื่อ event มาครบลำดับ/ผู้จัดรถ \"ใช้\")",
+            "description": "หลักฐานส่งต่อ DO ที่จุดนี้ — ใช้กับ COMPLETE / FAIL ของจุดส่ง · เก็บใน event และบันทึกลง DO เมื่อการปิดงานมีผล (ทันที หรือภายหลังเมื่อ event มาครบลำดับ/ผู้จัดรถ \"ใช้\") · หลาย DO ที่จุดเดียวใช้รูป/ลายเซ็นชุดเดียวกันได้ (อ้างไฟล์เดียวกันในหลาย `pods[]` ของ event เดียวกัน — DRV-160) แต่ไฟล์เดียวซ้ำในหลักฐานของ DO เดียวกัน หรือไฟล์ของ event อื่น ไม่รับ",
             "type": "array",
             "items": {
               "$ref": "#/components/schemas/DriverPodDto"
@@ -156733,7 +156896,7 @@
       },
       "WebhookEvent_payment_recorded": {
         "type": "object",
-        "description": "`data.object` ของ payment.recorded — บันทึกรับชำระเงิน (ตัดยอดใบแจ้งหนี้ — ไม่ออกใบเสร็จ D-56) · รูปเดียวกับ PaymentDto (ไม่มี field ราคา, createdBy, reversedBy, reverseReason, differenceReason, note)",
+        "description": "`data.object` ของ payment.recorded — บันทึกรับชำระเงิน (ตัดยอดใบแจ้งหนี้ — ไม่ออกใบเสร็จ D-56) · รูปเดียวกับ PaymentDto (ไม่มี field ราคา, createdBy, reversedBy, reverseReason, differenceReason, feeReason, whtDifferenceReason, warnings, note)",
         "properties": {
           "id": {
             "type": "string",
@@ -156855,7 +157018,7 @@
       },
       "WebhookEvent_payment_reversed": {
         "type": "object",
-        "description": "`data.object` ของ payment.reversed — กลับรายการรับชำระเงิน (รวมเช็คคืน — `chequeStatus` = BOUNCED) ยอดค้างของใบกลับมา · รูปเดียวกับ PaymentDto (ไม่มี field ราคา, createdBy, reversedBy, reverseReason, differenceReason, note)",
+        "description": "`data.object` ของ payment.reversed — กลับรายการรับชำระเงิน (รวมเช็คคืน — `chequeStatus` = BOUNCED) ยอดค้างของใบกลับมา · รูปเดียวกับ PaymentDto (ไม่มี field ราคา, createdBy, reversedBy, reverseReason, differenceReason, feeReason, whtDifferenceReason, warnings, note)",
         "properties": {
           "id": {
             "type": "string",
@@ -159953,8 +160116,8 @@
     },
     "payment_difference_over_limit": {
       "status": 403,
-      "title": "ส่วนต่างเกินวงเงินที่ตั้งไว้ ต้องให้ผู้จัดการบันทึก",
-      "titleEn": "The write-off difference exceeds the limit — a manager must record it"
+      "title": "ยอดตัดจำหน่าย (ส่วนต่าง + ค่าธรรมเนียม + หัก ณ ที่จ่ายส่วนที่เกินจากที่คาด) เกินวงเงินที่ตั้งไว้ ต้องให้ผู้จัดการบันทึก",
+      "titleEn": "The write-off (difference + fee + withholding tax above the expected amount) exceeds the limit — a manager must record it"
     },
     "payment_exceeds_outstanding": {
       "status": 409,
@@ -160025,6 +160188,16 @@
       "status": 400,
       "title": "ลิงก์ตั้งรหัสผ่านไม่ถูกต้อง หมดอายุ หรือใช้ไปแล้ว ขอลิงก์ใหม่อีกครั้ง",
       "titleEn": "This reset link is invalid, expired or already used"
+    },
+    "role_grant_exceeds_own": {
+      "status": 403,
+      "title": "มอบบทบาทที่มีสิทธิ์มากกว่าสิทธิ์ของคุณไม่ได้ ให้เจ้าของบริษัทเป็นผู้กำหนด",
+      "titleEn": "You cannot grant a role with permissions you do not hold — ask an owner"
+    },
+    "role_self_change_forbidden": {
+      "status": 403,
+      "title": "แก้บทบาทของตัวเองไม่ได้ ให้เจ้าของบริษัทเป็นผู้กำหนด",
+      "titleEn": "You cannot change your own roles — ask an owner"
     },
     "routing_not_configured": {
       "status": 422,
@@ -160108,8 +160281,8 @@
     },
     "settlement_net_negative": {
       "status": 409,
-      "title": "ยอดสุทธิติดลบ อนุมัติไม่ได้ — นำรายการหักส่วนเกินออกแล้วยกไปงวดถัดไป",
-      "titleEn": "Net payable is negative — move the excess deductions to the next period"
+      "title": "ยอดสุทธิ (หรือยอดจ่ายหลังหัก ณ ที่จ่าย) ติดลบ อนุมัติไม่ได้ — นำรายการหักส่วนเกินออกแล้วยกไปงวดถัดไป",
+      "titleEn": "Net payable (or the amount payable after withholding tax) is negative — move the excess deductions to the next period"
     },
     "settlement_review_required": {
       "status": 409,

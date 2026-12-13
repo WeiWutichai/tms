@@ -1,4 +1,4 @@
-import type { DriverApi } from '../api/client';
+import type { DriverApi, SessionOwner } from '../api/client';
 import { ApiProblemError, NetworkError, toProblem } from '../api/errors';
 import type { DriverCreateDocument } from '../api/types';
 import type { QueuedFile, SyncTransport } from '../offline/sync';
@@ -30,6 +30,8 @@ const MIMES: readonly DriverCreateDocument['mime'][] = ['image/jpeg', 'image/png
 export function createUploader(d: {
   api: Pick<DriverApi, 'createDocument'>;
   putFile: PutFile;
+  /** คนขับเจ้าของคิว — ส่ง = จองไฟล์ในนามคนนี้เท่านั้น (session เปลี่ยนคน = ไม่ส่ง · review 12 ธ.ค. L-2) */
+  owner?: SessionOwner;
 }): SyncTransport['uploadFile'] {
   return async (f: QueuedFile) => {
     const meta = (f.meta ?? {}) as {
@@ -39,17 +41,20 @@ export function createUploader(d: {
     const kind = KINDS.includes(f.kind as DriverCreateDocument['kind'])
       ? (f.kind as DriverCreateDocument['kind'])
       : 'POD_PHOTO';
-    const doc = await d.api.createDocument({
-      kind,
-      mime: MIMES.includes(f.mime as DriverCreateDocument['mime'])
-        ? (f.mime as DriverCreateDocument['mime'])
-        : 'image/jpeg',
-      bytes: f.bytes,
-      clientDocumentId: f.clientDocumentId,
-      clientEventId: f.clientEventId,
-      ...(meta.filename ? { filename: meta.filename } : {}),
-      ...(meta.exif && kind !== 'POD_SIGNATURE' ? { exif: meta.exif } : {}),
-    });
+    const doc = await d.api.createDocument(
+      {
+        kind,
+        mime: MIMES.includes(f.mime as DriverCreateDocument['mime'])
+          ? (f.mime as DriverCreateDocument['mime'])
+          : 'image/jpeg',
+        bytes: f.bytes,
+        clientDocumentId: f.clientDocumentId,
+        clientEventId: f.clientEventId,
+        ...(meta.filename ? { filename: meta.filename } : {}),
+        ...(meta.exif && kind !== 'POD_SIGNATURE' ? { exif: meta.exif } : {}),
+      },
+      d.owner,
+    );
     // ready/purged = อัปโหลดเสร็จไปแล้ว · pending แต่ไม่มีลิงก์ = คำตอบผิดรูป → ลองใหม่ (ไม่นับว่าส่งแล้ว)
     if (!doc.id) throw new NetworkError(new Error('document id missing'));
     if (doc.status !== 'pending') return { documentId: doc.id };

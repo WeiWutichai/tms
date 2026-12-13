@@ -1,6 +1,6 @@
 import type { Schemas } from '@tms/contracts';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { api, unwrap } from '../../api';
+import { api, idempotent, unwrap } from '../../api';
 import { useCursorList } from '../master/useCursorList';
 import type { InvoiceSummary } from './useInvoices';
 
@@ -53,12 +53,51 @@ export function useInvoicePayments(invoiceId: string | null | undefined) {
   });
 }
 
+/**
+ * บันทึกรับชำระ — ส่ง `Idempotency-Key` (review 12 ธ.ค. C-1): server บันทึกแล้วแต่คำตอบหาย แล้วผู้ใช้กดบันทึกซ้ำ = ได้รายการเดิม
+ * ไม่ตัดยอดซ้ำ (รับบางส่วนไม่มีด่าน "เกินคงค้าง" ช่วย) · key มาจาก `heldPaymentKey` (คงเดิมจนสำเร็จหรือผู้ใช้แก้ฟอร์ม)
+ */
 export function useRecordPayment() {
   const qc = useQueryClient();
   return useMutation({
-    mutationFn: (body: PaymentInput) => unwrap(api.POST('/v1/payments', { body })),
+    mutationFn: (v: { body: PaymentInput; idempotencyKey: string }) =>
+      idempotent(() =>
+        api.POST('/v1/payments', {
+          body: v.body,
+          headers: { 'Idempotency-Key': v.idempotencyKey },
+        }),
+      ),
     onSettled: () => qc.invalidateQueries({ queryKey: [KEY] }),
   });
+}
+
+/**
+ * Idempotency-Key ของการบันทึกรับชำระที่ยังไม่รู้ผล — **ต่อใบแจ้งหนี้ อยู่นอก component** (review รอบ 2):
+ * ออกตอนกดบันทึกครั้งแรก แล้วใช้ซ้ำจนกว่า (ก) บันทึกสำเร็จ หรือ (ข) ผู้ใช้แก้ช่องใดช่องหนึ่ง (`dropPaymentKey`)
+ * ไม่ผูกกับเนื้อคำขอ — ค่าตั้งต้นที่คำนวณจากข้อมูลที่โหลดใหม่ (คงค้าง / WHT ที่เหลือ) เปลี่ยนเองได้หลังคำตอบหาย ·
+ * ปิด drawer แล้วเปิดใหม่ก็ยังได้ key เดิม · key เดิม + เนื้อคำขอต่าง = server ปฏิเสธ (ไม่บันทึกซ้ำ)
+ */
+const pendingPaymentKeys = new Map<string, string>();
+export function heldPaymentKey(
+  invoiceId: string,
+  newKey: () => string = () => crypto.randomUUID(),
+): string {
+  let key = pendingPaymentKeys.get(invoiceId);
+  if (!key) {
+    key = newKey();
+    pendingPaymentKeys.set(invoiceId, key);
+  }
+  return key;
+}
+export function dropPaymentKey(invoiceId: string): void {
+  pendingPaymentKeys.delete(invoiceId);
+}
+
+/** 1.00 บาท — spec/05 BIL-052: WHT ต่างจากที่คาดเกินค่านี้ต้องมีเหตุผล (server ตรวจซ้ำ) */
+export const WHT_TOLERANCE_SATANG = 100;
+/** WHT ที่บันทึก (สตางค์) ต่างจากที่คาดของใบ (คาด − ที่หักไปแล้ว) เกิน 1.00 บาท → ต้องมีเหตุผล */
+export function whtNeedsReason(whtSatang: number, expectedLeftSatang: number): boolean {
+  return Math.abs(whtSatang - expectedLeftSatang) > WHT_TOLERANCE_SATANG;
 }
 
 /** กลับรายการ / เช็คคืน (เหตุผล + If-Match) · เช็คผ่าน (If-Match) */

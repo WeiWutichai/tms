@@ -9,7 +9,7 @@ import { Toast, useToast } from '../../components/Toast';
 import { useT } from '../../i18n';
 import { useJobs } from '../../jobs/context';
 import type { CameraHandle } from '../../media/gateway';
-import { processPhoto, type Img } from '../../media/pipeline';
+import { processPhoto, type Img, type Shot } from '../../media/pipeline';
 import type { RootStackParamList } from '../../navigation/types';
 import { useApp } from '../../session/context';
 import { color } from '../../theme';
@@ -53,14 +53,21 @@ export function CameraScreen() {
     // คลังภาพ: พิกัดตอนนี้ไม่ใช่ที่ถ่ายรูป → ไม่ใส่ (ลายน้ำ/EXIF ไม่มีพิกัด + ป้าย "จากคลังภาพ")
     const gps = gallery ? null : await store.quickPosition();
     const id = app.newId?.() ?? globalThis.crypto.randomUUID();
-    const shot = await processPhoto(media.codec, raw, {
-      clientDocumentId: id,
-      kind,
-      takenAt: takenAt ?? new Date(),
-      gps,
-      device: media.device,
-      ...(gallery ? { galleryLabel: t('cam.fromGallery') } : {}),
-    });
+    let shot: Shot;
+    try {
+      shot = await processPhoto(media.codec, raw, {
+        clientDocumentId: id,
+        kind,
+        takenAt: takenAt ?? new Date(),
+        gps,
+        device: media.device,
+        ...(gallery ? { galleryLabel: t('cam.fromGallery') } : {}),
+      });
+    } finally {
+      // review 12 ธ.ค. L-1: ต้นฉบับเต็มความละเอียด (ไม่มีลายน้ำ) ใน cache ของแอป — ไฟล์จากกล้อง หรือสำเนาที่ตัวเลือกคลังภาพสร้าง
+      // ใช้เสร็จแล้วลบ ไม่รอให้ระบบล้าง cache (ของจริงลบเฉพาะไฟล์ใน cache ของแอป — ไม่แตะคลังภาพของผู้ใช้)
+      await media.codec.discardOriginal?.(raw.uri).catch(() => undefined);
+    }
     done.current = true;
     resolveCapture(req, shot);
     nav.goBack();

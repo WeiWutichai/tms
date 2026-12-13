@@ -28,6 +28,11 @@ export function createTodayCache(deps: {
   onTrips?: (trips: { id: string; status: string }[]) => Promise<void>;
   /** ค่าตั้งแอปของบริษัท — ทุกครั้งที่ต่อ server ได้ (รวม 304) */
   onSettings?: (s: DriverAppSettings) => Promise<void>;
+  /**
+   * review 12 ธ.ค. M-1: งานเก็บกวาดหลังต่อ server ได้ (200 / 304) — ลบข้อมูลเที่ยวที่ปิดเกิน 7 วัน (DRV-069 `engine.purgeIfDue`)
+   * ล้ม = ไม่กระทบผลของ refresh
+   */
+  afterRefresh?: () => Promise<unknown>;
 }) {
   const { db, api, clock } = deps;
   const keyOf = (date?: string) => date ?? 'all';
@@ -64,6 +69,9 @@ export function createTodayCache(deps: {
         if (!cached) return null; // 304 โดยไม่มี cache ไม่ควรเกิด (ไม่ได้ส่ง ETag)
         await db.runAsync('UPDATE today_cache SET fetched_ms = ? WHERE k = ?', [now, keyOf(date)]);
         if (cached.data.appSettings) await deps.onSettings?.(cached.data.appSettings);
+        // 304 = เที่ยวใน cache ยังเป็นของปัจจุบัน → บอก outbox ว่ายังเห็นอยู่ (ไม่ให้ purge นับว่าหายจาก /today ครบ 7 วัน)
+        await deps.onTrips?.(cached.data.trips.map((t) => ({ id: t.id, status: t.status })));
+        await deps.afterRefresh?.().catch(() => undefined);
         return { ...cached, fetchedAt: now, source: 'notModified' };
       }
       await db.runAsync(
@@ -78,6 +86,7 @@ export function createTodayCache(deps: {
       }
       if (r.data.appSettings) await deps.onSettings?.(r.data.appSettings);
       await deps.onTrips?.(r.data.trips.map((t) => ({ id: t.id, status: t.status })));
+      await deps.afterRefresh?.().catch(() => undefined);
       return { data: r.data, etag: r.etag, fetchedAt: now, source: 'network' };
     },
   };

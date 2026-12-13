@@ -630,11 +630,15 @@ export class DriversService {
           { field: 'code', code: 'duplicate', message: 'code already exists' },
         ]);
     } else code = await nextCode(tx, 'driver', DRIVER_CODE_PREFIX);
+    // review 12 ธ.ค. 2569 L5 (รอบ 2 ข้อ 2 — [DECISION — lead 13 ธ.ค. 2569, ย้อนได้ spec/12 §3]): คนขับที่ API key / OAuth client สร้าง
+    // ถูกพัก OTP ตั้งแต่ต้น (กติกาเดียวกับ key เปลี่ยนเบอร์) — ผู้ใช้ที่ login ออกใบเข้าสู่ระบบ (QR) หรือเปลี่ยนเบอร์ = เลิกพัก
+    const byClient = requestContext.require().principalType === 'client';
     const created = await tx.driver.create({
       data: {
         ...(data as object),
         code,
         externalId: input.externalId ?? null,
+        ...(byClient ? { appOtpHeldAt: new Date() } : {}),
       } as Prisma.DriverUncheckedCreateInput, // tenantId เติมโดย tenantExtension
     });
     const d = await this.get(created.id);
@@ -644,6 +648,14 @@ export class DriversService {
       entityId: d.id,
       after: auditView(d),
     });
+    if (byClient)
+      await this.audit.record({
+        action: 'driver.app_otp_held',
+        entityType: 'driver',
+        entityId: d.id,
+        reason:
+          'คนขับถูกสร้างผ่าน API key — พักการเข้าแอปคนขับด้วย OTP จนกว่าผู้ใช้จะออกใบเข้าสู่ระบบ (QR) หรือเปลี่ยนเบอร์เอง',
+      });
     await emitMasterEvent(tx, 'driver.created', 'driver', d.id, toDriverDto(d));
     return d;
   }
@@ -670,6 +682,14 @@ export class DriversService {
     }
     const { data, secret, rotate } = built;
     if (input.externalId !== undefined) data.externalId = input.externalId;
+    // review 12 ธ.ค. 2569 L5: ตัวตนคนขับในแอป = เบอร์โทร (OTP) — เบอร์ที่ API key / OAuth client เปลี่ยนยังขอ OTP ไม่ได้
+    // (กติกาเดียวกับใบเข้าสู่ระบบ QR: "คนที่ login เท่านั้นออก credential ของคนขับได้" — key ที่มี master:write
+    // ไม่ควรเปลี่ยนเบอร์เป็นของตัวเองแล้วเข้าแอปในนามคนขับได้)
+    // เลิกพักได้ 2 ทางเท่านั้น (ทุกครั้งลง audit `driver.app_otp_released`): ผู้ใช้ที่ login เปลี่ยนเบอร์เป็นค่าอื่น หรือออกใบเข้าสู่ระบบ (QR)
+    // — บันทึกฟอร์มโดยเบอร์เท่าเดิมไม่เลิกพัก (หน้าเว็บส่งทั้งฟอร์มทุกครั้ง: review รอบ 2 ข้อ 1)
+    const byClient = requestContext.require().principalType === 'client';
+    if (data.phoneNorm !== undefined && data.phoneNorm !== current.phoneNorm)
+      data.appOtpHeldAt = byClient ? new Date() : null;
     const noop = isNoopUpdate(current, data as Record<string, unknown>);
     if (current.status === 'INACTIVE' && !noop) throw inactive409();
     if (noop) {
@@ -687,6 +707,23 @@ export class DriversService {
         requestId: ctx.requestId,
         ip: ctx.ip,
       });
+      if (byClient)
+        await this.audit.record({
+          action: 'driver.app_otp_held',
+          entityType: 'driver',
+          entityId: d.id,
+          reason:
+            'เบอร์โทรถูกเปลี่ยนผ่าน API key — พักการเข้าแอปคนขับด้วย OTP จนกว่าผู้ใช้จะเปลี่ยนเบอร์เองหรือออกใบเข้าสู่ระบบ (QR)',
+        });
+      else if (current.appOtpHeldAt)
+        await this.audit.record({
+          action: 'driver.app_otp_released',
+          entityType: 'driver',
+          entityId: d.id,
+          before: { appOtpHeldAt: current.appOtpHeldAt.toISOString(), phone: current.phone },
+          after: { appOtpHeldAt: null, phone: d.phone, by: 'phone_changed' },
+          reason: 'ผู้ใช้เปลี่ยนเบอร์โทรของคนขับเอง — เลิกพักการเข้าแอปคนขับด้วย OTP',
+        });
     }
     const before = auditView(current);
     const after = auditView(d);

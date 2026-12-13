@@ -50,7 +50,7 @@ describe('P2-ST2-T01 login คนขับ OTP + driver_device', () => {
     await truncateAll();
     app = await bootApp();
     // ช่องทาง SMS ปลอม (X-04 ยังไม่มีผู้ให้บริการ)
-    app.get(OtpChannelService).channel = {
+    app.get(OtpChannelService).driver = {
       kind: 'sms',
       destination: (a) => a.mobile,
       send: async (_tx, m) => {
@@ -966,8 +966,8 @@ describe('P2-ST2-T01 login คนขับ OTP + driver_device', () => {
     const phone = newPhone();
     await driver(t.id, phone);
     const svc = app.get(OtpChannelService);
-    const orig = svc.channel;
-    svc.channel = {
+    const orig = svc.driver;
+    svc.driver = {
       kind: 'sms',
       destination: (a) => a.mobile,
       send: async () => {
@@ -988,7 +988,7 @@ describe('P2-ST2-T01 login คนขับ OTP + driver_device', () => {
       expect(logs[0]).toContain('code=E_PROVIDER status=502');
       expect(logs[0]).not.toContain(phone.slice(1));
     } finally {
-      svc.channel = orig;
+      svc.driver = orig;
       svcAuth.log.error = origErr;
     }
   });
@@ -1028,9 +1028,9 @@ describe('P2-ST2-T01 login คนขับ OTP + driver_device', () => {
     /** ช่องทางอีเมล (ค่าเริ่มของ staging — ไม่ถึงคนขับ) + ดัก log ของ DriverAuth */
     async function withEmailChannel(otpLog: boolean, fn: (logs: string[]) => Promise<void>) {
       const svc = app.get(OtpChannelService);
-      const orig = svc.channel;
+      const orig = svc.driver;
       const emailSent: OtpMessage[] = [];
-      svc.channel = {
+      svc.driver = {
         kind: 'email',
         destination: (a) => a.email,
         send: async (_tx, m) => {
@@ -1051,7 +1051,7 @@ describe('P2-ST2-T01 login คนขับ OTP + driver_device', () => {
         await fn(logs);
         expect(emailSent).toHaveLength(0);
       } finally {
-        svc.channel = orig;
+        svc.driver = orig;
         auth.otpLog = origFlag;
         Object.assign(auth.log, origLog);
       }
@@ -1110,5 +1110,156 @@ describe('P2-ST2-T01 login คนขับ OTP + driver_device', () => {
     } finally {
       await appDb.$disconnect();
     }
+  });
+  it('review 12 ธ.ค. L5: เบอร์ที่ API key เปลี่ยน ยังขอ OTP เข้าแอปไม่ได้ จนกว่าผู้ใช้ที่ login จะออก QR หรือบันทึกเบอร์เอง', async () => {
+    const t = await createTenantWithDefaults(db, { name: 'บริษัท คีย์เปลี่ยนเบอร์' });
+    await db.tenantEntitlementOverride.create({
+      data: { tenantId: t.id, featureKey: 'driver_app', mode: 'grant', reason: 'test add-on' },
+    });
+    invalidate();
+    const user = await db.appUser.create({
+      data: {
+        tenantId: t.id,
+        email: `adm-${t.id.slice(0, 8)}@l5.test`,
+        name: 'ผู้ดูแล',
+        status: 'ACTIVE',
+      },
+    });
+    const human = api(app, await tokenFor(t.id, '*', user.id));
+    const key = (
+      await human
+        .post('/v1/api-keys')
+        .send({ name: 'HR sync', scopes: ['master:read', 'master:write'], expiresInDays: 30 })
+        .expect(201)
+    ).body.secret as string;
+    const machine = api(app, key);
+    const id = (d: { id: string }) => encodeId('driver', d.id);
+    const held = async (d: { id: string }) =>
+      (await db.driver.findUniqueOrThrow({ where: { id: d.id } })).appOtpHeldAt;
+    const gotSms = (phone: string, from: number) =>
+      sent.slice(from).some((m) => m.to === e164(phone));
+
+    // key ที่มี master:write เปลี่ยนเบอร์คนขับเป็นเบอร์ของตัวเอง → ข้อมูลเปลี่ยนได้ (งานซิงก์ HR ยังทำงาน) แต่เบอร์ใหม่ขอ OTP ไม่ได้
+    const victim = await driver(t.id, newPhone());
+    const attacker = newPhone();
+    await machine
+      .patch(`/v1/drivers/${id(victim)}`)
+      .send({ phone: attacker })
+      .expect(200);
+    expect(await held(victim)).not.toBeNull();
+    expect(
+      await db.auditLog.count({
+        where: { tenantId: t.id, action: 'driver.app_otp_held', entityId: victim.id },
+      }),
+    ).toBe(1);
+    let mark = sent.length;
+    expect((await req(attacker)).status).toBe(202); // ตอบเหมือนกันทุกเบอร์
+    expect(gotSms(attacker, mark)).toBe(false);
+
+    // ผู้ใช้ที่ login ออกใบเข้าสู่ระบบ (QR) ให้คนขับ = ยืนยันแล้ว → OTP กลับมาใช้ได้
+    await human
+      .post(`/v1/drivers/${id(victim)}/app-login-code`)
+      .send({})
+      .expect(201);
+    expect(await held(victim)).toBeNull();
+    await ageSend(attacker, 61_000); // พ้นช่วงขอซ้ำ 60 วิของเบอร์เดียวกัน (คำขอแรกถูกนับแม้ไม่ส่ง SMS)
+    mark = sent.length;
+    await req(attacker);
+    expect(gotSms(attacker, mark)).toBe(true);
+
+    const released = () =>
+      db.auditLog.findMany({
+        where: { tenantId: t.id, action: 'driver.app_otp_released', entityId: victim.id },
+        orderBy: { at: 'asc' },
+      });
+    expect(await released()).toHaveLength(1);
+    expect((await released())[0]).toMatchObject({
+      actorId: user.id,
+      after: { appOtpHeldAt: null, by: 'login_code_issued' },
+    });
+
+    // key เปลี่ยนอีกครั้ง → พักใหม่ · ผู้ใช้บันทึกฟอร์มโดยเบอร์เท่าเดิม (หน้าเว็บส่งทั้งฟอร์มทุกครั้ง) ไม่เลิกพัก ไม่มี audit เลิกพัก
+    const again = newPhone();
+    await machine
+      .patch(`/v1/drivers/${id(victim)}`)
+      .send({ phone: again })
+      .expect(200);
+    expect(await held(victim)).not.toBeNull();
+    await human
+      .patch(`/v1/drivers/${id(victim)}`)
+      .send({ phone: again, name: 'แก้ชื่อจากหน้าเว็บ' })
+      .expect(200);
+    expect(await held(victim)).not.toBeNull();
+    expect(await released()).toHaveLength(1);
+    // ผู้ใช้เปลี่ยนเบอร์เป็นค่าอื่นเอง = เลิกพัก + audit (ใคร · ก่อน/หลัง)
+    const confirmed = newPhone();
+    await human
+      .patch(`/v1/drivers/${id(victim)}`)
+      .send({ phone: confirmed })
+      .expect(200);
+    expect(await held(victim)).toBeNull();
+    const rel = await released();
+    expect(rel).toHaveLength(2);
+    expect(rel[1]).toMatchObject({
+      actorId: user.id,
+      before: { phone: again },
+      after: { appOtpHeldAt: null, phone: confirmed, by: 'phone_changed' },
+    });
+
+    // รอบ 2 ข้อ 2: คนขับที่ key สร้าง (POST และ PUT external ที่ยังไม่มีแถว) ถูกพักตั้งแต่ต้น · ผู้ใช้ออก QR = เลิกพัก · ผู้ใช้สร้างเอง = ไม่พัก
+    const mkBody = (phone: string) => ({
+      name: 'คนขับจากระบบ HR',
+      phone,
+      employmentType: 'EMPLOYEE_SALARIED',
+      licenceClass: 'T2',
+      licenceExpiresOn: '2028-03-31',
+    });
+    const p1 = newPhone();
+    const c1 = await machine.post('/v1/drivers').send(mkBody(p1));
+    expect(c1.status, JSON.stringify(c1.body)).toBe(201);
+    const p2 = newPhone();
+    const c2 = await machine.put('/v1/drivers/external/HR-L5-1').send(mkBody(p2));
+    expect([200, 201], JSON.stringify(c2.body)).toContain(c2.status);
+    const p3 = newPhone();
+    await human.post('/v1/drivers').send(mkBody(p3)).expect(201);
+    const rowOf = (phone: string) =>
+      db.driver.findFirstOrThrow({ where: { tenantId: t.id, phoneNorm: phone } });
+    expect((await rowOf(p1)).appOtpHeldAt).not.toBeNull();
+    expect((await rowOf(p2)).appOtpHeldAt).not.toBeNull();
+    expect((await rowOf(p3)).appOtpHeldAt).toBeNull();
+    expect(
+      await db.auditLog.count({
+        where: {
+          tenantId: t.id,
+          action: 'driver.app_otp_held',
+          entityId: { in: [(await rowOf(p1)).id, (await rowOf(p2)).id] },
+        },
+      }),
+    ).toBe(2);
+    mark = sent.length;
+    await req(p1);
+    expect(gotSms(p1, mark)).toBe(false);
+    await human.post(`/v1/drivers/${c1.body.id}/app-login-code`).send({}).expect(201);
+    expect((await rowOf(p1)).appOtpHeldAt).toBeNull();
+    await ageSend(p1, 61_000);
+    mark = sent.length;
+    await req(p1);
+    expect(gotSms(p1, mark)).toBe(true);
+
+    // ผู้ใช้เปลี่ยนเบอร์เอง (พฤติกรรมเดิม) ไม่ถูกพัก · key แก้ฟิลด์อื่นไม่ทำให้พัก
+    const other = await driver(t.id, newPhone());
+    const moved = newPhone();
+    await human
+      .patch(`/v1/drivers/${id(other)}`)
+      .send({ phone: moved })
+      .expect(200);
+    await machine
+      .patch(`/v1/drivers/${id(other)}`)
+      .send({ name: 'ชื่อใหม่จากระบบ HR' })
+      .expect(200);
+    expect(await held(other)).toBeNull();
+    mark = sent.length;
+    await req(moved);
+    expect(gotSms(moved, mark)).toBe(true);
   });
 });

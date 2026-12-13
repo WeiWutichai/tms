@@ -1,6 +1,6 @@
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { AppBar } from '../../components/AppBar';
 import { BottomBar, toastBottom } from '../../components/BottomBar';
@@ -100,11 +100,14 @@ export function NewJobScreen() {
   const { engine } = useOpsItems();
   const [sheet, setSheet] = useState<{ r: TripRejectReason | null; note: string } | null>(null);
   const [busy, setBusy] = useState(false);
+  /** กันกดซ้ำก่อนจอ render ใหม่ (state `busy` ยังเป็นค่าเดิมในรอบ render เดียวกัน — review 12 ธ.ค. L-4) */
+  const lock = useRef(false);
   const trip = jobs.data?.trips.find((x) => x.id === tripId);
   const v = trip ? deriveTrip(trip, jobs.events) : null;
 
   const respond = async (response: 'ACCEPT' | 'REJECT', r?: TripRejectReason, note?: string) => {
-    if (busy || !v) return;
+    if (lock.current || !v) return;
+    lock.current = true;
     setBusy(true);
     try {
       const res = await recordOps(engine, {
@@ -130,6 +133,7 @@ export function NewJobScreen() {
       app.onError(e);
       sayRecordError(say, t, e);
     } finally {
+      lock.current = false;
       setBusy(false);
     }
   };

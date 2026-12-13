@@ -198,6 +198,14 @@ test.describe.serial('รับชำระ + เช็ค (ST5-T13)', () => {
     await d.getByRole('radio', { name: 'บางส่วน' }).click();
     await d.getByLabel('จำนวนเงินที่รับ (฿)').fill('1000');
     await d.getByLabel(/ลูกค้าหักภาษี ณ ที่จ่าย/).uncheck();
+    // review 12 ธ.ค. M1 (BIL-052): ไม่หักทั้งที่ใบคาดว่าจะถูกหัก 17.50 → ต้องระบุเหตุผล
+    await d.getByRole('button', { name: 'บันทึกรับชำระ' }).click();
+    await expect(
+      page.getByText('ระบุเหตุผลที่ยอดหัก ณ ที่จ่ายต่างจากที่คาดอย่างน้อย 10 ตัวอักษร'),
+    ).toBeVisible();
+    await d
+      .getByLabel(/ยอดที่หักต่างจากที่คาด \(฿17\.50\)/)
+      .fill('ลูกค้ายังไม่หัก ณ ที่จ่ายในงวดนี้');
     await d.getByRole('button', { name: 'บันทึกรับชำระ' }).click();
     await expect(page.getByText(`บันทึกรับชำระ ${invNo} แล้ว · คงเหลือ ฿750.00`)).toBeVisible();
     await expect(d.getByText('ชำระบางส่วน').first()).toBeVisible();

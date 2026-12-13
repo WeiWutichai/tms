@@ -1,5 +1,5 @@
 import type { NestExpressApplication } from '@nestjs/platform-express';
-import { Prisma } from '@prisma/client';
+import { Prisma, PrismaClient } from '@prisma/client';
 import { ISSUED_INVOICE_STATUSES, SYSTEM_ROLES } from '@tms/domain';
 import { randomUUID } from 'node:crypto';
 import request from 'supertest';
@@ -11,6 +11,7 @@ import { FILE_EXPORT_ADAPTER_FACTORIES } from '../src/erp-adapters';
 import { JobQueue } from '../src/jobs/job-queue.service';
 import { accountingPeriodTag } from '../src/modules/accounting-export/accounting-export.specs';
 import {
+  accountingEffect,
   AccountingExportService,
   carrierEntityType,
   settlementWhtBase,
@@ -29,6 +30,7 @@ import { bangkokToday } from '../src/modules/vehicle-documents/expiry';
 import {
   api,
   bootApp,
+  issuedTestFields,
   platform,
   settleTripCostsForTest,
   tokenFor,
@@ -754,11 +756,13 @@ describe('ส่งออกให้นักบัญชี (ST7-T23)', { time
             reference: 'SCB-001',
             amountReceived: D(amount).minus(wht).toFixed(2),
             whtAmount: wht,
+            ...(wht === '0.00' ? { whtDifferenceReason: 'ลูกค้ายังไม่หัก ณ ที่จ่ายในงวดนี้' } : {}),
             allocations: [{ invoiceId: inv.id, amount, whtAmount: wht }],
           })
           .expect(201)
       ).body as Row;
     await pay(issued[0]!, '12500.00', '125.00');
+    // ใบนี้คาดว่าจะถูกหัก 1% — ลูกค้ายังไม่หัก (BIL-052: ต้องมีเหตุผล)
     await pay(issued[1]!, '500.00');
     const rev = await pay(issued[1]!, '100.00');
     const rr = await api(app, admin)
@@ -1085,5 +1089,275 @@ describe('ส่งออกให้นักบัญชี (ST7-T23)', { time
       where: { tenantId, action: 'export.requested' },
     });
     expect(audits.some((a) => JSON.stringify(a.after).includes('accounting-sales'))).toBe(true);
+  });
+
+  it('review 12 ธ.ค. M2 — ผลของเอกสารต่องวด: ยังใช้ / ยกเลิกในงวด / ยกเลิกหลังสิ้นงวด / เอกสารของงวดก่อน (เวลาไทย)', () => {
+    const range = { from: new Date('2026-11-01T00:00:00Z'), to: new Date('2026-11-30T00:00:00Z') };
+    const doc = new Date('2026-11-28T00:00:00Z');
+    expect(accountingEffect(range, doc, false, null)).toEqual({ effect: 'counted', later: false });
+    // ยกเลิก 30 พ.ย. 23:59 เวลาไทย = ในงวด · 1 ธ.ค. 00:00 เวลาไทย = หลังสิ้นงวด (ยังนับในงวด พ.ย.)
+    expect(accountingEffect(range, doc, true, new Date('2026-11-30T16:59:59Z'))).toEqual({
+      effect: 'excluded',
+      later: false,
+    });
+    expect(accountingEffect(range, doc, true, new Date('2026-11-30T17:00:00Z'))).toEqual({
+      effect: 'counted',
+      later: true,
+    });
+    // ไม่รู้เวลายกเลิก (ข้อมูลเก่า) = แบบเดิม (ไม่นับ)
+    expect(accountingEffect(range, doc, true, null).effect).toBe('excluded');
+    // เอกสารของงวดก่อน (query เลือกเฉพาะที่ยกเลิกในงวด) = แถวยกเลิกยอดติดลบ
+    expect(
+      accountingEffect(
+        range,
+        new Date('2026-10-31T00:00:00Z'),
+        true,
+        new Date('2026-11-03T02:00:00Z'),
+      ),
+    ).toEqual({ effect: 'reversal', later: false });
+  });
+
+  it('review 12 ธ.ค. M2: ยกเลิก/กลับรายการข้ามงวด — งวดเดิมส่งออกซ้ำได้ยอดเดิม · งวดที่ยกเลิกมีแถวยอดติดลบ · ช่วงที่ครอบทั้งสองวัน = แบบเดิม', async () => {
+    // เดือนก่อน (งวดที่ "ปิดไปแล้ว")
+    const p = new Date(Date.UTC(yy, mm - 2, 1));
+    const pm = p.toISOString().slice(0, 7);
+    const prev = {
+      dateFrom: `${pm}-01`,
+      dateTo: `${pm}-${String(new Date(Date.UTC(p.getUTCFullYear(), p.getUTCMonth() + 1, 0)).getUTCDate()).padStart(2, '0')}`,
+    };
+    /** ใบแจ้งหนี้ที่ออกเดือนก่อน (ร่าง + รายการ → ออกเลขด้วยการเขียนฐานตรง เพราะ finalize ใช้วันนี้เป็นวันที่ออกเสมอ) */
+    const oldInvoice = async (no: string, amount: string, wht: string) => {
+      const inv = await plat.invoice.create({
+        data: {
+          tenantId,
+          customerId,
+          issuingCompanyId: companyId,
+          issuingBranchId: branchId,
+          status: 'DRAFT',
+          creditTermDays: 30,
+          createdBy: 'u-prep',
+          lines: { create: [line(1, svcExempt, amount, 'EXEMPT_TRANSPORT')] },
+        },
+      });
+      await plat.invoice.update({
+        where: { id: inv.id },
+        data: {
+          status: 'ISSUED',
+          totalAmount: amount,
+          subtotalExempt: amount,
+          whtExpectedAmount: wht,
+          ...issuedTestFields(no),
+          issueDate: new Date(`${pm}-15T00:00:00Z`),
+          dueDate: new Date(`${monthTo}T00:00:00Z`),
+        },
+      });
+      const version = (await plat.invoice.findUniqueOrThrow({ where: { id: inv.id } })).version;
+      return { id: encodeId('invoice', inv.id), uuid: inv.id, version };
+    };
+    const a = await oldInvoice('INV-OLD-0001', '2000.00', '20.00');
+    const b = await oldInvoice('INV-OLD-0002', '1000.00', '10.00');
+    const pay = (
+      await api(app, accounting)
+        .post('/v1/payments')
+        .send({
+          receivedDate: `${pm}-20`,
+          method: 'TRANSFER',
+          reference: 'SCB-OLD',
+          amountReceived: '990.00',
+          whtAmount: '10.00',
+          allocations: [{ invoiceId: b.id, amount: '1000.00' }],
+        })
+        .expect(201)
+    ).body as Row;
+
+    // รับชำระนี้ "บันทึกไว้ตั้งแต่เดือนก่อน" (อยู่ในไฟล์เดือนก่อนที่ส่งออกไปแล้ว) — API ใช้เวลาปัจจุบันเป็นเวลาบันทึกเสมอ
+    // จึงย้อน created_at ด้วยเจ้าของตาราง (ปิด trigger กันแก้ชั่วคราว) · ไม่ย้อน = รายการลงวันที่ย้อนหลังที่บันทึกเดือนนี้
+    // ซึ่งกลับรายการในเดือนเดียวกันแล้วต้องไม่มีแถวติดลบ (กรณี `back` ด้านล่าง)
+    const owner = new PrismaClient({ datasources: { db: { url: process.env.DATABASE_URL } } });
+    try {
+      await owner.$transaction([
+        owner.$executeRawUnsafe('ALTER TABLE payment DISABLE TRIGGER USER'),
+        owner.$executeRaw`UPDATE payment SET created_at = ${new Date(`${pm}-20T05:00:00Z`)} WHERE id = ${uuid('payment', pay.id)}::uuid`,
+        owner.$executeRawUnsafe('ALTER TABLE payment ENABLE TRIGGER USER'),
+      ]);
+    } finally {
+      await owner.$disconnect();
+    }
+
+    const files = async (f: Record<string, string>) => ({
+      sales: csvRows((await runExport('accounting-sales', f)).file),
+      receipts: csvRows((await runExport('accounting-receipts', f)).file),
+      wht: csvRows((await runExport('accounting-wht-summary', f)).file),
+    });
+    const totals = (x: Awaited<ReturnType<typeof files>>) => ({
+      total: sumCol(x.sales, 'รวมทั้งสิ้น'),
+      lines: sumCol(x.sales, 'มูลค่ารายการ (ก่อน VAT)'),
+      whtExpected: sumCol(x.sales, 'หัก ณ ที่จ่ายที่คาดว่าจะถูกหัก'),
+      received: sumCol(x.receipts, 'เงินรับ'),
+      receiptWht: sumCol(x.receipts, 'หัก ณ ที่จ่ายที่ถูกหัก'),
+      allocated: sumCol(x.receipts, 'ยอดตัดหนี้รวม'),
+      allocatedLines: sumCol(x.receipts, 'ยอดตัดหนี้ของใบ'),
+      customerWht: sumCol(x.wht, 'หัก ณ ที่จ่าย — ลูกค้าหักเรา'),
+    });
+    const prevBefore = totals(await files(prev));
+    const nowBefore = totals(await files(month));
+    expect(prevBefore).toEqual({
+      total: '3000.00',
+      lines: '3000.00',
+      whtExpected: '30.00',
+      received: '990.00',
+      receiptWht: '10.00',
+      allocated: '1000.00',
+      allocatedLines: '1000.00',
+      customerWht: '10.00',
+    });
+
+    // เดือนนี้: กลับรายการรับชำระของเดือนก่อน + ยกเลิกใบของเดือนก่อน
+    await api(app, admin)
+      .post(`/v1/payments/${pay.id}/reverse`)
+      .set('If-Match', `"${pay.version}"`)
+      .send({ reason: 'เช็คคืนหลังปิดงวด ทดสอบข้ามงวด' })
+      .expect(200);
+    const vr = await api(app, admin)
+      .post(`/v1/invoices/${a.id}/void`)
+      .set('If-Match', `"${a.version}"`)
+      .send({ reason: 'ลูกค้าขอยกเลิกหลังปิดงวด ทดสอบ' });
+    expect(vr.status, JSON.stringify(vr.body)).toBe(200);
+
+    // (1) งวดเดิม: ยอดเดิมทุกคอลัมน์ · เอกสารยังเป็นแถวเอกสาร + รายการ พร้อมบอกว่ายกเลิกหลังสิ้นงวด
+    const prevAfter = await files(prev);
+    expect(totals(prevAfter)).toEqual(prevBefore);
+    const aRows = prevAfter.sales.filter((r) => r['เลขที่ใบแจ้งหนี้'] === 'INV-OLD-0001');
+    expect(aRows.map((r) => r['ระดับ'])).toEqual(['เอกสาร', 'รายการ']);
+    expect(aRows[0]).toMatchObject({
+      สถานะ: 'ยกเลิกหลังสิ้นงวด (ยอดนับในงวดนี้)',
+      วันที่ยกเลิก: today,
+      เหตุผลยกเลิก: 'ลูกค้าขอยกเลิกหลังปิดงวด ทดสอบ',
+      รวมทั้งสิ้น: '2000',
+      'รวมทั้งสิ้นของใบที่ยกเลิก (ไม่นับรวม)': '',
+    });
+    expect(aRows[1]!['มูลค่ารายการ (ก่อน VAT)']).toBe('2000');
+    const pRows = prevAfter.receipts.filter((r) => r['เลขที่รับชำระ'] === pay.paymentNo);
+    expect(pRows.map((r) => r['ระดับ'])).toEqual(['เอกสาร', 'รายการ']);
+    expect(pRows[0]).toMatchObject({
+      สถานะ: 'กลับรายการหลังสิ้นงวด (ยอดนับในงวดนี้)',
+      วันที่กลับรายการ: today,
+      เงินรับ: '990',
+      'เงินรับที่กลับรายการ (ไม่นับรวม)': '',
+    });
+
+    // (2) งวดที่ยกเลิก: แถวยกเลิก/กลับรายการของงวดก่อน ยอดติดลบ → ยอดงวดนี้ลดลงเท่ายอดเอกสาร
+    const nowAfter = await files(month);
+    const cancelRows = nowAfter.sales.filter((r) => r['เลขที่ใบแจ้งหนี้'] === 'INV-OLD-0001');
+    expect(cancelRows.map((r) => r['ระดับ'])).toEqual([
+      'ยกเลิกใบของงวดก่อน — เอกสาร',
+      'ยกเลิกใบของงวดก่อน — รายการ',
+    ]);
+    expect(cancelRows[0]).toMatchObject({
+      วันที่: `${pm}-15`,
+      สถานะ: 'ยกเลิกแล้ว',
+      วันที่ยกเลิก: today,
+      รวมทั้งสิ้น: '-2000',
+      'มูลค่ายกเว้น VAT': '-2000',
+      'หัก ณ ที่จ่ายที่คาดว่าจะถูกหัก': '-20',
+      'รวมทั้งสิ้นของใบที่ยกเลิก (ไม่นับรวม)': '',
+    });
+    expect(cancelRows[1]).toMatchObject({ 'มูลค่ารายการ (ก่อน VAT)': '-2000', รวมทั้งสิ้น: '' });
+    // ใบของงวดก่อนที่ไม่ได้ยกเลิก ไม่อยู่ในไฟล์งวดนี้
+    expect(nowAfter.sales.some((r) => r['เลขที่ใบแจ้งหนี้'] === 'INV-OLD-0002')).toBe(false);
+    const revRows = nowAfter.receipts.filter((r) => r['เลขที่รับชำระ'] === pay.paymentNo);
+    expect(revRows.map((r) => r['ระดับ'])).toEqual([
+      'กลับรายการของงวดก่อน — เอกสาร',
+      'กลับรายการของงวดก่อน — รายการ',
+    ]);
+    expect(revRows[0]).toMatchObject({
+      วันที่รับ: `${pm}-20`,
+      สถานะ: 'กลับรายการแล้ว',
+      วันที่กลับรายการ: today,
+      เงินรับ: '-990',
+      'หัก ณ ที่จ่ายที่ถูกหัก': '-10',
+      ยอดตัดหนี้รวม: '-1000',
+      'เงินรับที่กลับรายการ (ไม่นับรวม)': '',
+    });
+    expect(revRows[1]).toMatchObject({ ยอดตัดหนี้ของใบ: '-1000', 'หัก ณ ที่จ่ายของใบ': '-10' });
+    const whtRev = nowAfter.wht.filter(
+      (r) => r['ฝั่ง'] === 'ลูกค้าหัก ณ ที่จ่ายเรา — กลับรายการของงวดก่อน',
+    );
+    expect(whtRev).toHaveLength(1);
+    expect(whtRev[0]).toMatchObject({ จำนวนเอกสาร: '1', 'หัก ณ ที่จ่าย — ลูกค้าหักเรา': '-10' });
+    const minus = (x: string, y: string) => D(x).minus(y).toFixed(2);
+    expect(totals(nowAfter)).toEqual({
+      total: minus(nowBefore.total, '2000'),
+      lines: minus(nowBefore.lines, '2000'),
+      whtExpected: minus(nowBefore.whtExpected, '20'),
+      received: minus(nowBefore.received, '990'),
+      receiptWht: minus(nowBefore.receiptWht, '10'),
+      allocated: minus(nowBefore.allocated, '1000'),
+      allocatedLines: minus(nowBefore.allocatedLines, '1000'),
+      customerWht: minus(nowBefore.customerWht, '10'),
+    });
+
+    // summary ตรงกับไฟล์ (ทั้งสองงวด)
+    for (const [f, x] of [
+      [prev, prevAfter],
+      [month, nowAfter],
+    ] as const) {
+      const sum = (
+        await api(app, accounting)
+          .get(`/v1/accounting-exports/summary?dateFrom=${f.dateFrom}&dateTo=${f.dateTo}`)
+          .expect(200)
+      ).body as Row;
+      const by = Object.fromEntries((sum.datasets as Row[]).map((d) => [d.dataset, d]));
+      expect(by.sales.rows).toBe(x.sales.length);
+      expect(by.receipts.rows).toBe(x.receipts.length);
+      expect(by['wht'].rows).toBe(x.wht.length);
+    }
+
+    // (3) ช่วงที่ครอบทั้งวันที่เอกสารและวันที่ยกเลิก = ยกเลิกในช่วงเดียวกัน (แบบเดิม D-73: แถวแยก ไม่นับรวม ไม่มีแถวติดลบ)
+    const both = await files({ dateFrom: prev.dateFrom, dateTo: monthTo });
+    const bRows = both.sales.filter((r) => r['เลขที่ใบแจ้งหนี้'] === 'INV-OLD-0001');
+    expect(bRows).toHaveLength(1);
+    expect(bRows[0]).toMatchObject({
+      ระดับ: 'เอกสาร',
+      สถานะ: 'ยกเลิกแล้ว',
+      รวมทั้งสิ้น: '',
+      'รวมทั้งสิ้นของใบที่ยกเลิก (ไม่นับรวม)': '2000',
+    });
+    expect(both.sales.some((r) => r['ระดับ']!.startsWith('ยกเลิกใบของงวดก่อน'))).toBe(false);
+    expect(both.receipts.some((r) => r['ระดับ']!.startsWith('กลับรายการของงวดก่อน'))).toBe(false);
+    // review รอบ 2: รับชำระลงวันที่ย้อนหลัง (เดือนก่อน) ที่บันทึก**และ**กลับรายการในเดือนนี้ → ไฟล์เดือนนี้ไม่มีแถวติดลบ
+    // (ไม่เคยมียอดบวกในไฟล์ใดที่ส่งออกไปแล้ว — สุทธิศูนย์) ทั้งชุดรับชำระและสรุป WHT
+    const back = (
+      await api(app, accounting)
+        .post('/v1/payments')
+        .send({
+          receivedDate: `${pm}-21`,
+          method: 'TRANSFER',
+          reference: 'SCB-BACKDATED',
+          amountReceived: '990.00',
+          whtAmount: '10.00',
+          allocations: [{ invoiceId: b.id, amount: '1000.00' }],
+        })
+        .expect(201)
+    ).body as Row;
+    await api(app, admin)
+      .post(`/v1/payments/${back.id}/reverse`)
+      .set('If-Match', `"${back.version}"`)
+      .send({ reason: 'บันทึกย้อนหลังผิดใบ กลับรายการทันที' })
+      .expect(200);
+    const nowBack = await files(month);
+    expect(nowBack.receipts.some((r) => r['เลขที่รับชำระ'] === back.paymentNo)).toBe(false);
+    expect(totals(nowBack)).toEqual(totals(nowAfter));
+    expect(nowBack.wht).toEqual(nowAfter.wht);
+    const sumBack = (
+      await api(app, accounting)
+        .get(`/v1/accounting-exports/summary?dateFrom=${monthFrom}&dateTo=${monthTo}`)
+        .expect(200)
+    ).body as Row;
+    const byBack = Object.fromEntries((sumBack.datasets as Row[]).map((d) => [d.dataset, d]));
+    expect(byBack.receipts.rows).toBe(nowBack.receipts.length);
+    expect(byBack['wht'].rows).toBe(nowBack.wht.length);
+    // Σ งวดย่อย = ช่วงรวม (3000 + (เดือนนี้ − 2000) = เดือนนี้ + 1000)
+    expect(totals(both).total).toBe(D(prevBefore.total).plus(totals(nowAfter).total).toFixed(2));
   });
 });

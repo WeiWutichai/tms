@@ -14,6 +14,7 @@ import {
 import type { PrismaClient } from '@prisma/client';
 import { IsString, Matches, MaxLength } from 'class-validator';
 import type { Request, Response } from 'express';
+import { NoIdempotentReplay } from '../common/decorators';
 import { decodeIdOr404 } from '../common/ids';
 import { iEquals } from '../common/ilike';
 import { ProblemException } from '../common/problem';
@@ -86,6 +87,7 @@ export class TenantSwitchController {
   ) {}
 
   @Post('switch-tenant')
+  @NoIdempotentReplay() // review L2: authorization code / mfaToken ไม่เก็บ/ไม่เล่นซ้ำ
   @HttpCode(200)
   @ApiOperation({
     summary: 'สลับบริษัท — ออก authorization code ของบริษัทปลายทาง (token ต่อ tenant)',

@@ -141,6 +141,7 @@ test.describe('ใบแจ้งหนี้เกินกำหนด (ST5-T1
         receivedDate: bkk(),
         method: 'TRANSFER',
         amountReceived: '1500.00',
+        whtDifferenceReason: 'ลูกค้ายังไม่หัก ณ ที่จ่ายในงวดนี้',
         allocations: [{ invoiceId: `ivc_${inv.id.replace(/-/g, '')}`, amount: '1500.00' }],
       },
     });

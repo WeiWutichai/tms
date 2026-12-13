@@ -555,6 +555,11 @@ export class SettlementsService {
     });
     if (trips === 0) throw new ProblemException('settlement_empty');
     if (s.netPayable.isNegative()) throw new ProblemException('settlement_net_negative');
+    // ST6-T08: หัก ณ ที่จ่ายประมาณการที่จะตรึงพร้อมการอนุมัติ — คำนวณก่อนขั้น 2FA เพื่อปฏิเสธยอดจ่ายจริงติดลบ (review 12 ธ.ค. M3)
+    const row = (await this.load(tx, id))!;
+    const minimum = await this.liveWhtMinimum(tx);
+    const wht = whtOf(row, row.lines, minimum);
+    assertPayableAfterWht(s.netPayable, wht.wht);
     const limit = (await readSettings(tx, ctx.tenantId!, ['settlement.approvalStepUpAmount']))[
       'settlement.approvalStepUpAmount'
     ] as number | null;
@@ -563,9 +568,6 @@ export class SettlementsService {
     if (needStepUp && !steppedUp) throw new ProblemException('step_up_required');
 
     // ST6-T08: ตรึงหัก ณ ที่จ่ายประมาณการ + ขั้นต่ำที่ใช้ ในคำสั่งเดียวกับการอนุมัติ (หัวใบแข็งระหว่างรอตรวจ — trigger 0136 ยกเว้นสองช่องนี้)
-    const row = (await this.load(tx, id))!;
-    const minimum = await this.liveWhtMinimum(tx);
-    const wht = whtOf(row, row.lines, minimum);
     // ตามแนว D-61 (lead — ย้อนได้): sandbox → TEST-STL-… (issueNumber ตรวจ tenant.mode ในฐานเอง)
     const settlementNo = await issueNumber(tx, ctx.tenantId!, {
       docType: 'STL',
@@ -679,14 +681,20 @@ export class SettlementsService {
       });
     if (bad.length) throw invalid(bad);
     const actor = ctx.actorId ?? 'system';
+    // ใบที่ตรึง WHT แล้วแต่ยอดจ่ายจริงติดลบ (อนุมัติก่อน review 12 ธ.ค. M3 — CHECK 0244 อาจยัง NOT VALID) → 409 แทน error ของ constraint
+    if (s.whtAmount !== null)
+      assertPayableAfterWht(s.netPayable, satangFromDecimal(s.whtAmount.toFixed(2)));
     // ใบที่อนุมัติก่อน ST6-T08 (ยังไม่ตรึง WHT) → ตรึงในคำสั่งเดียวกับการบันทึกจ่าย (trigger 0139 ยอมครั้งเดียว)
     let freeze: Prisma.CarrierSettlementUpdateInput = {};
     if (s.whtAmount === null) {
       const row = (await this.load(tx, id))!;
       requireWhtEntityType(row.carrierSnapshot);
       const minimum = await this.liveWhtMinimum(tx);
+      const wht = whtOf(row, row.lines, minimum);
+      // ใบเก่าที่ตรึง WHT ตอนจ่าย: ยอดจ่ายจริงติดลบ = บันทึกจ่ายไม่ได้ (review 12 ธ.ค. M3 — CHECK 0244 เป็นด่านสุดท้าย)
+      assertPayableAfterWht(s.netPayable, wht.wht);
       freeze = {
-        whtAmount: decimalFromSatang(whtOf(row, row.lines, minimum).wht),
+        whtAmount: decimalFromSatang(wht.wht),
         whtMinimumAmount: minimum,
         whtRateDefault: row.whtRateDefault ?? row.carrier.whtRateDefault,
       };
@@ -874,6 +882,11 @@ export class SettlementsService {
     });
     if (trips === 0) throw new ProblemException('settlement_empty');
     if (s.netPayable.isNegative()) throw new ProblemException('settlement_net_negative');
+    // review 12 ธ.ค. M3: ยอดจ่ายจริง (สุทธิ − หัก ณ ที่จ่ายประมาณการ) ติดลบ = ไม่ส่งให้รถร่วมตรวจ (อนุมัติไม่ได้อยู่แล้ว)
+    // ไม่รู้ประเภทรถร่วม (snapshot เก่า) = ยังประมาณการไม่ได้ — ด่านอนุมัติ (`requireWhtEntityType`) จับเอง
+    const row = (await this.load(tx, id))!;
+    if (hasWhtEntityType(row.carrierSnapshot))
+      assertPayableAfterWht(s.netPayable, whtOf(row, row.lines, await this.liveWhtMinimum(tx)).wht);
     const actor = ctx.actorId ?? 'system';
     await tx.carrierSettlement.update({
       where: { id },
@@ -1689,6 +1702,19 @@ function whtOf(
     entityType: snap.entityType,
     whtMinimumAmount: r.whtMinimumAmount ? Number(r.whtMinimumAmount.toFixed(0)) : liveMinimum,
   });
+}
+
+/**
+ * review 12 ธ.ค. M3 [DECISION spec/12 §3 — lead 12 ธ.ค. 2569]: ยอดที่จ่ายจริง = ยอดสุทธิ (ยอดรวม − รายการหัก) − หัก ณ ที่จ่าย
+ * ต้องไม่ติดลบ (ฐาน WHT = ค่าขนส่งก่อนรายการหัก → รายการหักเกือบเท่าค่าขนส่งทำให้ WHT มากกว่ายอดสุทธิได้) → 409 `settlement_net_negative`
+ * ใช้ที่ ส่งให้รถร่วมตรวจ / อนุมัติ / บันทึกจ่ายใบเก่าที่ยังไม่ตรึง · CHECK `carrier_settlement_net_after_wht_check` (0244) เป็นด่านสุดท้าย
+ */
+export function assertPayableAfterWht(netPayable: Prisma.Decimal, whtSatang: bigint): void {
+  if (netPayable.minus(decimalFromSatang(whtSatang)).isNegative())
+    throw new ProblemException(
+      'settlement_net_negative',
+      'net payable after withholding tax is negative',
+    );
 }
 
 /** ยอดรวม WHT ของใบ — ตรึงแล้ว (`wht_amount`) ใช้ค่าที่ตรึง: สุทธิหลังหัก = ยอดสุทธิ − wht_amount */

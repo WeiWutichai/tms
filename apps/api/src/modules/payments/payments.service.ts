@@ -27,6 +27,7 @@ import type {
   PaymentListQuery,
   PaymentPageDto,
   PaymentSummaryDto,
+  PaymentWarningDto,
 } from './payment.dto';
 
 const ENTITY = 'payment';
@@ -73,6 +74,8 @@ export function toPaymentDto(r: PaymentRow): PaymentDto {
     sellDifferenceAmount: money(r.differenceAmount),
     sellAppliedTotal: money(applied),
     differenceReason: r.differenceReason,
+    feeReason: r.feeReason,
+    whtDifferenceReason: r.whtDifferenceReason,
     whtCertificateNo: r.whtCertificateNo,
     note: r.note,
     source: r.source,
@@ -246,6 +249,7 @@ export class PaymentsService {
         totalAmount: true,
         paidAmount: true,
         issueDate: true,
+        whtExpectedAmount: true,
       },
     });
     const byId = new Map(invoices.map((i) => [i.id, i]));
@@ -295,22 +299,7 @@ export class PaymentsService {
           message: `receivedDate must not be before the issue date of allocations[${early}]`,
         },
       ]);
-    // review M1 (spec/05 BIL-059 "ผลต่างเล็กน้อย ≤ ค่าที่ตั้ง → manager อนุมัติ"): ส่วนต่างเกินวงเงินของ tenant ต้องมีสิทธิ์ผู้จัดการ
-    if (input.differenceAmount.greaterThan(0)) {
-      const cap = Number(
-        (await readSettings(tx, ctx.tenantId!, ['payments.maxDifferenceAmount']))[
-          'payments.maxDifferenceAmount'
-        ] ?? 10,
-      );
-      if (
-        input.differenceAmount.greaterThan(cap) &&
-        !scopeAllows(ctx.scopes ?? [], 'payments:reverse')
-      )
-        throw new ProblemException('payment_difference_over_limit', undefined, undefined, {
-          maxDifferenceAmount: money(cap),
-          requiredScope: 'payments:reverse',
-        });
-    }
+    const check = await this.writeOffCheck(tx, input, byId);
     const customerId = invoices[0]!.customerId;
     const paymentNo = await this.issuePaymentNo(tx, ctx.tenantId!, now);
     const created = await tx.payment.create({
@@ -332,6 +321,8 @@ export class PaymentsService {
         feeAmount: input.feeAmount,
         differenceAmount: input.differenceAmount,
         differenceReason: input.differenceReason,
+        feeReason: input.feeReason,
+        whtDifferenceReason: input.whtDifferenceReason,
         note: input.note,
         createdBy: ctx.actorId ?? null,
       },
@@ -365,11 +356,120 @@ export class PaymentsService {
         sellDifferenceAmount: out.sellDifferenceAmount,
         allocations: out.allocations,
         invoices: changes.map((c) => ({ ...c, id: encodeId('invoice', c.id) })),
+        // review 12 ธ.ค. M1: ยอดที่ตัดโดยไม่มีเงินเข้า (ส่วนต่าง + ค่าธรรมเนียม + WHT ส่วนที่เกินจากที่คาด) และเหตุผลแต่ละส่วน
+        sellWhtExpected: money(check.whtExpected),
+        sellWriteOffAmount: money(check.writeOff),
+        overLimit: check.overLimit,
+        differenceReason: input.differenceReason,
+        feeReason: input.feeReason,
+        whtDifferenceReason: input.whtDifferenceReason,
       },
-      ...(input.differenceReason ? { reason: input.differenceReason } : {}),
+      ...(input.differenceReason || input.feeReason || input.whtDifferenceReason
+        ? {
+            reason: (input.differenceReason ?? input.feeReason ?? input.whtDifferenceReason)!,
+          }
+        : {}),
     });
     await this.event(tx, 'payment.recorded', out, {});
-    return out;
+    // BIL-052 คำเตือน (ไม่บล็อก) — อยู่ในคำตอบของการบันทึกเท่านั้น (ไม่อยู่ใน event / GET)
+    return check.warnings.length ? { ...out, warnings: check.warnings } : out;
+  }
+
+  /**
+   * review 12 ธ.ค. M1 [DECISION spec/12 §3 — lead 12 ธ.ค. 2569, ย้อนได้; รอ PO/นักบัญชียืนยัน] — ยอดที่ตัดหนี้โดยไม่มีเงินเข้า:
+   * - **WHT ที่คาดของการรับครั้งนี้** = Σ ต่อใบ max(0, `wht_expected_amount` − WHT ที่บันทึกแล้วของใบ (รับชำระ RECORDED))
+   * - spec/05 BIL-052: |`whtAmount` − WHT ที่คาด| > 1.00 → ต้องมี `whtDifferenceReason` (422) + คำเตือน `wht_differs_from_expected` ในคำตอบ (เตือน ไม่บล็อก)
+   * - ค่าธรรมเนียม > วงเงิน `payments.maxDifferenceAmount` → ต้องมี `feeReason` (422)
+   * - ยอดตัดจำหน่าย = ส่วนต่าง + ค่าธรรมเนียม + WHT ส่วนที่เกินจากที่คาด (ต่อใบ) — **รวมกัน** > วงเงิน → ต้องมีสิทธิ์ `payments:reverse`
+   *   (403 `payment_difference_over_limit` — BIL-059; รวมกันเพื่อไม่ให้แบ่งยอดหลบวงเงิน) และทุกส่วนที่ > 0 ต้องมีเหตุผล
+   * WHT ที่น้อยกว่าที่คาดไม่นับเป็นการตัดจำหน่าย (ลูกค้าจ่ายเงินแทน — เตือนอย่างเดียว)
+   */
+  /** วงเงินตัดจำหน่ายของ tenant (`payments.maxDifferenceAmount` — ค่าเริ่ม 10 บาท) */
+  private async writeOffCap(tx: Tx): Promise<Prisma.Decimal> {
+    const key = 'payments.maxDifferenceAmount';
+    return new Prisma.Decimal(
+      String((await readSettings(tx, requestContext.require().tenantId!, [key]))[key] ?? 10),
+    );
+  }
+
+  /** WHT ที่คาดของการรับครั้งนี้ (Σ ต่อใบ: ที่คาด − ที่บันทึกแล้ว) และส่วนที่หักเกินจากนั้น (ต่อใบ) */
+  private async whtAgainstExpected(
+    tx: Tx,
+    allocations: readonly { invoiceId: string; whtAmount: Prisma.Decimal }[],
+    byId: Map<string, { whtExpectedAmount: Prisma.Decimal }>,
+  ): Promise<{ whtExpected: Prisma.Decimal; whtOver: Prisma.Decimal }> {
+    const done = await tx.paymentAllocation.groupBy({
+      by: ['invoiceId'],
+      where: { invoiceId: { in: [...byId.keys()] }, payment: { status: 'RECORDED' } },
+      _sum: { whtAmount: true },
+    });
+    const withheld = new Map(done.map((d) => [d.invoiceId, d._sum.whtAmount ?? ZERO]));
+    let whtExpected = ZERO;
+    let whtOver = ZERO;
+    for (const a of allocations) {
+      const left = Prisma.Decimal.max(
+        ZERO,
+        byId.get(a.invoiceId)!.whtExpectedAmount.sub(withheld.get(a.invoiceId) ?? ZERO),
+      );
+      whtExpected = whtExpected.add(left);
+      if (a.whtAmount.greaterThan(left)) whtOver = whtOver.add(a.whtAmount.sub(left));
+    }
+    return { whtExpected, whtOver };
+  }
+
+  private async writeOffCheck(
+    tx: Tx,
+    input: ReturnType<PaymentsService['validate']>,
+    byId: Map<string, { id: string; whtExpectedAmount: Prisma.Decimal }>,
+  ): Promise<{
+    whtExpected: Prisma.Decimal;
+    writeOff: Prisma.Decimal;
+    overLimit: boolean;
+    warnings: PaymentWarningDto[];
+  }> {
+    const ctx = requestContext.require();
+    const cap = await this.writeOffCap(tx);
+    const { whtExpected, whtOver } = await this.whtAgainstExpected(tx, input.allocations, byId);
+    const writeOff = input.differenceAmount.add(input.feeAmount).add(whtOver);
+    const overLimit = writeOff.greaterThan(cap);
+    const whtDiffers = input.whtAmount.sub(whtExpected).abs().greaterThan(1);
+    const errors: FieldError[] = [];
+    if (
+      (input.feeAmount.greaterThan(cap) || (overLimit && input.feeAmount.greaterThan(0))) &&
+      !input.feeReason
+    )
+      errors.push({
+        field: 'feeReason',
+        code: 'required',
+        message: `feeReason is required when feeAmount exceeds payments.maxDifferenceAmount (${money(cap)})`,
+      });
+    if ((whtDiffers || (overLimit && whtOver.greaterThan(0))) && !input.whtDifferenceReason)
+      errors.push({
+        field: 'whtDifferenceReason',
+        code: 'required',
+        message: `whtDifferenceReason is required when whtAmount ${money(input.whtAmount)} differs from the expected WHT ${money(whtExpected)} by more than 1.00`,
+      });
+    if (errors.length) throw invalid(errors);
+    if (overLimit && !scopeAllows(ctx.scopes ?? [], 'payments:reverse'))
+      throw new ProblemException('payment_difference_over_limit', undefined, undefined, {
+        maxDifferenceAmount: money(cap),
+        requiredScope: 'payments:reverse',
+        writeOffAmount: money(writeOff),
+      });
+    return {
+      whtExpected,
+      writeOff,
+      overLimit,
+      warnings: whtDiffers
+        ? [
+            {
+              code: 'wht_differs_from_expected',
+              sellWhtExpected: money(whtExpected),
+              sellWhtAmount: money(input.whtAmount),
+            },
+          ]
+        : [],
+    };
   }
 
   /**
@@ -405,6 +505,8 @@ export class PaymentsService {
       cur.feeAmount.equals(input.feeAmount) &&
       cur.differenceAmount.equals(input.differenceAmount) &&
       cur.differenceReason === input.differenceReason &&
+      cur.feeReason === input.feeReason &&
+      cur.whtDifferenceReason === input.whtDifferenceReason &&
       cur.note === input.note &&
       cur.allocations.length === input.allocations.length &&
       input.allocations.every((a) => {
@@ -457,6 +559,7 @@ export class PaymentsService {
         customerId: true,
         totalAmount: true,
         paidAmount: true,
+        whtExpectedAmount: true,
       },
     });
     if (invoices.length !== ids.length)
@@ -493,6 +596,16 @@ export class PaymentsService {
           invoiceNo: inv.invoiceNo,
         };
     }
+    // review 12 ธ.ค. M1 (รอบ 2): WHT ส่วนที่เกินจากที่คาดของใบ = การตัดจำหน่าย — เกินวงเงินไม่บันทึกเอง ส่งให้คนตรวจ
+    // (ทางบันทึกมือต้องมีเหตุผล + สิทธิ์ผู้จัดการ · ทางนี้ไม่มีค่าธรรมเนียม/ส่วนต่าง)
+    const { whtOver, whtExpected } = await this.whtAgainstExpected(tx, input.allocations, byId);
+    const cap = await this.writeOffCap(tx);
+    if (whtOver.greaterThan(cap))
+      return {
+        ok: false,
+        code: 'wht_over_expected',
+        message: `withholding tax exceeds the expected ${money(whtExpected)} by ${money(whtOver)} (limit ${money(cap)})`,
+      };
     const wht = input.allocations.reduce((t, a) => t.add(a.whtAmount), ZERO);
     const total = input.allocations.reduce((t, a) => t.add(a.amount), ZERO);
     const paymentNo = await this.issuePaymentNo(tx, ctx.tenantId!, now);
@@ -804,6 +917,8 @@ export class PaymentsService {
       feeAmount,
       differenceAmount,
       differenceReason: differenceAmount.greaterThan(0) ? b.differenceReason! : null,
+      feeReason: feeAmount.greaterThan(0) ? b.feeReason || null : null,
+      whtDifferenceReason: b.whtDifferenceReason || null,
       note: b.note || null,
       allocations,
     };

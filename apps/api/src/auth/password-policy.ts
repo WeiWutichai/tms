@@ -113,7 +113,7 @@ export class PasswordPolicy {
 
   /**
    * ตั้งรหัสใหม่หลังผ่านนโยบาย — เก็บรหัสเดิมเข้าประวัติ, bump tokenVersion (ทุก session + อุปกรณ์ที่จำไว้หลุดทันที),
-   * เพิกถอน refresh token ทั้งหมด และลง audit ใน transaction เดียว
+   * เพิกถอน refresh token ทั้งหมด + ปิดขั้น 2FA / authorization code ที่ค้าง (review L1) และลง audit ใน transaction เดียว
    * เขียนแบบมีเงื่อนไข (hash เดิมต้องยังเหมือนตอนอ่าน) — เปลี่ยนพร้อมกันสองทาง ทางหลัง 409
    */
   async setPassword(
@@ -180,6 +180,11 @@ export class PasswordPolicy {
       where: { tenantId: user.tenantId, userId: user.id, revokedAt: null },
       data: { revokedAt: new Date() },
     });
+    // review 12 ธ.ค. 2569 L1: ขั้น 2FA ที่ค้าง (mfaToken) และ authorization code ที่ยังไม่แลก ออกจากรหัสผ่านเดิม → ใช้ต่อไม่ได้
+    // (เดิม: คนที่รู้รหัสเก่า login ค้างไว้แล้วยังตั้ง 2FA ของตัวเอง/แลก code ได้อีก 5 นาทีหลังเจ้าของเปลี่ยนรหัส)
+    const who = { tenantId: user.tenantId, userId: user.id, usedAt: null };
+    await tx.mfaChallenge.updateMany({ where: who, data: { usedAt: new Date() } });
+    await tx.authCode.updateMany({ where: who, data: { usedAt: new Date() } });
     // เก็บแค่ 5 ครั้งล่าสุด
     const old = await tx.passwordHistory.findMany({
       where: { tenantId: user.tenantId, userId: user.id },

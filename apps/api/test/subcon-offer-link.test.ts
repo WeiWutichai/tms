@@ -49,6 +49,47 @@ describe('subcon offer link (ST3-T23)', () => {
     return base + String((11 - (sum % 11)) % 10);
   };
 
+  /** token เข้าใช้งานแทน (`pt=imp`, อ่านอย่างเดียว) ของทีมงาน Console ในนาม owner ของบริษัทนี้ — review L6 */
+  async function impersonationToken(): Promise<string> {
+    const { ensureSystemRoles } = await import('../src/auth/system-roles');
+    const { signAccessToken } = await import('../src/auth/tokens');
+    const roles = await ensureSystemRoles(db, tenantId);
+    const stamp = randomUUID().slice(0, 8);
+    const owner = await db.appUser.create({
+      data: { tenantId, email: `owner-${stamp}@imp.test`, name: 'เจ้าของ', status: 'ACTIVE' },
+    });
+    await db.userRole.create({ data: { tenantId, userId: owner.id, roleId: roles.owner! } });
+    const staff = await db.platformUser.create({
+      data: {
+        email: `support-${stamp}@innovera.test`,
+        name: 'ทีม support',
+        role: 'SUPPORT',
+        passwordHash: 'x',
+        totpSecret: 'x',
+      },
+    });
+    const session = await db.impersonationSession.create({
+      data: {
+        platformUserId: staff.id,
+        tenantId,
+        asUserId: owner.id,
+        reason: 'ตรวจปัญหาลิงก์รถร่วมตามที่ลูกค้าแจ้ง',
+        expiresAt: new Date(Date.now() + 600_000),
+      },
+    });
+    return signAccessToken(
+      {
+        sub: owner.id,
+        tid: tenantId,
+        scope: SYSTEM_ROLES.owner.permissions.join(' '),
+        pt: 'imp',
+        act: staff.id,
+        sid: session.id,
+      },
+      600,
+    );
+  }
+
   beforeAll(async () => {
     await truncateAll();
     app = await bootApp();
@@ -371,6 +412,12 @@ describe('subcon offer link (ST3-T23)', () => {
     const st = (await api(app, admin).get(`/v1/trips/${t.id}/offer-link`).expect(200)).body;
     expect(st.link).not.toBeNull();
     expect(st.podLink?.url).toMatch(/\/link\/pod\//);
+    // review 12 ธ.ค. 2569 L6: ทีมงานที่เข้าใช้งานแทน (อ่านอย่างเดียว) ไม่ได้ URL ของลิงก์ที่เขียนข้อมูลได้
+    const imp = (await api(app, await impersonationToken()).get(`/v1/trips/${t.id}/offer-link`))
+      .body;
+    expect(imp.link).toBeNull();
+    expect(imp.podLink).toBeNull();
+    expect(JSON.stringify(imp)).not.toMatch(/\/link\/|\/offer\//);
     expect(
       (await api(app, admin).post(`/v1/trips/${t.id}/offer-link`).expect(201)).body.url,
     ).toMatch(/\/link\/pod\//);

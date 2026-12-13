@@ -416,6 +416,7 @@ describe('invoice cancel (ST5-T10)', { timeout: 900_000 }, () => {
           receivedDate: today,
           method: 'TRANSFER',
           amountReceived: '1000.00',
+          whtDifferenceReason: 'ลูกค้ายังไม่หัก ณ ที่จ่ายในงวดนี้',
           allocations: [{ invoiceId: inv.id, amount: '1000.00' }],
         })
         .expect(201)

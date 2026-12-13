@@ -213,26 +213,52 @@ export class PodService {
     checkDocs(fileIds, 'fileDocumentIds', 'POD_FILE', FILE);
     checkDocs(sigIds, 'signatureDocumentId', 'POD_SIGNATURE', IMAGE);
     // เจ้าของไฟล์: ผูกกับ DO นี้ครั้งแรกที่ใช้ — ไฟล์ที่ผูกกับเอกสารอื่น/ถูกใช้ใน POD ของ DO อื่น (ฉบับใดก็ได้) ใช้ไม่ได้
-    const elsewhere = all.length
+    // ข้อยกเว้นเดียว (DRV-160 · spec/12 §3 P2D-ST4-T03 — หลักฐานชุดเดียวต่อจุดจากแอปคนขับ): ไฟล์ที่ DO อื่น**ของ event ปิดงานเดียวกัน**
+    // (จุดเดียวกัน) ใช้อยู่ ใช้ร่วมได้ · ไฟล์ที่ DO นี้ใช้ร่วมมาแล้วในฉบับก่อน ใช้ต่อได้ (แก้หลักฐานในเว็บโดยคงรูปเดิม)
+    // ไฟล์ของ event อื่น / จุดอื่น / เอกสารอื่น ยังใช้ไม่ได้ตามเดิม
+    const usedBy = all.length
       ? await tx.deliveryOrderPod.findMany({
           where: {
-            deliveryOrderId: { not: deliveryOrderId },
             OR: [
               { photoDocumentIds: { hasSome: all } },
               { fileDocumentIds: { hasSome: all } },
               { signatureDocumentId: { in: all } },
             ],
           },
-          select: { photoDocumentIds: true, fileDocumentIds: true, signatureDocumentId: true },
+          select: {
+            deliveryOrderId: true,
+            tripStopId: true,
+            stopEventId: true,
+            photoDocumentIds: true,
+            fileDocumentIds: true,
+            signatureDocumentId: true,
+          },
         })
       : [];
-    const taken = new Set(
-      elsewhere.flatMap((r) => [
-        ...r.photoDocumentIds,
-        ...r.fileDocumentIds,
-        ...(r.signatureDocumentId ? [r.signatureDocumentId] : []),
-      ]),
+    const filesOf = (r: (typeof usedBy)[number]) => [
+      ...r.photoDocumentIds,
+      ...r.fileDocumentIds,
+      ...(r.signatureDocumentId ? [r.signatureDocumentId] : []),
+    ];
+    /** ไฟล์ที่ DO นี้เคยใช้ (ฉบับใดก็ได้) */
+    const mine = new Set(
+      usedBy.filter((r) => r.deliveryOrderId === deliveryOrderId).flatMap(filesOf),
     );
+    const elsewhere = usedBy.filter((r) => r.deliveryOrderId !== deliveryOrderId);
+    const taken = new Set(elsewhere.flatMap(filesOf));
+    /** ไฟล์ที่ผูกกับ DO อื่นแต่ DO นี้ใช้ร่วมได้ (ไม่ย้ายการผูก — ยังเป็นของ DO แรกที่ใช้) */
+    const shared = new Set<string>();
+    const sharable = (id: string, doc: StoredDocument): boolean => {
+      if (doc.entityId !== null && doc.entityType !== POD_ENTITY) return false;
+      if (mine.has(id)) return true;
+      const others = elsewhere.filter((r) => filesOf(r).includes(id));
+      return (
+        !!opts.stopEventId &&
+        others.length > 0 &&
+        others.every((r) => r.stopEventId === opts.stopEventId && r.tripStopId === d.tripStopId) &&
+        (doc.entityId === null || others.some((r) => r.deliveryOrderId === doc.entityId))
+      );
+    };
     const owned = (ids: string[], field: string) =>
       ids.forEach((id, i) => {
         const doc = docs.get(id);
@@ -241,6 +267,10 @@ export class PodService {
           taken.has(id) ||
           (doc.entityId !== null &&
             (doc.entityType !== POD_ENTITY || doc.entityId !== deliveryOrderId));
+        if (foreign && sharable(id, doc)) {
+          if (doc.entityId !== null && doc.entityId !== deliveryOrderId) shared.add(id);
+          return;
+        }
         if (foreign)
           errors.push({
             field: field === 'signatureDocumentId' ? field : `${field}.${i}`,
@@ -431,15 +461,16 @@ export class PodService {
     if (linesChanged && qtyDiffers(lines, prevLines, doLines)) assertDeliveryUnlocked(d, 'lines');
 
     // ผูกไฟล์กับ DO นี้ (ล็อกแถวไฟล์ — สองคำขอแย่งไฟล์เดียวกันได้ผลเดียว)
-    if (all.length) {
+    const bind = all.filter((id) => !shared.has(id));
+    if (bind.length) {
       const bound = await tx.storedDocument.updateMany({
         where: {
-          id: { in: all },
+          id: { in: bind },
           OR: [{ entityId: null }, { entityType: POD_ENTITY, entityId: deliveryOrderId }],
         },
         data: { entityType: POD_ENTITY, entityId: deliveryOrderId },
       });
-      if (bound.count !== all.length)
+      if (bound.count !== bind.length)
         throw new ProblemException('validation_failed', undefined, [
           {
             field: 'photoDocumentIds',

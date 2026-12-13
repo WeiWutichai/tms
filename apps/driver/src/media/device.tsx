@@ -7,7 +7,7 @@ import { Image, PixelRatio, Platform, StyleSheet, Text, View } from 'react-nativ
 import { captureRef } from 'react-native-view-shot';
 import { color, text } from '../theme';
 import type { CameraSurfaceProps, MediaGateway } from './gateway';
-import { fromBase64, type Img, type PhotoCodec } from './pipeline';
+import { fromBase64, isInAppCache, type Img, type PhotoCodec } from './pipeline';
 import type { PutFile } from './upload';
 
 /**
@@ -167,6 +167,12 @@ const codec: PhotoCodec = {
     return f.uri;
   },
   async remove(uri) {
+    const f = new File(uri);
+    if (f.exists) f.delete();
+  },
+  async discardOriginal(uri) {
+    // เฉพาะไฟล์ใน cache ของแอป (รูปจากกล้อง / สำเนาที่ตัวเลือกคลังภาพสร้าง) — uri อื่น (เช่น content:// ของคลังภาพ) ไม่ลบ
+    if (!isInAppCache(uri, Paths.cache.uri)) return;
     const f = new File(uri);
     if (f.exists) f.delete();
   },

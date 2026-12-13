@@ -8,6 +8,7 @@ import {
   MAX_PHOTO_BYTES,
   MAX_SIDE,
   fromBase64,
+  isInAppCache,
   processPhoto,
   toNewFile,
   watermarkLines,
@@ -142,6 +143,23 @@ describe('processPhoto — ย่อ ≤ 1600 · ≤ 1 MB · ลายน้ำ 
       0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a,
     ]);
     expect(fakeJpeg(10)[0]).toBe(0xff);
+  });
+});
+
+describe('review L-1 ต้นฉบับรูปใน cache ของแอป', () => {
+  it('isInAppCache: เฉพาะไฟล์ใต้โฟลเดอร์ cache ของแอป — คลังภาพ / content:// / path ที่มี .. = ไม่ใช่', () => {
+    const cache = 'file:///data/user/0/th.co.innovera.tms.driver/cache/';
+    expect(isInAppCache(`${cache}Camera/a.jpg`, cache)).toBe(true);
+    expect(isInAppCache(`${cache}ImagePicker/b%20c.jpg`, cache)).toBe(true);
+    expect(isInAppCache('/data/user/0/th.co.innovera.tms.driver/cache/x.jpg', cache)).toBe(true);
+    expect(isInAppCache('file:///storage/emulated/0/DCIM/Camera/a.jpg', cache)).toBe(false);
+    expect(isInAppCache('content://media/external/images/media/12', cache)).toBe(false);
+    expect(isInAppCache(`${cache}../files/tms-media/a.jpg`, cache)).toBe(false);
+    expect(isInAppCache('file:///data/user/0/th.co.innovera.tms.driver/cache2/a.jpg', cache)).toBe(
+      false,
+    );
+    expect(isInAppCache(`${cache}a.jpg`, '')).toBe(false);
+    expect(isInAppCache(`${cache}a.jpg`, 'file:///')).toBe(false);
   });
 });
 

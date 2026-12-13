@@ -253,7 +253,7 @@ export class DriverStopEventDto extends StopEventBaseDto {
     type: [DriverPodDto],
     maxItems: 20,
     description:
-      'หลักฐานส่งต่อ DO ที่จุดนี้ — ใช้กับ COMPLETE / FAIL ของจุดส่ง · เก็บใน event และบันทึกลง DO เมื่อการปิดงานมีผล (ทันที หรือภายหลังเมื่อ event มาครบลำดับ/ผู้จัดรถ "ใช้")',
+      'หลักฐานส่งต่อ DO ที่จุดนี้ — ใช้กับ COMPLETE / FAIL ของจุดส่ง · เก็บใน event และบันทึกลง DO เมื่อการปิดงานมีผล (ทันที หรือภายหลังเมื่อ event มาครบลำดับ/ผู้จัดรถ "ใช้") · หลาย DO ที่จุดเดียวใช้รูป/ลายเซ็นชุดเดียวกันได้ (อ้างไฟล์เดียวกันในหลาย `pods[]` ของ event เดียวกัน — DRV-160) แต่ไฟล์เดียวซ้ำในหลักฐานของ DO เดียวกัน หรือไฟล์ของ event อื่น ไม่รับ',
   })
   @IsOptional()
   @IsArray()
@@ -301,7 +301,8 @@ export class DriverOdometerReadingDto {
     type: String,
     nullable: true,
     example: 'doc_0123456789abcdef0123456789abcdef',
-    description: 'รูปหน้าปัด (ถ้าบริษัทตั้งให้ถ่าย)',
+    description:
+      'รูปหน้าปัดที่อัปโหลดแล้ว (ถ้าบริษัทตั้งให้ถ่าย) · แอปส่งเลขไมล์ก่อนไฟล์: ไม่ต้องส่งช่องนี้ — รูป `ODOMETER_PHOTO` ที่จองด้วย `clientEventId` ของรายการนี้จะผูกให้อัตโนมัติเมื่ออัปโหลดเสร็จ',
   })
   @IsOptional()
   @IsNullable()

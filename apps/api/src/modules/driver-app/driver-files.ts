@@ -35,19 +35,23 @@ export interface PodFileRefs {
   signatureDocumentId?: string | null;
 }
 
-/** ไฟล์ทุกตัวที่หลักฐานส่งอ้าง พร้อมชื่อช่องตามตำแหน่งใน body */
-export function podFileRefs(pods: readonly PodFileRefs[]): { ref: string; field: string }[] {
+/** ไฟล์ทุกตัวที่หลักฐานส่งอ้าง พร้อมชื่อช่องตามตำแหน่งใน body · `pod` = ลำดับของหลักฐาน (DO) ที่อ้าง */
+export function podFileRefs(
+  pods: readonly PodFileRefs[],
+): { ref: string; field: string; pod: number }[] {
   return pods.flatMap((p, i) => [
     ...(p.photoDocumentIds ?? []).map((ref, k) => ({
       ref,
       field: `pods.${i}.photoDocumentIds.${k}`,
+      pod: i,
     })),
     ...(p.fileDocumentIds ?? []).map((ref, k) => ({
       ref,
       field: `pods.${i}.fileDocumentIds.${k}`,
+      pod: i,
     })),
     ...(p.signatureDocumentId
-      ? [{ ref: p.signatureDocumentId, field: `pods.${i}.signatureDocumentId` }]
+      ? [{ ref: p.signatureDocumentId, field: `pods.${i}.signatureDocumentId`, pod: i }]
       : []),
   ]);
 }
@@ -115,6 +119,7 @@ export const isPendingRef = (ref: string, d: RefDoc | null | undefined) =>
 /**
  * หลักฐานส่งจาก payload ของ event → ช่องไฟล์อ้างด้วย id ของ server (`doc_…`) เฉพาะไฟล์ที่มาแล้ว · ไฟล์ที่ยังไม่มา = ตัดออก + นับ
  * ไฟล์ที่อ้างด้วย clientDocumentId แต่เป็นของคนอื่น (ตรวจตอนรับ event แล้ว — ไม่ควรเกิด) = ตัดออก ไม่นับ (ไม่มีวันมา)
+ * · ไฟล์เดียวที่หลาย DO ของ event เดียวกันใช้ร่วม (DRV-160 — หลักฐานชุดเดียวต่อจุด) นับเป็นไฟล์เดียว
  */
 export async function resolvePodFiles<T extends PodFileRefs>(
   tx: Tx,
@@ -124,11 +129,11 @@ export async function resolvePodFiles<T extends PodFileRefs>(
   const refs = podFileRefs(pods).map((r) => r.ref);
   if (!refs.length) return { pods: [...pods], pending: 0 };
   const docs = await loadRefDocs(tx, refs);
-  let pending = 0;
+  const waiting = new Set<string>();
   const map = (ref: string): string | null => {
     const d = docs.get(ref);
     if (isPendingRef(ref, d)) {
-      pending++;
+      waiting.add(d?.id ?? ref.toLowerCase());
       return null;
     }
     if (ref.startsWith('doc_')) return ref; // มีแล้ว (READY/PURGED) — PodService ตรวจชนิด/สถานะตามเดิม
@@ -146,7 +151,7 @@ export async function resolvePodFiles<T extends PodFileRefs>(
       ...(p.signatureDocumentId !== undefined ? { signatureDocumentId: sig } : {}),
     };
   });
-  return { pods: out, pending };
+  return { pods: out, pending: waiting.size };
 }
 
 /** จำนวนไฟล์ที่ payload.pods ของ event อ้างแต่ยังไม่มา (docs/01 §3.9 `attachments_pending`) */

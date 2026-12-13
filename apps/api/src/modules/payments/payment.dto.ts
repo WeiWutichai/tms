@@ -135,15 +135,43 @@ export class CreatePaymentDto {
   @MaxLength(40)
   whtCertificateNo?: string;
 
-  @ApiPropertyOptional({ example: '0.00', description: 'ค่าธรรมเนียมโอนที่ลูกค้าหัก' })
+  @ApiPropertyOptional({
+    example: '0.00',
+    description:
+      'ค่าธรรมเนียมโอนที่ลูกค้าหัก — เกินค่าตั้ง `payments.maxDifferenceAmount` ต้องมี `feeReason` (422) · นับรวมในยอดตัดจำหน่าย (ดู `differenceAmount`)',
+  })
   @IsOptional()
   @Matches(MONEY, { message: 'feeAmount must be a baht amount (≤ 2 decimals)' })
   feeAmount?: string;
 
   @ApiPropertyOptional({
+    minLength: 10,
+    maxLength: 500,
+    description:
+      'เหตุผลของค่าธรรมเนียม — **บังคับเมื่อ** `feeAmount` > `payments.maxDifferenceAmount` หรือยอดตัดจำหน่ายรวมเกินวงเงินและมีค่าธรรมเนียม',
+  })
+  @IsOptional()
+  @CleanText()
+  @IsReason()
+  feeReason?: string;
+
+  @ApiPropertyOptional({
+    minLength: 10,
+    maxLength: 500,
+    description:
+      'เหตุผลที่ WHT ต่างจากที่คาด (spec/05 BIL-052 — ลูกค้าหักอัตราอื่น / ยังไม่หัก / อื่น ๆ) — **บังคับเมื่อ** `whtAmount` ต่างจาก WHT ที่คาดของใบที่ตัด ' +
+      '(Σ `sellWhtExpected` ของใบ − WHT ที่บันทึกแล้ว) เกิน 1.00 บาท (422) · คำตอบมี `warnings` รหัส `wht_differs_from_expected` (เตือน ไม่บล็อก)',
+  })
+  @IsOptional()
+  @CleanText()
+  @IsReason()
+  whtDifferenceReason?: string;
+
+  @ApiPropertyOptional({
     example: '0.00',
     description:
-      'ส่วนต่างที่ยอมตัดยอด (ลูกค้าจ่ายขาด) — > 0 ต้องมี `differenceReason` · เกินค่าตั้ง `payments.maxDifferenceAmount` (ค่าเริ่ม 10 บาท) ต้องมีสิทธิ์ `payments:reverse` ไม่มี = 403 `payment_difference_over_limit` (BIL-059)',
+      'ส่วนต่างที่ยอมตัดยอด (ลูกค้าจ่ายขาด) — > 0 ต้องมี `differenceReason` · **ยอดตัดจำหน่าย = ส่วนต่าง + ค่าธรรมเนียม + WHT ส่วนที่เกินจากที่คาดของใบ** ' +
+      'รวมกันเกินค่าตั้ง `payments.maxDifferenceAmount` (ค่าเริ่ม 10 บาท) ต้องมีสิทธิ์ `payments:reverse` ไม่มี = 403 `payment_difference_over_limit` (BIL-059)',
   })
   @IsOptional()
   @Matches(MONEY, { message: 'differenceAmount must be a baht amount (≤ 2 decimals)' })
@@ -217,6 +245,22 @@ export class PaymentAllocationDto {
   sellWhtAmount?: string;
 }
 
+/** คำเตือนของการบันทึกรับชำระ (ไม่บล็อก) — spec/05 BIL-052 */
+export class PaymentWarningDto {
+  @ApiProperty({
+    enum: ['wht_differs_from_expected'],
+    description:
+      '`wht_differs_from_expected` = WHT ที่ลูกค้าหักต่างจากที่คาดของใบที่ตัดเกิน 1.00 บาท',
+  })
+  code!: 'wht_differs_from_expected';
+  @ApiPropertyOptional({ description: 'WHT ที่คาดของการรับครั้งนี้ — `prices.sell:read`' })
+  @PriceField('sell')
+  sellWhtExpected?: string;
+  @ApiPropertyOptional({ description: 'WHT ที่บันทึก — `prices.sell:read`' })
+  @PriceField('sell')
+  sellWhtAmount?: string;
+}
+
 export class PaymentDto {
   @ApiProperty({ example: 'pay_…' }) id!: string;
   @ApiProperty({ example: 'PAY-2611-0001', description: 'เลขภายใน (ไม่ใช่ใบเสร็จ — D-56)' })
@@ -257,6 +301,24 @@ export class PaymentDto {
   @PriceField('sell')
   sellAppliedTotal?: string;
   @ApiProperty({ nullable: true, type: String }) differenceReason!: string | null;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    description: 'เหตุผลของค่าธรรมเนียมที่เกินวงเงิน',
+  })
+  feeReason!: string | null;
+  @ApiProperty({
+    nullable: true,
+    type: String,
+    description: 'เหตุผลที่ WHT ต่างจากที่คาด (BIL-052)',
+  })
+  whtDifferenceReason!: string | null;
+  @ApiPropertyOptional({
+    type: [PaymentWarningDto],
+    description:
+      'คำเตือน (ไม่บล็อก) — มีเฉพาะในคำตอบของการบันทึก (`POST /payments`, `PUT /payments/external/{externalId}` ที่สร้างใหม่)',
+  })
+  warnings?: PaymentWarningDto[];
   @ApiProperty({ nullable: true, type: String, description: 'เลขที่ 50 ทวิ ที่ลูกค้าแจ้ง' })
   whtCertificateNo!: string | null;
   @ApiProperty({ nullable: true, type: String }) note!: string | null;

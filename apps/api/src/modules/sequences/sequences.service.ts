@@ -112,12 +112,15 @@ export interface IssueInput {
  */
 export async function issueNumber(tx: Tx, tenantId: string, input: IssueInput): Promise<string> {
   const at = input.at ?? new Date();
+  // FOR SHARE กันหน้าตั้งค่าเปลี่ยนรูปแบบระหว่างออกเลข (update ถือ FOR UPDATE) — **ล็อกก่อนแล้วจึงอ่าน** (review 12 ธ.ค. L3):
+  // อ่านก่อนล็อก = การแก้ชุดเลขที่ commit ระหว่างนั้นทำให้เลขใบนี้ใช้ prefix/รอบรีเซ็ตเก่า
+  await tx.$queryRaw`
+    SELECT id FROM document_series
+     WHERE tenant_id = ${tenantId}::uuid AND doc_type = ${input.docType}::doc_type FOR SHARE`;
   const series = await tx.documentSeries.findUnique({
     where: { tenantId_docType: { tenantId, docType: input.docType } },
   });
   if (!series) throw new Error(`no document series for ${input.docType}`);
-  // FOR SHARE กันหน้าตั้งค่าเปลี่ยนรูปแบบระหว่างออกเลข (update ถือ FOR UPDATE)
-  await tx.$queryRaw`SELECT id FROM document_series WHERE id = ${series.id}::uuid FOR SHARE`;
   if (series.perBranch && !input.branchId) throw new Error(`${input.docType} requires branchId`);
   const branch = series.perBranch
     ? await tx.branch.findUnique({ where: { id: input.branchId! } })

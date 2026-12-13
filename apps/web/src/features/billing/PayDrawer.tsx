@@ -16,9 +16,12 @@ import { invoiceDisplayStatus, methodLabel, overdueDays } from './billing';
 import { invoiceStatusLabel } from './InvoiceDrawer';
 import { openIssuedPdf, useInvoice } from './useInvoices';
 import {
+  dropPaymentKey,
+  heldPaymentKey,
   useInvoicePayments,
   usePaymentAction,
   useRecordPayment,
+  whtNeedsReason,
   type Payment,
 } from './usePayments';
 
@@ -56,6 +59,15 @@ const SEC = {
 } as const;
 const SEC_T = { fontSize: 12.5, fontWeight: 600, color: '#3B424C' } as const;
 const box = { border: '1px solid #D9DCD4', borderRadius: 8, overflow: 'hidden' } as const;
+/** ช่องเหตุผล (แบบเดียวกับเหตุผลของส่วนต่าง) */
+const reasonBox = {
+  border: '1px solid #C9CDC3',
+  borderRadius: 8,
+  padding: '8px 10px',
+  color: '#101418',
+  resize: 'vertical',
+} as const;
+const short = (v: string) => [...v.trim()].length < 10;
 
 function F({ label, span, children }: { label: ReactNode; span?: boolean; children: ReactNode }) {
   return (
@@ -181,6 +193,16 @@ export function PayDrawer({
   const [fee, setFee] = useState('');
   const [diff, setDiff] = useState('');
   const [diffReason, setDiffReason] = useState('');
+  // review 12 ธ.ค. M1: เหตุผลของค่าธรรมเนียม (server บังคับเมื่อเกินวงเงิน) · เหตุผลที่ WHT ต่างจากที่คาด (BIL-052)
+  const [feeReason, setFeeReason] = useState('');
+  const [whtReason, setWhtReason] = useState('');
+  // review 12 ธ.ค. C-1: ผู้ใช้แก้ช่องใด = การรับครั้งใหม่ (ทิ้ง Idempotency-Key ที่ค้าง) · ไม่แก้ = กดซ้ำใช้ key เดิม
+  const edit =
+    <V,>(set: (v: V) => void) =>
+    (v: V) => {
+      dropPaymentKey(id);
+      set(v);
+    };
   const [dlg, setDlg] = useState<{ p: Payment; action: 'reverse' | 'bounce' } | null>(null);
   const labels = { close: t('drawer.close'), more: t('drawer.more') };
   const inv = q.data;
@@ -209,7 +231,8 @@ export function PayDrawer({
     const al = p.allocations.find((x) => x.invoiceId === inv.id);
     return a + toSatang(al?.sellWhtAmount);
   }, 0);
-  const whtDefault = Math.min(out, Math.max(0, toSatang(inv.sellWhtExpected) - whtDone));
+  const whtLeft = Math.max(0, toSatang(inv.sellWhtExpected) - whtDone);
+  const whtDefault = Math.min(out, whtLeft);
   const whtChecked = whtOn ?? whtDefault > 0;
   const whtV = whtChecked ? (wht !== null ? toSatang(wht) : whtDefault) : 0;
   const feeV = toSatang(fee);
@@ -219,6 +242,8 @@ export function PayDrawer({
   const cutV = amtV + whtV + feeV + diffV;
   const rest = Math.max(0, out - cutV);
   const cheque = method === 'CHEQUE';
+  // BIL-052: ยอดที่หักต่างจากที่คาดของใบเกิน 1.00 บาท → เตือน + ต้องมีเหตุผล (ไม่บล็อก)
+  const whtOff = whtNeedsReason(whtV, whtLeft);
   const rates = [
     ...new Set(inv.lines.filter((l) => l.active).map((l) => Number(l.whtRate))),
   ].filter((r) => r > 0);
@@ -230,33 +255,42 @@ export function PayDrawer({
         ? t('pay.over')
         : cheque && (!ref.trim() || !bank.trim() || !chqDate)
           ? t('pay.need.cheque')
-          : diffV > 0 && [...diffReason.trim()].length < 10
+          : diffV > 0 && short(diffReason)
             ? t('pay.need.diffReason')
-            : '';
+            : feeV > 0 && feeReason.trim() && short(feeReason)
+              ? t('pay.need.feeReason')
+              : whtOff && short(whtReason)
+                ? t('pay.need.whtReason')
+                : '';
   const save = () => {
     if (missing) {
       onToast(missing);
       return;
     }
+    const body = {
+      receivedDate: date,
+      method,
+      ...(cheque
+        ? { chequeNo: ref.trim(), chequeBank: bank.trim(), chequeDate: chqDate }
+        : ref.trim()
+          ? { reference: ref.trim() }
+          : {}),
+      amountReceived: fromSatang(amtV),
+      whtAmount: fromSatang(whtV),
+      ...(whtChecked && cert.trim() ? { whtCertificateNo: cert.trim() } : {}),
+      feeAmount: fromSatang(feeV),
+      differenceAmount: fromSatang(diffV),
+      ...(diffV > 0 ? { differenceReason: diffReason.trim() } : {}),
+      ...(feeV > 0 && feeReason.trim() ? { feeReason: feeReason.trim() } : {}),
+      ...(whtOff ? { whtDifferenceReason: whtReason.trim() } : {}),
+      allocations: [{ invoiceId: inv.id, amount: fromSatang(cutV) }],
+    };
     record.mutate(
-      {
-        receivedDate: date,
-        method,
-        ...(cheque
-          ? { chequeNo: ref.trim(), chequeBank: bank.trim(), chequeDate: chqDate }
-          : ref.trim()
-            ? { reference: ref.trim() }
-            : {}),
-        amountReceived: fromSatang(amtV),
-        whtAmount: fromSatang(whtV),
-        ...(whtChecked && cert.trim() ? { whtCertificateNo: cert.trim() } : {}),
-        feeAmount: fromSatang(feeV),
-        differenceAmount: fromSatang(diffV),
-        ...(diffV > 0 ? { differenceReason: diffReason.trim() } : {}),
-        allocations: [{ invoiceId: inv.id, amount: fromSatang(cutV) }],
-      },
+      { body, idempotencyKey: heldPaymentKey(id) },
       {
         onSuccess: () => {
+          // บันทึกแล้ว: การรับครั้งถัดไป (แม้ยอดเท่าเดิม) = รายการใหม่ ใช้ key ใหม่
+          dropPaymentKey(id);
           onToast(
             t('pay.toast.saved', { no: inv.invoiceNo ?? '' }) +
               (rest > 0 ? t('pay.toast.rest', { n: money(fromSatang(rest)) }) : ''),
@@ -270,9 +304,19 @@ export function PayDrawer({
           setFee('');
           setDiff('');
           setDiffReason('');
+          setFeeReason('');
+          setWhtReason('');
         },
-        onError: (e) =>
-          onToast(Object.values(fieldErrors(e, t))[0] ?? problemText(e, t) ?? t('pay.fail')),
+        onError: (e) => {
+          const fe = fieldErrors(e, t);
+          onToast(
+            fe.feeReason
+              ? t('pay.need.feeReason')
+              : fe.whtDifferenceReason
+                ? t('pay.need.whtReason')
+                : (Object.values(fe)[0] ?? problemText(e, t) ?? t('pay.fail')),
+          );
+        },
       },
     );
   };
@@ -422,6 +466,7 @@ export function PayDrawer({
                         role="radio"
                         aria-checked={on}
                         onClick={() => {
+                          dropPaymentKey(id);
                           setPtype(k);
                           setAmt(null);
                         }}
@@ -452,7 +497,7 @@ export function PayDrawer({
                 <F label={t('pay.f.amt')}>
                   <input
                     value={amt ?? money(fromSatang(amtV))}
-                    onChange={(e) => setAmt(e.target.value)}
+                    onChange={(e) => edit(setAmt)(e.target.value)}
                     inputMode="decimal"
                     style={{ ...input, ...mono }}
                   />
@@ -460,7 +505,7 @@ export function PayDrawer({
                 <F label={t('pay.f.method')}>
                   <select
                     value={method}
-                    onChange={(e) => setMethod(e.target.value as Method)}
+                    onChange={(e) => edit(setMethod)(e.target.value as Method)}
                     style={input}
                   >
                     {METHODS.map((m) => (
@@ -473,7 +518,7 @@ export function PayDrawer({
                 <F label={t('pay.f.date')}>
                   <DateBox
                     value={date}
-                    onChange={setDate}
+                    onChange={edit(setDate)}
                     text={dateText(date)}
                     label={t('pay.f.date')}
                   />
@@ -481,7 +526,7 @@ export function PayDrawer({
                 <F label={t('pay.f.ref')}>
                   <input
                     value={ref}
-                    onChange={(e) => setRef(e.target.value)}
+                    onChange={(e) => edit(setRef)(e.target.value)}
                     style={{ ...input, ...mono }}
                   />
                 </F>
@@ -490,7 +535,7 @@ export function PayDrawer({
                     <F label={t('pay.f.bank')}>
                       <input
                         value={bank}
-                        onChange={(e) => setBank(e.target.value)}
+                        onChange={(e) => edit(setBank)(e.target.value)}
                         placeholder={t('pay.f.bankPh')}
                         style={input}
                       />
@@ -498,7 +543,7 @@ export function PayDrawer({
                     <F label={t('pay.f.chqDate')}>
                       <DateBox
                         value={chqDate}
-                        onChange={setChqDate}
+                        onChange={edit(setChqDate)}
                         text={dateText(chqDate)}
                         label={t('pay.f.chqDate')}
                       />
@@ -508,7 +553,7 @@ export function PayDrawer({
                 <F label={t('pay.f.fee')}>
                   <input
                     value={fee}
-                    onChange={(e) => setFee(e.target.value)}
+                    onChange={(e) => edit(setFee)(e.target.value)}
                     inputMode="decimal"
                     placeholder="0.00"
                     style={{ ...input, ...mono, textAlign: 'right' }}
@@ -517,25 +562,29 @@ export function PayDrawer({
                 <F label={t('pay.f.diff')}>
                   <input
                     value={diff}
-                    onChange={(e) => setDiff(e.target.value)}
+                    onChange={(e) => edit(setDiff)(e.target.value)}
                     inputMode="decimal"
                     placeholder="0.00"
                     style={{ ...input, ...mono, textAlign: 'right' }}
                   />
                 </F>
+                {feeV > 0 && (
+                  <F label={t('pay.f.feeReason')} span>
+                    <textarea
+                      value={feeReason}
+                      onChange={(e) => edit(setFeeReason)(e.target.value)}
+                      rows={3}
+                      style={reasonBox}
+                    />
+                  </F>
+                )}
                 {diffV > 0 && (
                   <F label={t('pay.f.diffReason')} span>
                     <textarea
                       value={diffReason}
-                      onChange={(e) => setDiffReason(e.target.value)}
+                      onChange={(e) => edit(setDiffReason)(e.target.value)}
                       rows={3}
-                      style={{
-                        border: '1px solid #C9CDC3',
-                        borderRadius: 8,
-                        padding: '8px 10px',
-                        color: '#101418',
-                        resize: 'vertical',
-                      }}
+                      style={reasonBox}
                     />
                   </F>
                 )}
@@ -556,7 +605,7 @@ export function PayDrawer({
                   <input
                     type="checkbox"
                     checked={whtChecked}
-                    onChange={() => setWhtOn(!whtChecked)}
+                    onChange={() => edit(setWhtOn)(!whtChecked)}
                     style={{ width: 16, height: 16, accentColor: '#2257C4', margin: 0 }}
                   />
                   <span style={{ fontWeight: 500 }}>{t('pay.wht.on', { rate: rateText })}</span>
@@ -572,7 +621,7 @@ export function PayDrawer({
                     <F label={t('pay.wht.amt')}>
                       <input
                         value={wht ?? money(fromSatang(whtDefault))}
-                        onChange={(e) => setWht(e.target.value)}
+                        onChange={(e) => edit(setWht)(e.target.value)}
                         inputMode="decimal"
                         style={{ ...input, ...mono, textAlign: 'right' }}
                       />
@@ -580,12 +629,22 @@ export function PayDrawer({
                     <F label={t('pay.wht.cert')}>
                       <input
                         value={cert}
-                        onChange={(e) => setCert(e.target.value)}
+                        onChange={(e) => edit(setCert)(e.target.value)}
                         placeholder={t('pay.wht.certPh')}
                         style={{ ...input, ...mono }}
                       />
                     </F>
                   </div>
+                )}
+                {whtOff && (
+                  <F label={t('pay.wht.reason', { n: money(fromSatang(whtLeft)) })}>
+                    <textarea
+                      value={whtReason}
+                      onChange={(e) => edit(setWhtReason)(e.target.value)}
+                      rows={3}
+                      style={reasonBox}
+                    />
+                  </F>
                 )}
               </div>
               <div style={box}>

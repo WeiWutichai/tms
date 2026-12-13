@@ -212,6 +212,29 @@ describe('องค์กร: นิติบุคคล สาขา เลข
       );
     });
 
+    it('review 12 ธ.ค. L3: ออกเลขระหว่างที่ชุดเลขกำลังถูกแก้ → รอจน commit แล้วใช้รูปแบบใหม่ (ล็อกก่อนอ่าน)', async () => {
+      let locked!: () => void;
+      const ready = new Promise<void>((r) => (locked = r));
+      let release!: () => void;
+      const hold = new Promise<void>((r) => (release = r));
+      const where = { tenantId_docType: { tenantId, docType: 'ADV' as const } };
+      const before = await db.documentSeries.findUniqueOrThrow({ where });
+      const edit = inTenant(async (tx) => {
+        await tx.$queryRaw`SELECT id FROM document_series WHERE id = ${before.id}::uuid FOR UPDATE`;
+        await tx.documentSeries.update({ where: { id: before.id }, data: { prefix: 'ADVX-' } });
+        locked();
+        await hold;
+      });
+      await ready;
+      const issuing = inTenant((tx) => issueNumber(tx, tenantId, { docType: 'ADV', at }));
+      // ผู้ออกเลขรอ FOR SHARE อยู่ — ปล่อยการแก้ให้ commit
+      await new Promise((r) => setTimeout(r, 300));
+      release();
+      await edit;
+      expect(await issuing).toMatch(/^ADVX-/);
+      await db.documentSeries.update({ where, data: { prefix: before.prefix } });
+    });
+
     it('D-61: markSandbox บน tenant live ไม่เติม TEST- (เติมเฉพาะ tenant mode=test)', async () => {
       const n = await inTenant((tx) =>
         issueNumber(tx, tenantId, { docType: 'SO', at, markSandbox: true }),

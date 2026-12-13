@@ -888,7 +888,8 @@ describe('QA: /today ETag', () => {
     const r3 = await cache.refresh();
     expect(r3!.source).toBe('cache');
     expect(n).toBe(2);
-    expect(trips).toHaveLength(1);
+    // 200 + 304 (review 12 ธ.ค. รอบ 2: 304 แจ้งเที่ยวใน cache ว่ายังเห็นอยู่ — ไม่ให้ purge นับว่าหาย) · เน็ตหลุดไม่แจ้ง
+    expect(trips).toHaveLength(2);
   });
 
   it('Q17b 304 แต่ cache ของ key นั้นถูกลบ (purge) → ส่งคำขอโดยไม่มี If-None-Match', async () => {
