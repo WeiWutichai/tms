@@ -427,20 +427,28 @@ export class DocumentsController {
               where: { clientEventId: body.clientEventId, driverId: me.id },
             }));
           if (!own) {
-            // ใบตรวจรถที่ server ไม่รับและคนขับ**คนนี้**ยืนยันไม่ส่งแล้ว — รูปยังเก็บเป็นหลักฐาน
+            // ใบตรวจรถ / รายการค่าใช้จ่ายที่ server ไม่รับและคนขับ**คนนี้**ยืนยันไม่ส่งแล้ว — รูปยังเก็บเป็นหลักฐาน
+            const discardedKind =
+              body.kind === 'DVIR_PHOTO'
+                ? 'dvirReport'
+                : body.kind === 'RECEIPT'
+                  ? 'expense'
+                  : null;
             const discarded =
-              body.kind === 'DVIR_PHOTO' &&
+              discardedKind &&
               (await tx.auditLog.count({
                 where: {
                   tenantId: requestContext.require().tenantId!,
                   entityType: DRIVER_QUEUE_ITEM,
                   entityId: body.clientEventId.toLowerCase(),
                   actorId: driverActor(me.id),
-                  after: { path: ['kind'], equals: 'dvirReport' },
+                  after: { path: ['kind'], equals: discardedKind },
                 },
               }));
             if (!discarded) throw new ProblemException('not_found');
-            meta.attachType = DVIR_DISCARDED_PHOTO;
+            // ใบเสร็จของรายการที่ไม่ส่ง: เก็บไฟล์อย่างเดียว (อ้างด้วย clientEventId) — ไม่ขึ้นแท็บเอกสารแนบ
+            if (discardedKind === 'expense') meta.discardedQueueItem = true;
+            else meta.attachType = DVIR_DISCARDED_PHOTO;
           }
         }
       }
