@@ -181,22 +181,54 @@ export class WebhookEngine {
     const e = input.endpoint;
     const raw = JSON.stringify(input.envelope);
     const t = Math.floor(Date.now() / 1000);
-    const extra = this.extraHeaders(e).filter((h) => !RESERVED_HEADER.test(h.name));
+    // review 12 ธ.ค. L6: ถอดรหัส secret / header เพิ่มเติมไม่ได้ (กุญแจที่ใช้เข้ารหัสไม่อยู่ใน FIELD_ENCRYPTION_KEYS — ถอด key เก่าออก
+    // หรือ deploy ด้วยค่าผิด) = ประกอบคำขอไม่ได้ฝั่งเรา → ไม่ยิง แต่บันทึก delivery `invalid_request` ให้ผู้ดูแลเห็นในประวัติการส่ง
+    // **ยังลองใหม่ตามตารางปกติ** (ตั้งค่า key ผิดตอน deploy แก้แล้ว event ต้องไม่หาย) และไม่นับเข้าการปิดอัตโนมัติ
+    // เดิม: throw ก่อนบันทึกอะไร → ลองใหม่เงียบ ๆ จนครบโดยไม่มีร่องรอย · จับเฉพาะการถอดรหัส — header ที่ถอดได้แต่รูปผิดยัง throw ตามเดิม
+    let plain: { extra: string | null; secrets: string[] } | null = null;
+    try {
+      plain = {
+        extra: e.extraHeadersEnc ? this.cipher.decrypt(e.extraHeadersEnc) : null,
+        secrets: this.secrets(e),
+      };
+    } catch (err) {
+      this.logger.error(
+        JSON.stringify({
+          msg: 'webhook secret/headers cannot be decrypted',
+          tenantId: input.tenantId,
+          endpointId: e.id,
+          error: String((err as Error)?.message ?? err).slice(0, 200),
+        }),
+      );
+    }
+    const secrets = plain?.secrets ?? null;
+    const extra = plain?.extra
+      ? (JSON.parse(plain.extra) as ExtraHeader[]).filter((h) => !RESERVED_HEADER.test(h.name))
+      : [];
     const sys: Record<string, string> = {
       'Content-Type': 'application/json; charset=utf-8',
       'User-Agent': 'TMS-Webhooks/1.0',
       'X-TMS-Event': input.envelope.type,
       'X-TMS-Event-Id': input.envelope.id,
       'X-TMS-Timestamp': String(t),
-      'X-TMS-Signature': signatureHeader(t, raw, this.secrets(e)),
+      ...(secrets ? { 'X-TMS-Signature': signatureHeader(t, raw, secrets) } : {}),
       'X-TMS-Attempt': String(input.attempt),
     };
     const headers = { ...Object.fromEntries(extra.map((h) => [h.name, h.value])), ...sys };
     const sentAt = new Date();
-    const send = await postWebhook(e.url, headers, raw, {
-      ...this.sendOptions,
-      ...(input.signal ? { signal: input.signal } : {}),
-    });
+    const send: SendResult = secrets
+      ? await postWebhook(e.url, headers, raw, {
+          ...this.sendOptions,
+          ...(input.signal ? { signal: input.signal } : {}),
+        })
+      : {
+          status: null,
+          body: '',
+          durationMs: 0,
+          errorCode: 'invalid_request',
+          errorMessage:
+            'endpoint secret or extra headers cannot be decrypted (field encryption key missing) — will retry; if the key is gone for good, rotate the secret and save the extra headers again',
+        };
     if (send.errorCode === 'aborted')
       return {
         outcome: 'ABORTED',
@@ -206,7 +238,10 @@ export class WebhookEngine {
         nextRetryAt: null,
         deliveryId: '',
       };
-    const cls = classifySend(send);
+    // ถอดรหัสไม่ได้ = ลองใหม่ได้ (ต่างจาก `invalid_request` ที่ค่า header ผิดอักขระ ซึ่งลองอีกกี่ครั้งก็เหมือนเดิม)
+    const cls = secrets
+      ? classifySend(send)
+      : { ok: false, retryable: true, errorCode: 'invalid_request' };
     const last =
       input.test || input.manual || !cls.retryable || input.attempt >= WEBHOOK_MAX_ATTEMPTS;
     const outcome: Outcome = cls.ok ? 'DELIVERED' : last ? 'EXHAUSTED' : 'FAILED';

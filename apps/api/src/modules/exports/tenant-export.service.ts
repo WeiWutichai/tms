@@ -261,6 +261,8 @@ export class TenantExportService implements OnModuleInit {
           visibleWhilePending: true,
           // ข้อมูลทั้งบริษัท: ทีม Innovera ที่เข้าใช้งานแทนดาวน์โหลดไม่ได้ (review 29 พ.ย.)
           hiddenFromImpersonation: true,
+          // review 12 ธ.ค. M5: ผู้สั่งที่ถูกถอดบทบาท owner แล้ว ดูงาน/ขอลิงก์ดาวน์โหลดไม่ได้ (เหมือน create/list ที่ตรวจ owner)
+          ownerOnly: true,
         };
       },
     });

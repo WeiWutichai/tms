@@ -392,6 +392,45 @@ describe('tenant export + cancellation (P1-ST3-T07)', () => {
     expect(raw.body.code).toBe('step_up_required');
   }, 120_000);
 
+  it('review 12 ธ.ค. M5: ผู้สั่งถูกถอดบทบาท owner หลังสั่ง → ขอลิงก์ดาวน์โหลดไม่ได้ (403) ไม่มี audit ออกลิงก์ · ได้บทบาทคืน = ได้ลิงก์', async () => {
+    // บริษัทใหม่ของ test นี้ (ไม่ปนกับไฟล์ส่งออกที่ test อื่นนับ)
+    const tC = (await createTenantWithDefaults(db, { name: 'บริษัท ส่งออกทั้งหมด ดี' })).id;
+    const ownerC = await member(tC, 'owner@tx-d.test', 'owner');
+    const c = await as(tC, ownerC);
+    const r = await c.post('/v1/exports/tenant').expect(202);
+    await drain();
+    const ok = (await c.get(r.body.statusUrl).expect(200)).body;
+    expect(ok.status).toBe('succeeded');
+    expect(ok.downloadUrl).toBeTruthy();
+    const issued = () =>
+      db.auditLog.count({ where: { tenantId: tC, action: 'tenant.data_export_link_issued' } });
+    expect(await issued()).toBe(1);
+    // ลดบทบาทเป็น admin (ยังมีสิทธิ์ export:run) — เช่น เจ้าของเดิมกำลังจะออกจากบริษัท
+    const roles = await ensureSystemRoles(db, tC);
+    await db.userRole.updateMany({
+      where: { tenantId: tC, userId: ownerC },
+      data: { roleId: roles.admin! },
+    });
+    try {
+      const denied = await c.get(r.body.statusUrl).expect(403);
+      expect(denied.body.code).toBe('permission_denied');
+      expect(denied.body.downloadUrl).toBeUndefined();
+      expect(JSON.stringify(denied.body)).not.toContain('/v1/files/');
+      expect(await issued()).toBe(1);
+      // ส่งออกตามตัวกรองของตัวเอง (ไม่ใช่ข้อมูลทั้งบริษัท) ยังใช้ได้ตามสิทธิ์
+      const own = await c.post('/v1/exports').send({ resource: 'customers' }).expect(202);
+      await drain();
+      expect((await c.get(own.body.statusUrl).expect(200)).body.status).toBe('succeeded');
+    } finally {
+      await db.userRole.updateMany({
+        where: { tenantId: tC, userId: ownerC },
+        data: { roleId: roles.owner! },
+      });
+    }
+    expect((await c.get(r.body.statusUrl).expect(200)).body.downloadUrl).toBeTruthy();
+    expect(await issued()).toBe(2);
+  }, 120_000);
+
   it('cancelled: ขอส่งออกได้ (เส้นทางอื่น 403 tenant_cancelled) จนถึง dataPurgeAt · /me นับถอยหลัง', async () => {
     const days = 90;
     const now = new Date();

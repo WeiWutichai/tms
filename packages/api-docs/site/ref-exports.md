@@ -138,7 +138,7 @@ scope: `export:run` · operationId: `Exports_get`
 
 | สถานะ | ความหมาย | body |
 |---|---|---|
-| `200` | งานส่งออกของผู้เรียกเท่านั้น (ของคนอื่น = 404) | `ExportDto` |
+| `200` | งานส่งออกของผู้เรียกเท่านั้น (ของคนอื่น = 404) · งานส่งออกข้อมูลทั้งบริษัท: ผู้สั่งต้องยังเป็น owner ณ ตอนขอ (ถูกถอดบทบาทแล้ว = 403 `permission_denied`) | `ExportDto` |
 | `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
 | `403` | ไม่มีสิทธิ์ (`export:run`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
 | `404` | ไม่พบ (รวมข้อมูลของบริษัทอื่น — ไม่บอกว่ามีอยู่) — [not_found](errors.md#not_found) | `ProblemDto` |

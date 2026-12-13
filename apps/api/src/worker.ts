@@ -4,6 +4,7 @@ import { AppModule } from './app.module';
 import { createLogger, PinoNestLogger } from './common/logger';
 import { assertNoDevKeys } from './common/crypto';
 import { JobQueue } from './jobs/job-queue.service';
+import { installProcessGuards, jobConcurrency, WorkerLoop } from './jobs/worker-loop';
 import { EmailDispatcher } from './modules/email/email.service';
 import { MessageDispatcher } from './modules/messaging/message-dispatcher';
 import { DriverPushDispatcher } from './modules/driver-app/push/driver-push.dispatcher';
@@ -67,10 +68,21 @@ import {
 
 /**
  * Worker process (outbox, webhook, job) — ใช้โค้ดร่วมกับ api (plan/02 T-01)
- * ST0: วนหยิบ job; ST7-T03 เพิ่ม integration outbox ในลูปเดียวกัน (webhook ST7-T04 เป็น sink ของ outbox)
+ * คิวละลูป (review 12 ธ.ค. M3): อีเมล · LINE/SMS · push คนขับ · job (หลาย slot, tenant ละ 1 งาน) · integration outbox (ST7-T03)
+ * — งานยาวของคิวหนึ่ง/ของบริษัทหนึ่งไม่ทำให้อีเมลลืมรหัสผ่านหรืองานของบริษัทอื่นรอ
  */
 async function main() {
   const log = createLogger();
+  // review 12 ธ.ค. M1: promise ที่ reject โดยไม่มีคนรับ = ลง log แล้วทำงานต่อ (ไม่ทิ้งงานที่กำลังทำทั้ง process) ·
+  // exception ที่ไม่มีคนรับ = ปิดแบบปกติแล้วออกด้วยรหัส 1 (ปิดไม่จบใน 60 วิ = ออกเลย)
+  let exitCode = 0;
+  let requestStop: (() => void) | null = null;
+  installProcessGuards(log, () => {
+    exitCode = 1;
+    if (!requestStop) process.exit(1); // ยังบูตไม่เสร็จ — ไม่มีอะไรให้ปิด
+    setTimeout(() => process.exit(1), 60_000).unref();
+    requestStop();
+  });
   assertNoDevKeys(); // R2-M01 นอก dev/test ห้ามใช้กุญแจตัวอย่างของ repo (เหมือน API ตอนบูต)
   const ctx = await NestFactory.createApplicationContext(AppModule, { logger: ['error', 'warn'] });
   ctx.useLogger(new PinoNestLogger(log, ['error', 'warn', 'fatal'])); // ST9-T13 R2 (L-02) — log ของโมดูลออกทาง pino (requestId/tenantId + redact)
@@ -88,14 +100,40 @@ async function main() {
     concurrency: Number(process.env.OUTBOX_CONCURRENCY) || 4,
   });
   outboxPool.start();
-  let stopping = false;
-  // SIGTERM: หยุดหยิบ outbox ทันที → รอคำสั่งที่กำลังส่งไม่เกิน OUTBOX_SHUTDOWN_GRACE_MS (ค่าเริ่ม 8 วิ) → คืนที่ค้างเป็น PENDING
+  // คิวละลูป: อีเมล (ลิงก์ลืมรหัสผ่านอายุ 30 นาที — ST1-T03) / LINE-SMS / push ไม่รอ job · job รันพร้อมกัน JOB_CONCURRENCY (ค่าเริ่ม 3)
+  // โดย tenant เดียวกันรันได้ทีละงาน (JobQueue.claim) — บริษัทเดียวกินทุก slot ไม่ได้
+  const onLoopError = (e: unknown) => log.error(e);
+  const mailLoop = new WorkerLoop('email', () => mail.runOnce(), { onError: onLoopError });
+  const messageLoop = new WorkerLoop('message', () => messages.runOnce(), {
+    onError: onLoopError,
+  });
+  const pushLoop = new WorkerLoop('driver-push', () => driverPush.runOnce(), {
+    onError: onLoopError,
+  });
+  // จำนวน slot ไม่เกินครึ่งของ connection pool (job 1 งานถือ connection 1 ตัวตลอด transaction — ที่เหลือให้ outbox/อีเมล/งานรายรอบ)
+  const jobSlots = jobConcurrency(process.env.JOB_CONCURRENCY, process.env.APP_DATABASE_URL);
+  if (jobSlots.clamped)
+    log.warn(
+      jobSlots,
+      'JOB_CONCURRENCY ลดลงตามขนาด connection pool (ตั้ง connection_limit ใน APP_DATABASE_URL เพื่อเพิ่ม)',
+    );
+  const jobLoop = new WorkerLoop('job', () => queue.runOnce(), {
+    concurrency: jobSlots.slots,
+    onError: onLoopError,
+  });
+  const loops = [mailLoop, messageLoop, pushLoop, jobLoop];
+  // SIGTERM: หยุดหยิบงานทุกคิวทันที → รอรายการที่กำลังทำไม่เกิน WORKER_SHUTDOWN_GRACE_MS (ค่าเริ่ม 25 วิ — ต้องสั้นกว่า
+  // stop_grace_period ของ container) → job ที่ยังไม่จบคืนเป็น PENDING · outbox: รอไม่เกิน OUTBOX_SHUTDOWN_GRACE_MS (ค่าเริ่ม 8 วิ) → คืนที่ค้าง
+  const graceMs = Number(process.env.WORKER_SHUTDOWN_GRACE_MS) || 25_000;
   let outboxStopped: Promise<number> | undefined;
+  let loopsStopped: Promise<boolean[]> | undefined;
+  const stopRequested = new Promise<void>((r) => (requestStop = r));
   const shutdown = () => {
-    stopping = true;
     outboxStopped ??= outboxPool
       .stop(Number(process.env.OUTBOX_SHUTDOWN_GRACE_MS) || 8000)
       .catch((e) => (log.error(e), 0));
+    loopsStopped ??= Promise.all(loops.map((l) => l.stop(graceMs)));
+    requestStop?.();
   };
   process.on('SIGTERM', shutdown);
   process.on('SIGINT', shutdown);
@@ -211,7 +249,8 @@ async function main() {
       .tick()
       .then(
         (r) => (r.executed || r.metaSynced) && log.info({ planMigrations: r }, 'plan migrations'),
-      );
+      )
+      .catch((e) => log.error(e));
   void runPlanMigrations();
   const planMigrationTimer = setInterval(runPlanMigrations, 10 * 60 * 1000);
   // P1-ST4-T01 KPI ภาพรวม Console (PLT-100): snapshot รายชั่วโมง — ตรวจทุก 10 นาที สร้างเมื่อชั่วโมงใหม่เริ่ม (ล้ม = รอบถัดไป)
@@ -395,15 +434,8 @@ async function main() {
       .catch((e) => log.error(e));
   void outboxStats(); // บรรทัดแรกตอนเริ่ม
   const outboxStatsTimer = setInterval(outboxStats, 5 * 60 * 1000);
-  while (!stopping) {
-    // ST1-T03: อีเมลใน outbox ส่งก่อน job (ลิงก์ลืมรหัสผ่านมีอายุ 30 นาที)
-    const mailed = await mail.runOnce().catch((e) => (log.error(e), false));
-    const sent = await messages.runOnce().catch((e) => (log.error(e), false));
-    const pushed = await driverPush.runOnce().catch((e) => (log.error(e), false));
-    const worked =
-      (await queue.runOnce().catch((e) => (log.error(e), false))) || mailed || sent || pushed;
-    if (!worked) await new Promise((r) => setTimeout(r, 1000));
-  }
+  for (const l of loops) l.start();
+  await stopRequested;
   clearInterval(timer);
   clearInterval(reminderTimer);
   clearInterval(lifecycleTimer);
@@ -429,9 +461,25 @@ async function main() {
   clearInterval(outboxStatsTimer);
   monitor.stop();
   shutdown();
+  const drained = await loopsStopped!;
   const released = await outboxStopped!;
   if (released) log.warn({ released }, 'outbox commands released on shutdown');
+  const left = loops.filter((_, i) => !drained[i]).map((l) => l.name);
+  if (left.length) {
+    // รอครบเวลาแล้วยังไม่จบ: job คืนเป็น PENDING (worker ตัวถัดไปหยิบได้ทันที) · อีเมล/ข้อความ/push ที่กำลังส่ง ไม่คืน
+    // (คืน = เสี่ยงส่งซ้ำ) ปล่อยให้ lease หมดตามเดิม · แล้วออกเลย — ไม่รอ handler ที่ค้าง
+    // (job ที่ครบจำนวนครั้งแล้วไม่คืน — ปิดเป็น FAILED + แจ้งผู้สั่ง)
+    const jobs = await queue.releaseInFlight().catch((e) => (log.error(e), null));
+    log.warn({ unfinished: left, jobs }, 'worker stopped with work in flight');
+    // ออกทันทีหลังคืนงาน (ไม่ปิด context ก่อน) — handler ที่ค้างต้องไม่ทำงานต่อซ้อนกับรอบใหม่ของ worker อื่น
+    process.exit(exitCode);
+  }
   await ctx.close();
+  // งานรายรอบที่ยังค้างคำตอบ (timer ถูกล้างแล้ว) ไม่ควรถือ process ไว้
+  process.exit(exitCode);
 }
 
-void main();
+main().catch((e) => {
+  createLogger().fatal(e, 'worker failed to start');
+  process.exit(1);
+});

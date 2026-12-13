@@ -139,7 +139,8 @@ export const accountSystemInbound: InboundWebhookHandler = {
           InboundEffect,
           { kind: 'paymentReceived' }
         >['allocations'][number][] = [];
-        for (const a of apps.slice(0, 200) as Record<string, unknown>[]) {
+        // ไม่ตัดรายการ (review 12 ธ.ค. M4): ส่งครบทุกใบให้ core — เกินเพดานของ core = ทั้ง event เข้าคิวตรวจ ไม่บันทึกบางส่วน
+        for (const a of apps as Record<string, unknown>[]) {
           const applied = satang(a?.applied);
           const wht = a?.wht === undefined || a?.wht === null ? 0n : satang(a.wht);
           if (applied === null || wht === null)
@@ -182,7 +183,7 @@ export const accountSystemInbound: InboundWebhookHandler = {
             problem: { code: 'bad_payload', message: 'no id' },
           };
         const allocations: { externalId: string; amount: string; whtAmount: string }[] = [];
-        for (const x of bills.slice(0, 200) as Record<string, unknown>[]) {
+        for (const x of bills as Record<string, unknown>[]) {
           const docId = str(x?.document_id);
           const applied = satang(x?.applied);
           const wht = x?.wht === undefined || x?.wht === null ? 0n : satang(x.wht);
