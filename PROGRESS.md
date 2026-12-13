@@ -3320,6 +3320,18 @@
 
 - FACT (merge origin/main เข้า p2a2, 1 ธ.ค. 2569 — lead ตัดสินทาง A): แอปคนขับไม่มี key `problem.*` ใน `apps/driver/src/i18n/th.ts` แล้ว — `problem.<code>` มาจาก `problem.gen.ts` (เว็บ) อย่างเดียว; ข้อความกลางที่แอปมีเองย้ายเป็น `apiErr.generic/network/server/upgrade_required/driver_event_expired` (ข้อความไทยเดิม) · `problemMessageKey` = problemKey() → `apiErr.<code>` → ข้อความกลางตาม status · driver jest 187/187
 
+### 12 ธ.ค. 2569 (lane fxd — แก้ผล code review 12 ธ.ค.: ปฏิบัติการ H1/M1/M2/L1–L5 + เว็บ C-2 · branch `fix/review-ops`)
+
+- **H1** เปลี่ยนชนิดไฟล์แนบที่ผูกแล้ว (ชนิดเดิมหรือใหม่เป็น `BANK_BOOK`/`ID_CARD`) ต้องผ่านด่านเดียวกับการเปิดไฟล์ + audit `*.attachment_retyped` — `attachments/attachments.controller.ts`
+- **M1** นำเข้า Excel นับ byte ที่แตกจริง (JSZip stream) ก่อนส่ง exceljs + จำกัด 1,000 ไฟล์ย่อย — `imports/parse.ts` (`jszip` ย้ายจาก devDependencies เป็น dependencies ของ `@tms/api`)
+- **M2** event จากลิงก์งานรถร่วมที่เวลาต่างจากเวลารับเกิน 5 นาที → ธง `CLOCK_SKEW` · event ของแอปคนขับ/ลิงก์ที่เกิดก่อนเวลาปล่อยรถเกิน 5 นาที → ธง `CLOCK_SKEW` — `packages/domain/src/stop-event.ts` (`stopEventClockSkew`) · **ค้าง:** ข้อ "ก่อนเวลาปล่อยรถ" สำหรับเว็บ/API ยังไม่ทำ (ขัด docs/04 E2 · ST4-T04 บันทึกย้อนเวลาบนเว็บ) — รอ lead/PO ตัดสิน (spec/12 §3)
+- **L1** `GET /v1/documents/{id}`: ไฟล์ของเอกสารการเงินต้องมีสิทธิ์อ่านของโมดูลเจ้าของ (404) — `attachments/attachment-access.ts`
+- **L2/L3** นับคนขับสำรอง/หาง · ปิดใช้งานคนขับ/ระงับผู้รับเหมาที่มีเที่ยวยังไม่จบ → 409 `in_use_active` · จัดรถกับลบ/ปลดระวาง/ปิดใช้/ระงับ ถือล็อกชุดเดียวกัน (`lockAssignable`)
+- **L4/L5** `rejectOffer` ใช้ Clock · รับงานแทนหลังข้อเสนอหมดเวลา → 409 `offer_closed`
+- **C-2** เว็บ: ต่ออายุ token ล้มชั่วคราว (เน็ต/5xx/429) ไม่ออกจากระบบ ลองใหม่แบบเว้นระยะ — `apps/web/src/auth/session.ts`
+- ไม่มี migration · OpenAPI เปลี่ยนเฉพาะคำอธิบายของ `GET /v1/documents/{id}` · การตัดสินใจอยู่ใน spec/12 §3 (แถว "review 12 ธ.ค.")
+- หมายเหตุ: ระหว่างทำ Docker ของเครื่องค้าง → รัน test ของ API กับ PostgreSQL 16 ชั่วคราวในเครื่อง (ไม่ใช่ container `tms-postgres`) — lead รัน `pnpm ci:local` ซ้ำบน container ตามปกติ
+- **รอบแก้ตาม review ของ lead (13 ธ.ค.):** M2 ลิงก์ — เวลาคลาดเกิน 5 นาทีใช้เวลา server + เก็บ `payload.claimedOccurredAt` ไม่ค้างธง (ธงก่อนปล่อยรถเหลือเฉพาะแอปคนขับ) · L2 ปิดใช้งานคนขับบล็อกเฉพาะเที่ยวก่อนปล่อยรถ, ระงับผู้รับเหมาไม่บล็อก · ลบผู้รับเหมาล็อก `lockAssignable` ก่อนล็อกแถว · เว็บ: timer ลองใหม่ไม่ค้าง, 429 รอ `Retry-After`, หน้าไม่มี session ส่งคำขอได้, error ผ่าน `problem.internal_error` · `POST /v1/documents` ส่งซ้ำไม่คืน `downloadUrl` ถ้าไม่ผ่านด่าน
 ### 12 ธ.ค. 2569 (lane `fix/review-infra` — แก้ผล review รอบโค้ด 06 infra/platform: H1–H3, M1–M5, L1–L12)
 
 - **H1 backup ออกนอกเครื่อง:** image `tms/backup` (`infra/deploy/backup.Dockerfile` = postgres 16 + rclone + curl) · `scripts/backup/offsite.sh` ส่ง wal/base/files-mirror แบบเข้ารหัสฝั่งเรา (rclone crypt, `BACKUP_OFFSITE_*`) + กันเขียนทับผิด environment (`OFFSITE_ID`) · `offsite-pull.sh` ดึงกลับตอนกู้ · `check-env.sh` ไม่ให้ production deploy ถ้าไม่มี off-site + `BACKUP_HEARTBEAT_URL` (staging เตือน) · `BACKUP_OFFSITE_CMD` เลิกใช้

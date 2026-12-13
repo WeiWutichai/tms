@@ -31,6 +31,8 @@ import {
   emitMasterEvent,
   isNoopUpdate,
   likeEscape,
+  OPEN_TRIP_STATUSES,
+  lockAssignable,
   lockKey,
   masterKeyset,
   upsertByExternalId,
@@ -109,7 +111,7 @@ export const WORK_ORDER_VEHICLE_TRANSITIONS: TransitionTable<VehicleStatus, WoVe
   MAINTENANCE: { wo_done_ready: 'READY', wo_done_parked: 'PARKED' },
 };
 /** เที่ยวที่ยังไม่จบ — ปลดระวางไม่ได้ (FLT-A "ไม่มีเที่ยวค้าง") */
-const OPEN_TRIP = ['PLANNING', 'OFFERED', 'ASSIGNED', 'DISPATCHED', 'IN_PROGRESS'] as const;
+const OPEN_TRIP = OPEN_TRIP_STATUSES;
 /** เปลี่ยนประเภทรถไม่ได้ระหว่างเที่ยววิ่ง (FLT-002) */
 const RUNNING_TRIP = ['DISPATCHED', 'IN_PROGRESS'] as const;
 
@@ -992,6 +994,7 @@ export class VehiclesService {
     const tx = this.db.tx;
     const retire = status === 'retired';
     if (retire) await lockKey(tx, 'vehicle.pair'); // ปลดคู่สองฝั่งโดยไม่ชนการจับคู่ที่ทำพร้อมกัน
+    if (retire) await lockAssignable(tx, [id]); // review 12 ธ.ค. L3: ไม่ชนกับการจัดรถคันนี้ลงเที่ยวพร้อมกัน
     const current = await this.get(id);
     if (expected !== undefined && expected !== current.version)
       throw new ProblemException('precondition_failed');
@@ -1010,7 +1013,14 @@ export class VehiclesService {
       await assertNotActivelyUsed([
         {
           name: 'trips',
-          count: () => tx.trip.count({ where: { vehicleId: id, status: { in: [...OPEN_TRIP] } } }),
+          // review 12 ธ.ค. L2: นับเที่ยวที่ใช้เป็นหางด้วย (trailerId)
+          count: () =>
+            tx.trip.count({
+              where: {
+                OR: [{ vehicleId: id }, { trailerId: id }],
+                status: { in: [...OPEN_TRIP] },
+              },
+            }),
         },
       ]);
     let updated!: VehicleFull;
@@ -1087,12 +1097,17 @@ export class VehiclesService {
   async remove(id: string, reason: string, expected?: number): Promise<void> {
     const tx = this.db.tx;
     await lockKey(tx, 'vehicle.pair');
+    await lockAssignable(tx, [id]); // review 12 ธ.ค. L3
     const current = await this.get(id);
     if (expected !== undefined && expected !== current.version)
       throw new ProblemException('precondition_failed');
     await assertNotReferenced(
       [
-        { name: 'trips', count: () => tx.trip.count({ where: { vehicleId: id } }) },
+        {
+          name: 'trips',
+          // review 12 ธ.ค. L2: รวมเที่ยวที่ใช้เป็นหาง (trailerId)
+          count: () => tx.trip.count({ where: { OR: [{ vehicleId: id }, { trailerId: id }] } }),
+        },
         {
           name: 'vehicleDocuments',
           count: () => tx.vehicleDocument.count({ where: { vehicleId: id } }),

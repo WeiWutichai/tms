@@ -1,4 +1,5 @@
 import ExcelJS from 'exceljs';
+import JSZip from 'jszip';
 import { XLSX_MIME } from '../documents/mime';
 
 /** spec/02 MD-280: ≤ 5,000 แถวต่อไฟล์ (ไม่นับหัวคอลัมน์) */
@@ -90,15 +91,66 @@ export function zipUncompressedSize(buf: Buffer): number | null {
   return null;
 }
 
+/** จำนวนไฟล์ย่อยใน zip สูงสุด (ไฟล์ Excel ปกติมีไม่กี่สิบ) */
+export const MAX_XLSX_ENTRIES = 1000;
+
+const tooBig = () =>
+  new ImportFileError('unreadable', 'ไฟล์ Excel มีข้อมูลมากเกินไป — แบ่งเป็นหลายไฟล์');
+
+/**
+ * review 12 ธ.ค. 2569 (M1): ขนาดใน central directory เป็นค่าที่ผู้อัปโหลดเขียนเอง — เชื่อไม่ได้
+ * แตกทุกไฟล์ย่อยแบบ stream แล้ว**นับ byte จริง** (ไม่เก็บผลไว้) หยุดทันทีเมื่อรวมเกิน `maxBytes` · จำกัดจำนวนไฟล์ย่อยด้วย
+ * ใช้ JSZip ตัวเดียวกับที่ exceljs ใช้อ่าน → เห็นรายการไฟล์ย่อยชุดเดียวกัน (ไม่มีช่องให้สองตัวอ่านโครง zip ต่างกัน)
+ */
+export async function assertXlsxInflatedWithin(
+  buf: Buffer,
+  maxBytes = MAX_XLSX_UNZIPPED,
+  maxEntries = MAX_XLSX_ENTRIES,
+): Promise<void> {
+  let zip: JSZip;
+  try {
+    zip = await JSZip.loadAsync(buf);
+  } catch {
+    throw new ImportFileError('unreadable', 'อ่านไฟล์ Excel ไม่ได้');
+  }
+  const entries = Object.values(zip.files);
+  if (entries.length > maxEntries) throw tooBig();
+  let total = 0;
+  for (const entry of entries) {
+    if (entry.dir) continue;
+    await new Promise<void>((resolve, reject) => {
+      const stream = entry.nodeStream('nodebuffer');
+      let done = false;
+      const finish = (err?: Error) => {
+        if (done) return;
+        done = true;
+        if (err) {
+          stream.pause(); // หยุดแตกต่อ (JSZip แตกทีละก้อนเมื่อมีคนอ่าน)
+          reject(err);
+        } else resolve();
+      };
+      stream.on('data', (chunk: Buffer) => {
+        if (done) return;
+        total += chunk.length;
+        if (total > maxBytes) finish(tooBig());
+      });
+      // ขนาดจริงไม่ตรงกับที่ประกาศ / ข้อมูลบีบอัดเสีย = อ่านไม่ได้ (exceljs ก็จะอ่านไม่ได้เช่นกัน)
+      stream.on('error', () => finish(new ImportFileError('unreadable', 'อ่านไฟล์ Excel ไม่ได้')));
+      stream.on('end', () => finish());
+    });
+  }
+}
+
 /**
  * อ่าน sheet แรก — ขนาดหลังแตก zip ถูกจำกัดก่อนโหลด (กัน zip bomb) และนับแถวก่อนแปลงค่า
  * (ไม่ใช้ stream reader ของ exceljs: อ่านไม่ได้เมื่อ worksheet อยู่ก่อน workbook.xml ใน zip)
  */
 async function readXlsx(buf: Buffer): Promise<GridRow[]> {
+  // ด่านเร็ว: ขนาดที่ประกาศเกินเพดานก็ไม่ต้องแตก · ด่านจริง: นับ byte ที่แตกได้ (ค่าที่ประกาศปลอมได้)
   const size = zipUncompressedSize(buf);
   if (size === null) throw new ImportFileError('unreadable', 'อ่านไฟล์ Excel ไม่ได้');
-  if (size > MAX_XLSX_UNZIPPED)
-    throw new ImportFileError('unreadable', 'ไฟล์ Excel มีข้อมูลมากเกินไป — แบ่งเป็นหลายไฟล์');
+  if (size > MAX_XLSX_UNZIPPED) throw tooBig();
+  await assertXlsxInflatedWithin(buf);
   const wb = new ExcelJS.Workbook();
   try {
     await wb.xlsx.load(buf as unknown as ExcelJS.Buffer);

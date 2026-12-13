@@ -280,6 +280,45 @@ export function isClockSkewed(occurredAt: Date, receivedAt: Date): boolean {
 }
 
 /**
+ * review 12 ธ.ค. 2569 (M2) [DECISION — lead 12–13 ธ.ค. 2569, ย้อนได้ · spec/12 §3]: เวลาที่ผู้ส่งบอกมาเชื่อได้แค่ไหน ตามช่องทาง
+ * - ลิงก์งานรถร่วม (`LINK`) เป็นช่องทางออนไลน์อย่างเดียว (ไม่มีคิวออฟไลน์) และผู้ส่งเป็นคนนอกที่ได้ประโยชน์จากเวลา
+ *   → `occurredAt` ที่ส่งมาต่างจากเวลาที่ server รับเกิน 5 นาที (ย้อนหลังหรือล่วงหน้า) = **ใช้เวลาที่ server รับแทน**
+ *   (`linkEventTime`) เก็บเวลาที่เครื่องอ้างไว้ใน `payload.claimedOccurredAt` · event นับตามปกติ **ไม่ค้างด้วยธง CLOCK_SKEW**
+ *   (มือถือที่นาฬิกาคลาดยังกดถึง/ปิดงาน + POD ผ่านลิงก์ได้)
+ * - แอปคนขับ (`APP` — เวลามาจากนาฬิกาเครื่อง มีคิวออฟไลน์): `occurredAt` ก่อนเวลาปล่อยรถของเที่ยวเกิน 5 นาที
+ *   = ธง CLOCK_SKEW (ยังไม่ได้รับงาน เกิดจริงไม่ได้) · ค่าเผื่อ 24 ชม. ของ docs/01 §3.9 (`isClockSkewed`) ไม่เปลี่ยน
+ * - **ไม่ใช้ข้อ "ก่อนปล่อยรถ" กับ `WEB` / `API`**: ผู้จัดรถบันทึกแทนแบบย้อนเวลาเป็นความสามารถตาม docs/04 E2 (ST4-T04 "บันทึกย้อนเวลาได้" —
+ *   ปล่อยรถในระบบทีหลังแล้วลงเวลาจริงย้อนหลัง) — คำถามค้างถึง PO
+ */
+export const LINK_CLOCK_TOLERANCE_MS = 5 * 60_000;
+export const BEFORE_DISPATCH_TOLERANCE_MS = 5 * 60_000;
+
+/** เวลาของ event จากลิงก์: เวลาที่เครื่องอ้างถ้าอยู่ในช่วง ±5 นาทีของเวลารับ ไม่งั้นเวลาที่ server รับ (+ `claimed` ไว้เก็บประกอบ) */
+export function linkEventTime(
+  claimed: Date,
+  receivedAt: Date,
+): { occurredAt: Date; claimed: Date | null } {
+  return Math.abs(claimed.getTime() - receivedAt.getTime()) > LINK_CLOCK_TOLERANCE_MS
+    ? { occurredAt: receivedAt, claimed }
+    : { occurredAt: claimed, claimed: null };
+}
+
+export function stopEventClockSkew(e: {
+  source: StopEventSource;
+  occurredAt: Date;
+  receivedAt: Date;
+  /** เวลาปล่อยรถของเที่ยว (null = ยังไม่เคยปล่อย) */
+  dispatchedAt: Date | null;
+}): boolean {
+  if (isClockSkewed(e.occurredAt, e.receivedAt)) return true;
+  return (
+    e.source === 'APP' &&
+    e.dispatchedAt !== null &&
+    e.occurredAt.getTime() < e.dispatchedAt.getTime() - BEFORE_DISPATCH_TOLERANCE_MS
+  );
+}
+
+/**
  * ธงที่ dispatcher ต้องตัดสิน (หน้า ศูนย์ข้อยกเว้น) — event หนึ่งมีได้หลายธง เรียงตามความสำคัญ
  * ST4-T03: `PICKUP_NOT_DONE` = ปิดงานส่งสำเร็จ/บางส่วนที่จุดส่ง ขณะจุดรับของ DO ที่ส่งที่นี่ยังไม่ปิดสำเร็จ (ไม่นับจนกว่ารับของเสร็จหรือ "ใช้")
  * · `OUTCOME_MISMATCH` = ผลปิดจุดที่มีผลขัดกับสถานะ DO ที่ไล่ไปแล้ว (DO ไม่ถอยหลัง) — **ธงแจ้งเท่านั้น** ไม่กระทบการนับ ตัดสินได้แค่ "รับทราบ" (ACCEPT)

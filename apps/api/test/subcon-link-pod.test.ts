@@ -334,10 +334,10 @@ describe('subcon link POD (ST4-T09)', () => {
     const a = await accepted();
     await dispatch(a.t.id);
     const m = (await view(a.podToken, a.doNo).expect(200)).body.match;
-    await press(a.podToken, m.pickup.id, { type: 'ARRIVE', occurredAt: bkk(30) }).expect(201);
-    await press(a.podToken, m.pickup.id, { type: 'LOADED', occurredAt: bkk(25) }).expect(201);
-    await press(a.podToken, m.delivery.id, { type: 'DEPART', occurredAt: bkk(25) }).expect(201);
-    await press(a.podToken, m.delivery.id, { type: 'ARRIVE', occurredAt: bkk(5) }).expect(201);
+    await press(a.podToken, m.pickup.id, { type: 'ARRIVE', occurredAt: bkk(3) }).expect(201);
+    await press(a.podToken, m.pickup.id, { type: 'LOADED', occurredAt: bkk(2) }).expect(201);
+    await press(a.podToken, m.delivery.id, { type: 'DEPART', occurredAt: bkk(2) }).expect(201);
+    await press(a.podToken, m.delivery.id, { type: 'ARRIVE', occurredAt: bkk(1) }).expect(201);
     return {
       ...a,
       m,
@@ -356,6 +356,43 @@ describe('subcon link POD (ST4-T09)', () => {
       ...(pod ? { pod } : {}),
       ...extra,
     });
+
+  it('review 12 ธ.ค. M2: มือถือรถร่วมนาฬิกาช้า 20 นาที → กดถึง/ออก/ปิดงานพร้อม POD ผ่านลิงก์ได้ตามปกติ (ใช้เวลา server · ไม่ค้างธง)', async () => {
+    const a = await accepted();
+    await dispatch(a.t.id);
+    const m = (await view(a.podToken, a.doNo).expect(200)).body.match;
+    const slow = () => bkk(20); // เวลาเครื่อง = ช้ากว่าจริง 20 นาที ทุกครั้งที่กด
+    for (const [stop, type] of [
+      [m.pickup.id, 'ARRIVE'],
+      [m.pickup.id, 'LOADED'],
+      [m.delivery.id, 'DEPART'],
+      [m.delivery.id, 'ARRIVE'],
+    ] as const) {
+      const r = await press(a.podToken, stop, { type, occurredAt: slow() }).expect(201);
+      expect(r.body, type).toMatchObject({ seqStatus: 'APPLIED', counted: true });
+    }
+    const pod = {
+      doNo: a.doNo,
+      photoDocumentIds: [await upload(a.podToken, a.doNo), await upload(a.podToken, a.doNo)],
+      signatureDocumentId: await upload(a.podToken, a.doNo, 'POD_SIGNATURE'),
+    };
+    const r = await close(a.podToken, m.delivery.id, pod, { occurredAt: slow() }).expect(201);
+    expect(r.body).toMatchObject({
+      type: 'COMPLETE',
+      counted: true,
+      pod: { doNo: a.doNo, podStatus: 'COMPLETE' },
+    });
+    const rows = await db.stopEvent.findMany({ where: { tripId: uuid('trip', a.t.id) } });
+    expect(rows).toHaveLength(5);
+    for (const e of rows) {
+      expect(e.clockSkew).toBe(false);
+      expect(e.occurredAt.getTime()).toBe(e.receivedAt.getTime());
+      expect((e.payload as { claimedOccurredAt?: string }).claimedOccurredAt).toBeTruthy();
+    }
+    expect((await db.deliveryOrder.findFirstOrThrow({ where: { doNo: a.doNo } })).status).toBe(
+      'UNBILLED',
+    );
+  });
 
   it('เกณฑ์ตรวจรับ: ปิดงานจากมือถือพร้อมรูป 2 ใบ + ลายเซ็น → DO UNBILLED · source LINK · ผู้บันทึก = รถร่วม · ส่งซ้ำได้ผลเดิม · ไม่มี PIN/ราคา/ที่อยู่', async () => {
     const a = await atDrop();
@@ -780,7 +817,7 @@ describe('subcon link POD (ST4-T09)', () => {
     const a = await accepted();
     await dispatch(a.t.id);
     const m = (await view(a.podToken, a.doNo).expect(200)).body.match;
-    await press(a.podToken, m.delivery.id, { type: 'ARRIVE', occurredAt: bkk(5) }).expect(201);
+    await press(a.podToken, m.delivery.id, { type: 'ARRIVE', occurredAt: bkk(1) }).expect(201);
     const p1 = await upload(a.podToken, a.doNo);
     const sig = await upload(a.podToken, a.doNo, 'POD_SIGNATURE');
     const pod = { doNo: a.doNo, photoDocumentIds: [p1], signatureDocumentId: sig };
@@ -874,9 +911,9 @@ describe('subcon link POD (ST4-T09)', () => {
     const [x, y] = dos as { id: string; doNo: string }[];
     await dispatch(a.t.id);
     const m = (await view(a.podToken, x!.doNo).expect(200)).body.match;
-    await press(a.podToken, m.pickup.id, { type: 'ARRIVE', occurredAt: bkk(30) }).expect(201);
-    await press(a.podToken, m.pickup.id, { type: 'LOADED', occurredAt: bkk(25) }).expect(201);
-    await press(a.podToken, m.delivery.id, { type: 'ARRIVE', occurredAt: bkk(5) }).expect(201);
+    await press(a.podToken, m.pickup.id, { type: 'ARRIVE', occurredAt: bkk(3) }).expect(201);
+    await press(a.podToken, m.pickup.id, { type: 'LOADED', occurredAt: bkk(2) }).expect(201);
+    await press(a.podToken, m.delivery.id, { type: 'ARRIVE', occurredAt: bkk(1) }).expect(201);
     const p1 = await upload(a.podToken, x!.doNo);
     const s1 = await upload(a.podToken, x!.doNo, 'POD_SIGNATURE');
     await close(a.podToken, m.delivery.id, {

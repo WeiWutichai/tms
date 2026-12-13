@@ -162,6 +162,89 @@ describe('documents (presigned upload/download)', () => {
     expect((await api(app, other).get(`/v1/documents/${a.body.id}`)).status).toBe(404);
   });
 
+  it('review 12 ธ.ค. L1: ไฟล์ของเอกสารการเงินต้องมีสิทธิ์อ่านของโมดูลเจ้าของ (ไม่มี = 404) · ไฟล์ชนิดอื่นคงเดิม', async () => {
+    const { randomUUID } = await import('node:crypto');
+    const { encodeId } = await import('../src/common/ids');
+    const mk = async (entityType: string | null, kind = 'PDF') =>
+      encodeId(
+        'document',
+        (
+          await db.storedDocument.create({
+            data: {
+              tenantId,
+              status: 'READY',
+              kind,
+              mimeType: 'application/pdf',
+              sizeBytes: 10,
+              fileKey: `t/${randomUUID()}.pdf`,
+              sha256: 'a'.repeat(64),
+              entityType,
+              entityId: entityType ? randomUUID() : null,
+            },
+          })
+        ).id,
+      );
+    const cases: [string, string | null, string, string[]][] = [
+      ['invoice', 'invoice', 'PDF', ['invoices:read']],
+      ['billing_note', 'billing_note', 'PDF', ['invoices:read']],
+      ['carrier_settlement', 'carrier_settlement', 'PDF', ['settlements:read']],
+      ['settlement_line', 'settlement_line', 'DISPUTE_PHOTO', ['settlements:read']],
+      ['advance', 'advance', 'RECEIPT', ['cash-advances:read']],
+      ['fuel_log', 'fuel_log', 'RECEIPT', ['fuel-logs:read']],
+      ['platform_invoice', 'platform_invoice', 'PDF', ['billing:read']],
+      ['WHT_CERT', null, 'WHT_CERT', ['invoices:read', 'settlements:read']],
+    ];
+    let n = 0;
+    for (const [label, entityType, kind, scopes] of cases) {
+      const id = await mk(entityType, kind);
+      // documents:read อย่างเดียว (ทุก role มี) → 404
+      const bare = await tokenFor(
+        tenantId,
+        'documents:read trips:read master:read',
+        `fin-bare-${n}`,
+      );
+      expect((await api(app, bare).get(`/v1/documents/${id}`)).status, label).toBe(404);
+      for (const scope of scopes) {
+        const ok = await tokenFor(tenantId, `documents:read ${scope}`, `fin-ok-${n++}`);
+        const r = await api(app, ok).get(`/v1/documents/${id}`);
+        expect(r.status, `${label} ${scope}`).toBe(200);
+        expect(r.body.downloadUrl).toBeTruthy();
+      }
+    }
+    // 50 ทวิ: ผู้อัปโหลดเปิดไฟล์ของตัวเองได้ (ดูสถานะ/URL อัปโหลด) · คนอื่นที่ไม่มีสิทธิ์โมดูล → 404
+    const own = await reserve({ kind: 'WHT_CERT', mime: 'application/pdf', bytes: PDF.length });
+    expect((await api(app, token).get(`/v1/documents/${own.body.id}`)).status).toBe(200);
+    const stranger = await tokenFor(tenantId, 'documents:read documents:write', 'fin-stranger');
+    expect((await api(app, stranger).get(`/v1/documents/${own.body.id}`)).status).toBe(404);
+    // ผู้วางแผน (ไม่มี invoices:read) เปิด PDF ใบแจ้งหนี้ด้วย id ไม่ได้ · ผู้ดู/ฝ่ายบัญชี (มี invoices:read) เปิดได้
+    const inv = await mk('invoice');
+    const planner = await tokenFor(
+      tenantId,
+      SYSTEM_ROLES.planner.permissions.join(' '),
+      'fin-planner',
+    );
+    expect((await api(app, planner).get(`/v1/documents/${inv}`)).status).toBe(404);
+    const viewer = await tokenFor(
+      tenantId,
+      SYSTEM_ROLES.viewer.permissions.join(' '),
+      'fin-viewer',
+    );
+    expect((await api(app, viewer).get(`/v1/documents/${inv}`)).status).toBe(200);
+    const acc = await tokenFor(tenantId, SYSTEM_ROLES.accounting.permissions.join(' '), 'fin-acc');
+    expect((await api(app, acc).get(`/v1/documents/${inv}`)).status).toBe(200);
+    // ไฟล์ชนิดอื่นคงเดิม: POD / เอกสารรถ / ใบสั่งซ่อม / ไฟล์ที่ยังไม่ผูก
+    for (const [entityType, kind] of [
+      ['delivery_order', 'POD_PHOTO'],
+      ['vehicle_document', 'VEHICLE_DOC'],
+      ['work_order', 'RECEIPT'],
+      [null, 'RECEIPT'],
+    ] as const)
+      expect(
+        (await api(app, viewer).get(`/v1/documents/${await mk(entityType, kind)}`)).status,
+        String(entityType),
+      ).toBe(200);
+  });
+
   it('review B1: คนอื่น/Viewer อ่านเอกสารที่ยัง pending ได้ แต่ไม่ได้ URL อัปโหลด', async () => {
     const r = await reserve({
       kind: 'WHT_CERT',

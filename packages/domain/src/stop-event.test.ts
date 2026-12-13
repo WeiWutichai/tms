@@ -5,6 +5,8 @@ import {
   TRIP_EXECUTION_STATUSES,
   effectiveStopSequence,
   isClockSkewed,
+  linkEventTime,
+  stopEventClockSkew,
   isTripExecutable,
   stopEventAdmission,
   stopEventFlagsOf,
@@ -269,6 +271,43 @@ describe('ST4-T02 นาฬิกาเพี้ยน / การรับ even
     expect(isClockSkewed(new Date('2026-11-17T12:05:01Z'), recv)).toBe(true);
     expect(isClockSkewed(new Date('2026-11-16T12:00:00Z'), recv)).toBe(false);
     expect(isClockSkewed(new Date('2026-11-16T11:59:59Z'), recv)).toBe(true);
+  });
+
+  it('review 12 ธ.ค. M2: ลิงก์งานรถร่วม — เวลาคลาดเกิน ±5 นาทีใช้เวลา server (ไม่ค้างธง) · แอป: ก่อนปล่อยรถเกิน 5 นาที = CLOCK_SKEW · เว็บ/API ย้อนเวลาได้ตามเดิม', () => {
+    const receivedAt = new Date('2026-11-17T12:00:00Z');
+    // ลิงก์: ภายใน ±5 นาที = ใช้เวลาเครื่อง · เกิน = เวลา server + เก็บเวลาที่อ้าง
+    const link = (iso: string) => linkEventTime(new Date(iso), receivedAt);
+    expect(link('2026-11-17T11:55:00Z')).toEqual({
+      occurredAt: new Date('2026-11-17T11:55:00Z'),
+      claimed: null,
+    });
+    expect(link('2026-11-17T12:05:00Z').claimed).toBeNull();
+    for (const iso of ['2026-11-17T07:00:00Z', '2026-11-17T11:54:59Z', '2026-11-17T12:05:01Z'])
+      expect(link(iso)).toEqual({ occurredAt: receivedAt, claimed: new Date(iso) });
+    const at = (iso: string, source: 'LINK' | 'APP' | 'WEB' | 'API', dispatched: string | null) =>
+      stopEventClockSkew({
+        source,
+        occurredAt: new Date(iso),
+        receivedAt,
+        dispatchedAt: dispatched ? new Date(dispatched) : null,
+      });
+    const d = '2026-11-16T00:00:00Z';
+    // ค่าเผื่อ 24 ชม. เดิม (docs/01 §3.9) — คิวออฟไลน์ของแอป และการบันทึกย้อนเวลาบนเว็บ ไม่กระทบ
+    for (const source of ['APP', 'WEB', 'API'] as const) {
+      expect(at('2026-11-17T07:00:00Z', source, d)).toBe(false);
+      expect(at('2026-11-16T12:00:00Z', source, d)).toBe(false);
+      expect(at('2026-11-16T11:59:59Z', source, d)).toBe(true);
+      expect(at('2026-11-17T12:05:01Z', source, d)).toBe(true);
+    }
+    // ก่อนปล่อยรถ: แอป = ธง (เผื่อ 5 นาที) · เว็บ/API/ลิงก์ (ลิงก์ใช้เวลา server อยู่แล้ว) = ไม่ติด
+    const late = '2026-11-17T10:00:00Z';
+    expect(at('2026-11-17T09:00:00Z', 'APP', late)).toBe(true);
+    expect(at('2026-11-17T09:54:59Z', 'APP', late)).toBe(true);
+    expect(at('2026-11-17T09:55:00Z', 'APP', late)).toBe(false);
+    expect(at('2026-11-17T09:00:00Z', 'WEB', late)).toBe(false);
+    expect(at('2026-11-17T09:00:00Z', 'API', late)).toBe(false);
+    expect(at('2026-11-17T09:00:00Z', 'LINK', late)).toBe(false);
+    expect(at('2026-11-17T09:00:00Z', 'APP', null)).toBe(false);
   });
   it('เที่ยวยกเลิก/จบแล้ว/จุดถูกถอด = รับ + ธง · ยังไม่เคยปล่อยรถ = ปฏิเสธ', () => {
     expect(stopEventAdmission('IN_PROGRESS', false, true)).toEqual({ kind: 'ok' });

@@ -653,6 +653,68 @@ describe('subcon offer timeout (ST3-T24)', () => {
     expect(o2.expiresAt!.getTime()).toBe(at.getTime() + 48 * H);
   });
 
+  it('review 12 ธ.ค. L4/L5: ปฏิเสธใช้ Clock เดียวกับรับงาน · ผู้จัดรถรับงานแทนหลังข้อเสนอหมดเวลา → 409 offer_closed (ก่อนหมดเวลารับแทนได้)', async () => {
+    const { offer, C } = await offered();
+    const { TripService } = await import('../src/modules/trips/trip.service');
+    const v = await db.vehicle.findFirstOrThrow({ where: { tenantId, plate: C.plate } });
+    const assign = () =>
+      api(app, admin)
+        .post(`/v1/trips/${encodeId('trip', offer.tripId)}/assign`)
+        .send({ vehicleId: encodeId('vehicle', v.id) });
+    // งานหมดเวลายังไม่ได้รัน — ข้อเสนอยัง OFFERED แต่เลย expiresAt แล้ว (ตาม Clock ไม่ใช่นาฬิกาเครื่อง)
+    clock.set(new Date(offer.expiresAt!.getTime() + 1000));
+    // L4: rejectOffer ตัดสินหมดเวลาด้วย Clock
+    await expect(
+      run((tx) =>
+        app
+          .get(TripService)
+          .rejectOffer(
+            offer.tripId,
+            offer.id,
+            { reasonCode: 'PRICE_TOO_LOW', reasonLabel: 'ราคาต่ำไป', via: 'LINK' },
+            tx,
+          ),
+      ),
+    ).rejects.toMatchObject({ code: 'offer_closed' });
+    // L5: รับงานแทนหลังหมดเวลา → 409 เหมือนรถร่วมกดรับเอง
+    const late = await assign().expect(409);
+    expect(late.body.code).toBe('offer_closed');
+    expect((await db.subconOffer.findUniqueOrThrow({ where: { id: offer.id } })).status).toBe(
+      'OFFERED',
+    );
+    expect((await db.trip.findUniqueOrThrow({ where: { id: offer.tripId } })).status).toBe(
+      'OFFERED',
+    );
+    // ยังไม่หมดเวลา → รับแทนได้ตามเดิม
+    clock.set(new Date(offer.expiresAt!.getTime() - 60_000));
+    const ok = await assign();
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    expect((await db.subconOffer.findUniqueOrThrow({ where: { id: offer.id } })).status).toBe(
+      'ACCEPTED',
+    );
+  });
+
+  it('review 12 ธ.ค. L2: ระงับผู้รับเหมาที่ยังมีเที่ยวรอตอบ/ค้างอยู่ทำได้ทันที (ระงับ = ไม่เสนองานใหม่) · เสนองานใหม่ให้รายที่ระงับ → 422', async () => {
+    const { offer, C } = await offered();
+    const ok = await api(app, admin)
+      .post(`/v1/carriers/${C.id}/deactivate`)
+      .send({ reason: 'ทดสอบระงับผู้รับเหมาที่มีเที่ยวค้าง' });
+    expect(ok.status, JSON.stringify(ok.body)).toBe(200);
+    // เที่ยวที่รอตอบอยู่ไม่ถูกแตะ
+    expect((await db.subconOffer.findUniqueOrThrow({ where: { id: offer.id } })).status).toBe(
+      'OFFERED',
+    );
+    // เสนองานใหม่ให้รายที่ระงับไม่ได้
+    const t2 = await newTrip();
+    const again = await api(app, admin)
+      .post(`/v1/trips/${t2.id}/offer`)
+      .send({ carrierId: C.id, cost: '5000.00', selectionReason: 'ทดสอบเสนองานให้รายที่ถูกระงับ' });
+    expect([409, 422], JSON.stringify(again.body)).toContain(again.status);
+    expect((await db.trip.findUniqueOrThrow({ where: { id: uuid('trip', t2.id) } })).status).toBe(
+      'PLANNING',
+    );
+  });
+
   it('backoff (review L2): ข้อมูลไม่สอดคล้องปิดไม่ได้ → นับครั้ง + เลื่อนรอบ ไม่ทำซ้ำก่อนถึงรอบ · ไม่บังแถวอื่น', async () => {
     const bad = await offered();
     const good = await offered();
