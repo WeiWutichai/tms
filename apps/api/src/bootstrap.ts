@@ -14,7 +14,7 @@ import { describeApiVersioning } from './http/api-version/openapi';
 import { describeWebhookEvents } from './modules/webhooks/event-openapi';
 import { createValidationPipe } from './common/validation';
 import { Logger } from '@nestjs/common';
-import { isLocalEnv } from './auth/tokens';
+import { assertJwtSecret, isLocalEnv } from './auth/tokens';
 import { assertSigningKeys } from './auth/signing-keys';
 import { assertApiKeyPepper } from './modules/api-keys/key-material';
 import { assertNoDevKeys } from './common/crypto';
@@ -82,6 +82,7 @@ export async function createApp(module: unknown = AppModule): Promise<NestExpres
       );
     // ไม่มี pepper / กุญแจเซ็น token = ไม่ยอมเริ่ม (fail closed ตั้งแต่บูต ไม่ใช่ตอนมีคนเรียก — review M2)
     assertApiKeyPepper();
+    assertJwtSecret(); // L2: ลืมตั้ง = ไม่ยอมเริ่ม (ไม่ใช่ 500 ตอน login ครั้งแรก)
     assertSigningKeys();
     assertNoDevKeys(); // R2-M01 กุญแจเข้ารหัส/blind index ตัวอย่างของ repo
   }

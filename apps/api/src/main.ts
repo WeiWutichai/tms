@@ -1,5 +1,5 @@
 import { createApp } from './bootstrap';
-import { createLogger, PinoNestLogger } from './common/logger';
+import { createLogger, logUnhandledRejections, PinoNestLogger } from './common/logger';
 import { MonitorScheduler } from './modules/monitoring/monitor-scheduler';
 import { PrismaService } from './db/prisma.service';
 import { API_USAGE_FLUSH_MS, apiUsageMeter } from './modules/usage/api-usage-meter';
@@ -7,6 +7,7 @@ import { apiTrafficMeter } from './modules/usage/api-traffic-meter';
 
 async function main() {
   const log = createLogger();
+  logUnhandledRejections(log); // L12: promise ลอยที่ reject ไม่ปิดทั้ง process (คำขออื่นที่กำลังทำอยู่ไม่ถูกตัด) — ลง log ระดับ error แทน
   const app = await createApp();
   app.useLogger(new PinoNestLogger(log)); // ST9-T13 R2 (L-02)
   const port = Number(process.env.API_PORT ?? 4410);

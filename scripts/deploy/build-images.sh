@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# ST0-T03 build image ทั้ง 3 ตัวจาก commit ปัจจุบัน: <repo>/api:<tag>, <repo>/migrate:<tag>, <repo>/web:<tag>
+# ST0-T03 build image ทั้ง 4 ตัวจาก commit ปัจจุบัน: <repo>/api:<tag>, <repo>/migrate:<tag>, <repo>/web:<tag>, <repo>/backup:<tag>
 #   scripts/deploy/build-images.sh [tag] [--push]
 #   tag ค่าเริ่ม = git short sha (+ "-dirty" ถ้ามีไฟล์ค้าง — ห้ามใช้ tag dirty กับ production)
 #   --push = ส่งขึ้น registry ($TMS_IMAGE_REPO ต้องตั้ง) [รอ cloud decision: registry]
@@ -21,8 +21,10 @@ cd "$root"
 docker build -f infra/deploy/api.Dockerfile --target runtime "${labels[@]}" -t "$repo/api:$tag" .
 docker build -f infra/deploy/api.Dockerfile --target migrate "${labels[@]}" -t "$repo/migrate:$tag" .
 docker build -f infra/deploy/web.Dockerfile "${labels[@]}" -t "$repo/web:$tag" .
+# H1: image ของ service backup (postgres 16 + rclone + curl) — ไม่ใช้ซอร์สใน repo (สคริปต์ mount ตอนรัน)
+docker build -f infra/deploy/backup.Dockerfile --label "org.opencontainers.image.revision=$rev" --label "org.opencontainers.image.version=$tag" -t "$repo/backup:$tag" .
 if [ $push = 1 ]; then
   [ -n "${TMS_IMAGE_REPO:-}" ] || { echo "--push ต้องตั้ง TMS_IMAGE_REPO" >&2; exit 1; }
-  for i in api migrate web; do docker push "$repo/$i:$tag"; done
+  for i in api migrate web backup; do docker push "$repo/$i:$tag"; done
 fi
 echo "$tag"

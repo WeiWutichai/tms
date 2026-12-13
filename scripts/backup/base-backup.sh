@@ -2,9 +2,9 @@
 # ST9-T18 base backup (pg_basebackup) — รันใน container `backup` (image postgres:16-alpine) หรือเครื่องที่มี pg_basebackup 16
 #   ผล: $BACKUP_DIR/base/<UTC ts>/{base.tar.gz, pg_wal.tar.gz, backup_manifest, meta.env, SHA256SUMS}
 #   -X stream = ใส่ WAL ที่ต้องใช้ให้ base นี้ "กู้ได้ด้วยตัวเอง" · ต่อจากนั้นใช้ WAL archive ($BACKUP_DIR/wal) กู้ถึงเวลาที่ต้องการ (PITR)
-# env: PGHOST PGPORT PGUSER(=tms_backup, REPLICATION) PGPASSWORD · BACKUP_DIR (ค่าเริ่ม /backup)
+# env: PGHOST PGPORT PGUSER(=tms_backup, REPLICATION) PGPASSWORD · BACKUP_DIR (ค่าเริ่ม /backup) · BACKUP_STATUS_DIR (marker ให้กฎ alert)
 set -eu
-BACKUP_DIR=${BACKUP_DIR:-/backup}
+. "$(dirname "$0")/lib.sh"
 ts=$(date -u +%Y%m%dT%H%M%SZ)
 dst="$BACKUP_DIR/base/$ts"
 tmp="$BACKUP_DIR/base/.inprogress-$ts"
@@ -33,4 +33,5 @@ start_wal=$(printf '%08X%08X%08X' "$2" "0x$hi" "$(( 0x$lo >> 24 ))")
 mv "$tmp" "$dst"
 trap - EXIT
 date -u +%Y-%m-%dT%H:%M:%SZ > "$BACKUP_DIR/base/LAST_SUCCESS"
+mark base_backup_ok
 echo "base-backup: $dst ($((end - start)) วิ, start WAL $start_wal)"

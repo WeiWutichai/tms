@@ -1,6 +1,15 @@
 import { createHash } from 'node:crypto';
 import { createReadStream } from 'node:fs';
-import { copyFile, constants, mkdir, readFile, rm, stat, writeFile } from 'node:fs/promises';
+import {
+  appendFile,
+  copyFile,
+  constants,
+  mkdir,
+  readFile,
+  rm,
+  stat,
+  writeFile,
+} from 'node:fs/promises';
 import { dirname, join } from 'node:path';
 import type { Readable } from 'node:stream';
 
@@ -111,6 +120,23 @@ export class LocalFileStore implements FileStore {
   async remove(key: string): Promise<void> {
     if (!/^[0-9a-f-]{36}\/[0-9a-f]{64}\.[a-z0-9]{1,8}$/.test(key)) throw new Error('invalid key');
     await rm(join(this.root, key), { force: true });
+    await this.recordPurge('F', key);
+  }
+
+  /**
+   * รายการไฟล์ที่ระบบ**ตั้งใจลบ** (review 12 ธ.ค. 2569 H2) → `<root>/.purged/<วัน UTC>.log` บรรทัดละ "F <key>" / "D <namespace>"
+   * สำเนาสำรอง (`scripts/backup/files-sync.sh` — files-mirror และปลายทางนอกเครื่อง) ลบตามรายการนี้เท่านั้น: ไฟล์ที่หมดระยะเก็บ/ลบตาม
+   * คำขอ PDPA จึงไม่ค้างใน backup และไม่กลับมาตอนกู้คืน ส่วนไฟล์ที่หายเพราะดิสก์เสีย/ลบผิด (ไม่มีรายการ) backup ยังเก็บไว้
+   * เขียนหลังลบสำเร็จ (ล้มระหว่างทาง = ไม่มีรายการ → backup ยังเก็บไฟล์ไว้ ซึ่งปลอดภัยกว่าลบเกิน) · เขียนรายการไม่ได้ = โยน error
+   * ให้ผู้เรียกลองใหม่รอบหน้า (ลบซ้ำได้) — ไม่ปล่อยให้การลบสำเร็จแต่ backup ไม่รู้
+   */
+  private async recordPurge(kind: 'F' | 'D', path: string): Promise<void> {
+    const dir = join(this.root, PURGE_LOG_DIR);
+    await mkdir(dir, { recursive: true });
+    await appendFile(
+      join(dir, `${new Date().toISOString().slice(0, 10)}.log`),
+      `${kind} ${path}\n`,
+    );
   }
 
   /**
@@ -121,8 +147,12 @@ export class LocalFileStore implements FileStore {
     if (!/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/.test(ns))
       throw new Error('invalid namespace');
     await rm(join(this.root, ns), { recursive: true, force: true });
+    await this.recordPurge('D', ns);
   }
 }
+
+/** โฟลเดอร์รายการลบใต้ FILES_ROOT (ไม่ใช่ไฟล์ของ tenant — backup ไม่สำเนา, อ่านเพื่อรู้ว่าต้องลบอะไรจากสำเนา) */
+export const PURGE_LOG_DIR = '.purged';
 
 /** ที่เก็บไฟล์ของระบบ (`FILES_ROOT`) — ใช้ร่วมกับ worker อีเมล (ไฟล์แนบ ST5-T21) โดยไม่ต้อง import controller */
 export const defaultFileStore = () =>

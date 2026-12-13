@@ -44,7 +44,7 @@ step "migrate ฐาน dev ให้ล่าสุด"
 (pnpm -s --filter "@tms/api^..." build >/dev/null && pnpm -s --filter @tms/api db:migrate >/dev/null) # build package ที่ API ใช้ แล้ว migrate + bootstrap tenant (ทางเดียวกับ CI/test/e2e)
 pnpm -s --filter @tms/api exec prisma generate >/dev/null
 
-step "lint";        pnpm -s lint
+step "lint (รวม scan-secrets + migration lint: migration ใหม่ต้อง expand-only / ไม่ล็อกยาว — scripts/lint-migrations.mjs)"; pnpm -s lint
 step "typecheck";   pnpm -s typecheck
 step "test (unit + integration + isolation + seed + PDF golden + KRS contract)"; pnpm -s test
 step "OpenAPI ตรงกับโค้ด"; pnpm -s --filter @tms/api openapi:check

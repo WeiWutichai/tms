@@ -85,3 +85,41 @@ groups:
         for: 30m
         labels: { severity: warning }
         annotations: { summary: 'availability เดือนนี้ต่ำกว่า 99.5%' }
+
+      # review 12 ธ.ค. 2569 H3 — backup / WAL archive / ใบรับรอง TLS (ค่าเดียวกับกฎของ evaluator ภายใน)
+      - alert: TmsBackupBaseStale
+        expr: max(tms_backup_age_seconds{kind="base"}) > 93600 or max(tms_backup_age_seconds{kind="base"}) < 0
+        for: 5m
+        labels: { severity: critical }
+        annotations: { summary: 'base backup สำเร็จล่าสุดเก่ากว่า 26 ชม. (หรือยังไม่เคยสำเร็จ)' }
+
+      - alert: TmsBackupOffsiteStale
+        expr: max(tms_backup_age_seconds{kind="offsite"}) > 3600 or max(tms_backup_age_seconds{kind="offsite"}) < 0
+        for: 2m
+        labels: { severity: critical }
+        annotations: { summary: 'ส่ง backup ออกนอกเครื่องไม่สำเร็จเกิน 1 ชม.' }
+
+      - alert: TmsBackupOffsiteNotConfigured
+        expr: max(tms_backup_offsite_enabled) == 0
+        for: 30m
+        labels: { severity: warning }
+        annotations: { summary: 'ยังไม่ได้ตั้ง backup นอกเครื่อง — backup อยู่บนดิสก์เดียวกับฐาน' }
+
+      - alert: TmsWalArchiveFailing
+        expr: max(tms_wal_archive_failing) == 1
+        for: 3m
+        labels: { severity: critical }
+        annotations: { summary: 'WAL archive ล้ม — pg_wal จะโตจนดิสก์เต็ม' }
+
+      - alert: TmsTlsCertExpiring
+        expr: min(tms_tls_cert_expiry_seconds) < 14 * 86400
+        for: 10m
+        labels: { severity: critical }
+        annotations: { summary: 'ใบรับรอง TLS เหลือน้อยกว่า 14 วัน' }
+
+      - alert: TmsBackupOffsiteBaseStale
+        expr: max(tms_backup_age_seconds{kind="offsite_base"}) > 122400
+        for: 5m
+        labels: { severity: critical }
+        annotations: { summary: 'base backup ที่ปลายทางนอกเครื่องเก่ากว่า 34 ชม. (WAL/ไฟล์ส่งแยก — ดู TmsBackupOffsiteStale)' }
+
