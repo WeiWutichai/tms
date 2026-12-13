@@ -2,6 +2,7 @@ import { Body, Controller, HttpCode, Post, Req } from '@nestjs/common';
 import { ApiBearerAuth, ApiNoContentResponse, ApiProperty, ApiTags } from '@nestjs/swagger';
 import { IsNotEmpty, IsString, MaxLength } from 'class-validator';
 import type { Request } from 'express';
+import { NoIdempotentReplay } from '../common/decorators';
 import { ProblemException } from '../common/problem';
 import { requestContext } from '../common/request-context';
 import { PrismaService } from '../db/prisma.service';
@@ -39,6 +40,7 @@ export class PasswordController {
    * สำเร็จ → bump tokenVersion: ทุก session (รวมเครื่องนี้และอุปกรณ์ที่จำไว้) หลุด ต้องเข้าระบบใหม่
    */
   @Post('password')
+  @NoIdempotentReplay() // review L2: body มีรหัสผ่าน — ไม่เก็บ hash ของ body / ไม่เล่นซ้ำข้ามการตรวจรหัสเดิม
   @HttpCode(204)
   @ApiNoContentResponse()
   async change(@Body() body: ChangePasswordDto, @Req() req: Request): Promise<void> {

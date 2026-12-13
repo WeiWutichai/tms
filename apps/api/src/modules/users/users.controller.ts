@@ -19,6 +19,7 @@ import { RequireScope, RequireStepUp, TenantResource } from '../../common/decora
 import { decodeIdOr404, encodeId } from '../../common/ids';
 import { keysetArgs, ListQuery, toPage } from '../../common/pagination';
 import { DbService } from '../../db/db.service';
+import { assertRoleGrant } from './role-grant';
 
 export class RoleDto {
   @ApiProperty({ example: 'rol_…' }) id!: string;
@@ -117,7 +118,8 @@ export class UsersController {
 
   /**
    * เปลี่ยน role ของผู้ใช้ — ต้อง step-up 2FA (A3) · bump tokenVersion ให้ทุก session ของผู้ใช้นั้นหลุดทันที (A1)
-   * ห้ามเหลือ owner 0 คน
+   * ห้ามเหลือ owner 0 คน · ผู้ที่ไม่ใช่ owner: แก้บทบาทตัวเองไม่ได้ (403 `role_self_change_forbidden`) และเพิ่มได้เฉพาะ
+   * บทบาทที่สิทธิ์รวมไม่เกินสิทธิ์ของตัวเอง (403 `role_grant_exceeds_own` + `missing`) — review 12 ธ.ค. 2569 M1
    */
   @Put('users/:id/roles')
   @TenantResource('user')
@@ -157,6 +159,12 @@ export class UsersController {
           required: ['owner'],
         });
     }
+    // review 12 ธ.ค. M1: ผู้ที่ไม่ใช่ owner แก้บทบาทตัวเองไม่ได้ และเพิ่มได้เฉพาะบทบาทที่สิทธิ์ไม่เกินของตัวเอง
+    await assertRoleGrant(
+      tx,
+      roles.filter((r) => !beforeCodes.includes(r.code)),
+      { targetUserId: userId },
+    );
     if (owner && beforeCodes.includes('owner') && !body.roles.includes('owner')) {
       // ล็อกแถวผู้ใช้ที่เป็น owner ทั้งหมด กันสองคนถอดกันเองพร้อมกันจนไม่เหลือ owner
       await tx.$queryRaw`SELECT id FROM user_role WHERE role_id = ${owner.id}::uuid FOR UPDATE`;

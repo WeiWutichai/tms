@@ -203,6 +203,158 @@ describe('API plumbing (ST0-T06 – T10)', () => {
     });
   });
 
+  describe('review 12 ธ.ค. 2569 L2: Idempotency-Key ผูกกับผู้เรียก', () => {
+    it('ผู้ใช้อีกคนในบริษัทเดียวกันใช้ key + body เดิม → 422 (ไม่ได้ response ของคนแรก) · คนเดิมยังได้ replay', async () => {
+      const body = newCompany();
+      const alice = await tokenFor(tenantId, '*', 'user-alice');
+      const bob = await tokenFor(tenantId, '*', 'user-bob');
+      const first = await api(app, alice)
+        .post('/v1/companies')
+        .set('Idempotency-Key', 'k-actor')
+        .send(body)
+        .expect(201);
+      const other = await api(app, bob)
+        .post('/v1/companies')
+        .set('Idempotency-Key', 'k-actor')
+        .send(body);
+      expect(other.status).toBe(422);
+      expect(other.body.code).toBe('idempotency_mismatch');
+      expect(other.headers['idempotent-replayed']).toBeUndefined();
+      expect(JSON.stringify(other.body)).not.toContain(first.body.id);
+      const again = await api(app, alice)
+        .post('/v1/companies')
+        .set('Idempotency-Key', 'k-actor')
+        .send(body)
+        .expect(201);
+      expect(again.headers['idempotent-replayed']).toBe('true');
+      expect(again.body).toEqual(first.body);
+    });
+
+    it('route ที่คืนค่าลับ/token (@NoIdempotentReplay) ไม่เก็บ response ลงตาราง idempotency และทำงานจริงทุกครั้ง', async () => {
+      const { ensureSystemRoles } = await import('../src/auth/system-roles');
+      const { hashPassword } = await import('../src/auth/password');
+      const { signStepUpToken } = await import('../src/auth/tokens');
+      const { newTotpSecret } = await import('../src/auth/totp');
+      const { FieldCipher } = await import('../src/common/crypto');
+      const roles = await ensureSystemRoles(plat, tenantId);
+      const u = await plat.appUser.create({
+        data: {
+          tenantId,
+          email: 'secret-holder@plumbing.test',
+          name: 'ผู้ถือรหัสสำรอง',
+          status: 'ACTIVE',
+          passwordHash: await hashPassword('plumbing-password-2569'),
+          totpSecret: new FieldCipher().encrypt(newTotpSecret()),
+          totpEnabledAt: new Date(),
+        },
+      });
+      await plat.userRole.create({ data: { tenantId, userId: u.id, roleId: roles.viewer! } });
+      const me = api(app, await tokenFor(tenantId, '*', u.id));
+      const su = await signStepUpToken(u.id, tenantId);
+      const call = () =>
+        me
+          .post('/v1/me/2fa/backup-codes')
+          .set('X-Step-Up', su)
+          .set('Idempotency-Key', 'k-secret')
+          .send({});
+      const a = await call().expect(200);
+      const b = await call().expect(200);
+      expect(a.body.backupCodes).toHaveLength(10);
+      // ไม่ใช่ replay: ชุดใหม่ทุกครั้ง (ชุดเดิมใช้ไม่ได้) และไม่มีแถวใดเก็บรหัสไว้
+      expect(b.headers['idempotent-replayed']).toBeUndefined();
+      expect(b.body.backupCodes).not.toEqual(a.body.backupCodes);
+      expect(await plat.idempotencyKey.count({ where: { tenantId, key: 'k-secret' } })).toBe(0);
+    });
+  });
+
+  describe('review รอบ 2: Idempotency-Key ราย API key + hash แบบเดิมก่อน deploy', () => {
+    it('API key B ใช้ key + body เดิมของ API key A → 422 (ไม่ได้ response ของ A) · A ยังได้ replay', async () => {
+      const u = await plat.appUser.create({
+        data: { tenantId, email: 'key-owner@plumbing.test', name: 'ผู้ออก key', status: 'ACTIVE' },
+      });
+      const human = await tokenFor(tenantId, '*', u.id);
+      const mk = async (name: string) =>
+        (
+          await api(app, human)
+            .post('/v1/api-keys')
+            .send({ name, scopes: ['master:read', 'master:write'], expiresInDays: 30 })
+            .expect(201)
+        ).body.secret as string;
+      const [a, b] = [await mk('ERP A'), await mk('ERP B')];
+      // route ที่ API key เรียกได้ (master:write)
+      const body = {
+        name: 'คนขับจาก ERP',
+        phone: '0891234501',
+        employmentType: 'EMPLOYEE_SALARIED',
+        licenceClass: 'T2',
+        licenceExpiresOn: '2028-03-31',
+      };
+      const first = await api(app, a)
+        .post('/v1/drivers')
+        .set('Idempotency-Key', 'k-two-keys')
+        .send(body)
+        .expect(201);
+      const other = await api(app, b)
+        .post('/v1/drivers')
+        .set('Idempotency-Key', 'k-two-keys')
+        .send(body);
+      expect(other.status).toBe(422);
+      expect(other.body.code).toBe('idempotency_mismatch');
+      expect(JSON.stringify(other.body)).not.toContain(first.body.id);
+      const again = await api(app, a)
+        .post('/v1/drivers')
+        .set('Idempotency-Key', 'k-two-keys')
+        .send(body)
+        .expect(201);
+      expect(again.headers['idempotent-replayed']).toBe('true');
+    });
+
+    it('แถวที่เก็บด้วย hash แบบเดิม (ก่อน deploy — ไม่มีผู้เรียก): ลองใหม่ได้ replay / 409 ตามเดิม ไม่ใช่ 422', async () => {
+      const body = newCompany();
+      const row = (key: string, extra: Record<string, unknown>) =>
+        plat.idempotencyKey.create({
+          data: {
+            tenantId,
+            key,
+            path: '/v1/companies',
+            requestHash: '',
+            expiresAt: new Date(Date.now() + 86_400_000),
+            ...extra,
+          },
+        });
+      const legacy = await hashOf(body, '');
+      await row('k-legacy-done', {
+        requestHash: legacy,
+        responseStatus: 201,
+        responseBody: { id: 'cmp_legacy', legalName: 'เก็บก่อน deploy' },
+      });
+      await row('k-legacy-busy', {
+        requestHash: legacy,
+        lockedUntil: new Date(Date.now() + 60_000),
+      });
+      const done = await api(app, token)
+        .post('/v1/companies')
+        .set('Idempotency-Key', 'k-legacy-done')
+        .send(body)
+        .expect(201);
+      expect(done.headers['idempotent-replayed']).toBe('true');
+      expect(done.body.id).toBe('cmp_legacy');
+      const busy = await api(app, token)
+        .post('/v1/companies')
+        .set('Idempotency-Key', 'k-legacy-busy')
+        .send(body);
+      expect(busy.status).toBe(409);
+      expect(busy.body.code).toBe('idempotency_in_progress');
+      // body ต่าง ยัง 422 ตามเดิม
+      const diff = await api(app, token)
+        .post('/v1/companies')
+        .set('Idempotency-Key', 'k-legacy-done')
+        .send(newCompany());
+      expect(diff.status).toBe(422);
+      expect(await plat.company.count({ where: { tenantId, taxId: body.taxId } })).toBe(0);
+    });
+  });
+
   describe('T08 cursor / fields / ETag', () => {
     it('เดิน cursor ผ่าน 10,000 แถว ไม่ซ้ำไม่ตก (updatedAt ซ้ำกันทั้งหมด)', async () => {
       const t = (await createTenant(plat)).id;
@@ -324,7 +476,7 @@ describe('API plumbing (ST0-T06 – T10)', () => {
   });
 });
 
-async function hashOf(body: object): Promise<string> {
+async function hashOf(body: object, caller = 'dev|user-test|\n'): Promise<string> {
   const { createHash } = await import('node:crypto');
   const stable = (v: any): string =>
     v === null || typeof v !== 'object'
@@ -334,6 +486,6 @@ async function hashOf(body: object): Promise<string> {
           .map((k) => `${JSON.stringify(k)}:${stable(v[k])}`)
           .join(',')}}`;
   return createHash('sha256')
-    .update(`POST /v1/companies\n${stable(body)}`)
+    .update(`POST /v1/companies\n${caller}${stable(body)}`) // review L2: ผู้เรียก (pt|actor|actAs) อยู่ใน hash
     .digest('hex');
 }

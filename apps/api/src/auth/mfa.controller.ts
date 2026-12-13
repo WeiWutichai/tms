@@ -8,7 +8,12 @@ import {
 } from '@nestjs/swagger';
 import { IsBoolean, IsOptional, IsString, Matches, MaxLength } from 'class-validator';
 import type { CookieOptions, Request, Response } from 'express';
-import { AllowBeforeTwoFactor, Public, RequireStepUp } from '../common/decorators';
+import {
+  AllowBeforeTwoFactor,
+  NoIdempotentReplay,
+  Public,
+  RequireStepUp,
+} from '../common/decorators';
 import { ProblemException } from '../common/problem';
 import { ApiServiceBusyResponse } from './auth-tx';
 import { requestContext } from '../common/request-context';
@@ -202,6 +207,7 @@ export class MfaController {
 
   /** step-up: ยืนยัน 2FA ซ้ำก่อนทำรายการเสี่ยง (เปลี่ยน role ฯลฯ) — ใช้ซ้ำได้ทุก endpoint ด้วย @RequireStepUp() */
   @Post('auth/step-up')
+  @NoIdempotentReplay() // review L2: stepUpToken ไม่เก็บ/ไม่เล่นซ้ำ
   @ApiServiceBusyResponse()
   @HttpCode(200)
   @ApiBearerAuth()
@@ -243,6 +249,7 @@ export class MfaController {
 
   /** ออก backup code ชุดใหม่ (ชุดเดิมใช้ไม่ได้ทันที) — ต้อง step-up */
   @Post('me/2fa/backup-codes')
+  @NoIdempotentReplay() // review L2: รหัสสำรองแสดงครั้งเดียว — ไม่เก็บลงตาราง idempotency
   @HttpCode(200)
   @RequireStepUp()
   @ApiBearerAuth()

@@ -55007,7 +55007,7 @@
         ],
         "responses": {
           "200": {
-            "description": "ลิงก์ข้อเสนองานที่ใช้ได้ของการจ้างปัจจุบัน (รอตอบ/รับแล้ว) — `link: null` เมื่อไม่มี · ห้าม cache (มี token)",
+            "description": "ลิงก์ข้อเสนองานที่ใช้ได้ของการจ้างปัจจุบัน (รอตอบ/รับแล้ว) — `link: null` เมื่อไม่มี · ห้าม cache (มี token) · ทีมงานที่เข้าใช้งานแทน (อ่านอย่างเดียว) ได้ `link` / `podLink` เป็น null เสมอ",
             "content": {
               "application/json": {
                 "schema": {
@@ -120054,6 +120054,16 @@
       "status": 400,
       "title": "ลิงก์ตั้งรหัสผ่านไม่ถูกต้อง หมดอายุ หรือใช้ไปแล้ว ขอลิงก์ใหม่อีกครั้ง",
       "titleEn": "This reset link is invalid, expired or already used"
+    },
+    "role_grant_exceeds_own": {
+      "status": 403,
+      "title": "มอบบทบาทที่มีสิทธิ์มากกว่าสิทธิ์ของคุณไม่ได้ ให้เจ้าของบริษัทเป็นผู้กำหนด",
+      "titleEn": "You cannot grant a role with permissions you do not hold — ask an owner"
+    },
+    "role_self_change_forbidden": {
+      "status": 403,
+      "title": "แก้บทบาทของตัวเองไม่ได้ ให้เจ้าของบริษัทเป็นผู้กำหนด",
+      "titleEn": "You cannot change your own roles — ask an owner"
     },
     "routing_not_configured": {
       "status": 422,

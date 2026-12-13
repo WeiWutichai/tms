@@ -115,9 +115,15 @@ export class AuthService {
       (u) => u.passwordHash && tenants.some((t) => t.id === u.tenantId),
     );
 
+    // review 12 ธ.ค. 2569 L3: ตรวจ argon2 ครั้งเดียวต่อ hash ที่ต่างกัน — อีเมลเดียวหลายบริษัทใช้ hash เดียวกัน
+    // (เปลี่ยน/รีเซ็ตรหัส/รับคำเชิญด้วยบัญชีเดิม/สร้างบริษัทที่สอง เขียน hash ตัวเดียวกันทุกแถว) → เวลาตอบไม่บอกจำนวนบริษัทที่อีเมลนี้เป็นสมาชิก
+    // เหลือเฉพาะกรณีแถวที่รหัสต่างกันจริง (hash คนละตัว) ที่ยังตรวจเพิ่มตามจำนวน hash
+    const verified = new Map<string, boolean>();
     const matched: typeof candidates = [];
     for (const u of candidates) {
-      if (await verifyPassword(u.passwordHash!, input.password)) matched.push(u);
+      const hash = u.passwordHash!;
+      if (!verified.has(hash)) verified.set(hash, await verifyPassword(hash, input.password));
+      if (verified.get(hash)) matched.push(u);
     }
     // P1-ST2-T03 (spec/01 §2 ข้อ 8): อีเมลนี้ยังไม่มีผู้ใช้ แต่มีการสมัครค้าง + รหัสตรง → กลับไปขั้นที่ค้าง
     // (verifyPassword ครั้งเดียวเสมอ — hash ของการสมัคร หรือ dummy — เวลาตอบเท่ากับไม่มีอีเมลนี้)

@@ -300,7 +300,7 @@ export class DriverAuthService {
 
   /** ช่องทาง OTP กลาง (P1-ST2-T03) — SMS เท่านั้นที่ถึงคนขับ (คนขับไม่มีอีเมล) */
   private async deliver(e164: string, code: string) {
-    const ch = this.otp.channel;
+    const ch = this.otp.driver;
     if (ch.kind === 'sms') {
       await ch.send(this.db, {
         to: e164,
@@ -317,13 +317,16 @@ export class DriverAuthService {
     else if (process.env.NODE_ENV === 'development')
       this.log.log(`[dev] รหัส OTP แอปคนขับของ ${e164.slice(0, 5)}•••${e164.slice(-3)}: ${code}`);
     else if (!isLocalEnv())
-      this.log.warn('ส่ง OTP แอปคนขับไม่ได้ — ยังไม่มีผู้ให้บริการ SMS (OTP_CHANNEL=sms, X-04)');
+      this.log.warn(
+        'ส่ง OTP แอปคนขับไม่ได้ — ยังไม่มีผู้ให้บริการ SMS (DRIVER_OTP_CHANNEL=sms, X-04)',
+      );
   }
 
   /** คนขับที่ไม่ลบ/ไม่ปิด ของเบอร์นี้ในบริษัทจริง (ไม่รวม sandbox) — ยังไม่กรองรถร่วม/สถานะบริษัท */
   private async candidates(e164: string): Promise<Candidate[]> {
     const rows = await this.db.driver.findMany({
-      where: { phoneNorm: phoneNorm(e164), ...DRIVER_USABLE },
+      // review L5: เบอร์ที่ API key เปลี่ยน (ยังไม่มีผู้ใช้ยืนยัน) ไม่นับเป็นเจ้าของเบอร์ — ไม่ส่ง OTP / เข้าด้วย OTP ไม่ได้ (QR ยังใช้ได้)
+      where: { phoneNorm: phoneNorm(e164), appOtpHeldAt: null, ...DRIVER_USABLE },
       select: { id: true, tenantId: true, employmentType: true },
     });
     const live = rows.length

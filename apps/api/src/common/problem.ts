@@ -171,6 +171,18 @@ export const PROBLEMS = {
     th: 'ไม่มีสิทธิ์ทำรายการนี้',
     en: 'You do not have permission for this action',
   },
+  /** review 12 ธ.ค. 2569 M1: ผู้ที่ไม่ใช่ owner มอบบทบาทที่มีสิทธิ์เกินกว่าที่ตัวเองถือ (ผ่านกำหนดบทบาท/คำเชิญ) — `missing` = สิทธิ์ที่ขาด */
+  role_grant_exceeds_own: {
+    status: 403,
+    th: 'มอบบทบาทที่มีสิทธิ์มากกว่าสิทธิ์ของคุณไม่ได้ ให้เจ้าของบริษัทเป็นผู้กำหนด',
+    en: 'You cannot grant a role with permissions you do not hold — ask an owner',
+  },
+  /** review 12 ธ.ค. 2569 M1: ผู้ที่ไม่ใช่ owner แก้บทบาทของตัวเอง */
+  role_self_change_forbidden: {
+    status: 403,
+    th: 'แก้บทบาทของตัวเองไม่ได้ ให้เจ้าของบริษัทเป็นผู้กำหนด',
+    en: 'You cannot change your own roles — ask an owner',
+  },
   /** P2D-ST5-T01 เปลี่ยนรถเป็น "พร้อมใช้" ด้วยมือขณะใบสั่งซ่อมยังไม่ปิด — ระบบคืนสถานะเองตอนปิดงาน (docs/01 §3.8) */
   vehicle_under_work_order: {
     status: 409,

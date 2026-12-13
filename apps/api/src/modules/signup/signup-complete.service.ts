@@ -220,6 +220,10 @@ export class SignupCompleteService {
             passwordHash = src.passwordHash;
             source = { id: src.id, tenantId: src.tenantId };
           } else {
+            // review 12 ธ.ค. 2569 M2: owner สถานะ ACTIVE สร้างได้เฉพาะอีเมลที่พิสูจน์แล้ว = OTP ที่ยืนยันถูกส่งไปที่อีเมลนั้น
+            // (ช่องทางอื่นพิสูจน์แค่เบอร์ที่ผู้สมัครกรอกเอง — กันชั้นที่สองเผื่อค่าตั้งช่องทางเปลี่ยน)
+            if (cur.otpChannel !== 'email' || !cur.verifiedAt)
+              throw new ProblemException('signup_session_invalid');
             // อีเมลถูกใช้ระหว่างทาง (ถูกเชิญเข้าบริษัทอื่น) → ไปเข้าสู่ระบบแทน
             const existing = await tx.appUser.findFirst({
               where: { email: iEquals(email), status: { in: ['ACTIVE', 'INVITED', 'DISABLED'] } },

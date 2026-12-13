@@ -13,7 +13,12 @@ import {
   verifyPlatformChallenge,
 } from '../auth/tokens';
 import { verifyTotp } from '../auth/totp';
-import { recordAttempt } from '../auth/throttle';
+import {
+  type ClientInfo,
+  LOGIN_MAX_FAILURES,
+  LOGIN_WINDOW_MS,
+  recordAttempt,
+} from '../auth/throttle';
 import { FieldCipher } from '../common/crypto';
 import { PlatformAuth, Public } from '../common/decorators';
 import { ProblemException } from '../common/problem';
@@ -21,9 +26,25 @@ import { requestContext } from '../common/request-context';
 import { PrismaService } from '../db/prisma.service';
 import { StepUpDto } from '../auth/mfa.controller';
 
-/** ผิด 5 ครั้งติด → ล็อก 15 นาที (เหมือนผู้ใช้ลูกค้า — docs/04 A1) */
-const MAX_FAILED = 5;
-const LOCK_MS = 15 * 60_000;
+/**
+ * เพดานของ Console (review 12 ธ.ค. 2569 M3) — นับแบบหน้าต่างเวลาเหมือนผู้ใช้ลูกค้า (`auth/throttle.ts`; docs/04 A1):
+ * ผิด 5 ครั้งใน 15 นาที (ต่อบัญชี: รหัสผ่าน/TOTP/step-up · ต่อ IP: รหัสผ่าน) → ล็อก 15 นาที
+ * - ระหว่างล็อก ความพยายามที่ผิดไม่ถูกนับและ**ไม่เลื่อน** `locked_until` (เดิม: ยิง 1 ครั้งทุก < 15 นาที = ล็อกถาวร)
+ * - นับจากแถว `login_attempt` (ไม่มี tenant · reason ขึ้นต้น `platform_` ไม่ปนกับเพดานของลูกค้า) หลังครั้งที่สำเร็จ/ปลดล็อกล่าสุด
+ * - SUPER_ADMIN คนอื่นปลดล็อกได้: `POST /v1/platform/team/{id}/unlock` (step-up + เหตุผล + audit)
+ */
+export const PLATFORM_MAX_FAILED = LOGIN_MAX_FAILURES;
+export const PLATFORM_LOCK_MS = LOGIN_WINDOW_MS;
+/** ความพยายามที่ผิดของบัญชี Console (นับเข้าเพดานต่อบัญชี) */
+export const PLATFORM_FAILED = [
+  'platform_login_failed',
+  'platform_mfa_failed',
+  'platform_step_up_failed',
+];
+const LOGIN_FAILED = 'platform_login_failed';
+/** แถวที่เริ่มนับใหม่: ผ่าน TOTP (login / step-up) หรือถูกปลดล็อก */
+export const PLATFORM_UNLOCKED = 'platform_unlocked';
+const PLATFORM_RESET = ['platform_login_ok', 'platform_step_up_ok', PLATFORM_UNLOCKED];
 
 export class PlatformLoginDto {
   @ApiProperty({ example: 'admin@innovera.test' })
@@ -71,11 +92,17 @@ export class PlatformAuthController {
   @Post('login')
   @HttpCode(200)
   @ApiOkResponse({ type: PlatformChallengeDto })
-  async login(@Body() body: PlatformLoginDto): Promise<PlatformChallengeDto> {
+  async login(@Body() body: PlatformLoginDto, @Req() req: Request): Promise<PlatformChallengeDto> {
     const db = this.prisma.platform;
+    const client = clientOf(req);
+    // เพดานต่อ IP (ไม่ขึ้นกับบัญชี — ไม่บอกว่าอีเมลใดมีจริง): IP เดียวไล่ล็อกทีมงานทีละคนไม่ได้
+    const ipWait = await this.ipLockSeconds(client.ip);
+    if (ipWait > 0)
+      throw new ProblemException('account_locked', undefined, undefined, { retryAfter: ipWait });
     const u = await db.platformUser.findUnique({ where: { email: body.email } });
     if (!u) {
       await verifyPassword(await dummyHash(), body.password); // เวลาตอบเท่ากัน
+      await recordAttempt(db, body.email, client, { success: false, reason: LOGIN_FAILED });
       throw new ProblemException('invalid_credentials');
     }
     const ok = await verifyPassword(u.passwordHash, body.password);
@@ -83,7 +110,10 @@ export class PlatformAuthController {
     if (ok && u.lockedUntil && u.lockedUntil > new Date())
       throw new ProblemException('account_locked');
     if (!ok || u.status !== 'ACTIVE' || (u.lockedUntil && u.lockedUntil > new Date())) {
-      await this.fail(u.id);
+      // รหัสถูกแต่บัญชีใช้ไม่ได้ (รอรับคำเชิญ/ปิดแล้ว) ไม่ใช่การเดารหัส — ไม่นับ
+      // รหัสผิด: นับต่อบัญชีเฉพาะบัญชีที่ใช้งานอยู่และยังไม่ล็อก · นอกนั้นนับต่อ IP อย่างเดียว (แถวไม่ผูกบัญชี)
+      if (!ok && !(u.status === 'ACTIVE' && (await this.fail(u, LOGIN_FAILED, client))))
+        await recordAttempt(db, body.email, client, { success: false, reason: LOGIN_FAILED });
       throw new ProblemException('invalid_credentials');
     }
     return { challenge: await signPlatformChallenge(u.id) };
@@ -93,7 +123,7 @@ export class PlatformAuthController {
   @Post('mfa')
   @HttpCode(200)
   @ApiOkResponse({ type: PlatformTokenDto })
-  async mfa(@Body() body: PlatformMfaDto): Promise<PlatformTokenDto> {
+  async mfa(@Body() body: PlatformMfaDto, @Req() req: Request): Promise<PlatformTokenDto> {
     const db = this.prisma.platform;
     const id = await verifyPlatformChallenge(body.challenge);
     if (!id) throw new ProblemException('mfa_expired');
@@ -104,7 +134,7 @@ export class PlatformAuthController {
     const last = u.totpLastStep === null ? null : Number(u.totpLastStep);
     const step = verifyTotp(secret, body.code, last);
     if (step === null) {
-      await this.fail(u.id);
+      await this.fail(u, 'platform_mfa_failed', clientOf(req));
       throw new ProblemException('invalid_otp');
     }
     // บันทึก step ที่ใช้แล้ว (กันใช้รหัสเดิมซ้ำ) แบบมีเงื่อนไข — สอง request พร้อมกันผ่านได้ครั้งเดียว
@@ -121,6 +151,12 @@ export class PlatformAuthController {
       },
     });
     if (claimed.count !== 1) throw new ProblemException('invalid_otp');
+    // แถวสำเร็จ = จุดเริ่มนับใหม่ของเพดาน (ความพยายามผิดก่อนหน้านี้ไม่นับต่อ)
+    await recordAttempt(db, u.email.toLowerCase(), clientOf(req), {
+      success: true,
+      reason: 'platform_login_ok',
+      userId: u.id,
+    });
     return {
       accessToken: await signPlatformToken({ sub: u.id, role: u.role, tv: u.tokenVersion }),
       expiresIn: PLATFORM_TTL_SECONDS,
@@ -151,7 +187,7 @@ export class PlatformAuthController {
     const id = requestContext.require().platformUser!.id;
     const u = await db.platformUser.findUniqueOrThrow({ where: { id } });
     // บันทึกเหตุการณ์ความปลอดภัย (สำเร็จ/ไม่สำเร็จ) ใน login_attempt — ไม่มี tenant · reason แยก ไม่นับเข้าเพดานล็อกของลูกค้า
-    // (ล็อกของ Console นับที่ platform_user.failed_logins)
+    // (รหัสผิด = `fail` เขียนแถว `platform_step_up_failed` เอง — นับเข้าเพดานของ Console)
     const log = (success: boolean, reason: string) =>
       recordAttempt(
         db,
@@ -167,8 +203,7 @@ export class PlatformAuthController {
     const last = u.totpLastStep === null ? null : Number(u.totpLastStep);
     const step = verifyTotp(secret, body.code, last);
     if (step === null) {
-      await this.fail(u.id);
-      await log(false, 'platform_step_up_failed');
+      await this.fail(u, 'platform_step_up_failed', clientOf(req));
       throw new ProblemException('invalid_otp');
     }
     const claimed = await db.platformUser.updateMany({
@@ -206,13 +241,66 @@ export class PlatformAuthController {
     ]);
   }
 
-  private async fail(id: string) {
-    await this.prisma.platform.$executeRaw`
-      UPDATE platform_user
-         SET failed_logins = failed_logins + 1,
-             locked_until = CASE WHEN failed_logins + 1 >= ${MAX_FAILED}
-                                 THEN now() + (${LOCK_MS}::int * interval '1 millisecond') ELSE locked_until END,
-             updated_at = now()
-       WHERE id = ${id}::uuid`;
+  /** วินาทีที่ IP นี้ยังถูกพัก (รหัสผ่าน Console ผิดครบ 5 ครั้งใน 15 นาที — นับทุกอีเมลรวมที่ไม่มีจริง) */
+  private async ipLockSeconds(ip: string): Promise<number> {
+    const now = Date.now();
+    const rows = await this.prisma.platform.loginAttempt.findMany({
+      where: { ip, reason: LOGIN_FAILED, createdAt: { gt: new Date(now - PLATFORM_LOCK_MS) } },
+      orderBy: { createdAt: 'desc' },
+      take: PLATFORM_MAX_FAILED,
+      select: { createdAt: true },
+    });
+    if (rows.length < PLATFORM_MAX_FAILED) return 0;
+    return Math.max(1, Math.ceil((rows[0]!.createdAt.getTime() + PLATFORM_LOCK_MS - now) / 1000));
+  }
+
+  /**
+   * ความพยายามที่ผิด 1 ครั้งของบัญชี — ทีละรายต่อบัญชี (advisory lock) · ระหว่างล็อก = ไม่นับ ไม่เลื่อนเวลา (คืน false)
+   * ครบ 5 ครั้งในหน้าต่าง 15 นาที (นับหลังครั้งที่สำเร็จ/ปลดล็อกล่าสุด) → ล็อก 15 นาทีจากครั้งนี้
+   */
+  private async fail(
+    u: { id: string; email: string },
+    reason: string,
+    client: ClientInfo,
+  ): Promise<boolean> {
+    return this.prisma.platform.$transaction(async (tx) => {
+      await tx.$executeRaw`SELECT pg_advisory_xact_lock(41, hashtext(${u.id}))`;
+      const cur = await tx.platformUser.findUnique({
+        where: { id: u.id },
+        select: { lockedUntil: true },
+      });
+      const now = new Date();
+      if (!cur || (cur.lockedUntil && cur.lockedUntil > now)) return false;
+      await recordAttempt(tx as never, u.email.toLowerCase(), client, {
+        success: false,
+        reason,
+        userId: u.id,
+      });
+      const reset = await tx.loginAttempt.findFirst({
+        where: { userId: u.id, reason: { in: PLATFORM_RESET } },
+        orderBy: { createdAt: 'desc' },
+        select: { createdAt: true },
+      });
+      const windowStart = new Date(now.getTime() - PLATFORM_LOCK_MS);
+      const since = reset && reset.createdAt > windowStart ? reset.createdAt : windowStart;
+      const failed = await tx.loginAttempt.count({
+        where: { userId: u.id, reason: { in: PLATFORM_FAILED }, createdAt: { gt: since } },
+      });
+      await tx.platformUser.update({
+        where: { id: u.id },
+        data: {
+          failedLogins: failed,
+          ...(failed >= PLATFORM_MAX_FAILED
+            ? { lockedUntil: new Date(now.getTime() + PLATFORM_LOCK_MS) }
+            : {}),
+        },
+      });
+      return true;
+    });
   }
 }
+
+const clientOf = (req: Request): ClientInfo => ({
+  ip: req.ip ?? 'unknown',
+  userAgent: req.header('user-agent') ?? undefined,
+});

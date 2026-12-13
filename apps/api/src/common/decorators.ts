@@ -170,3 +170,10 @@ export const IDEMPOTENCY_LOCK_MS = 'tms:idempotencyLockMs';
  * คำขอซ้ำ key เดิมระหว่างนั้น = 409 `idempotency_in_progress` (ไม่ทำซ้อน)
  */
 export const IdempotencyLockMs = (ms: number) => SetMetadata(IDEMPOTENCY_LOCK_MS, ms);
+export const NO_IDEMPOTENT_REPLAY = 'tms:noIdempotentReplay';
+/**
+ * review 12 ธ.ค. 2569 L2: route นี้ไม่จำ/ไม่เล่นซ้ำ response ตาม `Idempotency-Key` (header ถูกมองข้าม — ทำงานจริงทุกครั้ง)
+ * ใช้กับ route ที่คืนค่าลับหรือ token (รหัสสำรอง 2FA, stepUpToken, code สลับบริษัท) หรือรับรหัสผ่านใน body
+ * — ตาราง idempotency เก็บ response เป็นข้อความธรรมดา 24 ชม. และการเล่นซ้ำข้ามด่านใน handler
+ */
+export const NoIdempotentReplay = () => SetMetadata(NO_IDEMPOTENT_REPLAY, true);

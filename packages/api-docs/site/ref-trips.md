@@ -1315,7 +1315,7 @@ scope: `trips:assign` · operationId: `TripOffers_link`
 
 | สถานะ | ความหมาย | body |
 |---|---|---|
-| `200` | ลิงก์ข้อเสนองานที่ใช้ได้ของการจ้างปัจจุบัน (รอตอบ/รับแล้ว) — `link: null` เมื่อไม่มี · ห้าม cache (มี token) | `OfferLinkStateDto` |
+| `200` | ลิงก์ข้อเสนองานที่ใช้ได้ของการจ้างปัจจุบัน (รอตอบ/รับแล้ว) — `link: null` เมื่อไม่มี · ห้าม cache (มี token) · ทีมงานที่เข้าใช้งานแทน (อ่านอย่างเดียว) ได้ `link` / `podLink` เป็น null เสมอ | `OfferLinkStateDto` |
 | `401` | ไม่มี/ผิด credential (Bearer JWT, `tk_live_…` / `tk_test_…`) — key ถูกเพิกถอน = `key_revoked`, หมดอายุ = `key_expired` — [unauthorized](errors.md#unauthorized) | `ProblemDto` |
 | `403` | ไม่มีสิทธิ์ (`trips:assign`) — [permission_denied](errors.md#permission_denied) | `ProblemDto` |
 | `404` | ไม่พบเที่ยว (รวมของบริษัทอื่น) — [not_found](errors.md#not_found) | `ProblemDto` |

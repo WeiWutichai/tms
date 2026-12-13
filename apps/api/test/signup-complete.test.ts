@@ -101,6 +101,7 @@ describe('P1-ST2-T05 สมัครขั้น 3 + สร้างบริษ
         mobile: '+66812345678',
         passwordHash: pwHash,
         resumeTokenHash: hash,
+        otpChannel: 'email',
         verifiedAt: new Date(),
       },
     });
@@ -308,6 +309,24 @@ describe('P1-ST2-T05 สมัครขั้น 3 + สร้างบริษ
     expect(
       (await http().get('/v1/public/signup/session').set('X-Signup-Token', token)).status,
     ).toBe(401);
+  });
+
+  it('review M2: OTP ที่ยืนยันไม่ได้ส่งไปที่อีเมล (sms / ไม่มีช่องทาง) → ไม่สร้าง owner — อีเมลยังไม่ถูกพิสูจน์', async () => {
+    for (const otpChannel of ['sms', null]) {
+      const { token, id, email } = await submitted(jur(7));
+      await db.signupSession.update({ where: { id }, data: { otpChannel } });
+      const before = await rowCounts();
+      const r = await complete(token);
+      expect(r.status).toBe(401);
+      expect(r.body.code).toBe('signup_session_invalid');
+      expect(await rowCounts()).toEqual(before);
+      expect(await db.appUser.count({ where: { email } })).toBe(0);
+      // ปล่อยเลขผู้เสียภาษีให้รอบถัดไป
+      await db.signupSession.update({
+        where: { id },
+        data: { status: 'abandoned', abandonedAt: new Date() },
+      });
+    }
   });
 
   it('ฉีด error หลังสร้าง tenant → rollback ทั้งหมด ไม่มีแถวค้างสักตาราง · session ยัง company_submitted · ลองใหม่ได้', async () => {
