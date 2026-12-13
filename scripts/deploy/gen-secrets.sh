@@ -17,6 +17,7 @@ sed -e "s|^POSTGRES_PASSWORD=$|POSTGRES_PASSWORD=$(hex)|" \
     -e "s|^POSTGRES_PLATFORM_PASSWORD=$|POSTGRES_PLATFORM_PASSWORD=$(hex)|" \
     -e "s|^POSTGRES_BACKUP_PASSWORD=$|POSTGRES_BACKUP_PASSWORD=$(hex)|" \
     -e "s|^OAUTH_KEYS_HOST_DIR=$|OAUTH_KEYS_HOST_DIR=$keys|" \
+    -e "s|^BACKUP_OFFSITE_PASSPHRASE=$|BACKUP_OFFSITE_PASSPHRASE=$(hex 32)|" \
     "$dir/env/db.env.example" > "$db"
 node_env=production; [ "$profile" = staging ] && node_env=staging
 sed -e "s|^NODE_ENV=production$|NODE_ENV=$node_env|" \
@@ -37,5 +38,5 @@ elif [ "$(uname)" = Linux ] && [ "$(id -u)" != 1000 ]; then
   echo "!! ต้องรัน: sudo chown -R 1000:1000 $keys   (ไม่งั้น api/worker อ่านกุญแจ OAuth ไม่ได้และไม่ยอมเริ่ม)"
 fi
 echo "สร้างแล้ว: $db · $app · $keys"
-echo "ต้องกรอกเอง: TMS_DOMAIN/ACME_EMAIL ($db) · PUBLIC_*_BASE_URL, EMAIL_SMTP_URL ($app) แล้วรัน scripts/deploy/check-env.sh $profile"
-echo "สำรองไฟล์ทั้งสอง + กุญแจไว้นอกเครื่อง (เช่น password manager ของทีม) — FIELD_ENCRYPTION_KEYS/BLIND_INDEX_KEY หาย = ข้อมูลเข้ารหัสอ่านไม่ได้"
+echo "ต้องกรอกเอง: TMS_DOMAIN/ACME_EMAIL, BACKUP_OFFSITE_S3_* (bucket นอกเครื่อง), BACKUP_HEARTBEAT_URL ($db) · PUBLIC_*_BASE_URL, EMAIL_SMTP_URL ($app) แล้วรัน scripts/deploy/check-env.sh $profile"
+echo "สำรองไฟล์ทั้งสอง + กุญแจไว้นอกเครื่อง (เช่น password manager ของทีม) — FIELD_ENCRYPTION_KEYS/BLIND_INDEX_KEY หาย = ข้อมูลเข้ารหัสอ่านไม่ได้ · BACKUP_OFFSITE_PASSPHRASE หาย = backup นอกเครื่องอ่านไม่ได้"

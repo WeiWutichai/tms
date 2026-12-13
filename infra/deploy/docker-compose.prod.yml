@@ -24,23 +24,39 @@ x-app: &app
   volumes:
     - files:/data/files
     - ${OAUTH_KEYS_HOST_DIR:?ตั้ง OAUTH_KEYS_HOST_DIR (โฟลเดอร์ <kid>.pem ของ OAuth)}:/app/keys:ro
+    # H3: marker ของ container backup (อ่านอย่างเดียว) → กฎ alert backup_base_age / backup_offsite_age / backup_files_sync_age
+    - backup-status:/backup-status:ro
+  # L6: ให้คำขอ/งานที่ค้างจบก่อน (ค่าเริ่มของ docker = 10 วิ แล้ว SIGKILL) — API รอคำขอค้าง + flush ตัวนับ, worker คืนคำสั่ง outbox
+  stop_grace_period: 30s
   logging: &logging
     driver: json-file
     options: { max-size: "50m", max-file: "10" }
 
+# M3 (review 12 ธ.ค. 2569) — ขนาด pool ของ Prisma ตั้งชัด ๆ (เดิมปล่อยตามค่าเริ่ม = จำนวน CPU × 2 + 1 ต่อ client:
+#   4 vCPU = 9, staging 1 vCPU = 3 → คำขอที่ 10 รอ 2 วิแล้ว 503 ทั้งที่ CPU ว่าง · เครื่อง ≥ 12 vCPU กลับเกิน max_connections)
+#   เหตุผลของตัวเลข:
+#   - คำขอของ tenant 1 ตัว = interactive transaction 1 ตัว = ถือ connection ของ pool app 1 เส้นตลอดคำขอ (http/transaction.interceptor.ts)
+#     → API_DB_POOL_APP = จำนวนคำขอ tenant ที่ทำพร้อมกันได้ต่อ API 1 ตัว (ค่าเริ่ม 20; เกินนี้เข้าคิวรอ ไม่ใช่ล้มทันที)
+#   - pool platform: AuthGuard ตรวจ session ทุกคำขอ + readyz + ตัวจำกัดอัตรา/monitoring — query สั้น ๆ ไม่ถือยาว → 10 พอ
+#   - worker: วนงานทีละไม่กี่ตัว (job, อีเมล, outbox concurrency 4, งานตามเวลา) → app 10 / platform 10
+#   - pool_timeout (วินาที) = เวลารอ connection ว่างของ query นอก interactive transaction ก่อนตอบ 503 service_busy
+#     (interactive transaction ของคำขอ tenant ใช้ maxWait ของ Prisma = 2 วิ ตามโค้ดเดิม)
+#   รวม connection สูงสุด = api (20 + 10 + ตัวจำกัดอัตรา 4) + worker (10 + 10 + 4) = 58 → max_connections 120 (เหลือให้ migrate,
+#   psql ดูแลระบบ และ API ตัวที่สองชั่วคราวตอนสลับรุ่น) — **ปรับ pool แล้วต้องดู PG_MAX_CONNECTIONS ให้มากกว่าผลรวมเสมอ**
 x-db-urls: &db-urls
-  APP_DATABASE_URL: postgresql://tms_app:${POSTGRES_APP_PASSWORD:?}@postgres:5432/${POSTGRES_DB:-tms}?schema=public
-  PLATFORM_DATABASE_URL: postgresql://tms_platform:${POSTGRES_PLATFORM_PASSWORD:?}@postgres:5432/${POSTGRES_DB:-tms}?schema=public
   FILES_ROOT: /data/files
   OAUTH_SIGNING_KEYS_DIR: /app/keys
   API_PORT: "4410"
+  # H3: โฟลเดอร์ marker ของ backup (volume backup-status) — ตั้งแล้วกฎ alert ของ backup ทำงาน
+  BACKUP_STATUS_DIR: /backup-status
 
 services:
   postgres:
     image: postgres:16-alpine
     restart: unless-stopped
-    # สร้างโฟลเดอร์ archive ให้ผู้ใช้ postgres ก่อนส่งต่อ entrypoint ปกติของ image
-    entrypoint: ["sh", "-c", "mkdir -p /backup/wal /backup/base /backup/files && chown postgres:postgres /backup /backup/wal /backup/base /backup/files && exec docker-entrypoint.sh \"$$@\"", "--"]
+    # สร้างโฟลเดอร์ archive ให้ผู้ใช้ postgres ก่อนส่งต่อ entrypoint ปกติของ image · /backup-status (marker ของ container backup ซึ่งรันเป็น
+    #   uid 70 = postgres) chown ที่นี่ด้วย — ไม่ขึ้นกับว่า container ไหน mount volume ใหม่ก่อน
+    entrypoint: ["sh", "-c", "mkdir -p /backup/wal /backup/base /backup-status && chown postgres:postgres /backup /backup/wal /backup/base /backup-status && exec docker-entrypoint.sh \"$$@\"", "--"]
     command:
       - postgres
       # ST9-T18 WAL archive → /backup/wal (RPO) · archive_timeout บังคับปิด segment ทุก 60 วิ เมื่อมีงานเขียน
@@ -59,6 +75,13 @@ services:
       - wal_compression=on
       - -c
       - log_timezone=Asia/Bangkok
+      # M3: เพดาน connection ต้องมากกว่าผลรวม pool ของ api + worker (ดูเหตุผลที่ x-db-urls ด้านบน)
+      - -c
+      - max_connections=${PG_MAX_CONNECTIONS:-120}
+      # L6: ค่าเริ่มของ PostgreSQL = 128MB (เล็กไปสำหรับเครื่อง 8 GB) — ค่าเริ่มที่นี่ 256MB ปลอดภัยกับเครื่องเล็ก/เครื่องร่วม (staging);
+      #   production 8 GB ตั้ง PG_SHARED_BUFFERS=2GB (ราว 25% ของ RAM) ใน <profile>.db.env — check-env เตือนถ้า production ไม่ตั้ง
+      - -c
+      - shared_buffers=${PG_SHARED_BUFFERS:-256MB}
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-tms}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?}
@@ -66,14 +89,20 @@ services:
       POSTGRES_APP_PASSWORD: ${POSTGRES_APP_PASSWORD:?}
       POSTGRES_PLATFORM_PASSWORD: ${POSTGRES_PLATFORM_PASSWORD:?}
       POSTGRES_BACKUP_PASSWORD: ${POSTGRES_BACKUP_PASSWORD:?}
-      POSTGRES_INITDB_ARGS: --data-checksums
+      # L5 (review 12 ธ.ค. 2569): locale ของฐาน**เปลี่ยนทีหลังไม่ได้** (ต้อง dump/restore) — ค่าเริ่ม = ไม่ระบุ (collation ของ musl
+      #   เรียงตาม code point: ชื่อไทยที่ขึ้นต้นด้วยสระหน้า เ แ โ ใ ไ เรียงไม่ตรงพจนานุกรม) · ต้องตัดสินก่อนสร้างฐาน pilot — runbook §2.1
+      #   ตัวเลือก: POSTGRES_INITDB_ARGS=--data-checksums --locale-provider=icu --icu-locale=th-TH   (มีผลเฉพาะตอนสร้าง PGDATA ใหม่)
+      POSTGRES_INITDB_ARGS: ${POSTGRES_INITDB_ARGS:---data-checksums}
       WAL_ARCHIVE_DIR: /backup/wal
     volumes:
       - pgdata:/var/lib/postgresql/data
       - pgbackup:/backup
+      - backup-status:/backup-status
       - ./postgres/01-roles.sh:/docker-entrypoint-initdb.d/01-roles.sh:ro
       - ./postgres/archive-wal.sh:/usr/local/bin/archive-wal.sh:ro
     shm_size: 256mb
+    # L6: ให้ PostgreSQL ปิดแบบ fast shutdown จบ (checkpoint) ก่อนโดน SIGKILL — ไม่งั้นเริ่มใหม่ต้อง crash recovery
+    stop_grace_period: 2m
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
       interval: 5s
@@ -81,9 +110,12 @@ services:
       retries: 20
     logging: *logging
 
-  # ST9-T18 base backup ทุก 6 ชม. + snapshot ไฟล์ + prune 30 วัน + สำเนาไฟล์ใหม่ทุก 15 นาที (scripts/backup/backup-loop.sh)
+  # ST9-T18 backup (scripts/backup/backup-loop.sh): base backup รายวัน + prune 30 วัน · ทุก 15 นาที สำเนาไฟล์ใหม่ (mirror + manifest)
+  #   → ตรวจความสด → ส่งออกนอกเครื่องแบบเข้ารหัส (rclone crypt) → ping dead-man's switch
+  #   image ของเราเอง (infra/deploy/backup.Dockerfile = postgres:16-alpine + rclone + curl) — tag ตาม TMS_TAG; deploy.sh ตั้ง
+  #   TMS_BACKUP_TAG ให้เมื่อ rollback ไป tag ที่ยังไม่มี image backup
   backup:
-    image: postgres:16-alpine
+    image: ${TMS_IMAGE_REPO:-tms}/backup:${TMS_BACKUP_TAG:-${TMS_TAG:?}}
     restart: unless-stopped
     user: "70:70" # postgres ของ image alpine — เจ้าของ /backup
     entrypoint: ["sh", "/scripts/backup-loop.sh"]
@@ -93,17 +125,37 @@ services:
       PGUSER: tms_backup
       PGPASSWORD: ${POSTGRES_BACKUP_PASSWORD:?}
       BACKUP_DIR: /backup
+      BACKUP_STATUS_DIR: /backup-status
       FILES_DIR: /data/files
-      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-6}
+      # H2: base รายวัน (เดิม 6 ชม. = ~120 ชุดเต็มใน 30 วัน) — จุดกู้ระหว่างวันมาจาก WAL archive (RPO ไม่เปลี่ยน; replay นานขึ้นได้ถึง ~24 ชม.ของ WAL)
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
       FILES_SYNC_MINUTES: ${FILES_SYNC_MINUTES:-15}
       RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-30}
-      # คำสั่งคัดลอก /backup ออกนอกเครื่อง (object storage ของ cloud ที่เลือก) — ว่าง = ไม่คัดลอก [รอ cloud decision]
-      BACKUP_OFFSITE_CMD: ${BACKUP_OFFSITE_CMD:-}
+      # H1: ปลายทางนอกเครื่อง (object storage แบบ S3) + รหัสเข้ารหัส — production บังคับ (scripts/deploy/check-env.sh);
+      #   ไม่ตั้ง = ไม่ส่ง และ log เตือนดัง ๆ ทุกรอบเต็ม · รายละเอียด: scripts/backup/offsite.sh, infra/deploy/env/db.env.example
+      BACKUP_OFFSITE_S3_BUCKET: ${BACKUP_OFFSITE_S3_BUCKET:-}
+      BACKUP_OFFSITE_S3_ENDPOINT: ${BACKUP_OFFSITE_S3_ENDPOINT:-}
+      BACKUP_OFFSITE_S3_REGION: ${BACKUP_OFFSITE_S3_REGION:-}
+      BACKUP_OFFSITE_S3_PROVIDER: ${BACKUP_OFFSITE_S3_PROVIDER:-Other}
+      BACKUP_OFFSITE_S3_ACCESS_KEY_ID: ${BACKUP_OFFSITE_S3_ACCESS_KEY_ID:-}
+      BACKUP_OFFSITE_S3_SECRET_ACCESS_KEY: ${BACKUP_OFFSITE_S3_SECRET_ACCESS_KEY:-}
+      BACKUP_OFFSITE_REMOTE: ${BACKUP_OFFSITE_REMOTE:-}
+      BACKUP_OFFSITE_PREFIX: ${BACKUP_OFFSITE_PREFIX:-${COMPOSE_PROJECT_NAME:-tms-production}}
+      BACKUP_OFFSITE_PASSPHRASE: ${BACKUP_OFFSITE_PASSPHRASE:-}
+      BACKUP_OFFSITE_MAX_DELETE: ${BACKUP_OFFSITE_MAX_DELETE:-5000}
+      BACKUP_OFFSITE_WAL_MAX_DELETE: ${BACKUP_OFFSITE_WAL_MAX_DELETE:-20000}
+      # เพดานเวลา: รอบ tick (WAL / ไฟล์ ต่อขั้น) ต้องสั้นกว่า FILES_SYNC_MINUTES · รอบ base (ส่งเบื้องหลัง) ต้องยาวพอให้ base ชุดใหญ่สุดส่งจบ
+      BACKUP_OFFSITE_TICK_MAX_DURATION: ${BACKUP_OFFSITE_TICK_MAX_DURATION:-10m}
+      BACKUP_OFFSITE_BASE_MAX_DURATION: ${BACKUP_OFFSITE_BASE_MAX_DURATION:-6h}
+      # H3: dead-man's switch ภายนอก — ถูกเรียกทุกรอบ (15 นาที) ที่ base/WAL/mirror สด + off-site สำเร็จ; เงียบ = บริการภายนอกแจ้งทีม
+      BACKUP_HEARTBEAT_URL: ${BACKUP_HEARTBEAT_URL:-}
+      BACKUP_HEARTBEAT_FAIL_URL: ${BACKUP_HEARTBEAT_FAIL_URL:-}
     depends_on:
       postgres:
         condition: service_healthy
     volumes:
       - pgbackup:/backup
+      - backup-status:/backup-status
       - files:/data/files:ro
       - ../../scripts/backup:/scripts:ro
     logging: *logging
@@ -114,7 +166,11 @@ services:
     profiles: ["migrate"]
     environment:
       NODE_ENV: production
-      DATABASE_URL: postgresql://${POSTGRES_USER:-tms}:${POSTGRES_PASSWORD:?}@postgres:5432/${POSTGRES_DB:-tms}?schema=public
+      # M2 (review 12 ธ.ค. 2569): migration รันขณะ API/worker รุ่นเก่ายังให้บริการ — lock_timeout กัน ALTER ไปต่อคิวหลัง transaction ยาว
+      #   แล้วทุกคำขอที่แตะตารางนั้นค้างตาม (รอ lock ไม่ได้ใน 5 วิ = migration ล้ม → rollback ทั้งไฟล์ → runbook §2.2 แล้วรันใหม่)
+      #   statement_timeout กัน statement เดียวรันยาวไม่รู้จบ (สร้าง index บนตารางใหญ่ที่ตั้งใจ: เพิ่ม MIGRATE_STATEMENT_TIMEOUT ชั่วคราว)
+      #   ส่งเป็น options ของ connection (Prisma ส่งต่อให้ server — ทดสอบกับ prisma 6.19 แล้ว) · bootstrap-tenants ใช้ URL platform ไม่โดน
+      DATABASE_URL: postgresql://${POSTGRES_USER:-tms}:${POSTGRES_PASSWORD:?}@postgres:5432/${POSTGRES_DB:-tms}?schema=public&options=-c%20lock_timeout%3D${MIGRATE_LOCK_TIMEOUT:-5s}%20-c%20statement_timeout%3D${MIGRATE_STATEMENT_TIMEOUT:-15min}
       PLATFORM_DATABASE_URL: postgresql://tms_platform:${POSTGRES_PLATFORM_PASSWORD:?}@postgres:5432/${POSTGRES_DB:-tms}?schema=public
     depends_on:
       postgres:
@@ -125,12 +181,16 @@ services:
     <<: *app
     environment:
       <<: *db-urls
+      APP_DATABASE_URL: postgresql://tms_app:${POSTGRES_APP_PASSWORD:?}@postgres:5432/${POSTGRES_DB:-tms}?schema=public&connection_limit=${API_DB_POOL_APP:-20}&pool_timeout=${DB_POOL_TIMEOUT_SEC:-10}
+      PLATFORM_DATABASE_URL: postgresql://tms_platform:${POSTGRES_PLATFORM_PASSWORD:?}@postgres:5432/${POSTGRES_DB:-tms}?schema=public&connection_limit=${API_DB_POOL_PLATFORM:-10}&pool_timeout=${DB_POOL_TIMEOUT_SEC:-10}
     command: ["node", "dist/main.js"]
 
   worker:
     <<: *app
     environment:
       <<: *db-urls
+      APP_DATABASE_URL: postgresql://tms_app:${POSTGRES_APP_PASSWORD:?}@postgres:5432/${POSTGRES_DB:-tms}?schema=public&connection_limit=${WORKER_DB_POOL_APP:-10}&pool_timeout=${DB_POOL_TIMEOUT_SEC:-10}
+      PLATFORM_DATABASE_URL: postgresql://tms_platform:${POSTGRES_PLATFORM_PASSWORD:?}@postgres:5432/${POSTGRES_DB:-tms}?schema=public&connection_limit=${WORKER_DB_POOL_PLATFORM:-10}&pool_timeout=${DB_POOL_TIMEOUT_SEC:-10}
       # self-probe ของ worker ชี้ API ทางเครือข่ายภายใน (ST9-T19)
       MONITOR_PROBE_URL: http://api:4410/v1/readyz
     command: ["node", "dist/worker.js"]
@@ -149,6 +209,8 @@ services:
     environment:
       TMS_DOMAIN: ${TMS_DOMAIN:-:80}
       ACME_EMAIL: ${ACME_EMAIL:-ops@example.invalid}
+      # M1: proxy ชั้นนอกที่ Caddy เชื่อ X-Forwarded-For (ค่าเริ่ม 127.0.0.1/32 = ไม่เชื่อใคร) — ดู Caddyfile.edge + TRUST_PROXY ของ API
+      TRUSTED_PROXIES: ${TRUSTED_PROXIES:-127.0.0.1/32}
     ports:
       - "${HTTP_BIND:-0.0.0.0}:${HTTP_PORT:-80}:80"
       - "${HTTP_BIND:-0.0.0.0}:${HTTPS_PORT:-443}:443"
@@ -165,5 +227,6 @@ services:
 volumes:
   pgdata:
   pgbackup:
+  backup-status:
   files:
   caddy-data:

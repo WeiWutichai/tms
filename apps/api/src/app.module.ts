@@ -384,6 +384,7 @@ import {
 } from './modules/monitoring/monitoring.controller';
 import { MonitorCollector } from './modules/monitoring/monitor-collector';
 import { AlertEvaluator } from './modules/monitoring/alert-evaluator';
+import { AlertWebhook } from './modules/monitoring/alert-webhook';
 import { AvailabilityService } from './modules/monitoring/availability.service';
 import { MonitorScheduler } from './modules/monitoring/monitor-scheduler';
 import { httpMetricsMiddleware } from './modules/monitoring/http-metrics';
@@ -751,6 +752,7 @@ import { PaymentDueReminderService } from './modules/reminders/payment-due-remin
     DvirService,
     Clock,
     MonitorCollector,
+    AlertWebhook,
     AlertEvaluator,
     AvailabilityService,
     MonitorScheduler,
