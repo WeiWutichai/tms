@@ -361,7 +361,7 @@ describe('subcon link status (ST4-T08)', () => {
     expect((await view(podToken).expect(200)).body.recordable).toBe(true);
 
     const cid = randomUUID();
-    const at = bkk(5);
+    const at = bkk(2);
     const first = await press(podToken, m0.pickup.id, {
       type: 'ARRIVE',
       clientEventId: cid,
@@ -766,6 +766,56 @@ describe('subcon link status (ST4-T08)', () => {
     expect((await view(podToken, doNo).expect(200)).body.match.retries).toEqual([
       { stopId: m0.delivery.id, type: 'DEPART', n: 1 },
     ]);
+  });
+
+  it('review 12 ธ.ค. M2: เวลาที่ส่งผ่านลิงก์คลาดจากเวลาที่ server รับเกิน 5 นาที → ใช้เวลา server (เก็บเวลาที่อ้างใน payload) นับตามปกติ ไม่ค้างธง', async () => {
+    const { t, podToken, doNo } = await accepted();
+    await dispatch(t.id);
+    const m0 = (await view(podToken, doNo).expect(200)).body.match;
+    // รถร่วมถึงช้า 5 ชม. แต่ส่งเวลาย้อนหลัง (เวลานัด) — ลิงก์เป็นช่องทางออนไลน์ ไม่มีคิวออฟไลน์
+    const backdated = bkk(300);
+    const t0 = Date.now();
+    const r = await press(podToken, m0.pickup.id, { type: 'ARRIVE', occurredAt: backdated }).expect(
+      201,
+    );
+    expect(r.body).toMatchObject({ seqStatus: 'APPLIED', counted: true });
+    const row = await db.stopEvent.findFirstOrThrow({
+      where: { tripStopId: uuid('tripStop', m0.pickup.id) },
+    });
+    // เวลาที่มีผล = เวลาที่ server รับ · เวลาที่เครื่องอ้างเก็บไว้ประกอบ · ไม่ติดธง
+    expect(row.occurredAt.getTime()).toBe(row.receivedAt.getTime());
+    expect(row.occurredAt.getTime()).toBeGreaterThanOrEqual(t0 - 1000);
+    expect(row.clockSkew).toBe(false);
+    expect((row.payload as { claimedOccurredAt?: string }).claimedOccurredAt).toBe(
+      new Date(backdated).toISOString(),
+    );
+    expect(new Date(r.body.occurredAt).toISOString()).toBe(row.receivedAt.toISOString());
+    // จุดถึงด้วยเวลา server — ไม่ถูกนับเป็น "ถึงตามเวลาที่อ้าง"
+    const tr = (await api(app, admin).get(`/v1/trips/${t.id}`).expect(200)).body;
+    expect(tr.stops[0].status).toBe('ARRIVED');
+    expect(new Date(tr.stops[0].arrivedAt).toISOString()).toBe(row.receivedAt.toISOString());
+    const open = (
+      await api(app, admin).get('/v1/stop-event-flags?status=open&flag=CLOCK_SKEW').expect(200)
+    ).body;
+    expect(open.data.map((x: { id: string }) => x.id)).not.toContain(r.body.id);
+    // ล่วงหน้าเกิน 5 นาที (นาฬิกาเครื่องเร็ว) ก็ใช้เวลา server · ภายใน 5 นาที = เวลาเครื่องตามเดิม
+    const fut = await press(podToken, m0.delivery.id, {
+      type: 'ARRIVE',
+      occurredAt: bkk(-10),
+    }).expect(201);
+    expect(fut.body).toMatchObject({ seqStatus: 'APPLIED', counted: true });
+    expect(new Date(fut.body.occurredAt).toISOString()).toBe(
+      new Date(fut.body.receivedAt).toISOString(),
+    );
+    const b = await accepted();
+    await dispatch(b.t.id);
+    const mb = (await view(b.podToken, b.doNo).expect(200)).body.match;
+    const near = bkk(4);
+    const ok = await press(b.podToken, mb.pickup.id, { type: 'ARRIVE', occurredAt: near }).expect(
+      201,
+    );
+    expect(ok.body).toMatchObject({ seqStatus: 'APPLIED', counted: true });
+    expect(new Date(ok.body.occurredAt).toISOString()).toBe(new Date(near).toISOString());
   });
 
   it('rate limit ต่อลิงก์: 30 คำขอเขียน/นาที แล้ว 429 (ลิงก์อื่นไม่กระทบ)', async () => {

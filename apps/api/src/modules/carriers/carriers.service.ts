@@ -20,6 +20,7 @@ import {
   emitMasterEvent,
   isNoopUpdate,
   likeEscape,
+  lockAssignable,
   lockKey,
   masterKeyset,
   nextCode,
@@ -724,6 +725,9 @@ export class CarriersService {
     const current = await this.get(id);
     if (expected !== undefined && expected !== current.version)
       throw new ProblemException('precondition_failed');
+    // review 12 ธ.ค. L3 [DECISION — lead 13 ธ.ค. 2569 · spec/12 §3]: ระงับ = ไม่เสนองานใหม่ — **ไม่บล็อก**เพราะเที่ยวที่ค้างอยู่
+    // (ต้องตัดรายที่มีปัญหาได้ทันที) · ถือล็อกชุดเดียวกับการเสนองาน/จัดรถ: คำขอเสนองานที่มาพร้อมกันเห็นสถานะหลังระงับ (422 carrier_inactive)
+    if (event === 'deactivate') await lockAssignable(tx, [id]);
     const parent = await this.parentOf(current);
     let updated!: Carrier;
     await this.state.transition(tx, {
@@ -757,6 +761,9 @@ export class CarriersService {
     if (expected !== undefined && expected !== current.version)
       throw new ProblemException('precondition_failed');
     await lockKey(tx, 'carrier.tree'); // กันมี carrier ลูกเพิ่มระหว่างตรวจ
+    // review 12 ธ.ค. L3: ไม่ชนกับการเสนองาน/จัดรถของผู้รับเหมารายนี้พร้อมกัน — ล็อกนี้**ก่อน**ล็อกแถว (ลำดับเดียวกับ TripService.offer
+    // ที่ถือล็อกนี้แล้วค่อยอ้างแถวผู้รับเหมา — สลับลำดับ = deadlock)
+    await lockAssignable(tx, [id]);
     // กันสร้าง rate card ขาซื้อที่อ้างรถร่วมนี้ระหว่างลบ (rate card ล็อก FOR SHARE — lockReferenced) — ST2-T14
     await lockForRemoval(tx, 'carrier', id);
     await assertNotReferenced(

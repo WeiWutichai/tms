@@ -12,6 +12,7 @@ import { DVIR_DISCARDED_PHOTO, driverActor } from '../driver-app/driver-files';
 import { DbService } from '../../db/db.service';
 import { CleanText } from '../master/master-kit';
 import { T403, T404, T422 } from '../trips/trip-problems';
+import { PII_ATTACH, assertAttachmentAccess } from './attachment-access';
 
 /**
  * ไฟล์แนบของคนขับ / ผู้รับเหมา (PO 24 พ.ย. 2569 ประกอบจากโครงสร้างต้นแบบ — แท็บ "เอกสารแนบ" ของ drawer คนขับ/ผู้รับเหมา;
@@ -172,6 +173,16 @@ export class AttachmentsService {
     const { removed: _removed, ...rest } = prev;
     void _removed;
     const meta = { ...rest, attachType };
+    // review 12 ธ.ค. 2569 (H1): ไฟล์ที่ผูกกับรายการนี้อยู่แล้ว (รวมที่เคยเอาออก) แล้วขอเปลี่ยนชนิด โดยชนิดเดิม**หรือ**ชนิดใหม่
+    // เป็นข้อมูลส่วนบุคคล (หน้าสมุดบัญชี / บัตรประชาชน) → ต้องผ่านด่านเดียวกับการเปิดไฟล์นั้น (scope + step-up + ไม่รับ API key)
+    // ไม่เช่นนั้นผู้มีแค่ master:write เปลี่ยนชนิดเป็น "สัญญา/อื่น ๆ" แล้วเปิดไฟล์ได้โดยไม่ผ่านด่าน · ผูกครั้งแรกทำได้ตามเดิม
+    const linkedHere = doc.entityType === ENTITY[kind] && doc.entityId === entityId;
+    const prevType = typeof prev.attachType === 'string' ? prev.attachType : null;
+    const retyped = linkedHere && prevType !== null && prevType !== attachType;
+    if (retyped && (PII_ATTACH[prevType] || PII_ATTACH[attachType])) {
+      assertAttachmentAccess({ entityType: ENTITY[kind], metadata: { attachType: prevType } });
+      assertAttachmentAccess({ entityType: ENTITY[kind], metadata: { attachType } });
+    }
     // review round 2 #6: ผูกแบบมีเงื่อนไข (ยังไม่ผูก หรือผูกกับรายการนี้อยู่แล้ว) — สองคำขอพร้อมกันผูกได้รายการเดียว
     const n = await tx.storedDocument.updateMany({
       where: {
@@ -182,12 +193,22 @@ export class AttachmentsService {
     });
     if (n.count !== 1)
       throw field422('documentId', 'already_linked', 'document is attached to something else');
-    await this.audit.record({
-      action: restored ? `${kind}.attachment_restored` : `${kind}.attachment_added`,
-      entityType: kind,
-      entityId,
-      after: { documentId: encodeId('document', doc.id), attachType, filename: doc.filename },
-    });
+    // เปลี่ยนชนิด = action ของตัวเอง พร้อมชนิดก่อน/หลัง (ไม่ปนกับ "แนบไฟล์")
+    if (retyped)
+      await this.audit.record({
+        action: `${kind}.attachment_retyped`,
+        entityType: kind,
+        entityId,
+        before: { documentId: encodeId('document', doc.id), attachType: prevType },
+        after: { documentId: encodeId('document', doc.id), attachType, filename: doc.filename },
+      });
+    if (restored || !retyped)
+      await this.audit.record({
+        action: restored ? `${kind}.attachment_restored` : `${kind}.attachment_added`,
+        entityType: kind,
+        entityId,
+        after: { documentId: encodeId('document', doc.id), attachType, filename: doc.filename },
+      });
     return this.list(kind, id);
   }
 

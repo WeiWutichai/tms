@@ -41,3 +41,45 @@ export function assertAttachmentAccess(doc: { entityType: string | null; metadat
   if (!nationalIdAllowed(ctx.scopes ?? [], ctx.principalType))
     throw new ProblemException('not_found');
 }
+
+/**
+ * review 12 ธ.ค. 2569 (L1) [DECISION — lead 12 ธ.ค. 2569, ย้อนได้ · spec/12 §3]: docs/spec ไม่ได้ระบุว่าใครเปิดไฟล์ของเอกสารการเงิน
+ * ผ่าน `GET /v1/documents/{id}` ได้ (spec/07 §5.2 ระบุแค่ `documents:read` ซึ่งทุก role มี) → กติกาแบบระวัง:
+ * ไฟล์ที่ผูกกับ**เอกสารการเงิน** ต้องมีสิทธิ์อ่านของโมดูลเจ้าของเอกสารนั้นด้วย (ข้อใดข้อหนึ่งในรายการ) — ไม่มี = 404
+ * ไฟล์ชนิดอื่น (POD, เอกสารรถ, รูปรถ, โลโก้, ไฟล์แนบคนขับ/ผู้รับเหมา, ใบสั่งซ่อม, ค่าใช้จ่ายหน้างาน ฯลฯ) คงเดิม
+ */
+export const FINANCE_FILE_SCOPES: Record<string, readonly string[]> = {
+  invoice: ['invoices:read'],
+  billing_note: ['invoices:read'],
+  payment: ['invoices:read'],
+  carrier_settlement: ['settlements:read'],
+  settlement_line: ['settlements:read'],
+  advance: ['cash-advances:read'],
+  cash_advance_expense: ['cash-advances:read'],
+  fuel_log: ['fuel-logs:read'],
+  platform_invoice: ['billing:read'],
+};
+/** หนังสือรับรองหัก ณ ที่จ่าย (50 ทวิ) ที่อัปโหลด — ฝั่งรับ (ลูกหนี้) หรือฝั่งจ่าย (ผู้รับเหมา) */
+const WHT_CERT_SCOPES = ['invoices:read', 'settlements:read'] as const;
+
+export function financeFileScopes(doc: {
+  kind: string;
+  entityType: string | null;
+}): readonly string[] | null {
+  if (doc.kind === 'WHT_CERT') return WHT_CERT_SCOPES;
+  return (doc.entityType && FINANCE_FILE_SCOPES[doc.entityType]) || null;
+}
+
+export function assertFinanceFileAccess(doc: {
+  kind: string;
+  entityType: string | null;
+  createdBy: string | null;
+}) {
+  const need = financeFileScopes(doc);
+  if (!need) return;
+  const ctx = requestContext.require();
+  // 50 ทวิ ที่ผู้ใช้อัปโหลดเอง: ผู้อัปโหลดเปิดไฟล์ของตัวเองได้เสมอ (ดูสถานะอัปโหลด/URL อัปโหลด — แบบเดียวกับไฟล์นำเข้า)
+  if (doc.kind === 'WHT_CERT' && doc.createdBy !== null && doc.createdBy === (ctx.actorId ?? null))
+    return;
+  if (!need.some((s) => scopeAllows(ctx.scopes ?? [], s))) throw new ProblemException('not_found');
+}

@@ -18,10 +18,25 @@ const onPublicLinkPage = () =>
   typeof location !== 'undefined' &&
   (location.pathname.startsWith('/link/') || location.pathname.startsWith('/t/'));
 
+/**
+ * review 12 ธ.ค. C-2: ต่ออายุ session ไม่ได้ชั่วคราว (เน็ตหลุด / API ล่ม) → คำขอนั้นล้มเป็น ApiError `internal_error` (503)
+ * ให้ทุกหน้าแสดงผ่านทางข้อความเดิม ("ระบบขัดข้อง" — `problem.internal_error`) ไม่ต้องมีหน้าจอ/ข้อความใหม่ · ไม่ออกจากระบบ
+ */
+async function sessionToken(): Promise<string | null> {
+  try {
+    return await getRequestToken();
+  } catch (e) {
+    // เทียบด้วยข้อความ (SessionUnavailableError ของ auth/session) — ไม่ผูกกับ class ให้ test ที่ mock session ไม่ต้องรู้จัก
+    if (e instanceof Error && e.message === 'session_unavailable')
+      throw new ApiError({ code: 'internal_error', status: 503, title: '', type: '' } as Problem);
+    throw e;
+  }
+}
+
 export const api = createTmsClient({
   baseUrl: '',
   // หน้าลิงก์สาธารณะ (/link/*) ไม่ใช้ session ของผู้ใช้ — ไม่ต่ออายุ token (QA ST4-T08 L5)
-  getToken: () => (onPublicLinkPage() ? null : getRequestToken()),
+  getToken: () => (onPublicLinkPage() ? null : sessionToken()),
   locale: () => (document.documentElement.lang === 'en' ? 'en' : 'th'),
 });
 

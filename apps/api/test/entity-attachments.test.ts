@@ -321,4 +321,143 @@ describe('entity attachments (driver / carrier)', () => {
     expect((await asKey(`/v1/documents/${bank}`)).body.code).toBe('bank_change_requires_user');
     expect((await asKey(`/v1/documents/${idc}`)).status).toBe(404);
   });
+
+  it('review 12 ธ.ค. H1: เปลี่ยนชนิดไฟล์ที่แนบแล้ว (ชนิดเดิมหรือใหม่เป็นข้อมูลส่วนบุคคล) ต้องผ่านด่านเดียวกับการเปิดไฟล์ + audit แยก', async () => {
+    const bank = await upload('carrier');
+    await api(app, admin)
+      .post(`/v1/carriers/${carrierId}/attachments`)
+      .send({ documentId: bank, attachType: 'BANK_BOOK' })
+      .expect(200);
+    const retype = (token: string, attachType: string, doc = bank) =>
+      api(app, token)
+        .post(`/v1/carriers/${carrierId}/attachments`)
+        .send({ documentId: doc, attachType });
+    const typeOf = async (doc: string) =>
+      (
+        (
+          await db.storedDocument.findUniqueOrThrow({
+            where: { id: tryDecodeId('document', doc)! },
+          })
+        ).metadata as { attachType?: string }
+      ).attachType;
+    // ผู้วางแผน (master:write แต่ไม่มี settlements:pay): เปลี่ยน BANK_BOOK → CONTRACT ไม่ได้ (404 เหมือนเปิดไฟล์) · ไฟล์ยังติดด่าน
+    const planner = await tokenFor(
+      tenantId,
+      'master:read master:write documents:read',
+      'user-planner',
+    );
+    await retype(planner, 'CONTRACT').expect(404);
+    expect(await typeOf(bank)).toBe('BANK_BOOK');
+    await api(app, planner).get(`/v1/documents/${bank}`).expect(404);
+    // เอาออกแล้วแนบกลับด้วยชนิดอื่นก็ไม่ได้
+    await api(app, admin)
+      .post(`/v1/carriers/${carrierId}/attachments/remove`)
+      .send({ documentId: bank, reason: 'ทดสอบเอาออกแล้วแนบกลับชนิดอื่น' })
+      .expect(200);
+    await retype(planner, 'OTHER').expect(404);
+    await retype(planner, 'BANK_BOOK').expect(200); // แนบกลับชนิดเดิม = ไม่เปลี่ยนชนิด
+    expect(await typeOf(bank)).toBe('BANK_BOOK');
+    // ชนิดใหม่เป็นข้อมูลส่วนบุคคลก็ต้องผ่านด่านของชนิดนั้น (CONTRACT → BANK_BOOK)
+    const contract = await upload('carrier');
+    await retype(planner, 'CONTRACT', contract).expect(200);
+    await retype(planner, 'BANK_BOOK', contract).expect(404);
+    await retype(planner, 'OTHER', contract).expect(200); // ไม่เกี่ยวกับข้อมูลส่วนบุคคล = ทำได้ตามเดิม
+    // มี settlements:pay แต่ไม่ step-up → 403 step_up_required
+    const payer = await tokenFor(tenantId, 'master:write settlements:pay', 'user-payer2');
+    expect((await retype(payer, 'CONTRACT').expect(403)).body.code).toBe('step_up_required');
+    expect(await typeOf(bank)).toBe('BANK_BOOK');
+    // API key (master:write + settlements:pay) → 403 bank_change_requires_user (D-79)
+    const userId = (
+      await db.appUser.create({
+        data: { tenantId, email: 'key-owner2@att.test', name: 'เจ้าของ key 2', status: 'ACTIVE' },
+      })
+    ).id;
+    const key = await api(app, await tokenFor(tenantId, '*', userId))
+      .post('/v1/api-keys')
+      .set('X-Step-Up', await signStepUpToken(userId, tenantId))
+      .send({ name: 'k-att-retype', scopes: ['master:write', 'settlements:pay'] });
+    expect(key.status, JSON.stringify(key.body)).toBe(201);
+    const viaKey = await request(app.getHttpServer())
+      .post(`/v1/carriers/${carrierId}/attachments`)
+      .set('Authorization', `Bearer ${key.body.secret}`)
+      .send({ documentId: bank, attachType: 'CONTRACT' });
+    expect(viaKey.body.code).toBe('bank_change_requires_user');
+    // key ที่ไม่มี settlements:pay → 404
+    const key2 = await api(app, await tokenFor(tenantId, '*', userId))
+      .post('/v1/api-keys')
+      .set('X-Step-Up', await signStepUpToken(userId, tenantId))
+      .send({ name: 'k-att-retype-2', scopes: ['master:write', 'documents:read'] });
+    expect(
+      (
+        await request(app.getHttpServer())
+          .post(`/v1/carriers/${carrierId}/attachments`)
+          .set('Authorization', `Bearer ${key2.body.secret}`)
+          .send({ documentId: bank, attachType: 'CONTRACT' })
+      ).status,
+    ).toBe(404);
+    expect(await typeOf(bank)).toBe('BANK_BOOK');
+    // ผู้มีสิทธิ์ + step-up → เปลี่ยนได้ + audit เป็น action ของตัวเองพร้อมชนิดก่อน/หลัง
+    await retype(payer, 'CONTRACT')
+      .set('X-Step-Up', await signStepUpToken('user-payer2', tenantId))
+      .expect(200);
+    expect(await typeOf(bank)).toBe('CONTRACT');
+    const log = await db.auditLog.findFirst({
+      where: { tenantId, action: 'carrier.attachment_retyped', actorId: 'user-payer2' },
+    });
+    expect(log?.before).toMatchObject({ documentId: bank, attachType: 'BANK_BOOK' });
+    expect(log?.after).toMatchObject({ documentId: bank, attachType: 'CONTRACT' });
+    // คนขับ: ID_CARD → OTHER ต้องมี pii.national_id:read
+    const idc = await upload('driver');
+    await api(app, admin)
+      .post(`/v1/drivers/${driverId}/attachments`)
+      .send({ documentId: idc, attachType: 'ID_CARD' })
+      .expect(200);
+    const dRetype = (token: string) =>
+      api(app, token)
+        .post(`/v1/drivers/${driverId}/attachments`)
+        .send({ documentId: idc, attachType: 'OTHER' });
+    await dRetype(planner).expect(404);
+    await api(app, planner).get(`/v1/documents/${idc}`).expect(404);
+    await dRetype(
+      await tokenFor(tenantId, 'master:write pii.national_id:read', 'user-pii2'),
+    ).expect(200);
+    expect(await typeOf(idc)).toBe('OTHER');
+  });
+
+  it('review 12 ธ.ค. ข้อ 6: จองซ้ำด้วย clientDocumentId เดิมหลังไฟล์ถูกแนบเป็นหน้าสมุดบัญชี → ไม่คืน downloadUrl (เว้นแต่ผ่านด่าน)', async () => {
+    const planner = await tokenFor(
+      tenantId,
+      'master:read master:write documents:read documents:write',
+      'user-replay',
+    );
+    const body = {
+      kind: 'OTHER',
+      mime: 'application/pdf',
+      bytes: PDF.length,
+      filename: 'bank-book.pdf',
+      entityType: 'carrier',
+      clientDocumentId: 'web-replay:bank-0001',
+    };
+    const r = await api(app, planner).post('/v1/documents').send(body).expect(201);
+    const u = new URL(r.body.uploadUrl);
+    await request(app.getHttpServer())
+      .put(u.pathname + u.search)
+      .set('Content-Type', 'application/octet-stream')
+      .send(PDF)
+      .expect(200);
+    // ยังไม่ผูก: ส่งซ้ำได้ลิงก์ดาวน์โหลดตามเดิม
+    const before = await api(app, planner).post('/v1/documents').send(body);
+    expect(before.body.id).toBe(r.body.id);
+    expect(before.body.downloadUrl).toBeTruthy();
+    await api(app, planner)
+      .post(`/v1/carriers/${carrierId}/attachments`)
+      .send({ documentId: r.body.id, attachType: 'BANK_BOOK' })
+      .expect(200);
+    // ผูกเป็นหน้าสมุดบัญชีแล้ว: ส่งซ้ำได้แถวเดิม แต่ไม่มีลิงก์ (ผู้วางแผนไม่มี settlements:pay) · GET ก็ 404
+    const after = await api(app, planner).post('/v1/documents').send(body);
+    expect(after.body.id).toBe(r.body.id);
+    expect(after.body.downloadUrl).toBeUndefined();
+    expect(after.body.urlExpiresAt).toBeUndefined();
+    await api(app, planner).get(`/v1/documents/${r.body.id}`).expect(404);
+  });
 });

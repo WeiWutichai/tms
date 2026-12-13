@@ -108,12 +108,18 @@ export class StopProjectionService {
    * ล็อกลำดับเดียวกับงานเที่ยว (SO → DO → trip — `TripService.lock`) กัน deadlock กับยกเลิกเที่ยว/ปล่อยรถ
    * ชุด DO ของเที่ยวเปลี่ยนระหว่างล็อก → ลองใหม่ 1 ครั้ง แล้ว 409 `concurrent_update`
    */
-  async lockTrip(tx: Tx, tripId: string): Promise<{ status: TripStatus; dispatched: boolean }> {
+  async lockTrip(
+    tx: Tx,
+    tripId: string,
+  ): Promise<{ status: TripStatus; dispatched: boolean; dispatchedAt: Date | null }> {
     for (let attempt = 0; attempt < 2; attempt++) {
       const ids = await this.tripDoIds(tx, tripId);
       await this.dos.lockForTrip(tx, ids);
-      const [trip] = await tx.$queryRaw<{ status: TripStatus; dispatched: boolean }[]>`
-        SELECT status::text AS status, dispatched_at IS NOT NULL AS dispatched
+      const [trip] = await tx.$queryRaw<
+        { status: TripStatus; dispatched: boolean; dispatchedAt: Date | null }[]
+      >`
+        SELECT status::text AS status, dispatched_at IS NOT NULL AS dispatched,
+               dispatched_at AS "dispatchedAt"
           FROM trip WHERE id = ${tripId}::uuid FOR UPDATE`;
       if (!trip) throw new ProblemException('not_found');
       const again = await this.tripDoIds(tx, tripId);

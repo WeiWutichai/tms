@@ -452,4 +452,148 @@ describe('trips: assign / dispatch / bulk (ST3-T17)', () => {
     expect(same.body).toMatchObject({ succeeded: 0, unchanged: 1, failed: 0 });
     expect(same.body.results[0].trip.version).toBe(ovr.body.results[0].trip.version);
   });
+
+  it('review 12 ธ.ค. L2: คนขับ (หลัก/สำรอง) บนเที่ยวก่อนปล่อยรถ และหางบนเที่ยวยังไม่จบ → ลบ/ปิดใช้/ปลดระวางไม่ได้ (409) · ปล่อยรถแล้วปิดใช้งานคนขับได้ · เที่ยวยกเลิกแล้วทำได้', async () => {
+    const { v, d, t } = await planned();
+    const relief = await newDriver();
+    const trailer = await newVehicle({ unitRole: 'TRAILER' });
+    const asg = await act(t.id, 'assign', { vehicleId: v.id, reliefDriverId: relief.id }).expect(
+      200,
+    );
+    // หางของเที่ยว (ตั้งตรงในฐาน — ไม่ขึ้นกับกฎความเข้ากันได้ของหัว-หางตอนจัดรถ)
+    await db.trip.update({
+      where: { id: uuid('trip', t.id) },
+      data: { trailerId: uuid('vehicle', trailer.id), trailerPlateSnapshot: trailer.plate },
+    });
+    expect(asg.body.status).toBe('ASSIGNED');
+    const post = (path: string, body: object) => api(app, admin).post(path).send(body);
+    // คนขับสำรอง: ลบไม่ได้ (ถูกอ้างถึง) · ปิดใช้งานไม่ได้ (เที่ยวยังไม่จบ)
+    const del = await post(`/v1/drivers/${relief.id}/delete`, {
+      reason: 'ทดสอบลบคนขับสำรองที่มีเที่ยว',
+    });
+    expect(del.status).toBe(409);
+    expect(del.body).toMatchObject({ code: 'in_use', references: { trips: 1 } });
+    for (const who of [relief, d]) {
+      const off = await post(`/v1/drivers/${who.id}/status`, {
+        status: 'inactive',
+        reason: 'ทดสอบปิดใช้งานคนขับที่มีเที่ยวค้าง',
+      });
+      expect(off.status, JSON.stringify(off.body)).toBe(409);
+      expect(off.body).toMatchObject({ code: 'in_use_active', references: { trips: 1 } });
+    }
+    // เที่ยวที่ปล่อยรถแล้ว (เปลี่ยนคนขับตามปกติไม่ได้แล้ว) ไม่บล็อก — ปิดใช้งาน = ตัดสิทธิ์เข้าแอปทันที (D-85) ต้องทำได้กลางเที่ยว
+    const run = await planned();
+    await act(run.t.id, 'assign', { vehicleId: run.v.id, dispatch: true }, dispatcher).expect(200);
+    const cut = await post(`/v1/drivers/${run.d.id}/status`, {
+      status: 'inactive',
+      reason: 'ทดสอบปิดใช้งานคนขับระหว่างเที่ยว',
+    });
+    expect(cut.status, JSON.stringify(cut.body)).toBe(200);
+    expect(cut.body.status).toBe('inactive');
+    // ลาได้ตามเดิม (ไม่ใช่การปิดใช้งาน)
+    await post(`/v1/drivers/${relief.id}/status`, {
+      status: 'on_leave',
+      reason: 'ลาป่วยหนึ่งวัน',
+    }).expect(200);
+    // หาง: ปลดระวางไม่ได้ · ลบไม่ได้
+    const ret = await post(`/v1/vehicles/${trailer.id}/status`, {
+      status: 'retired',
+      reason: 'ทดสอบปลดระวางหางที่มีเที่ยวค้าง',
+    });
+    expect(ret.status).toBe(409);
+    expect(ret.body).toMatchObject({ code: 'in_use_active', references: { trips: 1 } });
+    const delT = await post(`/v1/vehicles/${trailer.id}/delete`, {
+      reason: 'ทดสอบลบหางที่มีเที่ยว',
+    });
+    expect(delT.status).toBe(409);
+    expect(delT.body).toMatchObject({ code: 'in_use', references: { trips: 1 } });
+    // เที่ยวยกเลิกแล้ว → ปิดใช้งานคนขับ / ปลดระวางหางได้ (ลบยังไม่ได้ — เคยถูกอ้างถึง)
+    const cur = (await api(app, admin).get(`/v1/trips/${t.id}`).expect(200)).body;
+    const cancel = await act(t.id, 'cancel', {
+      reason: 'ทดสอบยกเลิกเที่ยวเพื่อปล่อยรถและคนขับ',
+    }).set('If-Match', `"${cur.version}"`);
+    expect(cancel.status, JSON.stringify(cancel.body)).toBe(200);
+    await post(`/v1/drivers/${relief.id}/status`, {
+      status: 'inactive',
+      reason: 'ทดสอบปิดใช้งานหลังเที่ยวยกเลิก',
+    }).expect(200);
+    await post(`/v1/vehicles/${trailer.id}/status`, {
+      status: 'retired',
+      reason: 'ทดสอบปลดระวางหลังเที่ยวยกเลิก',
+    }).expect(200);
+    expect(
+      (await post(`/v1/drivers/${relief.id}/delete`, { reason: 'ทดสอบลบหลังเที่ยวยกเลิก' })).status,
+    ).toBe(409);
+  });
+
+  it('review 12 ธ.ค. L3: จัดรถ กับ ลบ/ปลดระวาง/ปิดใช้ ถือล็อกชุดเดียวกัน — ฝั่งหนึ่งรออีกฝั่งจบก่อน (ไม่ commit ทั้งคู่)', async () => {
+    const { v, d, t } = await planned();
+    const held = platform();
+    /** ถือล็อกของ id (แทนอีกคำขอที่ยังไม่ commit) จน release ถูกเรียก */
+    const hold = (publicId: string, kind: 'vehicle' | 'driver') => {
+      let release!: () => void;
+      const gate = new Promise<void>((r) => (release = r));
+      let locked!: () => void;
+      const ready = new Promise<void>((r) => (locked = r));
+      const done = held.$transaction(
+        async (tx) => {
+          await tx.$executeRaw`SELECT pg_advisory_xact_lock(12, hashtext(${uuid(kind, publicId)}))`;
+          locked();
+          await gate;
+        },
+        { timeout: 20_000 },
+      );
+      return { ready, release: () => (release(), done) };
+    };
+    const settled = (p: PromiseLike<unknown>) => {
+      let s = false;
+      void Promise.resolve(p).then(
+        () => (s = true),
+        () => (s = true),
+      );
+      return () => s;
+    };
+    const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
+    try {
+      // 1) มีคนถือล็อกคนขับ (เช่น กำลังปิดใช้งาน) → จัดรถที่ใช้คนขับคนนี้ต้องรอ
+      const h1 = hold(d.id, 'driver');
+      await h1.ready;
+      const assigning = act(t.id, 'assign', { vehicleId: v.id }).then((r) => r);
+      const assignDone = settled(assigning);
+      await wait(400);
+      expect(assignDone()).toBe(false);
+      await h1.release();
+      expect((await assigning).status).toBe(200);
+      // 2) มีคนถือล็อกรถ (เช่น กำลังจัดรถ) → ปลดระวาง/ลบรถ และปิดใช้งาน/ลบคนขับ ต้องรอ แล้วเห็นเที่ยวที่เพิ่ง commit → 409
+      const h2 = hold(v.id, 'vehicle');
+      const h3 = hold(d.id, 'driver');
+      await Promise.all([h2.ready, h3.ready]);
+      const post = (path: string, body: object) =>
+        api(app, admin)
+          .post(path)
+          .send(body)
+          .then((r) => r);
+      const retire = post(`/v1/vehicles/${v.id}/status`, {
+        status: 'retired',
+        reason: 'ทดสอบปลดระวางชนกับการจัดรถ',
+      });
+      const delV = post(`/v1/vehicles/${v.id}/delete`, { reason: 'ทดสอบลบรถชนกับการจัดรถ' });
+      const off = post(`/v1/drivers/${d.id}/status`, {
+        status: 'inactive',
+        reason: 'ทดสอบปิดใช้งานชนกับการจัดรถ',
+      });
+      const delD = post(`/v1/drivers/${d.id}/delete`, { reason: 'ทดสอบลบคนขับชนกับการจัดรถ' });
+      const all = [retire, delV, off, delD].map(settled);
+      await wait(400);
+      expect(all.map((f) => f())).toEqual([false, false, false, false]);
+      await h2.release();
+      await h3.release();
+      expect((await retire).body.code).toBe('in_use_active');
+      expect((await delV).body.code).toBe('in_use');
+      expect((await off).body.code).toBe('in_use_active');
+      expect((await delD).body.code).toBe('in_use');
+    } finally {
+      await held.$disconnect();
+    }
+  });
 });

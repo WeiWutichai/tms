@@ -20,13 +20,16 @@ import { DbService } from '../../db/db.service';
 import { StateService } from '../../state/state.service';
 import { EXPORT_MAX_ROWS, exportFetchArgs, overSyncCap, type ExportPage } from '../master/export';
 import {
+  assertNotActivelyUsed,
   assertNotReferenced,
   emitMasterEvent,
   isNoopUpdate,
   likeEscape,
+  lockAssignable,
   lockKey,
   masterKeyset,
   nextCode,
+  REASSIGNABLE_TRIP_STATUSES,
   upsertByExternalId,
 } from '../master/master-kit';
 import {
@@ -769,6 +772,24 @@ export class DriversService {
         );
       await this.assertUnique({}, current, true);
     }
+    // review 12 ธ.ค. L2/L3 [DECISION — lead 12–13 ธ.ค. 2569 · spec/12 §3]: ปิดใช้งานคนขับที่ยังอยู่บนเที่ยวที่**ยังเปลี่ยนคนขับได้**
+    // (ก่อนปล่อยรถ: PLANNING / OFFERED / ASSIGNED — คนขับหลัก/สำรอง) ไม่ได้ → 409 `in_use_active` (เปลี่ยนคนขับของเที่ยวก่อน)
+    // เที่ยวที่ปล่อยรถแล้ว/กำลังวิ่ง **ไม่บล็อก**: ปิดใช้งาน = ตัดสิทธิ์เข้าแอปทันที (D-85) ต้องทำได้กลางเที่ยว · ล็อกชุดเดียวกับการจัดรถ
+    if (status === 'inactive' && current.status !== 'INACTIVE') {
+      await lockAssignable(tx, [id]);
+      await assertNotActivelyUsed([
+        {
+          name: 'trips',
+          count: () =>
+            tx.trip.count({
+              where: {
+                OR: [{ driverId: id }, { reliefDriverId: id }],
+                status: { in: [...REASSIGNABLE_TRIP_STATUSES] },
+              },
+            }),
+        },
+      ]);
+    }
     const event =
       status === 'inactive'
         ? 'driver.deactivated'
@@ -812,8 +833,15 @@ export class DriversService {
     const current = await this.get(id);
     if (expected !== undefined && expected !== current.version)
       throw new ProblemException('precondition_failed');
+    await lockAssignable(tx, [id]); // review 12 ธ.ค. L3: ไม่ชนกับการจัดคนขับคนนี้ลงเที่ยวพร้อมกัน
     await assertNotReferenced(
-      [{ name: 'trips', count: () => tx.trip.count({ where: { driverId: id } }) }],
+      [
+        {
+          name: 'trips',
+          // review 12 ธ.ค. L2: รวมเที่ยวที่เป็นคนขับสำรอง (reliefDriverId)
+          count: () => tx.trip.count({ where: { OR: [{ driverId: id }, { reliefDriverId: id }] } }),
+        },
+      ],
       { action: 'deactivate', th: 'ปิดใช้', en: 'deactivate' },
     );
     await this.bumpVersion(current, {
