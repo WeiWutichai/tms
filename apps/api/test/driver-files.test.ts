@@ -759,6 +759,12 @@ describe('P2D-ST2-T04 ไฟล์จากแอปคนขับ', () => {
           overrideReason: 'ทดสอบ fixture หลาย DO ในจุดเดียว',
         });
     expect(a.status, JSON.stringify(a.body)).toBe(200);
+    // fixture เดียวกับ `dispatched`: ปล่อยรถไว้ก่อนแล้ว 6 ชม. — event ทดสอบย้อนเวลา (ถึง 60 นาที) จึงเกิดหลังปล่อยรถ
+    // (review 12 ธ.ค. M2: event ของแอปที่เกิดก่อนเวลาปล่อยรถ = ธง CLOCK_SKEW)
+    await db.trip.update({
+      where: { id: uuid('trip', t.id) },
+      data: { dispatchedAt: new Date(Date.now() - 6 * 3600_000) },
+    });
     const stops = await db.tripStop.findMany({
       where: { tripId: uuid('trip', t.id) },
       orderBy: { sequence: 'asc' },
