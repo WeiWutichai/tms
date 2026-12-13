@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# P1-ST6-T07 สแกน CVE ของ image ที่ deploy (api runtime, migrate, web) — CVE ระดับ CRITICAL ที่มีรุ่นแก้แล้ว = exit 1
+# P1-ST6-T07 สแกน CVE ของ image ที่ deploy (api runtime, migrate, web, backup) — CVE ระดับ CRITICAL ที่มีรุ่นแก้แล้ว = exit 1
 #   scripts/scan-images.sh                 สแกนเมื่อ branch แตะ infra/deploy, Dockerfile, .dockerignore, pnpm-lock.yaml หรือ .nvmrc
 #                                          (เทียบ merge-base กับ origin/main รวมไฟล์ที่ยังไม่ commit) ไม่แตะ = ข้ามพร้อมข้อความ
 #   SCAN_IMAGES=1 scripts/scan-images.sh   บังคับสแกน (release — go-live runbook / release-checklist บังคับ)
@@ -34,7 +34,7 @@ esac
 command -v docker >/dev/null 2>&1 || skip "ไม่พบคำสั่ง docker ในเครื่องนี้ (ติดตั้ง Docker แล้วรันใหม่ก่อน release)"
 docker info >/dev/null 2>&1 || skip "docker daemon ไม่ทำงาน (เปิด Docker แล้วรันใหม่ก่อน release)"
 
-cleanup() { docker image rm "$REPO/api:$TAG" "$REPO/migrate:$TAG" "$REPO/web:$TAG" >/dev/null 2>&1 || true; }
+cleanup() { docker image rm "$REPO/api:$TAG" "$REPO/migrate:$TAG" "$REPO/web:$TAG" "$REPO/backup:$TAG" >/dev/null 2>&1 || true; }
 trap cleanup EXIT
 # รุ่น playwright-core ตาม lockfile → layer Chromium ของ image runtime (api.Dockerfile ตรวจซ้ำว่าตรงกับ /app/node_modules)
 PW_VERSION="$(sed -n 's/^  playwright-core@\([0-9][^:]*\):$/\1/p' pnpm-lock.yaml | head -1)"
@@ -42,11 +42,12 @@ echo "build image จาก working tree (tag $TAG — ครั้งแรก�
 docker build -q --build-arg "PLAYWRIGHT_CORE_VERSION=$PW_VERSION" -f infra/deploy/api.Dockerfile --target runtime -t "$REPO/api:$TAG" . >/dev/null
 docker build -q --build-arg "PLAYWRIGHT_CORE_VERSION=$PW_VERSION" -f infra/deploy/api.Dockerfile --target migrate -t "$REPO/migrate:$TAG" . >/dev/null
 docker build -q -f infra/deploy/web.Dockerfile -t "$REPO/web:$TAG" . >/dev/null
+docker build -q -f infra/deploy/backup.Dockerfile -t "$REPO/backup:$TAG" . >/dev/null
 
 mount=(); ignore=()
 if [ -f infra/deploy/trivyignore ]; then mount=(-v "$PWD/infra/deploy/trivyignore:/trivyignore:ro"); ignore=(--ignorefile /trivyignore); fi
 fail=0
-for img in api migrate web; do
+for img in api migrate web backup; do
   echo "สแกน $REPO/$img:$TAG (CRITICAL, มีรุ่นแก้แล้ว) …"
   # ฐานข้อมูล CVE เก็บใน volume tms-trivy-cache (ไม่โหลดใหม่ทุกครั้ง)
   if ! docker run --rm \
@@ -62,4 +63,4 @@ if [ $fail = 1 ]; then
   echo "✘ image มี CVE ระดับ CRITICAL ที่แก้ได้ — อัปเดต base image / dependency (หรือบันทึกข้อยกเว้นใน infra/deploy/trivyignore พร้อมเหตุผล)"
   exit 1
 fi
-echo "✔ image ไม่มี CVE ระดับ CRITICAL ที่แก้ได้ (api, migrate, web)"
+echo "✔ image ไม่มี CVE ระดับ CRITICAL ที่แก้ได้ (api, migrate, web, backup)"

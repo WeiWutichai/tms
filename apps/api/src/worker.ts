@@ -10,6 +10,7 @@ import { DriverPushDispatcher } from './modules/driver-app/push/driver-push.disp
 import { OutboxDispatcher } from './modules/integration/outbox.dispatcher';
 import { OutboxWorkerPool } from './modules/integration/outbox-worker';
 import { purgeAuthData } from './auth/maintenance';
+import { purgeExpiredIdempotencyKeys } from './http/idempotency-maintenance';
 import { signupMaintenance } from './modules/signup/signup.service';
 import { companyLookupMaintenance } from './modules/signup/company-lookup/company-lookup.service';
 import { PrismaService } from './db/prisma.service';
@@ -135,6 +136,10 @@ async function main() {
         .catch((e) => log.error(e)),
       purgeAuthData(prisma.platform)
         .then((r) => log.info({ purged: r }, 'auth maintenance'))
+        .catch((e) => log.error(e)),
+      // M5 (review 12 ธ.ค. 2569) แถว idempotency_key ที่หมดอายุเกิน 1 วัน — ลบเป็นชุด
+      purgeExpiredIdempotencyKeys(prisma.platform)
+        .then((r) => r.deleted && log.info({ idempotency: r }, 'idempotency keys purged'))
         .catch((e) => log.error(e)),
       // P1-ST2-T03 การสมัครไม่เคลื่อน 7 วัน → abandoned · 30 วัน → ลบข้อมูลส่วนบุคคล (spec/01 §2 ข้อ 6)
       signupMaintenance(prisma.platform)
