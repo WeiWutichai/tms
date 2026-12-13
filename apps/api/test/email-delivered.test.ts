@@ -47,9 +47,10 @@ describe('email outbox: ส่งถึงแล้วแต่บันทึ�
         maxAttempts,
       },
     });
+  /** เวลาผ่านไป 10 นาที (เกิน lease ปกติ 5 นาที) */
   const expireLease = (id: string) =>
-    db.$executeRaw`UPDATE email_outbox SET locked_until = now() - interval '1 minute'
-                    WHERE id = ${id}::uuid AND locked_until < 'infinity'`;
+    db.$executeRaw`UPDATE email_outbox SET locked_until = locked_until - interval '10 minutes'
+                    WHERE id = ${id}::uuid`;
 
   it('ครั้งสุดท้าย (attempts = max): คำสั่งบันทึกชุดเต็มล้ม → บันทึก SENT แบบน้อยที่สุด · lease หมดแล้วก็ไม่ส่งซ้ำ ไม่ FAILED', async () => {
     const t = new DeliveredButUnrecordable();
@@ -101,7 +102,7 @@ describe('email outbox: ส่งถึงแล้วแต่บันทึ�
       expect(await dispatcher.runOnce()).toBe(true);
       expect(sent).toHaveLength(1);
       const parked = await db.$queryRaw<{ status: string; error: string; forever: boolean }[]>`
-        SELECT status::text, error, locked_until = 'infinity' AS forever FROM email_outbox WHERE id = ${r.id}::uuid`;
+        SELECT status::text, error, locked_until > now() + interval '50 years' AS forever FROM email_outbox WHERE id = ${r.id}::uuid`;
       expect(parked[0]).toEqual({ status: 'SENDING', error: DELIVERED_UNRECORDED, forever: true });
       // เวลาผ่านไปเกิน lease เดิม: ไม่ถูกหยิบ ไม่ถูกปิด FAILED (attempts = max แล้ว) ไม่ส่งซ้ำ
       await expireLease(r.id);
@@ -109,6 +110,8 @@ describe('email outbox: ส่งถึงแล้วแต่บันทึ�
       expect(sent).toHaveLength(1);
       const still = await db.emailOutbox.findUniqueOrThrow({ where: { id: r.id } });
       expect(still).toMatchObject({ status: 'SENDING', attempts: 1, textBody: 'เนื้อหา' });
+      // แถวที่พักต้องอ่านผ่าน Prisma ได้ (เดิมใช้ 'infinity' — Prisma decode ไม่ได้)
+      expect(still.lockedUntil!.getTime()).toBeGreaterThan(Date.now() + 50 * 365 * 86_400_000);
     } finally {
       await owner.$executeRawUnsafe(`DROP TRIGGER IF EXISTS test_block_sent ON email_outbox`);
       await owner.$executeRawUnsafe(`DROP FUNCTION IF EXISTS test_block_sent()`);

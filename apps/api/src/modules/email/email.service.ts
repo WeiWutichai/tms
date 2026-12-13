@@ -72,7 +72,7 @@ export class EmailService {
 /** ต้องยาวกว่า timeout ของ SMTP รวมกัน (transport.ts: 20+20+60 วิ) — ไม่งั้น worker อื่นหยิบซ้ำระหว่างส่ง */
 const LEASE_MS = 5 * 60_000;
 
-/** เครื่องหมายของแถวที่ส่งถึงแล้วแต่บันทึกสถานะไม่ได้ (พักเป็น SENDING ไม่มีวันหมด lease — `EmailDispatcher.settleDelivered`) */
+/** เครื่องหมายของแถวที่ส่งถึงแล้วแต่บันทึกสถานะไม่ได้ (พักเป็น SENDING lease 100 ปี — `EmailDispatcher.settleDelivered`) */
 export const DELIVERED_UNRECORDED = 'delivered_status_unrecorded';
 
 /** บันทึก SENT ไม่สำเร็จหลังส่งถึงแล้ว → ลองบันทึกซ้ำตามช่วงนี้ (ms) ก่อนยอมปล่อยให้ lease หมด */
@@ -215,7 +215,7 @@ export class EmailDispatcher {
    * ส่งถึงแล้วแต่คำสั่งบันทึก SENT ชุดเต็มล้มทุกครั้ง (review 12 ธ.ค. รอบ 2 ข้อ 3) — แถวต้องไม่ค้าง SENDING พร้อม lease:
    * lease หมดแล้ว claim จะส่งซ้ำ หรือ (ครบครั้ง) ปิด FAILED แล้วล้างธง "ส่งลูกค้าแล้ว" ทั้งที่ลูกค้าได้รับ
    * 1) บันทึก SENT แบบน้อยที่สุด (แถว outbox อย่างเดียว ไม่มีค่าจากผู้ให้บริการ) แล้วตามด้วยแถวที่อ้างถึง (แจ้งเตือน/การส่งเอกสาร)
-   * 2) ยังไม่ได้ → พักแถว: lease ไม่มีวันหมด + เครื่องหมาย `delivered_status_unrecorded` — claim ไม่ส่งซ้ำและไม่ปิด FAILED · รอคนตรวจ
+   * 2) ยังไม่ได้ → พักแถว: lease อีก 100 ปี (ไม่ใช้ 'infinity' — Prisma อ่านค่า timestamptz infinity ไม่ได้ ทุก query ที่อ่านแถวนี้จะล้ม) + เครื่องหมาย `delivered_status_unrecorded` — claim ไม่ส่งซ้ำและไม่ปิด FAILED · รอคนตรวจ
    * 3) พักก็ไม่ได้ (ฐานข้อมูลใช้ไม่ได้เลย) → ทำอะไรต่อไม่ได้ ลง log ระดับ error (lease หมดแล้วอาจถูกส่งซ้ำ)
    */
   private async settleDelivered(m: EmailOutbox, cause: unknown): Promise<void> {
@@ -245,7 +245,7 @@ export class EmailDispatcher {
     }
     try {
       await db.$executeRaw`
-        UPDATE email_outbox SET locked_until = 'infinity', error = ${DELIVERED_UNRECORDED}, updated_at = now()
+        UPDATE email_outbox SET locked_until = now() + interval '100 years', error = ${DELIVERED_UNRECORDED}, updated_at = now()
          WHERE id = ${m.id}::uuid AND status = 'SENDING' AND attempts = ${m.attempts}`;
       this.logger.error(
         `email ${m.id} (${m.template}) delivered but status could not be recorded (${why}) — parked as SENDING, needs manual check`,
