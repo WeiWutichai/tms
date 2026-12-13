@@ -23,3 +23,7 @@ packages/sdk/src/idempotency.gen.ts
 infra/deploy/*.env
 infra/deploy/keys-*/
 infra/deploy/state/
+# L9 (review 12 ธ.ค. 2569): กุญแจเซ็นแอป Android ห้ามเข้า repo ไม่ว่าวางที่ไหน (build-apk.sh ปฏิเสธ keystore ที่อยู่ใน repo ด้วย)
+*.keystore
+*.jks
+keystore.env

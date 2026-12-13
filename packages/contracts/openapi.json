@@ -10740,7 +10740,7 @@
     },
     "/v1/readyz": {
       "get": {
-        "description": "200 = รับคำขอได้ (`degraded` = worker ไม่ส่ง heartbeat เกิน 3 นาที — งานเบื้องหลังหยุด แต่ API ใช้ได้) · 503 = ฐานข้อมูลล่ม/migration ไม่ครบ",
+        "description": "200 = รับคำขอได้ (`degraded` = worker ไม่ส่ง heartbeat เกิน 3 นาที — งานเบื้องหลังหยุด แต่ API ใช้ได้ หรือ `migrations: failed` = migration ของรุ่นถัดไปล้มตอน deploy โดยรุ่นที่รันอยู่ยังใช้ได้) · 503 = ฐานข้อมูลล่ม/migration ที่รุ่นนี้ต้องใช้ยังไม่ครบ · ผลเก็บไว้ไม่เกิน 3 วินาที",
         "operationId": "Monitoring_readyz",
         "parameters": [
           {

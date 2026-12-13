@@ -127,3 +127,18 @@ export class PinoNestLogger implements LoggerService {
     this.write('fatal', 'fatal', msg, rest);
   }
 }
+
+/**
+ * review 12 ธ.ค. 2569 L12 — promise ที่ reject โดยไม่มีใครรับ: ค่าเริ่มของ Node = ปิด process ทันที (คำขอที่กำลังทำอยู่ทุกตัวถูกตัด)
+ * ตั้ง handler นี้แล้ว process ทำงานต่อ และเหตุถูกลง log ระดับ error พร้อม stack (ไม่เงียบ) — ใช้กับ API (`main.ts`)
+ * ไม่ครอบ `uncaughtException` (สถานะ process เชื่อไม่ได้แล้ว — ปล่อยให้ปิดและ container เริ่มใหม่ตามเดิม)
+ */
+export function logUnhandledRejections(
+  log: Pick<pino.Logger, 'error'>,
+  proc: Pick<NodeJS.Process, 'on'> = process,
+): void {
+  proc.on('unhandledRejection', (reason: unknown) => {
+    const err = reason instanceof Error ? reason : new Error(String(reason));
+    log.error({ err }, 'unhandledRejection: promise ถูก reject โดยไม่มีตัวรับ (process ทำงานต่อ)');
+  });
+}
