@@ -1,4 +1,4 @@
-import { forwardRef, useImperativeHandle, useMemo, useRef, useState } from 'react';
+import { forwardRef, useEffect, useImperativeHandle, useMemo, useRef, useState } from 'react';
 import {
   Pressable,
   StyleSheet,
@@ -26,8 +26,16 @@ export interface SignaturePadHandle {
  */
 export const SignaturePad = forwardRef<
   SignaturePadHandle,
-  { onChange: (signed: boolean) => void; testID?: string }
->(function SignaturePad({ onChange, testID }, ref) {
+  {
+    onChange: (signed: boolean) => void;
+    /**
+     * นิ้วอยู่ในกรอบ (true ตั้งแต่แตะ → false เมื่อยก/ถูกยกเลิก/ถูกแย่ง/กรอบหายไป) — จอแม่ใช้ปิด `scrollEnabled` ของ ScrollView
+     * ระหว่างเซ็น: บน Android ScrollView ของ native แย่งนิ้วเมื่อลากแนวตั้ง/เฉียง โดยไม่ถาม `onResponderTerminationRequest`
+     */
+    onSigning?: (active: boolean) => void;
+    testID?: string;
+  }
+>(function SignaturePad({ onChange, onSigning, testID }, ref) {
   const { t } = useT();
   const [paths, setPaths] = useState<string[]>([]);
   const cur = useRef<string>('');
@@ -35,31 +43,58 @@ export const SignaturePad = forwardRef<
   const box = useRef({ width: 0, height: 0 });
   const [live, setLive] = useState('');
   useImperativeHandle(ref, () => ({ svg: () => svg.current, size: () => box.current }), []);
+  // แจ้งจอแม่เฉพาะตอนสถานะเปลี่ยน (แตะ/ยกมาได้หลายทาง: touch + responder) — ปลดล็อกเสมอแม้กรอบถูกถอดกลางคัน
+  const active = useRef(false);
+  const signingCb = useRef(onSigning);
+  signingCb.current = onSigning;
+  const setActive = (on: boolean) => {
+    if (active.current === on) return;
+    active.current = on;
+    signingCb.current?.(on);
+  };
+  const setActiveRef = useRef(setActive);
+  setActiveRef.current = setActive;
+  useEffect(() => () => setActiveRef.current(false), []);
   // responder ของ View โดยตรง (ไม่ใช้ PanResponder — ใช้แค่ตำแหน่งในกรอบ)
   const pan = useMemo(() => {
     const at = (e: GestureResponderEvent) =>
       `${e.nativeEvent.locationX.toFixed(1)},${e.nativeEvent.locationY.toFixed(1)}`;
+    const lock = (on: boolean) => setActiveRef.current(on);
+    /** จบเส้น (ยกนิ้ว หรือถูกระบบแย่งนิ้วไป) — เก็บเส้นที่ลากมาแล้ว และปลดล็อกการเลื่อนเสมอ */
+    const finish = () => {
+      lock(false);
+      const p = cur.current;
+      cur.current = '';
+      setLive('');
+      if (!p.includes('L')) return; // แตะจุดเดียว ไม่นับเป็นลายเซ็น
+      setPaths((x) => [...x, p]);
+      onChange(true);
+    };
     return {
+      // touch ธรรมดา (มาก่อนและไม่ขึ้นกับ responder): ล็อกตั้งแต่นิ้วแตะ ปลดเมื่อนิ้วสุดท้ายยก/ถูกยกเลิก
+      onTouchStart: () => lock(true),
+      onTouchEnd: (e: GestureResponderEvent) => {
+        if ((e.nativeEvent?.touches?.length ?? 0) === 0) lock(false);
+      },
+      onTouchCancel: () => lock(false),
       onStartShouldSetResponder: () => true,
       onMoveShouldSetResponder: () => true,
       // เลื่อนจอไม่แย่งนิ้วระหว่างเซ็น
       onResponderTerminationRequest: () => false,
       onResponderGrant: (e: GestureResponderEvent) => {
+        lock(true);
         cur.current = `M${at(e)}`;
         setLive(cur.current);
+        // Android: คืน true = กัน view ของ native (ScrollView แม่) แย่งนิ้ว (requestDisallowInterceptTouchEvent) —
+        // แบบเดียวกับค่าเริ่มต้นของ PanResponder (onShouldBlockNativeResponder)
+        return true;
       },
       onResponderMove: (e: GestureResponderEvent) => {
         cur.current += ` L${at(e)}`;
         setLive(cur.current);
       },
-      onResponderRelease: () => {
-        const p = cur.current;
-        cur.current = '';
-        setLive('');
-        if (!p.includes('L')) return; // แตะจุดเดียว ไม่นับเป็นลายเซ็น
-        setPaths((x) => [...x, p]);
-        onChange(true);
-      },
+      onResponderRelease: finish,
+      onResponderTerminate: finish,
     };
   }, [onChange]);
   const signed = paths.length > 0;

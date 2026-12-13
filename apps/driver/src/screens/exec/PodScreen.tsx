@@ -80,6 +80,8 @@ export function PodScreen() {
   const [pin, setPin] = useState('');
   const [rating, setRating] = useState<number | null>(null);
   const pad = useRef<SignaturePadHandle | null>(null);
+  // นิ้วอยู่ในช่องลายเซ็น = จอไม่เลื่อน (UAT 13 ธ.ค. — ลากเฉียง/แนวตั้งแล้วจอแย่งนิ้ว เส้นขาด)
+  const [signing, setSigning] = useState(false);
 
   if (!x.v || !x.st || !stop) {
     return (
@@ -192,7 +194,12 @@ export function PodScreen() {
   return (
     <View style={s.root} testID="screen-pod">
       <AppBar title={t('pod.title')} onBack={() => x.nav.goBack()} sync={x.sync} />
-      <ScrollView style={s.scroll} keyboardShouldPersistTaps="handled" testID="pod-scroll">
+      <ScrollView
+        style={s.scroll}
+        keyboardShouldPersistTaps="handled"
+        scrollEnabled={!signing}
+        testID="pod-scroll"
+      >
         {cam.denied ? <CamCallout onFix={() => void cam.fix()} /> : null}
         <View style={s.head}>
           <View style={s.headRow}>
@@ -230,7 +237,7 @@ export function PodScreen() {
             testID="pod-proof"
           />
           {proof === 'sig' ? (
-            <SignaturePad ref={pad} onChange={setHasSig} testID="pod-sig" />
+            <SignaturePad ref={pad} onChange={setHasSig} onSigning={setSigning} testID="pod-sig" />
           ) : (
             <>
               <PhotoStrip

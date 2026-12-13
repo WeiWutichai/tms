@@ -16,7 +16,7 @@ import { color, iconSize, radius, size, space, text } from '../../theme';
 import { num } from '../jobs/format';
 import { useCamera } from './capture';
 import { hhmm, minutesBetween } from './model';
-import { Block, SumRow } from './parts';
+import { Block, PhotoThumb, SumRow } from './parts';
 import { noticeOf, useStop } from './useStop';
 
 /**
@@ -190,6 +190,13 @@ export function EndScreen() {
                   <Icon n="camera" s={iconSize.lg} color={color.accent} />
                 </Pressable>
               </View>
+              {photo && recorded === null ? (
+                // UAT 13 ธ.ค.: ถ่ายแล้วต้องเห็นว่ารูปติด — รูปย่อ + เวลา (ชิ้นเดียวกับ M4/M12) · ถ่ายใหม่ = กดปุ่มกล้องอีกครั้ง (แทนรูปเดิม)
+                <View style={s.photoRow} testID="end-odo-photo-done">
+                  <PhotoThumb shot={photo} testID="end-odo-photo-thumb" />
+                  <Text style={s.photoNote}>{t('end.photoTaken')}</Text>
+                </View>
+              ) : null}
               {recorded !== null ? (
                 <Text style={s.dist}>{t('end.recorded')}</Text>
               ) : dist ? (
@@ -238,6 +245,8 @@ const s = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
+  photoRow: { flexDirection: 'row', alignItems: 'center', gap: space[12] },
+  photoNote: { ...text.body, flex: 1, color: color.text2 },
   dist: { ...text.body, color: color.text2, fontVariant: ['tabular-nums'] },
   end: { height: space[16] },
 });
