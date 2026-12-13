@@ -176,6 +176,49 @@ export function renderPrometheus(
     )(Math.round(s.disk.usedRatio * 10_000) / 10_000, { volume: 'files' });
   }
 
+  // H3 (review 12 ธ.ค. 2569): backup / WAL archive / ใบรับรอง TLS — มีเฉพาะเมื่อตั้งค่าให้ตรวจ
+  if (s.backup) {
+    const ba = o.family(
+      'tms_backup_age_seconds',
+      'gauge',
+      'วินาทีนับจาก backup สำเร็จล่าสุด ตามชนิด (-1 = ยังไม่เคยสำเร็จ)',
+    );
+    ba(s.backup.baseAgeSec ?? -1, { kind: 'base' });
+    ba(s.backup.filesSyncAgeSec ?? -1, { kind: 'files_sync' });
+    if (s.backup.offsite === 'enabled') {
+      ba(s.backup.offsiteAgeSec ?? -1, { kind: 'offsite' });
+      ba(s.backup.offsiteBaseAgeSec ?? -1, { kind: 'offsite_base' });
+    }
+    o.family(
+      'tms_backup_offsite_enabled',
+      'gauge',
+      'ตั้งค่าส่ง backup ออกนอกเครื่องแล้ว (1) / ยัง (0)',
+    )(s.backup.offsite === 'enabled' ? 1 : 0);
+  }
+  if (s.walArchive) {
+    o.family(
+      'tms_wal_archive_failing',
+      'gauge',
+      'archive_command ล้มครั้งล่าสุดหลังสำเร็จครั้งล่าสุด (1 = ล้มอยู่)',
+    )(s.walArchive.failing ? 1 : 0);
+    o.family(
+      'tms_wal_archive_failed_total',
+      'counter',
+      'จำนวนครั้งที่ archive WAL ล้ม (pg_stat_archiver.failed_count)',
+    )(s.walArchive.failedCount);
+    o.family(
+      'tms_wal_last_archived_age_seconds',
+      'gauge',
+      'วินาทีนับจาก archive WAL สำเร็จล่าสุด (-1 = ยังไม่เคย)',
+    )(s.walArchive.lastArchivedAgeSec ?? -1);
+  }
+  if (s.tls)
+    o.family(
+      'tms_tls_cert_expiry_seconds',
+      'gauge',
+      'วินาทีที่เหลือก่อนใบรับรอง TLS ของโดเมนหมดอายุ',
+    )(s.tls.secondsLeft, { target: s.tls.target });
+
   o.family(
     'tms_worker_heartbeat_age_seconds',
     'gauge',

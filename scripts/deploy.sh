@@ -3,27 +3,48 @@
 #
 #   scripts/deploy.sh <profile> <tag>              deploy: ตรวจ env → backup ก่อน (D-1) → migrate (D-2) → ขึ้น api/worker/web/proxy (D-3) → readyz
 #   scripts/deploy.sh <profile> --rollback [tag]   rollback (R-1): ถอย image ไป tag ก่อนหน้า (หรือที่ระบุ) — ไม่ย้อน migration (expand-only)
-#   ตัวเลือก: --skip-backup (เฉพาะ environment ที่ยังไม่มีข้อมูล) · --no-proxy (ไม่ขึ้น Caddy — ใช้ตอนซ้อมที่ไม่มีพอร์ต 80)
+#                                                  ไม่ทำ base backup (ไม่มี migration = ข้อมูลไม่เปลี่ยนรูป; WAL archive ครอบอยู่แล้ว) — อยากได้ใส่ --with-backup
+#   ตัวเลือก: --skip-backup (เฉพาะ environment ที่ยังไม่มีข้อมูล) · --with-backup (บังคับ base backup ตอน rollback)
+#            --no-proxy (ไม่ขึ้น Caddy — ใช้ตอนซ้อมที่ไม่มีพอร์ต 80)
 #
 #   profile = staging | production | ชื่ออื่น (ซ้อม) → ไฟล์ infra/deploy/<profile>.db.env + <profile>.env · project compose = tms-<profile>
 #   (ตั้ง TMS_PROJECT=<ชื่อ> เพื่อเปลี่ยนชื่อ project — เช่นซ้อมกู้คืน)
 #   ประวัติ: infra/deploy/state/<profile>.history (deploy/rollback/failed-*) · rollback ไม่ใส่ tag = ดู tag ที่ api รันอยู่จริงแล้วถอยไป tag สำเร็จก่อนหน้า
 set -euo pipefail
 root=$(cd "$(dirname "$0")/.." && pwd)
-profile=""; tag=""; rollback=0; skip_backup=0; no_proxy=0
+profile=""; tag=""; rollback=0; skip_backup=0; with_backup=0; no_proxy=0
 for a in "$@"; do
   case $a in
     --rollback) rollback=1 ;;
     --skip-backup) skip_backup=1 ;;
+    --with-backup) with_backup=1 ;;
     --no-proxy) no_proxy=1 ;;
     -*) echo "ไม่รู้จัก $a" >&2; exit 2 ;;
     *) if [ -z "$profile" ]; then profile=$a; else tag=$a; fi ;;
   esac
 done
-[ -n "$profile" ] || { sed -n '2,12p' "$0"; exit 2; }
+[ -n "$profile" ] || { sed -n '2,14p' "$0"; exit 2; }
+# H2 (review 12 ธ.ค. 2569): rollback ไม่ทำ base backup เป็นค่าเริ่ม (เดิมทุก rollback = base เต็มอีกชุดบนดิสก์เดียวกับฐาน)
+if [ $rollback = 1 ] && [ $with_backup = 0 ]; then skip_backup=1; fi
 dir="$root/infra/deploy"
 hist="$dir/state/$profile.history"
 mkdir -p "$dir/state"
+# L12: กัน deploy ซ้อนของ profile เดียวกัน (migration/สลับ container พร้อมกัน 2 รอบ) — lock ด้วย mkdir (atomic, ไม่พึ่ง flock)
+lock="$dir/state/$profile.lock"
+if ! mkdir "$lock" 2>/dev/null; then
+  # lock ค้างจากรอบที่ตายไปแล้ว (เครื่องเดียวกัน + pid ไม่อยู่) = ยึดต่อ · นอกนั้นหยุด
+  lpid=$(cat "$lock/pid" 2>/dev/null || true); lhost=$(cat "$lock/host" 2>/dev/null || true)
+  if [ -n "$lpid" ] && [ "$lhost" = "$(hostname)" ] && ! kill -0 "$lpid" 2>/dev/null; then
+    echo "lock ของ $profile ค้างจาก deploy ที่จบไปแล้ว (pid $lpid) — ยึดต่อ" >&2
+  else
+    echo "มี deploy ของ $profile กำลังรันอยู่ ($(cat "$lock/info" 2>/dev/null || echo "ไม่ทราบผู้รัน")) — ถ้าแน่ใจว่าค้างจากรอบที่ตายไปแล้ว: ลบโฟลเดอร์ $lock" >&2
+    exit 1
+  fi
+fi
+echo $$ > "$lock/pid"; hostname > "$lock/host"
+echo "pid $$ · $(whoami)@$(hostname) · $(date '+%F %T')" > "$lock/info"
+unlock() { rm -rf "$lock"; }
+trap unlock EXIT
 export TMS_APP_ENV_FILE="$dir/$profile.env"
 export COMPOSE_PROJECT_NAME=${TMS_PROJECT:-tms-$profile}
 dc() { docker compose -f "$dir/docker-compose.prod.yml" --env-file "$dir/$profile.db.env" --env-file "$dir/$profile.env" "$@"; }
@@ -65,6 +86,20 @@ if [ "$TMS_IMAGE_REPO" != tms ]; then step "ดึง image $TMS_IMAGE_REPO/*:$t
 for i in api web $([ $rollback = 1 ] || echo migrate); do
   docker image inspect "$TMS_IMAGE_REPO/$i:$tag" >/dev/null 2>&1 || { echo "ไม่พบ image $TMS_IMAGE_REPO/$i:$tag (scripts/deploy/build-images.sh $tag)" >&2; exit 1; }
 done
+# H1: image backup ของเราเอง (rclone) — deploy ต้องมี image ของ tag นี้ · rollback ไป tag ที่ build ก่อนมี image backup: ใช้ตัวที่รันอยู่ต่อ
+if [ "$TMS_IMAGE_REPO" != tms ]; then docker pull -q "$TMS_IMAGE_REPO/backup:$tag" >/dev/null 2>&1 || true; fi
+if docker image inspect "$TMS_IMAGE_REPO/backup:$tag" >/dev/null 2>&1; then
+  export TMS_BACKUP_TAG=$tag
+elif [ $rollback = 1 ]; then
+  cid=$(TMS_BACKUP_TAG=none dc ps -q backup 2>/dev/null | head -n1)
+  cur_backup=""
+  [ -z "$cid" ] || cur_backup=$(docker inspect -f '{{.Config.Image}}' "$cid" 2>/dev/null | sed -n "s#^$TMS_IMAGE_REPO/backup:##p")
+  [ -n "$cur_backup" ] || { echo "ไม่พบ image $TMS_IMAGE_REPO/backup:$tag และไม่มี container backup ของเรารันอยู่ — build ด้วย scripts/deploy/build-images.sh" >&2; exit 1; }
+  export TMS_BACKUP_TAG=$cur_backup
+  step "rollback: tag $tag ไม่มี image backup — ใช้ $TMS_IMAGE_REPO/backup:$cur_backup ที่รันอยู่ต่อ"
+else
+  echo "ไม่พบ image $TMS_IMAGE_REPO/backup:$tag (scripts/deploy/build-images.sh $tag)" >&2; exit 1
+fi
 
 step "ฐานข้อมูล + backup (project $COMPOSE_PROJECT_NAME)"
 dc up -d --wait postgres backup
@@ -72,18 +107,24 @@ dc up -d --wait postgres backup
 if [ $skip_backup = 0 ]; then
   step "D-1 base backup ก่อน deploy"
   dc exec -T backup sh /scripts/base-backup.sh
+elif [ $rollback = 1 ]; then
+  step "R-1 rollback: ข้าม base backup (ไม่มี migration — WAL archive ครอบอยู่; บังคับได้ด้วย --with-backup)"
 fi
 
 if [ $rollback = 0 ]; then
   step "D-2 migration (prisma migrate deploy + bootstrap-tenants)"
-  dc --profile migrate run --rm migrate
+  dc --profile migrate run --rm migrate || {
+    echo "!! migration ล้ม — API/worker รุ่นเดิมยังให้บริการอยู่ (ยังไม่ได้สลับ image) · อย่า deploy ซ้ำทันที: ทำตาม runbook §2.2 \"migration ล้ม\"" >&2
+    echo "   (ดูสถานะ: dc --profile migrate run --rm migrate node node_modules/prisma/build/index.js migrate status · ปลดแถวค้าง: migrate resolve --rolled-back <ชื่อ>)" >&2
+    exit 1
+  }
 else
   step "R-1 rollback: ไม่รัน migration (schema ใหม่ใช้กับโค้ดเก่าได้ — expand-only)"
 fi
 
 # ตั้งแต่จุดนี้ ถ้าล้ม = บันทึก failed-<action> (rollback ครั้งถัดไปจะไม่นับ tag นี้)
 # shellcheck disable=SC2154 # rc ถูกตั้งใน trap เอง
-trap 'rc=$?; [ $rc = 0 ] || echo "$(date -u +%FT%TZ) $tag failed-$action" >> "$hist"' EXIT
+trap 'rc=$?; [ $rc = 0 ] || echo "$(date -u +%FT%TZ) $tag failed-$action" >> "$hist"; unlock' EXIT
 services=(api worker web); [ $no_proxy = 1 ] || services+=(proxy)
 step "D-3 ขึ้น ${services[*]} ที่ tag $tag"
 dc up -d --wait --wait-timeout "${DEPLOY_WAIT_SEC:-300}" "${services[@]}"
@@ -106,5 +147,5 @@ if [ $no_proxy = 0 ]; then
   [ $ok = 1 ] || { echo "proxy ไม่ตอบ — ดู: docker compose logs proxy" >&2; exit 1; }
 fi
 echo "$(date -u +%FT%TZ) $tag $action" >> "$hist"
-trap - EXIT
+trap unlock EXIT
 step "เสร็จ — ต่อด้วย smoke D-4 (runbook §2) และดู error rate 15 นาที (D-5)"

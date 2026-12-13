@@ -29,10 +29,14 @@ esac
 # shellcheck disable=SC1090
 set -a; . "$KEYSTORE_ENV"; set +a
 : "${STORE_FILE:?}" "${STORE_PASSWORD:?}" "${KEY_ALIAS:?}" "${KEY_PASSWORD:?}"
-case "$(cd "$(dirname "$STORE_FILE")" && pwd)" in
-  "$(git -C "$APP_DIR" rev-parse --show-toplevel)"/apps/* | "$(git -C "$APP_DIR" rev-parse --show-toplevel)"/packages/*)
-    echo "keystore ต้องอยู่นอก repo" >&2; exit 1 ;;
-esac
+# L9 (review 12 ธ.ค. 2569): ปฏิเสธ keystore ที่อยู่**ที่ใดก็ตาม**ใน repo (เดิมกันเฉพาะ apps/ และ packages/ — วางที่ราก/infra ผ่านได้)
+#   ไฟล์ค่ากุญแจ (KEYSTORE_ENV) ก็เช่นกัน
+repo_top=$(cd "$(git -C "$APP_DIR" rev-parse --show-toplevel)" && pwd -P)
+for f in "$STORE_FILE" "$KEYSTORE_ENV"; do
+  case "$(cd "$(dirname "$f")" && pwd -P)/" in
+    "$repo_top"/*) echo "keystore และไฟล์ค่ากุญแจต้องอยู่นอก repo ($f)" >&2; exit 1 ;;
+  esac
+done
 
 if [ -z "${JAVA_HOME:-}" ] && [ -d "/Applications/Android Studio.app/Contents/jbr/Contents/Home" ]; then
   export JAVA_HOME="/Applications/Android Studio.app/Contents/jbr/Contents/Home"
@@ -60,6 +64,8 @@ VERSION_CODE=$(node -p "require('./app.json').expo.android.versionCode || 1")
 
 fail=0
 for abi in "${ABIS[@]}"; do
+  # หมายเหตุ (review 12 ธ.ค. 2569 L9): รหัส keystore ยังส่งเป็น -P จึงเห็นใน `ps` ของเครื่อง build ระหว่าง build —
+  #   build บนเครื่องที่ใช้คนเดียวเท่านั้น (ย้ายไปส่งทาง environment ต้องทดสอบกับ build จริงก่อน — ยังไม่ได้ทำ)
   (cd android && ./gradlew assembleRelease --no-daemon \
     -PreactNativeArchitectures="$abi" \
     -Pandroid.injected.signing.store.file="$STORE_FILE" \

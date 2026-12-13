@@ -1,5 +1,6 @@
-import { Injectable, OnModuleDestroy } from '@nestjs/common';
+import { Injectable, Logger, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { PrismaClient } from '@prisma/client';
+import { isLocalEnv } from '../auth/tokens';
 import { tenantExtension } from './tenant-extension';
 
 /**
@@ -30,8 +31,39 @@ export type AppClient = ReturnType<typeof createAppClient>;
  * - platform: role `tms_platform` (BYPASSRLS) — worker หยิบงานข้าม tenant, admin portal, seed
  * ห้ามใช้ platform ใน controller ของ tenant
  */
+/**
+ * review 12 ธ.ค. 2569 L3 — role ของ `APP_DATABASE_URL` ต้อง**ไม่มี** BYPASSRLS / superuser: ถ้าวันหนึ่งชี้ไป user หลักของฐาน
+ * (เช่นย้ายไป managed PostgreSQL แล้วใช้ user เดียว) RLS จะหายเงียบ ๆ — query ดิบไม่มีชั้นอื่นกัน
+ * นอก dev/test: role ผิด หรือ**ตรวจไม่ได้** (ต่อฐานไม่ได้ตอนบูต) = ไม่ยอมเริ่ม (fail closed; container เริ่มใหม่เองเมื่อฐานพร้อม)
+ * dev/test: role ผิด = เตือนอย่างเดียว · ต่อฐานไม่ได้ = ข้าม
+ */
+export async function assertAppRoleRestricted(
+  db: { $queryRaw: (q: TemplateStringsArray, ...v: unknown[]) => PromiseLike<unknown> },
+  local = isLocalEnv(),
+  warn: (m: string) => void = (m) => new Logger('Prisma').warn(m),
+): Promise<void> {
+  let rows: { name: string; bypass: boolean }[];
+  try {
+    rows = (await db.$queryRaw`
+      SELECT rolname AS name, (rolbypassrls OR rolsuper) AS bypass FROM pg_roles WHERE rolname = current_user`) as {
+      name: string;
+      bypass: boolean;
+    }[];
+  } catch (e) {
+    const m = `ตรวจ role ของ APP_DATABASE_URL ไม่ได้ (${(e as Error).name}) — ยืนยันไม่ได้ว่า RLS บังคับอยู่`;
+    if (!local) throw new Error(m);
+    return; // dev/test: ไม่มีฐาน (เช่น openapi:export) = ข้ามเงียบ ๆ — ไม่บังคับในเครื่องอยู่แล้ว
+  }
+  const r = rows[0];
+  if (!r || r.bypass) {
+    const m = `role '${r?.name ?? '?'}' ของ APP_DATABASE_URL มี BYPASSRLS หรือเป็น superuser — RLS แยกข้อมูล tenant จะไม่ทำงาน (ต้องใช้ role แอปที่ NOBYPASSRLS เช่น tms_app)`;
+    if (!local) throw new Error(m);
+    warn(m);
+  }
+}
+
 @Injectable()
-export class PrismaService implements OnModuleDestroy {
+export class PrismaService implements OnModuleInit, OnModuleDestroy {
   readonly app: AppClient;
   readonly platform: PrismaClient;
 
@@ -42,6 +74,11 @@ export class PrismaService implements OnModuleDestroy {
       throw new Error('APP_DATABASE_URL / PLATFORM_DATABASE_URL required');
     this.app = createAppClient(appUrl);
     this.platform = new PrismaClient({ datasources: { db: { url: platformUrl } } });
+  }
+
+  /** API และ worker (ทุก context ของ Nest) ตรวจ role แอปตอนเริ่ม — L3 */
+  async onModuleInit(): Promise<void> {
+    await assertAppRoleRestricted(this.app);
   }
 
   async onModuleDestroy(): Promise<void> {

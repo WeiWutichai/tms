@@ -61,7 +61,7 @@ function metricsAuthorized(req: Request): boolean | null {
 /**
  * ST9-T19 health / readiness / metrics (ใช้โดยระบบเฝ้าดู ไม่ใช่ UI)
  * - `/v1/healthz` liveness: process ตอบได้ (ไม่แตะฐาน)
- * - `/v1/readyz` readiness: ฐานข้อมูล + migration ครบ (503 ถ้าไม่พร้อม) · worker หยุด = `degraded` (ยัง 200)
+ * - `/v1/readyz` readiness: ฐานข้อมูล + migration ครบ (503 ถ้าไม่พร้อม) · worker หยุด = `degraded` (ยัง 200) · ผล cache 3 วิใน process
  * - `/v1/metrics` Prometheus text — ต้องส่ง `Authorization: Bearer <METRICS_TOKEN>` (ไม่ตั้ง = 404) และควรจำกัดเครือข่ายที่ proxy ด้วย
  */
 @ApiTags('platform')
@@ -87,12 +87,13 @@ export class MonitoringController {
   @ApiOperation({
     summary: 'Readiness — ฐานข้อมูล + migration + heartbeat ของ worker',
     description:
-      '200 = รับคำขอได้ (`degraded` = worker ไม่ส่ง heartbeat เกิน 3 นาที — งานเบื้องหลังหยุด แต่ API ใช้ได้) · 503 = ฐานข้อมูลล่ม/migration ไม่ครบ',
+      '200 = รับคำขอได้ (`degraded` = worker ไม่ส่ง heartbeat เกิน 3 นาที — งานเบื้องหลังหยุด แต่ API ใช้ได้ หรือ `migrations: failed` = migration ของรุ่นถัดไปล้มตอน deploy โดยรุ่นที่รันอยู่ยังใช้ได้) · 503 = ฐานข้อมูลล่ม/migration ที่รุ่นนี้ต้องใช้ยังไม่ครบ · ผลเก็บไว้ไม่เกิน 3 วินาที',
   })
   @ApiOkResponse({ type: ReadinessDto })
   @ApiResponse({ status: 503, type: ReadinessDto, description: 'ไม่พร้อม (ฐานข้อมูล/migration)' })
   async readyz(@Res({ passthrough: true }) res: Response): Promise<ReadinessDto> {
-    const r = await this.availability.readiness(this.clock.now());
+    // M4: ผลเก็บใน process 3 วิ (READYZ_CACHE_MS) — endpoint public ไม่มีเพดาน ต้องไม่ให้ยิงถี่แล้วกิน pool ฐานข้อมูล
+    const r = await this.availability.readinessCached(this.clock.now());
     if (r.status === 'down') res.status(503);
     res.setHeader('Cache-Control', 'no-store');
     return r;

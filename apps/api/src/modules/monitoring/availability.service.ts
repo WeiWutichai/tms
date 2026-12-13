@@ -43,7 +43,7 @@ export interface MonthlyAvailability {
 }
 
 /** รายการ migration ที่ build มาด้วย (prisma/migrations) — ไม่เจอโฟลเดอร์ = ไม่ตรวจ */
-function expectedMigration(): string | null {
+function expectedMigrations(): string[] | null {
   for (const dir of [
     resolve(process.cwd(), 'prisma/migrations'),
     resolve(__dirname, '../../../prisma/migrations'),
@@ -53,14 +53,40 @@ function expectedMigration(): string | null {
         .filter((d) => d.isDirectory() && /^\d{4}_/.test(d.name))
         .map((d) => d.name)
         .sort();
-      if (names.length) return names[names.length - 1]!;
+      if (names.length) return names;
     } catch {
       /* ลองที่ถัดไป */
     }
   }
   return null;
 }
-const EXPECTED_MIGRATION = expectedMigration();
+const EXPECTED_MIGRATIONS = expectedMigrations();
+
+/**
+ * สถานะ migration ของฐานเทียบกับชุดที่โค้ดนี้ build มาด้วย (review 12 ธ.ค. 2569 M2 ข้อ 3 + L12)
+ * - `pending` = มี migration ที่โค้ดนี้ต้องใช้แต่ฐานยังไม่มี (เทียบ**ทั้งชุดตามชื่อ** — เดิมเทียบแค่ชื่อสูงสุด จึงไม่เห็น migration เลขต่ำ
+ *   ที่ merge ทีหลัง) → โค้ดนี้ยังไม่ควรรับคำขอ
+ * - `failed` = ฐานมีแถวค้าง (เริ่มแล้วไม่จบ ยังไม่ `migrate resolve`) แต่ชุดที่โค้ดนี้ต้องใช้ครบแล้ว = migration ของ**รุ่นถัดไป**ล้มตอน deploy
+ *   (rollback ทั้งไฟล์ — schema ที่โค้ดนี้ใช้ไม่ถูกแตะ) → โค้ดนี้ยังให้บริการปกติ: `blocking: false`
+ *   ไม่รู้ชุดที่ต้องใช้ (ไม่มีโฟลเดอร์ migration) + มีแถวค้าง = ถือว่า blocking ไว้ก่อน
+ */
+export function migrationState(
+  rows: { name: string; finished: boolean; rolledBack: boolean }[],
+  expected: readonly string[] | null,
+): { migrations: 'ok' | 'pending' | 'failed'; blocking: boolean } {
+  const applied = new Set(rows.filter((r) => r.finished && !r.rolledBack).map((r) => r.name));
+  const broken = rows.some((r) => !r.finished && !r.rolledBack);
+  if (expected?.some((n) => !applied.has(n))) return { migrations: 'pending', blocking: true };
+  if (broken) return { migrations: 'failed', blocking: !expected };
+  return { migrations: 'ok', blocking: false };
+}
+
+/** M4: อายุ cache ของ /v1/readyz ใน process (มิลลิวินาที) — `READYZ_CACHE_MS` ค่าเริ่ม 3000 · 0 = ไม่เก็บ · สูงสุด 60000 */
+export function readyzCacheMs(raw = process.env.READYZ_CACHE_MS): number {
+  if (raw === undefined || raw.trim() === '') return 3000;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= 0 ? Math.min(n, 60_000) : 3000;
+}
 
 export interface Readiness {
   status: 'ok' | 'degraded' | 'down';
@@ -78,20 +104,45 @@ export interface Readiness {
 export class AvailabilityService {
   private readonly logger = new Logger('Availability');
   private readonly startedAt = new Date();
+  private readyCache: { at: number; value: Readiness } | null = null;
+  private readyInFlight: Promise<Readiness> | null = null;
   constructor(private readonly prisma: PrismaService) {}
+
+  /**
+   * M4 (review 12 ธ.ค. 2569): `/v1/readyz` เป็น public ไม่มีเพดาน และอ่านฐานผ่าน pool platform ที่ AuthGuard ใช้ตรวจ session ทุกคำขอ
+   * → เก็บผลใน process `READYZ_CACHE_MS` (3 วิ) และรวมคำขอที่เข้ามาพร้อมกันเป็นการอ่านฐานรอบเดียว:
+   * ยิงถี่แค่ไหนก็อ่านฐานไม่เกิน ~1 รอบ/3 วิ ต่อ API 1 ตัว · ผลช้าสุด 3 วิ (ตัวเฝ้าภายนอก/ self-probe ตรวจทุก 1 นาที — ไม่กระทบ)
+   */
+  async readinessCached(now = new Date(), ttlMs = readyzCacheMs()): Promise<Readiness> {
+    if (ttlMs <= 0) return this.readiness(now);
+    const c = this.readyCache;
+    if (c && performance.now() - c.at < ttlMs) return c.value;
+    this.readyInFlight ??= this.readiness(now)
+      .then((value) => {
+        this.readyCache = { at: performance.now(), value };
+        return value;
+      })
+      .finally(() => {
+        this.readyInFlight = null;
+      });
+    return this.readyInFlight;
+  }
 
   async readiness(now = new Date()): Promise<Readiness> {
     const db = this.prisma.platform;
     let dbOk = true;
     let migrations: Readiness['migrations'] = 'unknown';
+    let migrationsBlocking = false;
     try {
-      const [m] = await db.$queryRaw<{ latest: string | null; broken: number }[]>`
-        SELECT max(migration_name) FILTER (WHERE finished_at IS NOT NULL AND rolled_back_at IS NULL) AS latest,
-               count(*) FILTER (WHERE finished_at IS NULL AND rolled_back_at IS NULL)::int AS broken
+      const rows = await db.$queryRaw<{ name: string; finished: boolean; rolled_back: boolean }[]>`
+        SELECT migration_name AS name, finished_at IS NOT NULL AS finished, rolled_back_at IS NOT NULL AS rolled_back
           FROM _prisma_migrations`;
-      if (m?.broken) migrations = 'failed';
-      else if (EXPECTED_MIGRATION && (m?.latest ?? '') < EXPECTED_MIGRATION) migrations = 'pending';
-      else migrations = 'ok';
+      const m = migrationState(
+        rows.map((r) => ({ name: r.name, finished: r.finished, rolledBack: r.rolled_back })),
+        EXPECTED_MIGRATIONS,
+      );
+      migrations = m.migrations;
+      migrationsBlocking = m.blocking;
     } catch {
       // _prisma_migrations อ่านไม่ได้: ลอง SELECT 1 แยกว่าฐานล่มหรือแค่ไม่มีตาราง/สิทธิ์
       try {
@@ -116,10 +167,11 @@ export class AvailabilityService {
       }
     }
     // worker หยุด ≠ API รับคำขอไม่ได้ → `degraded` (200) ไม่ถอด instance ออกจาก load balancer ทั้งชุด
+    // migration ของรุ่นถัดไปล้ม (ชุดของโค้ดนี้ครบ) ก็ `degraded` เช่นกัน — ยังให้บริการปกติ แต่ต้องมีคนจัดการ (runbook §2.2)
     const status: Readiness['status'] =
-      !dbOk || migrations === 'pending' || migrations === 'failed'
+      !dbOk || migrationsBlocking
         ? 'down'
-        : worker === 'ok'
+        : worker === 'ok' && migrations !== 'failed'
           ? 'ok'
           : 'degraded';
     return { status, db: dbOk ? 'ok' : 'down', migrations, worker, workerHeartbeatAgeSec: age };

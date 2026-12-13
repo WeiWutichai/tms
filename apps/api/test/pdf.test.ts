@@ -75,4 +75,25 @@ describe('LocalFileStore (immutable)', () => {
     writeFileSync(path, 'tampered');
     await expect(store.put(tenant, Buffer.from('pdf-2'), 'pdf')).rejects.toThrow(/immutable/);
   });
+
+  it('ลบไฟล์/namespace → จดรายการที่ตั้งใจลบลง .purged/<วัน>.log (backup ลบสำเนาตามรายการนี้ — review 12 ธ.ค. H2)', async () => {
+    const a = await store.put(tenant, Buffer.from('export-1'), 'zip');
+    const ns = '11111111-2222-4333-8444-555555555555';
+    await store.put(ns, Buffer.from('signup-doc'), 'pdf');
+    await store.remove(a.key);
+    await store.remove(a.key); // ลบซ้ำได้ (จดซ้ำ — ตัวอ่านข้ามรายการที่ไม่มีในสำเนาแล้ว)
+    await store.removeNamespace(ns);
+    expect(await store.exists(a.key)).toBe(false);
+    const log = readFileSync(
+      join(root, '.purged', `${new Date().toISOString().slice(0, 10)}.log`),
+      'utf8',
+    );
+    expect(log).toBe(`F ${a.key}\nF ${a.key}\nD ${ns}\n`);
+    // รูปแบบบรรทัดต้องตรงกับตัวกรองใน scripts/backup/files-sync.sh
+    for (const line of log.trim().split('\n'))
+      expect(line).toMatch(
+        /^(F [0-9a-f-]{36}\/[0-9a-f]{64}\.[a-z0-9]{1,8}|D [0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/,
+      );
+    await expect(store.remove('../x')).rejects.toThrow(/invalid key/);
+  });
 });
