@@ -1,6 +1,6 @@
 import { useNavigation, useRoute, type RouteProp } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppBar } from '../../components/AppBar';
@@ -69,6 +69,8 @@ export function DvirScreen() {
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [odo, setOdo] = useState('');
   const [busy, setBusy] = useState(false);
+  /** กันกดซ้ำก่อนจอ render ใหม่ (state `busy` ยังเป็นค่าเดิมในรอบ render เดียวกัน — review 12 ธ.ค. L-4) */
+  const lock = useRef(false);
   const [askReason, setAskReason] = useState(false);
   const [reason, setReason] = useState('');
 
@@ -126,7 +128,8 @@ export function DvirScreen() {
   };
 
   const submit = async () => {
-    if (busy || !tpl || km === null || !vehicleId) return;
+    if (lock.current || !tpl || km === null || !vehicleId) return;
+    lock.current = true;
     setBusy(true);
     try {
       const failed = list.filter((x) => marks[x.code] === 'FAIL');
@@ -176,13 +179,15 @@ export function DvirScreen() {
       app.onError(e);
       say(t('job.recordFailed'));
     } finally {
+      lock.current = false;
       setBusy(false);
     }
   };
 
   const override = async () => {
     const why = reason.trim();
-    if (busy || why.length < DVIR_OVERRIDE_MIN || !state.clientEventId) return;
+    if (lock.current || why.length < DVIR_OVERRIDE_MIN || !state.clientEventId) return;
+    lock.current = true;
     setBusy(true);
     try {
       const ref = state.clientEventId;
@@ -202,6 +207,7 @@ export function DvirScreen() {
       app.onError(e);
       say(t('job.recordFailed'));
     } finally {
+      lock.current = false;
       setBusy(false);
     }
   };

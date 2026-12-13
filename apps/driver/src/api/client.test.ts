@@ -6,6 +6,7 @@ import { __catalogs } from '../i18n';
 import { assertV1Path, createDriverApi, parseRetryAfter, type ApiState } from './client';
 import {
   ApiProblemError,
+  RefreshRefusedError,
   NetworkError,
   SessionExpiredError,
   UpgradeRequiredError,
@@ -367,6 +368,71 @@ describe('401 → refresh → S5', () => {
     );
     await expect(api.today()).rejects.toMatchObject({ status: 503, permanent: false });
     expect(kv.data.has(SESSION_KEY)).toBe(true);
+  });
+
+  it('review M-5: refresh ได้ 4xx ที่ไม่ได้บอกว่า session ตาย (บริษัทถูกระงับ 403 / proxy 403·404 / เวอร์ชัน API 400) → คง token ไว้ ไม่ไป S5', async () => {
+    const cases: [number, string | null][] = [
+      [403, 'driver_tenant_unavailable'],
+      [403, 'driver_app_not_enabled'],
+      [400, 'invalid_api_version'],
+      [403, null], // HTML จาก proxy
+      [404, null],
+    ];
+    for (const [status, code] of cases) {
+      const { api, kv, states } = setup((r) =>
+        r.path === '/v1/oauth/token'
+          ? code
+            ? problem(status, code)
+            : new Response('<html>blocked</html>', { status })
+          : problem(401, 'unauthorized'),
+      );
+      const e = await api.today().catch((x: unknown) => x);
+      expect(e).toBeInstanceOf(ApiProblemError);
+      expect(e).toBeInstanceOf(RefreshRefusedError); // คิวแยกจาก 400/422 ของรายการได้
+      expect(e).not.toBeInstanceOf(SessionExpiredError);
+      expect((e as ApiProblemError).status).toBe(status);
+      expect(states).toEqual([]);
+      expect(api.state().kind).not.toBe('sessionExpired');
+      expect(JSON.parse(kv.data.get(SESSION_KEY)!)).toMatchObject({ refreshToken: 'ref-1' });
+    }
+  });
+
+  it('review M-5: หลังบริษัทกลับมาใช้ได้ refresh ด้วย token เดิมผ่าน → ใช้งานต่อ (ไม่ต้อง OTP/QR ใหม่)', async () => {
+    let blocked = true;
+    const { api, seen } = setup((r) => {
+      if (r.path === '/v1/oauth/token')
+        return blocked ? problem(403, 'driver_tenant_unavailable') : json(200, tokenBody(6));
+      return r.headers.get('Authorization') === 'Bearer acc-6'
+        ? json(200, today)
+        : problem(401, 'unauthorized');
+    });
+    await expect(api.today()).rejects.toMatchObject({ code: 'driver_tenant_unavailable' });
+    blocked = false;
+    await api.today();
+    expect(
+      seen
+        .filter((s) => s.path === '/v1/oauth/token')
+        .map((s) => (s.body as { refresh_token: string }).refresh_token),
+    ).toEqual(['ref-1', 'ref-1']);
+  });
+
+  it('review M-5: invalid_grant ครั้งแรก (แพ้การแย่งหมุน token กับคำขอของตัวเองที่คำตอบหาย) → ลองอีกครั้งด้วย token เดิม ผ่าน = ไม่ไป S5', async () => {
+    let n = 0;
+    const { api, kv, seen } = setup((r) => {
+      if (r.path === '/v1/oauth/token')
+        return ++n === 1 ? problem(400, 'invalid_grant') : json(200, tokenBody(7));
+      return r.headers.get('Authorization') === 'Bearer acc-7'
+        ? json(200, today)
+        : problem(401, 'unauthorized');
+    });
+    await api.today();
+    expect(api.state().kind).not.toBe('sessionExpired');
+    expect(JSON.parse(kv.data.get(SESSION_KEY)!)).toMatchObject({ refreshToken: 'ref-7' });
+    expect(
+      seen
+        .filter((s) => s.path === '/v1/oauth/token')
+        .map((s) => (s.body as { refresh_token: string }).refresh_token),
+    ).toEqual(['ref-1', 'ref-1']);
   });
 
   it('access token ใกล้หมด → refresh ก่อนส่ง (ไม่ต้องรอ 401)', async () => {

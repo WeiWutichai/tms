@@ -1,17 +1,20 @@
 import {
   ApiProblemError,
   NetworkError,
+  RefreshRefusedError,
   SessionExpiredError,
   UpgradeRequiredError,
 } from '../api/errors';
 import { memoryKv } from '../api/session';
 import { seqUuid } from '../api/testing';
 import type { DriverSyncBatch, DriverSyncResult } from '../api/types';
-import { migrate, type SqlDb } from './db';
+import { getMeta, migrate, setMeta, type SqlDb } from './db';
 import { dbFileName, dbKeyFor, dbKeyName } from './keys';
 import {
   BACKOFF_MS,
   FILE_WARN_BYTES,
+  OWNER_CHANGE_KEEP_META,
+  PURGE_EVERY_MS,
   createSyncEngine,
   type Gps,
   type QueuedFile,
@@ -396,6 +399,66 @@ describe('ส่งเมื่อออนไลน์', () => {
       });
     },
   );
+
+  it('review รอบ 2: ต่ออายุ token ถูกปฏิเสธด้วย 400/422 ที่ไม่ใช่ session ตาย (RefreshRefusedError) ขณะมีคิว + ไฟล์ → หยุดแบบ blocked ไม่มีรายการ/ไฟล์ failed · ลองใหม่ตาม backoff แล้วส่งได้', async () => {
+    const { engine, server, scheduler, clock, db } = await setup({ online: true });
+    const refused = () =>
+      new RefreshRefusedError({
+        type: 'about:blank',
+        title: 'invalid_api_version',
+        status: 400,
+        code: 'invalid_api_version',
+      });
+    const origSync = server.transport.syncBatch;
+    const origUpload = server.transport.uploadFile;
+    let mode: 'sync' | 'upload' | 'ok' = 'sync';
+    server.transport.syncBatch = async (b, k) => {
+      if (mode === 'sync') throw refused();
+      return origSync(b, k);
+    };
+    server.transport.uploadFile = async (f) => {
+      if (mode === 'upload') throw refused();
+      return origUpload(f);
+    };
+    for (let i = 0; i < 3; i++)
+      await engine.recordStopEvent({
+        ...ev(`s${i}`, { occurredAt: T0 + i }),
+        files: [{ kind: 'POD_PHOTO', uri: `file://r${i}.jpg`, mime: 'image/jpeg', bytes: 10 }],
+      });
+    await settle();
+    // ทั้ง batch ถูกคืนเข้าคิว (ไม่แยกส่งทีละรายการ ไม่ failed)
+    expect(await engine.status()).toMatchObject({
+      pending: 3,
+      failed: 0,
+      pendingFiles: 3,
+      failedFiles: 0,
+      paused: 'blocked',
+      pauseError: { code: 'invalid_api_version', status: 400 },
+    });
+    expect(scheduler.pending()).toEqual([5_000]);
+    expect((await engine.signOutCheck()).failed).toBe(0);
+    // รายการส่งได้แล้ว แต่ refresh ล้มตอนอัปโหลดไฟล์ → ไฟล์ยังอยู่ในคิว (ไม่ failed)
+    mode = 'upload';
+    clock.advance(5_000);
+    await scheduler.tick();
+    await settle();
+    expect(await engine.status()).toMatchObject({
+      pending: 0,
+      failed: 0,
+      pendingFiles: 3,
+      failedFiles: 0,
+      paused: 'blocked',
+    });
+    expect(await db.getAllAsync<{ state: string }>('SELECT DISTINCT state FROM files', [])).toEqual(
+      [{ state: 'queued' }],
+    );
+    mode = 'ok';
+    await engine.retryFailed();
+    await settle();
+    expect(await engine.status()).toMatchObject({ pendingFiles: 0, failedFiles: 0, paused: null });
+    server.transport.syncBatch = origSync;
+    server.transport.uploadFile = origUpload;
+  });
 
   it('blocked (403) → เน็ตหลุดแล้วกลับมา → ลองใหม่ทันที (ไม่ค้าง blocked ถาวร) → server รับแล้วส่งได้', async () => {
     const { engine, server, network, scheduler } = await setup({ online: true });
@@ -843,6 +906,146 @@ describe('นาฬิกา ออฟไลน์นาน และ purge', ()
     await engine.observeTrips([{ id: 'trip-1', status: 'IN_PROGRESS' }]);
     clock.advance(7 * 24 * 3600_000);
     expect((await engine.purge()).trips).toBe(1);
+  });
+
+  it('review M-1: purgeIfDue (เรียกหลัง /today ทุกครั้ง) → purge จริงไม่ถี่กว่า 6 ชม. · ถึงรอบ = ลบเที่ยวที่ปิดเกิน 7 วัน + ไฟล์รูป', async () => {
+    const { engine, clock, removed, db } = await setup({ online: true });
+    await engine.recordStopEvent({
+      ...ev(),
+      files: [{ kind: 'POD_PHOTO', uri: 'file://p1.jpg', mime: 'image/jpeg', bytes: 10 }],
+    });
+    await engine.syncNow();
+    await engine.observeTrips([{ id: 'trip-1', status: 'COMPLETED' }]);
+    expect(await engine.purgeIfDue()).toEqual({ trips: 0, items: 0, files: 0 }); // ครั้งแรก = ทำ (ยังไม่ครบ 7 วัน)
+    clock.advance(PURGE_EVERY_MS - 1);
+    expect(await engine.purgeIfDue()).toBeNull(); // ยังไม่ถึงรอบ
+    clock.advance(7 * 24 * 3600_000);
+    expect(await engine.purgeIfDue()).toEqual({ trips: 1, items: 1, files: 1 });
+    expect(removed).toEqual(['file://p1.jpg']);
+    expect(await db.getAllAsync('SELECT 1 FROM files', [])).toEqual([]);
+    expect(await engine.purgeIfDue()).toBeNull();
+    // นาฬิกาเครื่องถอยหลัง (เวลาล่าสุดอยู่ในอนาคต) → ไม่ค้างรอ ทำเลย
+    clock.set(T0);
+    expect(await engine.purgeIfDue()).toEqual({ trips: 0, items: 0, files: 0 });
+  });
+
+  it('review M-1: removeLocalFiles (ก่อนลบฐานตอนออกจากระบบ) → ลบไฟล์รูปทุกไฟล์ที่ฐานอ้าง', async () => {
+    const { engine, removed } = await setup({ online: true });
+    await engine.recordStopEvent({
+      ...ev(),
+      files: [
+        { kind: 'POD_PHOTO', uri: 'file://a.jpg', mime: 'image/jpeg', bytes: 10 },
+        { kind: 'POD_SIGNATURE', uri: 'file://s.png', mime: 'image/png', bytes: 10 },
+      ],
+    });
+    await engine.syncNow();
+    expect(await engine.removeLocalFiles()).toBe(2);
+    expect(removed.sort()).toEqual(['file://a.jpg', 'file://s.png']);
+  });
+
+  it('review M-1/M-2/L-3: เจ้าของฐานเปลี่ยน (คิวของคนก่อนว่าง) → ลบไฟล์รูปที่อัปโหลดแล้ว · meta ของคนก่อน (โปรไฟล์/ข้อความ/"อ่านทั้งหมด" ค้างส่ง/เงินเบิก) · จุด GPS ที่ไม่ได้ส่ง — คงค่าของเครื่อง/บริษัท', async () => {
+    const db = nodeSqlite();
+    await migrate(db);
+    const mk = async (driverId: string) => {
+      const clock = fakeClock(T0);
+      const server = fakeServer(clock);
+      const removed: string[] = [];
+      const engine = createSyncEngine({
+        db,
+        transport: server.transport,
+        clock,
+        network: fakeNetwork(true),
+        scheduler: fakeScheduler(clock),
+        newId: randomUuid,
+        driverId,
+        removeFile: async (u) => {
+          removed.push(u);
+        },
+      });
+      await engine.start();
+      return { engine, removed };
+    };
+    const a = await mk('d1');
+    await a.engine.recordStopEvent({
+      ...ev(),
+      files: [{ kind: 'POD_PHOTO', uri: 'file://a1.jpg', mime: 'image/jpeg', bytes: 10 }],
+    });
+    await a.engine.syncNow();
+    await a.engine.applySettings({ offlineEnabled: true, offlineMaxHours: 48 });
+    for (const k of ['me.cache', 'inbox.cache', 'ops.expenses', 'jobs.ackCancelled', 'lastSyncMs'])
+      await setMeta(db, k, JSON.stringify({ owner: 'd1' }));
+    await setMeta(db, 'inbox.pendingRead', '[null]'); // A กด "อ่านทั้งหมด" ตอนออฟไลน์
+    await setMeta(db, 'recovery', '{"reason":"key_missing"}');
+    const pos = (driver: string | null) =>
+      db.runAsync(
+        `INSERT INTO positions (trip_id, occurred_ms, body, state, driver_id, created_ms) VALUES ('t', 1, '{}', 'pending', ?, 1)`,
+        [driver],
+      );
+    await pos('d1');
+    await pos(null);
+    await pos('d2');
+    a.engine.stop();
+    expect(a.removed).toEqual([]);
+
+    const b = await mk('d2');
+    expect((await b.engine.status()).paused).toBeNull();
+    expect(b.removed).toEqual(['file://a1.jpg']);
+    const keys = (await db.getAllAsync<{ k: string }>('SELECT k FROM meta ORDER BY k', [])).map(
+      (x) => x.k,
+    );
+    expect(keys).toEqual([
+      'clockOffsetMs',
+      'offlineEnabled',
+      'offlineMaxHours',
+      'ownerDriverId',
+      'recovery',
+    ]);
+    for (const k of keys) expect(OWNER_CHANGE_KEEP_META).toContain(k);
+    expect(await getMeta(db, 'ownerDriverId')).toBe('d2');
+    expect(await getMeta(db, 'offlineMaxHours')).toBe('48');
+    expect(await getMeta(db, 'inbox.pendingRead')).toBeNull();
+    expect(
+      await db.getAllAsync<{ driver_id: string | null }>('SELECT driver_id FROM positions', []),
+    ).toEqual([{ driver_id: 'd2' }]);
+    expect(await db.getAllAsync('SELECT 1 FROM files', [])).toEqual([]);
+    // คนเดิมเปิดใหม่ = ไม่ล้าง meta ของตัวเอง
+    await setMeta(db, 'me.cache', '{"owner":"d2"}');
+    b.engine.stop();
+    const b2 = await mk('d2');
+    expect(await getMeta(db, 'me.cache')).toBe('{"owner":"d2"}');
+    b2.engine.stop();
+  });
+
+  it('review L-2: stop() ระหว่างรอบที่กำลังส่ง → รอบนั้นจบด้วย error (ฐานปิดแล้ว) ไม่ตั้ง timer ลองใหม่ · syncNow / purgeIfDue หลัง stop ไม่ทำอะไร', async () => {
+    const { engine, server, scheduler } = await setup({ online: true });
+    let release!: () => void;
+    const orig = server.transport.syncBatch;
+    server.transport.syncBatch = (b, k) =>
+      new Promise((resolve, reject) => {
+        release = () => reject(new TypeError('database is closed'));
+        void orig(b, k).then(
+          () => undefined,
+          () => undefined,
+        );
+        void resolve;
+      });
+    await engine.recordStopEvent(ev());
+    await settle();
+    const before = server.batches.length;
+    expect(before).toBe(1);
+    engine.stop();
+    release();
+    await settle();
+    expect(scheduler.pending().filter((ms) => ms !== 60_000)).toEqual([]); // ไม่มี timer backoff
+    expect((await engine.status()).nextRetryAt).toBeNull();
+    server.transport.syncBatch = orig;
+    await engine.syncNow();
+    await settle();
+    expect(server.batches.length).toBe(before);
+    expect(await engine.purgeIfDue()).toBeNull();
+    // start() ใหม่ = ใช้งานต่อได้
+    await engine.start();
+    expect((await engine.status()).pending).toBe(0);
   });
 
   it('1,000 รายการในคิว: อ่านสถานะ + รายการหน้าแรกเร็ว (เปิดแอป < 2 วิ — วัดจริงบน emulator ภายหลัง)', async () => {

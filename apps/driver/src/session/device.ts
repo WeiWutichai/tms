@@ -36,10 +36,15 @@ export function createDeviceApp() {
       const engine = createSyncEngine({
         db,
         transport: {
-          syncBatch: (b, k) => api.syncBatch(b, k),
+          // review 12 ธ.ค. L-2: ทุกคำขอของคิวส่งในนามคนขับเจ้าของคิวเท่านั้น (session เปลี่ยนคน = ไม่ส่ง)
+          syncBatch: (b, k) => api.syncBatch(b, k, { tenantId, driverId }),
           discardItem: (b) => api.discardItem(b, { tenantId, driverId }),
           // P2D-ST4-T01 รูป/ลายเซ็น: POST /v1/documents (clientDocumentId) → PUT เนื้อไฟล์ — หลัง event ที่อ้าง sync แล้ว
-          uploadFile: createUploader({ api, putFile: devicePutFile }),
+          uploadFile: createUploader({
+            api,
+            putFile: devicePutFile,
+            owner: { tenantId, driverId },
+          }),
         },
         removeFile: deviceRemoveFile,
         clock: { now: Date.now },
@@ -54,7 +59,7 @@ export function createDeviceApp() {
       // P2D-ST6-T04 ตำแหน่งระหว่างมีเที่ยว — คิวในฐานเดียวกัน · event ส่งแล้ว → ส่งจุดที่รอ event ของเที่ยวต่อ
       const gps = createGpsTracker({
         db,
-        transport: { positions: (b, k) => api.positions(b, k) },
+        transport: { positions: (b, k) => api.positions(b, k, { tenantId, driverId }) },
         location: deviceBackgroundLocation,
         clock: { now: Date.now },
         network: deviceNetwork,
@@ -71,6 +76,8 @@ export function createDeviceApp() {
         clock: { now: Date.now },
         onTrips: (trips) => engine.observeTrips(trips),
         onSettings: (st) => engine.applySettings(st),
+        // review 12 ธ.ค. M-1: DRV-069 ลบข้อมูลเที่ยวที่ปิดเกิน 7 วัน (+ ไฟล์รูป) — ไม่ถี่กว่าทุก 6 ชม.
+        afterRefresh: () => engine.purgeIfDue(),
       });
       return {
         engine,

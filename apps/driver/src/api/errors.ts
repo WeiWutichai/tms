@@ -60,6 +60,15 @@ export class SessionExpiredError extends ApiProblemError {
   override name = 'SessionExpiredError';
 }
 
+/**
+ * ต่ออายุ token ถูกปฏิเสธด้วย 4xx ที่**ไม่ได้บอกว่า session ตาย** (บริษัทใช้แอปไม่ได้ชั่วคราว 403 / proxy 400·403·404 / เวอร์ชัน API 400)
+ * — session ยังอยู่ · ไม่ใช่ความผิดของรายการ/ไฟล์ที่กำลังส่ง: คิวต้องหยุดแบบ `blocked` แล้วลองใหม่ ไม่ใช่ทำรายการเป็น failed
+ * (status เดิมของคำตอบ refresh อาจเป็น 400/413/422 ซึ่งคิวตีความเป็นปัญหาของรายการ — จึงต้องแยกชนิด)
+ */
+export class RefreshRefusedError extends ApiProblemError {
+  override name = 'RefreshRefusedError';
+}
+
 /** `problem.<code>` ถ้ามีในเว็บ (problem.gen.ts) · `apiErr.<code>` ถ้าแอปมีเอง (th.ts) · ไม่มี → ข้อความกลางตามช่วง status */
 export function problemMessageKey(p: Pick<Problem, 'code' | 'status'>): MessageKey {
   const k = problemKey(p.code);

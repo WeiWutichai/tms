@@ -1038,6 +1038,60 @@ describe('lane mops: แจ้งปัญหา / ค่าใช้จ่า�
   // ---------------------------------------------------------------------------------------------
   // รับ/ปฏิเสธงาน
 
+  it('review 12 ธ.ค. M-3: รูปหน้าปัดส่งหลังเลขไมล์ปิดเที่ยว (อ้าง clientEventId ของเลขไมล์) → ผูกกับเลขไมล์เมื่ออัปโหลดเสร็จ + audit · รูปชนิดอื่นไม่ผูก · รูปที่สองไม่ทับ', async () => {
+    const s = await setup();
+    const odo = {
+      clientEventId: randomUUID(),
+      vehicleId: s.vehicle.id,
+      tripId: s.tripId,
+      readingKm: 5200,
+      occurredAt: at(-2),
+    };
+    const r = await sync(s.token, { odometerReadings: [odo] }).expect(207);
+    expect(r.body.results[0], JSON.stringify(r.body.results[0])).toMatchObject({
+      status: 'applied',
+    });
+    const reading = () =>
+      db.vehicleOdometerReading.findFirstOrThrow({
+        where: { tenantId, clientEventId: odo.clientEventId },
+      });
+    // เวลาเครื่องเก็บตามที่ส่ง (ไม่แก้ — DR-13)
+    expect((await reading()).readAt.toISOString()).toBe(new Date(odo.occurredAt).toISOString());
+    expect((await reading()).photoDocumentId).toBeNull();
+    // รูปชนิดอื่นของรายการเดียวกันไม่ผูก
+    await upload(s.token, 'ISSUE_PHOTO', randomUUID(), odo.clientEventId);
+    expect((await reading()).photoDocumentId).toBeNull();
+    const photo = await upload(s.token, 'ODOMETER_PHOTO', randomUUID(), odo.clientEventId);
+    const row = await reading();
+    expect(row.photoDocumentId).toBe(photo.uuid);
+    // ไฟล์ผูกกับเลขไมล์ (entity) + audit ของรถ (ผู้กระทำ = คนขับ)
+    expect(await db.storedDocument.findUniqueOrThrow({ where: { id: photo.uuid } })).toMatchObject({
+      entityType: 'vehicle_odometer_reading',
+      entityId: row.id,
+    });
+    const audits = () =>
+      db.auditLog.findMany({
+        where: { tenantId, action: 'vehicle.odometer_photo_attached', entityId: row.vehicleId },
+      });
+    expect(await audits()).toHaveLength(1);
+    expect((await audits())[0]).toMatchObject({
+      entityType: 'vehicle',
+      actorId: `driver:${uuid('driver', s.driver.id)}`,
+      after: { readingId: encodeId('odometerReading', row.id), tripId: s.tripId },
+    });
+    // รูปที่สองของรายการเดียวกันไม่ทับรูปแรก (ไม่มี audit เพิ่ม)
+    await upload(s.token, 'ODOMETER_PHOTO', randomUUID(), odo.clientEventId);
+    expect((await reading()).photoDocumentId).toBe(photo.uuid);
+    expect(await audits()).toHaveLength(1);
+    // นาฬิกาเครื่องล้ำหน้า: ยังปฏิเสธ `future` ตามเดิม (M-4 ยังเปิด — รอ PO · spec/12 §3)
+    const ahead = await sync(s.token, {
+      odometerReadings: [
+        { ...odo, clientEventId: randomUUID(), readingKm: 5300, occurredAt: at(40) },
+      ],
+    }).expect(207);
+    expect(ahead.body.results[0].error.errors[0]).toMatchObject({ code: 'future' });
+  }, 120_000);
+
   it('รับ/ปฏิเสธงาน: ค่าตั้งปิด = ไม่ต้องตอบ + rejected acceptance_disabled · เปิด = PENDING + ตอบภายใน 30 นาที · ปฏิเสธต้องมีเหตุผล + แจ้งผู้จ่ายงาน · ตอบซ้ำต่างจากเดิม = conflict', async () => {
     const s = await setup();
     const t0 = await api(app, s.token).get('/v1/driver/today').expect(200);

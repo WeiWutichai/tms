@@ -1,6 +1,6 @@
 import { useNavigation } from '@react-navigation/native';
 import type { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { ScrollView, StyleSheet, Text, View, Pressable } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { AppBar } from '../../components/AppBar';
@@ -59,6 +59,8 @@ export function IssueScreen() {
   const [desc, setDesc] = useState('');
   const [gps, setGps] = useState<Gps | null>(null);
   const [busy, setBusy] = useState(false);
+  /** กันกดซ้ำก่อนจอ render ใหม่ (state `busy` ยังเป็นค่าเดิมในรอบ render เดียวกัน — review 12 ธ.ค. L-4) */
+  const lock = useRef(false);
   const [sent, setSent] = useState<{ clientEventId: string } | null>(null);
 
   const gpsOn = jobs.gps === 'on';
@@ -105,7 +107,8 @@ export function IssueScreen() {
   };
 
   const submit = async () => {
-    if (!type || busy) return;
+    if (!type || lock.current) return;
+    lock.current = true;
     setBusy(true);
     try {
       const files = shots.map(toNewFile);
@@ -138,6 +141,7 @@ export function IssueScreen() {
       app.onError(e);
       say(t('job.recordFailed'));
     } finally {
+      lock.current = false;
       setBusy(false);
     }
   };

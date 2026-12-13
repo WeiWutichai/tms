@@ -4,6 +4,7 @@ import { json, problem, type Seen } from '../api/testing';
 import type { DriverSyncBatch } from '../api/types';
 import { createSyncEngine, ForeignQueueError } from '../offline/sync';
 import { SessionExpiredError } from '../api/errors';
+import { createAccountStore } from '../me/store';
 import { arrive, otpAccepted, session, testApp, token, T0 } from '../session/testing';
 
 /** เรียก controller/engine ตรง ๆ ระหว่างที่จอ render อยู่ — ห่อ act ให้ React อัปเดตครบก่อนตรวจ */
@@ -265,6 +266,53 @@ describe('ออกจากระบบ (DRV-246 — ใช้จาก M9)', (
     expect(t.kv.data.has('tms.driver.lastPhone')).toBe(false);
     expect(t.opened[0]!.closed).toBe(true);
   });
+
+  it('review M-1: ออกจากระบบสำเร็จ → ลบไฟล์รูป/ลายเซ็นในเครื่องของฐานนั้นด้วย (DRV-246) · ออกไม่ได้เพราะคิวค้าง = ไม่ลบไฟล์', async () => {
+    let offline = true;
+    const t = testApp(
+      (r) => {
+        if (offline) throw new TypeError('offline');
+        if (r.path === '/v1/oauth/revoke') return json(200, {});
+        if (r.path === '/v1/documents')
+          return json(201, {
+            id: 'doc_1',
+            status: 'pending',
+            uploadUrl: 'https://api.example.com/v1/documents/doc_1/content?sig=x',
+          });
+        if (r.method === 'PUT') return json(200, {});
+        const events = (r.body as DriverSyncBatch | null)?.events ?? [];
+        return json(207, {
+          results: events.map((e) => ({
+            kind: 'event',
+            clientEventId: e.clientEventId,
+            status: 'applied',
+            serverId: `s-${e.clientEventId}`,
+          })),
+          serverTime: new Date(T0).toISOString(),
+        });
+      },
+      { session: session(), permDone: true, withEngine: true, lastPhone: '+66812345678' },
+    );
+    await render(<App app={t.app} />);
+    await screen.findByTestId('screen-home');
+    t.network.set(false);
+    await t.app.engine()!.recordStopEvent({
+      ...arrive('s0'),
+      files: [
+        { kind: 'POD_PHOTO', uri: 'file:///doc/tms-media/p1.jpg', mime: 'image/jpeg', bytes: 64 },
+      ],
+    });
+    // คิวค้าง → ไม่ออก ไม่ลบอะไร
+    expect((await run(() => t.app.signOut())).ok).toBe(false);
+    expect(t.removedFiles).toEqual([]);
+    offline = false;
+    t.network.set(true);
+    await run(() => t.app.engine()!.syncNow());
+    expect(await t.app.engine()!.signOutCheck()).toMatchObject({ safe: true });
+    expect(await run(() => t.app.signOut())).toEqual({ ok: true });
+    expect(t.removedFiles).toEqual(['file:///doc/tms-media/p1.jpg']);
+    expect(t.dbs.has('t1')).toBe(false);
+  });
 });
 
 describe('เปิดฐานไม่ได้ / boot ล้ม (DECISION 6)', () => {
@@ -402,6 +450,61 @@ describe('review รอบ 2', () => {
     expect(await n('outbox')).toBe(0);
     expect(await n('today_cache')).toBe(0);
     expect(await n('trip_seen')).toBe(0);
+  });
+
+  it('review M-2: คนขับ B เข้าเครื่องเดิมของ A (A ไม่ได้ออกจากระบบ คิวว่าง) → ไม่เห็นโปรไฟล์/ข้อความ/เงินเบิกของ A จาก cache · "อ่านทั้งหมด" ที่ A กดค้างไว้ไม่ถูกส่งด้วย token ของ B', async () => {
+    const seen: Seen[] = [];
+    const t = testApp(
+      (r) => {
+        seen.push(r);
+        if (r.path === '/v1/oauth/token') return json(200, token(5, { driver: 'd2' }));
+        // โปรไฟล์/ข้อความ/เงินเบิกต่อไม่ได้ (B ออฟไลน์หลัง login) — จอต้องไม่ถอยไปใช้ cache ของ A
+        throw new TypeError('offline');
+      },
+      { session: session(), permDone: true, withEngine: true },
+    );
+    await t.app.boot();
+    const db = t.dbs.get('t1')!;
+    const put = (k: string, v: unknown) =>
+      db.runAsync(`INSERT OR REPLACE INTO meta (k, v) VALUES (?, ?)`, [k, JSON.stringify(v)]);
+    await put('me.cache', { name: 'คนขับ A', phone: '0810000001' });
+    await put('inbox.cache', {
+      items: [{ id: 'n1', title: 'ข้อความของ A', readAt: null }],
+      unread: 1,
+    });
+    await put('inbox.pendingRead', [null]);
+    await put('ops.expenses', {
+      summary: { received: '3000.00', used: '0.00', balance: '3000.00' },
+    });
+    await t.app.login({ phone: '+66800000002', otp: '111111', remember: true }); // คนขับ d2
+    expect(t.app.engine()).not.toBeNull();
+    const left = (
+      await db.getAllAsync<{ k: string }>(
+        `SELECT k FROM meta WHERE k IN ('me.cache', 'inbox.cache', 'inbox.pendingRead', 'ops.expenses')`,
+        [],
+      )
+    ).map((x) => x.k);
+    expect(left).toEqual([]);
+    // store ของบัญชี (M9/M18) เปิดด้วยฐานนี้: ไม่มีข้อมูลของ A และไม่ส่ง read-all
+    const read: unknown[] = [];
+    const store = createAccountStore({
+      api: {
+        me: async () => {
+          throw new TypeError('offline');
+        },
+        notifications: async () => {
+          throw new TypeError('offline');
+        },
+        readNotifications: async (ids?: string[]) => {
+          read.push(ids ?? 'all');
+        },
+      } as never,
+      db: () => db,
+    });
+    await store.start();
+    expect(store.get()).toMatchObject({ me: null, items: [], unread: 0 });
+    expect(read).toEqual([]);
+    store.stop();
   });
 
   it('N1 event ของ A ส่งแล้วแต่รูปยังค้าง → B login = foreignOwner (รูปไม่หาย) · A กลับมา → อัปโหลดรูปได้', async () => {
