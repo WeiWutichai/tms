@@ -99,6 +99,7 @@ describe('P1-ST2-T06 คิวอนุมัติการสมัคร', ()
         passwordHash: pwHash,
         resumeTokenHash: hash,
         verifiedAt: new Date(),
+        otpChannel: 'email', // review 12 ธ.ค. M2: flow จริงบันทึกช่องทาง OTP ตอนส่ง — สร้าง owner ได้เฉพาะ OTP ที่ส่งทางอีเมล
       },
     });
     const ip = opts.ip ?? '10.77.0.1';
@@ -150,6 +151,7 @@ describe('P1-ST2-T06 คิวอนุมัติการสมัคร', ()
         passwordHash: pwHash,
         resumeTokenHash: hash,
         verifiedAt: new Date(),
+        otpChannel: 'email', // review 12 ธ.ค. M2: flow จริงบันทึกช่องทาง OTP ตอนส่ง — สร้าง owner ได้เฉพาะ OTP ที่ส่งทางอีเมล
       },
     });
     await http()
@@ -600,6 +602,7 @@ describe('P1-ST2-T06 คิวอนุมัติการสมัคร', ()
         passwordHash: pwHash,
         resumeTokenHash: hash,
         verifiedAt: new Date(),
+        otpChannel: 'email', // review 12 ธ.ค. M2: flow จริงบันทึกช่องทาง OTP ตอนส่ง — สร้าง owner ได้เฉพาะ OTP ที่ส่งทางอีเมล
       },
     });
     // บริษัทที่ยกเลิกแล้วไม่นับเป็นเลขซ้ำตอนค้นหา → ส่งคำขอเข้าร่วมไม่ได้
@@ -703,6 +706,7 @@ describe('P1-ST2-T06 คิวอนุมัติการสมัคร', ()
         passwordHash: pwHash,
         resumeTokenHash: hash,
         verifiedAt: new Date(),
+        otpChannel: 'email', // review 12 ธ.ค. M2: flow จริงบันทึกช่องทาง OTP ตอนส่ง — สร้าง owner ได้เฉพาะ OTP ที่ส่งทางอีเมล
       },
     });
     const codes: number[] = [];
