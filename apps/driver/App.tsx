@@ -2,6 +2,7 @@ import { useFonts } from 'expo-font';
 import { StatusBar } from 'expo-status-bar';
 import { useEffect, useState } from 'react';
 import { View } from 'react-native';
+import { GestureHandlerRootView } from 'react-native-gesture-handler';
 import { SafeAreaProvider, SafeAreaView } from 'react-native-safe-area-context';
 import { RootNavigator } from './src/navigation/RootNavigator';
 import { AppProvider } from './src/session/context';
@@ -27,13 +28,16 @@ export function AppRoot({ app }: { app: AppController }) {
   const [loaded, error] = useFonts(fontAssets);
   if (!loaded && !error) return <View style={{ flex: 1, backgroundColor: color.screenBg }} />;
   return (
-    <SafeAreaProvider>
-      {/* แถบสถานะพื้นขาวตามต้นแบบ (status bar ของกรอบจอ background:#FFFFFF) — Android แสดงแบบ edge-to-edge จึงทาสีด้วย safe area ด้านบน */}
-      <SafeAreaView edges={['top']} style={{ backgroundColor: color.surface }} />
-      <StatusBar style="dark" />
-      <AppProvider app={app}>
-        <RootNavigator />
-      </AppProvider>
-    </SafeAreaProvider>
+    // ราก gesture ของ native (react-native-gesture-handler) — ช่องลายเซ็นแย่งนิ้วจาก ScrollView บน UI thread ได้ต้องอยู่ใต้ view นี้
+    <GestureHandlerRootView style={{ flex: 1 }}>
+      <SafeAreaProvider>
+        {/* แถบสถานะพื้นขาวตามต้นแบบ (status bar ของกรอบจอ background:#FFFFFF) — Android แสดงแบบ edge-to-edge จึงทาสีด้วย safe area ด้านบน */}
+        <SafeAreaView edges={['top']} style={{ backgroundColor: color.surface }} />
+        <StatusBar style="dark" />
+        <AppProvider app={app}>
+          <RootNavigator />
+        </AppProvider>
+      </SafeAreaProvider>
+    </GestureHandlerRootView>
   );
 }

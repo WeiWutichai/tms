@@ -1,7 +1,11 @@
 /** jest-expo (Jest 30) — รันใน Node ไม่ต้องมี emulator/อุปกรณ์/เครือข่าย */
 module.exports = {
   preset: 'jest-expo',
-  setupFiles: ['<rootDir>/jest.setup.ts'],
+  // gesture handler: mock โมดูล native + ตัวตรวจจับ ด้วยไฟล์ที่แพ็กเกจให้มา (test ยิง gesture ผ่าน react-native-gesture-handler/jest-utils)
+  setupFiles: [
+    require.resolve('react-native-gesture-handler/jestSetup'),
+    '<rootDir>/jest.setup.ts',
+  ],
   transformIgnorePatterns: [
     // แปลงเฉพาะ RN/Expo/React Navigation/svg ที่ส่งมาเป็นซอร์ส (Flow/ESM) · `.pnpm` ในรายการ = ไม่ตัดสินที่ชั้นนอก
     // แต่ไปตัดสินที่ชั้นใน (node_modules/.pnpm/<pkg>@<ver>/node_modules/<pkg>) → แพ็กเกจอื่นยังถูกข้ามตามปกติ
