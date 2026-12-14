@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react-native';
+import { createGestureController } from 'react-native-gesture-handler/jest-utils';
 import { AppRoot as App } from '../../App';
 import type { DriverBatchEvent, DriverStopReason, DriverToday, PodField } from '../api/types';
 import { fakeLocation } from '../jobs/location';
@@ -101,14 +102,31 @@ async function shoot(addTestId: string) {
   await waitFor(() => expect(screen.queryByTestId('screen-camera')).toBeNull());
 }
 
-/** เซ็นชื่อในกรอบ (responder ของ View) */
+/**
+ * ตัวยิง gesture ของช่องลายเซ็น (Pan ของ react-native-gesture-handler — testID ของ gesture = testID ของกรอบ)
+ * ลำดับสถานะเหมือน native: begin (นิ้วแตะ) → activate (MOVE แรก) → update… → end | cancel | fail
+ */
+function stroke(id: string) {
+  const g = createGestureController(id);
+  const at = (x: number, y: number) => ({ x, y });
+  return {
+    begin: (x: number, y: number) => run(async () => g.begin(at(x, y))),
+    activate: (x: number, y: number) => run(async () => g.activate(at(x, y))),
+    move: (x: number, y: number) => run(async () => g.update(at(x, y))),
+    end: (x: number, y: number) => run(async () => g.end(at(x, y))),
+    cancel: () => run(async () => g.cancel()),
+    fail: () => run(async () => g.fail()),
+  };
+}
+
+/** เซ็นชื่อในกรอบ */
 async function sign(id = 'pod-sig') {
-  const pad = screen.getByTestId(id);
-  const ev = (x: number, y: number) => ({ nativeEvent: { locationX: x, locationY: y } });
-  await fireEvent(pad, 'responderGrant', ev(10, 10));
-  await fireEvent(pad, 'responderMove', ev(40, 30));
-  await fireEvent(pad, 'responderMove', ev(80, 20));
-  await fireEvent(pad, 'responderRelease', ev(80, 20));
+  const g = stroke(id);
+  await g.begin(10, 10);
+  await g.activate(10, 10);
+  await g.move(40, 30);
+  await g.move(80, 20);
+  await g.end(80, 20);
 }
 
 const blockedWhy = () => screen.getByTestId('toast');
@@ -382,63 +400,136 @@ describe('M4 ยืนยันการส่ง + M5 สรุป (P2D-ST4-T03
   });
 });
 
-describe('ช่องลายเซ็นล็อกการเลื่อนจอระหว่างเซ็น (UAT 13 ธ.ค. — ลากเฉียง/แนวตั้งแล้วเส้นขาด)', () => {
-  const ev = (x: number, y: number, touches = 0) => ({
-    nativeEvent: { locationX: x, locationY: y, touches: Array(touches).fill({}) },
-  });
+describe('ช่องลายเซ็น — Pan ของ native + ล็อกการเลื่อนจอระหว่างเซ็น (UAT 13–14 ธ.ค. — ลากเร็ว/เฉียง/แนวตั้งแล้วเส้นขาด)', () => {
   const scrollOn = (id: string) => screen.getByTestId(id).props.scrollEnabled !== false;
+  /** เส้นทั้งหมดที่วาดอยู่ในกรอบ (attribute d ของ Path ใน Svg) */
+  type Node = { props: Record<string, unknown>; children: (Node | string)[] };
+  const drawn = (id: string) => {
+    const out: string[] = [];
+    const walk = (n: Node | string) => {
+      if (typeof n === 'string') return;
+      const d = n.props.d;
+      if (typeof d === 'string' && out[out.length - 1] !== d) out.push(d);
+      n.children.forEach(walk);
+    };
+    walk(screen.getByTestId(id) as unknown as Node);
+    return out;
+  };
 
-  it('M4: แตะในกรอบ → ScrollView แม่เลื่อนไม่ได้ · ลากแนวตั้ง/เฉียงยังเก็บเส้น · ยกนิ้ว → เลื่อนได้อีก + เซ็นแล้ว', async () => {
+  it('M4: นิ้วแตะ → ScrollView แม่เลื่อนไม่ได้ · ลากแนวตั้ง/เฉียง (ออกนอกกรอบได้) เก็บเป็นเส้น · ยกนิ้ว → เลื่อนได้อีก + เซ็นแล้ว', async () => {
     await boot(data({ at: 'drop', success: PROFILE_A }));
     await toPod();
-    const pad = screen.getByTestId('pod-sig');
+    const g = stroke('pod-sig');
     expect(scrollOn('pod-scroll')).toBe(true);
-    await fireEvent(pad, 'touchStart', ev(10, 10, 1));
+    await g.begin(10, 10);
     expect(scrollOn('pod-scroll')).toBe(false);
-    // Android: grant คืน true = กัน view ของ native (ScrollView) แย่งนิ้ว
-    let blocksNative: unknown;
-    await run(async () => {
-      blocksNative = pad.props.onResponderGrant(ev(10, 10, 1));
-    });
-    expect(blocksNative).toBe(true);
-    expect(pad.props.onResponderTerminationRequest()).toBe(false);
-    await fireEvent(pad, 'responderMove', ev(12, 80, 1)); // แนวตั้ง
-    await fireEvent(pad, 'responderMove', ev(60, 140, 1)); // เฉียง
+    await g.activate(10, 10);
+    await g.move(12, 80); // แนวตั้ง
+    await g.move(60, 140); // เฉียง
+    await g.move(70.26, 190); // เลยขอบล่างของกรอบ (สูง 160) — ไม่ตัดเส้น
     expect(scrollOn('pod-scroll')).toBe(false);
-    await fireEvent(pad, 'responderRelease', ev(60, 140));
-    await fireEvent(pad, 'touchEnd', ev(60, 140, 0));
+    expect(drawn('pod-sig')).toEqual(['M10.0,10.0 L12.0,80.0 L60.0,140.0 L70.3,190.0']);
+    await g.end(70.26, 190);
     expect(scrollOn('pod-scroll')).toBe(true);
+    expect(screen.getByTestId('pod-sig-clear')).toBeOnTheScreen();
+    expect(drawn('pod-sig')).toEqual(['M10.0,10.0 L12.0,80.0 L60.0,140.0 L70.3,190.0']);
+  });
+
+  it('M4: แตะเฉย ๆ ไม่ลาก (gesture ล้มเหลว) → ไม่นับเป็นลายเซ็น และปลดล็อก', async () => {
+    await boot(data({ at: 'drop', success: PROFILE_A }));
+    await toPod();
+    const g = stroke('pod-sig');
+    await g.begin(30, 30);
+    expect(scrollOn('pod-scroll')).toBe(false);
+    await g.fail();
+    expect(scrollOn('pod-scroll')).toBe(true);
+    expect(screen.queryByTestId('pod-sig-clear')).toBeNull();
+    expect(drawn('pod-sig')).toEqual([]);
+    expect(screen.getByText('ให้ผู้รับเซ็นชื่อในกรอบนี้')).toBeOnTheScreen();
+  });
+
+  it('M4: ถูกยกเลิกกลางเส้น (นิ้วที่สอง/ระบบแย่งนิ้ว) → ปลดล็อกเสมอ + เก็บเส้นที่ลากแล้ว · ยกเลิกก่อนลาก → ปลดล็อก ไม่เพิ่มเส้น', async () => {
+    await boot(data({ at: 'drop', success: PROFILE_A }));
+    await toPod();
+    const g = stroke('pod-sig');
+    await g.begin(10, 10);
+    await g.activate(10, 10);
+    await g.move(20, 90);
+    expect(scrollOn('pod-scroll')).toBe(false);
+    await g.cancel();
+    expect(scrollOn('pod-scroll')).toBe(true);
+    expect(screen.getByTestId('pod-sig-clear')).toBeOnTheScreen();
+    expect(drawn('pod-sig')).toHaveLength(1);
+    // ยกเลิกตั้งแต่ยังไม่ลาก (BEGAN → CANCELLED) ก็ปลด และไม่เพิ่มเส้น
+    await g.begin(10, 10);
+    expect(scrollOn('pod-scroll')).toBe(false);
+    await g.cancel();
+    expect(scrollOn('pod-scroll')).toBe(true);
+    expect(drawn('pod-sig')).toHaveLength(1);
+  });
+
+  it('M4: "ล้าง" → กลับเป็นยังไม่เซ็น (เส้นหาย ข้อความชวนเซ็นกลับมา) แล้วเซ็นใหม่ได้', async () => {
+    await boot(data({ at: 'drop', success: PROFILE_A }));
+    await toPod();
+    await sign();
+    expect(drawn('pod-sig')).toHaveLength(1);
+    await fireEvent.press(screen.getByTestId('pod-sig-clear'));
+    expect(drawn('pod-sig')).toEqual([]);
+    expect(screen.queryByTestId('pod-sig-clear')).toBeNull();
+    expect(screen.getByText('ให้ผู้รับเซ็นชื่อในกรอบนี้')).toBeOnTheScreen();
+    await sign();
+    expect(drawn('pod-sig')).toHaveLength(1);
     expect(screen.getByTestId('pod-sig-clear')).toBeOnTheScreen();
   });
 
-  it('M4: ถูกแย่งนิ้ว (responderTerminate / touchCancel) → ปลดล็อกเสมอ + เก็บเส้นที่ลากแล้ว · ยังมีนิ้วอื่นค้าง = ยังล็อก', async () => {
+  it('M4: นิ้วลงบนปุ่ม "ล้าง" แล้ว Pan แย่งไป (นิ้วจริงขยับเล็กน้อย) → ยกนิ้วใกล้จุดเดิม = ล้าง · ลากออกไป/ถูกยกเลิก = ไม่ล้าง และไม่วาดเส้น', async () => {
     await boot(data({ at: 'drop', success: PROFILE_A }));
     await toPod();
-    const pad = screen.getByTestId('pod-sig');
-    await fireEvent(pad, 'touchStart', ev(10, 10, 1));
-    await fireEvent(pad, 'responderGrant', ev(10, 10, 1));
-    await fireEvent(pad, 'responderMove', ev(20, 90, 1));
+    const g = stroke('pod-sig');
+    // ปุ่มอยู่มุมขวาบนของกรอบ (พิกัดเทียบกรอบ รวมเส้นกรอบ 1)
+    const layoutClear = () =>
+      fireEvent(screen.getByTestId('pod-sig-clear'), 'layout', {
+        nativeEvent: { layout: { x: 251, y: 9, width: 60, height: 44 } },
+      });
+    await sign();
+    await layoutClear();
+    // ลากจากปุ่มออกไปไกล → ไม่ล้าง ไม่มีเส้นใหม่
+    await g.begin(280, 30);
     expect(scrollOn('pod-scroll')).toBe(false);
-    await fireEvent(pad, 'responderTerminate', ev(20, 90));
+    await g.activate(280, 30);
+    await g.move(200, 100);
+    await g.end(200, 100);
     expect(scrollOn('pod-scroll')).toBe(true);
-    expect(screen.getByTestId('pod-sig-clear')).toBeOnTheScreen();
-    // touchCancel อย่างเดียว (ไม่เคยได้ responder) ก็ปลด
-    await fireEvent(pad, 'touchStart', ev(10, 10, 1));
-    expect(scrollOn('pod-scroll')).toBe(false);
-    await fireEvent(pad, 'touchCancel', ev(10, 10));
+    expect(drawn('pod-sig')).toHaveLength(1);
+    // ถูกยกเลิกขณะอยู่บนปุ่ม → ไม่ล้าง
+    await g.begin(280, 30);
+    await g.activate(280, 30);
+    await g.cancel();
+    expect(drawn('pod-sig')).toHaveLength(1);
+    // แตะนิ่ง (FAILED) → Pan ไม่ล้างเอง (Pressable ได้ onPress ตามปกติ)
+    await g.begin(280, 30);
+    await g.fail();
+    expect(drawn('pod-sig')).toHaveLength(1);
+    // แตะแล้วขยับเล็กน้อย → ล้าง
+    await g.begin(280, 30);
+    await g.activate(280, 30);
+    await g.move(283, 34);
+    await g.end(283, 34);
+    expect(drawn('pod-sig')).toEqual([]);
+    expect(screen.queryByTestId('pod-sig-clear')).toBeNull();
     expect(scrollOn('pod-scroll')).toBe(true);
-    // สองนิ้ว: ยกนิ้วแรก (ยังเหลือ 1) = ยังล็อก · ยกนิ้วสุดท้าย = ปลด
-    await fireEvent(pad, 'touchStart', ev(10, 10, 2));
-    await fireEvent(pad, 'touchEnd', ev(10, 10, 1));
-    expect(scrollOn('pod-scroll')).toBe(false);
-    await fireEvent(pad, 'touchEnd', ev(10, 10, 0));
-    expect(scrollOn('pod-scroll')).toBe(true);
+    // ไม่มีปุ่มแล้ว → จุดเดิมกลับมาวาดได้
+    await g.begin(280, 30);
+    await g.activate(280, 30);
+    await g.move(200, 100);
+    await g.end(200, 100);
+    expect(drawn('pod-sig')).toEqual(['M280.0,30.0 L200.0,100.0']);
   });
 
-  it('M4: สลับเป็น "รูปใบส่งของ" ระหว่างล็อกค้าง (กรอบถูกถอด) → ปลดล็อก', async () => {
+  it('M4: สลับเป็น "รูปใบส่งของ" ระหว่างเซ็นค้าง (กรอบถูกถอด) → ปลดล็อก', async () => {
     await boot(data({ at: 'drop' }));
     await toPod();
-    await fireEvent(screen.getByTestId('pod-sig'), 'touchStart', ev(10, 10, 1));
+    await stroke('pod-sig').begin(10, 10);
     expect(scrollOn('pod-scroll')).toBe(false);
     await fireEvent.press(screen.getByTestId('pod-proof-paper'));
     expect(screen.queryByTestId('pod-sig')).toBeNull();
@@ -452,14 +543,15 @@ describe('ช่องลายเซ็นล็อกการเลื่อ�
     await toPod();
     await fireEvent.press(screen.getByTestId('bottom-bar-secondary'));
     await screen.findByTestId('screen-fail');
-    const pad = screen.getByTestId('fail-sig');
+    const g = stroke('fail-sig');
     expect(scrollOn('fail-scroll')).toBe(true);
-    await fireEvent(pad, 'touchStart', ev(10, 10, 1));
+    await g.begin(10, 10);
     expect(scrollOn('fail-scroll')).toBe(false);
-    await fireEvent(pad, 'responderGrant', ev(10, 10, 1));
-    await fireEvent(pad, 'responderMove', ev(30, 120, 1));
-    await fireEvent(pad, 'responderTerminate', ev(30, 120));
+    await g.activate(10, 10);
+    await g.move(30, 120);
+    await g.cancel();
     expect(scrollOn('fail-scroll')).toBe(true);
+    expect(screen.getByTestId('fail-sig-clear')).toBeOnTheScreen();
   });
 });
 
